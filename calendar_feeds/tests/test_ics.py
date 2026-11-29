@@ -1,6 +1,7 @@
 """Tests for ICS feed endpoints."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
@@ -186,7 +187,9 @@ class ICSEventFormatTests(TestCase):
             body,
         )
 
-    def test_localtime_conversion_and_tzid_formatting(self):
+    @patch("calendar_feeds.ics.date", wraps=date)
+    def test_localtime_conversion_and_tzid_formatting(self, feed_date):
+        feed_date.today.return_value = date(2026, 10, 28)
         feed = make_feed(
             visibility=CalendarFeed.VISIBILITY_ANONYMOUS,
             slug="tz-test",
@@ -210,6 +213,28 @@ class ICSEventFormatTests(TestCase):
         body = resp.content.decode("utf-8")
         self.assertIn("DTSTART;TZID=America/New_York:20261027T180000", body)
         self.assertIn("DTEND;TZID=America/New_York:20261027T193000", body)
+
+    @patch("calendar_feeds.ics.date", wraps=date)
+    def test_localtime_conversion_in_standard_time(self, feed_date):
+        feed_date.today.return_value = date(2026, 1, 28)
+        feed = make_feed(
+            visibility=CalendarFeed.VISIBILITY_ANONYMOUS,
+            slug="winter-tz-test",
+        )
+        utc_start = timezone.make_aware(
+            timezone.datetime(2026, 1, 27, 22, 0), timezone.UTC
+        )
+        make_event(
+            feed,
+            title="Winter Meeting",
+            start_datetime=utc_start,
+            end_datetime=utc_start + timedelta(minutes=90),
+        )
+        response = self.client.get(f"/calendar/{feed.slug}/feed.ics")
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode("utf-8")
+        self.assertIn("DTSTART;TZID=America/New_York:20260127T170000", body)
+        self.assertIn("DTEND;TZID=America/New_York:20260127T183000", body)
 
     def test_moved_exception_emitted_with_tzid(self):
         from calendar_feeds.models import EventException

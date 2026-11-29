@@ -191,6 +191,12 @@ def visible_action_items_for_user(user, organization):
         return []
 
     roles = notification_roles_for_user(user, organization)
+    return _visible_action_items_for_roles(user, organization, roles)
+
+
+def _visible_action_items_for_roles(user, organization, roles):
+    if organization is None:
+        return []
     if not roles:
         return []
 

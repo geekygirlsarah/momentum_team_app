@@ -41,6 +41,10 @@ def visible_notifications_for_user(user, organization):
         return []
 
     roles = notification_roles_for_user(user, organization)
+    return _visible_notifications_for_roles(user, organization, roles)
+
+
+def _visible_notifications_for_roles(user, organization, roles):
     if roles is None or (organization is None and not roles):
         return []
     roles = roles or set()
@@ -90,15 +94,19 @@ def visible_notifications_for_user(user, organization):
 def unread_notification_count(user, organization):
     # Imported locally to avoid a circular import: action_item_utils imports
     # notification_roles_for_user from this module.
-    from programs.action_item_utils import visible_action_items_for_user
+    from programs.action_item_utils import _visible_action_items_for_roles
+
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
+        return 0
+    roles = notification_roles_for_user(user, organization)
 
     notification_count = sum(
         not notification.is_seen
-        for notification in visible_notifications_for_user(user, organization)
+        for notification in _visible_notifications_for_roles(user, organization, roles)
     )
     action_item_count = sum(
         not action_item.is_completed
-        for action_item in visible_action_items_for_user(user, organization)
+        for action_item in _visible_action_items_for_roles(user, organization, roles)
     )
     return notification_count + action_item_count
 

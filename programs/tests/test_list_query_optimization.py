@@ -31,6 +31,7 @@ from programs.models import (
     School,
     Student,
 )
+from programs.notification_utils import unread_notification_count
 
 
 def _count_queries(func):
@@ -209,6 +210,11 @@ class ListViewQueryOptimizationTest(TestCase):
             13,  # fixed overhead includes the scoped Group prefetch
             "student_list is performing an N+1 query pattern",
         )
+
+    def test_badge_count_resolves_memberships_once(self):
+        organization = self.students[0].organization
+        with self.assertNumQueries(1):
+            self.assertEqual(unread_notification_count(self.user, organization), 0)
 
     def test_parent_list_query_count_is_bounded(self):
         def fetch():
