@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}{% if form.instance %}Edit action item{% else %}New action item{% endif %} | Momentum{% endblock %}
+
+{% block extra_head %}
+{% load static %}
+<link href="{% static 'css/email_editor.css' %}" rel="stylesheet">
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8 col-xl-7">
+        <p class="text-uppercase small fw-semibold text-primary mb-1">Action items</p>
+        <h1 class="h2 mb-2">{% if form.instance %}Edit action item{% else %}New action item{% endif %}</h1>
+        <p class="text-body-secondary mb-4">
+            Assign a to-do to a role, optionally scoped to one team or group.
+        </p>
+
+        <form method="post" class="card shadow-sm">
+            {% csrf_token %}
+            <div class="card-body p-4">
+                {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+                    {{ form.title }}
+                    {% for error in form.title.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+                    {{ form.description }}
+                    <div class="form-text">Use bold, italic, underline, or lists. Plain text remains available if the formatting toolbar does not load.</div>
+                    {% for error in form.description.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.target_role.id_for_label }}">{{ form.target_role.label }}</label>
+                    {{ form.target_role }}
+                    {% for error in form.target_role.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="mb-3" id="action-item-team-group-fields">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="{{ form.target_team.id_for_label }}">{{ form.target_team.label }}</label>
+                            {{ form.target_team }}
+                            {% for error in form.target_team.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="{{ form.target_group.id_for_label }}">{{ form.target_group.label }}</label>
+                            {{ form.target_group }}
+                            {% for error in form.target_group.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                    </div>
+                    <div class="form-text">Only used for the student or parent role. Choose at most one.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.due_date.id_for_label }}">{{ form.due_date.label }}</label>
+                    {{ form.due_date }}
+                    <div class="form-text">Leave blank if there is no due date.</div>
+                    {% for error in form.due_date.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="form-check mb-0">
+                    {{ form.send_email }}
+                    <label class="form-check-label" for="{{ form.send_email.id_for_label }}">{{ form.send_email.label }}</label>
+                    {% for error in form.send_email.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+            </div>
+            <div class="card-footer bg-transparent d-flex flex-wrap justify-content-end gap-2">
+                <a class="btn btn-outline-secondary" href="{% url 'home' %}">Cancel</a>
+                <button class="btn btn-primary" type="submit">{% if form.instance %}Save changes{% else %}Create action item{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% load static %}
+<script src="{% static 'email-editor.js' %}" nonce="{{ csp_nonce }}"></script>
+<script nonce="{{ csp_nonce }}">
+    (function () {
+        var roleField = document.getElementById("{{ form.target_role.id_for_label }}");
+        var teamGroupFields = document.getElementById("action-item-team-group-fields");
+        var eligibleRoles = ["student", "parent"];
+
+        function toggleTeamGroupFields() {
+            if (!roleField || !teamGroupFields) {
+                return;
+            }
+            var isEligible = eligibleRoles.indexOf(roleField.value) !== -1;
+            teamGroupFields.style.display = isEligible ? "" : "none";
+        }
+
+        if (roleField) {
+            roleField.addEventListener("change", toggleTeamGroupFields);
+            toggleTeamGroupFields();
+        }
+    })();
+</script>
+{% endblock %}

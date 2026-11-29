@@ -881,6 +881,24 @@ class MentorOrLeadMentorRequiredMixin(UserPassesTestMixin):
         return super().handle_no_permission()
 
 
+class StudentMentorOrLeadMentorRequiredMixin(UserPassesTestMixin):
+    def test_func(self):
+        org = getattr(self.request, "organization", None)
+        return get_user_role(self.request.user, org=org) in (
+            "Student",
+            "Mentor",
+            "LeadMentor",
+        )
+
+    def handle_no_permission(self):
+        if self.request.user.is_authenticated:
+            messages.error(
+                self.request, "You do not have permission to access that section."
+            )
+            return redirect("home")
+        return super().handle_no_permission()
+
+
 class PassUserToFormMixin:
     """
     Mixin to pass the current user to the form's kwargs.

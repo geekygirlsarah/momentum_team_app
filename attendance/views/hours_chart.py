@@ -71,12 +71,23 @@ def student_hours_view(request, pk):
             if earliest:
                 overall_start_date = earliest.check_in.date()
 
-    if overall_start_date:
+    if overall_start_date and overall_start_date <= now.date():
         start_dt = timezone.make_aware(
             datetime.combine(overall_start_date, datetime.min.time()), tz
         )
 
         # Build week boundaries from start to now
+        chart_end_date = overall_start_date + timedelta(
+            days=7 * (((now.date() - overall_start_date).days // 7) + 1)
+        )
+        chart_end_dt = timezone.make_aware(
+            datetime.combine(chart_end_date, datetime.min.time()), tz
+        )
+        chart_sessions = list(
+            sessions.filter(check_in__lt=chart_end_dt).exclude(
+                check_out__isnull=False, check_out__lt=start_dt
+            )
+        )
         week_start = overall_start_date
         cumulative = 0.0
         while week_start <= now.date():
@@ -89,9 +100,11 @@ def student_hours_view(request, pk):
             )
             # Sum hours for sessions overlapping this week
             week_hours = 0.0
-            for s in sessions.filter(check_in__lt=week_end_dt).exclude(
-                check_out__isnull=False, check_out__lt=week_start_dt
-            ):
+            for s in chart_sessions:
+                if s.check_in >= week_end_dt or (
+                    s.check_out is not None and s.check_out < week_start_dt
+                ):
+                    continue
                 ci = s.check_in if s.check_in > week_start_dt else week_start_dt
                 co = s.check_out or now
                 if co > week_end_dt:

@@ -46,11 +46,16 @@
                     {{ form.audience }}
                     {% for error in form.audience.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
                 </fieldset>
-                <div class="mb-0">
+                <div class="mb-3">
                     <label class="form-label" for="{{ form.expires_at.id_for_label }}">{{ form.expires_at.label }}</label>
                     {{ form.expires_at }}
                     <div class="form-text">Leave blank for an announcement that stays visible until deactivated.</div>
                     {% for error in form.expires_at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="form-check mb-0">
+                    {{ form.send_email }}
+                    <label class="form-check-label" for="{{ form.send_email.id_for_label }}">{{ form.send_email.label }}</label>
+                    {% for error in form.send_email.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
                 </div>
             </div>
             <div class="card-footer bg-transparent d-flex flex-wrap justify-content-end gap-2">

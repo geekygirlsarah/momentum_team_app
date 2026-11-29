@@ -59,6 +59,11 @@ class NotificationForm(forms.Form):
             attrs={"type": "datetime-local"},
         ),
     )
+    send_email = forms.BooleanField(
+        required=False,
+        label="Email recipients now",
+        initial=False,
+    )
 
     def __init__(self, *args, scope="tenant", **kwargs):
         super().__init__(*args, **kwargs)
@@ -66,7 +71,7 @@ class NotificationForm(forms.Form):
         if scope == "platform":
             self.fields["audience"].choices = PLATFORM_AUDIENCE_CHOICES
         for name, field in self.fields.items():
-            if name != "audience":
+            if name not in ("audience", "send_email"):
                 field.widget.attrs.setdefault("class", "form-control")
         self.fields["notification_type"].widget.attrs["class"] = "form-select"
         self.fields["expires_at"].widget.attrs["class"] = "form-control"

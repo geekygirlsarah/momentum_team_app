@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Manage action items | Momentum{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <p class="text-uppercase small fw-semibold text-primary mb-1">Action items</p>
+        <h1 class="h2 mb-2">Manage action items</h1>
+        <p class="text-body-secondary mb-0">
+            {% if can_manage %}
+            Review who has completed each action item, and mark a recipient complete or incomplete on their behalf.
+            {% else %}
+            Review who has completed each action item. Only Lead Mentors can adjust completion on a recipient's behalf.
+            {% endif %}
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="{% url 'notification_list' %}">Back to inbox</a>
+        <a class="btn btn-primary" href="{% url 'action_item_create' %}">New action item</a>
+    </div>
+</div>
+
+{% if action_items %}
+<div class="vstack gap-3">
+    {% for action_item in action_items %}
+    <article class="card shadow-sm">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                <div>
+                    <h2 class="h5 mb-2">{{ action_item.title }}</h2>
+                    <div class="mb-3">{{ action_item.description|linebreaksbr }}</div>
+                    <p class="small text-body-secondary mb-0">
+                        {{ action_item.organization.name|default:"Organization unavailable" }}
+                        · Audience: {{ action_item.get_target_role_display }}
+                        {% if action_item.target_team %} · Team {{ action_item.target_team }}{% endif %}
+                        {% if action_item.target_group %} · Group {{ action_item.target_group }}{% endif %}
+                        ·
+                        {% if action_item.due_date %}
+                        Due {{ action_item.due_date|date:"M j, Y" }}
+                        {% else %}
+                        No due date
+                        {% endif %}
+                    </p>
+                </div>
+                {% if can_manage %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-outline-secondary btn-sm" href="{% url 'action_item_edit' action_item.pk %}">Edit</a>
+                    <a class="btn btn-outline-danger btn-sm" href="{% url 'action_item_delete' action_item.pk %}">Delete</a>
+                </div>
+                {% endif %}
+            </div>
+            <details class="mt-3">
+                <summary class="small fw-semibold">Roster ({{ action_item.roster|length }})</summary>
+                <div class="table-responsive mt-2">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Recipient</th>
+                                <th>Status</th>
+                                {% if can_manage %}<th></th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for entry in action_item.roster %}
+                            <tr>
+                                <td>{{ entry.recipient_display }}</td>
+                                <td>
+                                    {% if entry.is_completed %}
+                                    <span class="badge text-bg-success">
+                                        Completed
+                                        {% if entry.completed_by %}by {{ entry.completed_by.get_full_name|default:entry.completed_by.username }}{% endif %}
+                                        {% if entry.completed_at %}on {{ entry.completed_at|date:"M j, Y" }}{% endif %}
+                                    </span>
+                                    {% else %}
+                                    <span class="badge text-bg-secondary">Not completed</span>
+                                    {% endif %}
+                                </td>
+                                {% if can_manage %}
+                                <td>
+                                    <form method="post" action="{% url 'action_item_roster_toggle' action_item.pk %}">
+                                        {% csrf_token %}
+                                        {% if action_item.target_role == "student" or action_item.target_role == "parent" %}
+                                        <input type="hidden" name="student_id" value="{{ entry.recipient.pk }}">
+                                        {% else %}
+                                        <input type="hidden" name="user_id" value="{{ entry.recipient.pk }}">
+                                        {% endif %}
+                                        {% if entry.is_completed %}
+                                        <input type="hidden" name="mark" value="incomplete">
+                                        <button class="btn btn-outline-secondary btn-sm" type="submit">Mark incomplete</button>
+                                        {% else %}
+                                        <input type="hidden" name="mark" value="complete">
+                                        <button class="btn btn-outline-primary btn-sm" type="submit">Mark complete</button>
+                                        {% endif %}
+                                    </form>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="{% if can_manage %}3{% else %}2{% endif %}" class="text-body-secondary">No matched recipients.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<div class="card border-0 bg-body-tertiary">
+    <div class="card-body py-5 text-center">
+        <h2 class="h5">No action items to manage</h2>
+        <p class="text-body-secondary mb-0">Action items you create will appear here.</p>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
+from django.core import mail
 from django.core.exceptions import PermissionDenied
 from django.db.models.signals import post_init
 from django.http import Http404
@@ -463,6 +464,55 @@ class NotificationTests(TestCase):
         self.assertEqual(notice.organization, self.organization)
         self.assertEqual(set(notice.target_roles), {"student", "parent"})
         self.assertEqual(notice.created_by, self.lead)
+
+    def test_lead_can_opt_in_to_emailing_the_matched_audience_on_publish(self):
+        self.lead.email = "lead@example.com"
+        self.lead.save(update_fields=["email"])
+        request = self.make_request(
+            "/programs/notifications/new/",
+            self.lead,
+            self.organization,
+            {
+                "title": "Team notice",
+                "message": "Practice is moved.",
+                "notification_type": "info",
+                "audience": ["lead_mentor"],
+                "send_email": "on",
+            },
+            method="post",
+        )
+
+        response = NotificationCreateView.as_view()(request)
+
+        self.assertEqual(response.status_code, 302)
+        notice = Notification.objects.get(title="Team notice")
+        self.assertIsNotNone(notice.email_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["lead@example.com"])
+        self.assertEqual(mail.outbox[0].subject, "Team notice")
+
+    def test_lead_publish_without_the_checkbox_does_not_send_email(self):
+        self.lead.email = "lead@example.com"
+        self.lead.save(update_fields=["email"])
+        request = self.make_request(
+            "/programs/notifications/new/",
+            self.lead,
+            self.organization,
+            {
+                "title": "Unemailed notice",
+                "message": "No one should be emailed.",
+                "notification_type": "info",
+                "audience": ["lead_mentor"],
+            },
+            method="post",
+        )
+
+        response = NotificationCreateView.as_view()(request)
+
+        self.assertEqual(response.status_code, 302)
+        notice = Notification.objects.get(title="Unemailed notice")
+        self.assertIsNone(notice.email_sent_at)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_non_lead_and_lead_from_another_organization_cannot_publish(self):
         for user in (self.student, self.other_lead):

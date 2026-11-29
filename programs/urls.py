@@ -40,6 +40,7 @@ from .views import (
     PortalSlidingScaleSettingsView,
     PortalSubteamView,
     PortalTeamView,
+    PortalTimeZoneSettingsView,
     ProgramApplicationQuestionCreateView,
     ProgramApplicationQuestionUpdateView,
     ProgramAssignmentView,
@@ -110,6 +111,15 @@ from .views import (
     StudentsBySchoolView,
     StudentUpdateView,
 )
+from .views.action_items import (
+    ActionItemCompleteView,
+    ActionItemCompletionToggleView,
+    ActionItemCreateView,
+    ActionItemDeleteView,
+    ActionItemManagementListView,
+    ActionItemUncompleteView,
+    ActionItemUpdateView,
+)
 from .views.email_issues import (
     EmailDeliveryIssueListView,
     EmailDeliveryIssueResolveView,
@@ -168,6 +178,42 @@ urlpatterns = [
         "announcements/<int:pk>/read/",
         NotificationMarkAsReadView.as_view(),
         name="notification_mark_read",
+    ),
+    # Action items
+    path(
+        "action-items/new/",
+        ActionItemCreateView.as_view(),
+        name="action_item_create",
+    ),
+    path(
+        "action-items/<int:pk>/edit/",
+        ActionItemUpdateView.as_view(),
+        name="action_item_edit",
+    ),
+    path(
+        "action-items/<int:pk>/delete/",
+        ActionItemDeleteView.as_view(),
+        name="action_item_delete",
+    ),
+    path(
+        "action-items/<int:pk>/complete/",
+        ActionItemCompleteView.as_view(),
+        name="action_item_complete",
+    ),
+    path(
+        "action-items/<int:pk>/uncomplete/",
+        ActionItemUncompleteView.as_view(),
+        name="action_item_uncomplete",
+    ),
+    path(
+        "action-items/manage/",
+        ActionItemManagementListView.as_view(),
+        name="action_item_management",
+    ),
+    path(
+        "action-items/<int:pk>/roster/toggle/",
+        ActionItemCompletionToggleView.as_view(),
+        name="action_item_roster_toggle",
     ),
     path(
         "notifications/",
@@ -752,6 +798,11 @@ urlpatterns = [
         "settings/permissions/update/",
         PortalPermissionsUpdateView.as_view(),
         name="portal_permissions_update",
+    ),
+    path(
+        "settings/time-zone/",
+        PortalTimeZoneSettingsView.as_view(),
+        name="portal_time_zone_settings",
     ),
     path(
         "settings/lead-mentors/",

@@ -1,0 +1,13 @@
+{% extends "programs/emails/base_notification.html" %}
+
+{% block content %}
+    <p>An action item has been assigned to you.</p>
+    <h2 class="h4 mb-2">{{ title }}</h2>
+    <div class="mb-3">{{ body_content|safe }}</div>
+    {% if due_date %}
+        <p class="text-muted small mb-3">Due by {{ due_date|date:"F j, Y" }}.</p>
+    {% endif %}
+    {% if cta_url %}
+        <p><a href="{{ cta_url }}">{{ cta_label|default:"View and mark it complete" }}</a></p>
+    {% endif %}
+{% endblock %}

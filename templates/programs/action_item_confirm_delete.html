@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Delete action item | Momentum{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8 col-xl-6">
+        <h1 class="h4">Delete action item?</h1>
+        <p>
+            Are you sure you want to delete
+            <strong>{{ actionitem.title }}</strong>?
+        </p>
+        {% if actionitem.email_sent_at %}
+        <p class="text-muted small">
+            A notice was already emailed for this action item, so a withdrawal
+            notice will be sent to the same recipients. This cannot be undone.
+        </p>
+        {% else %}
+        <p class="text-muted small">This cannot be undone.</p>
+        {% endif %}
+        <form method="post">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger">Yes, delete</button>
+            <a href="{% url 'home' %}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

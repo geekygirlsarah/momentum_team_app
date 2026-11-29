@@ -1,0 +1,55 @@
+<article class="card shadow-sm border-start border-4 {% if action_item.is_completed %}border-secondary bg-body-tertiary{% else %}border-primary{% endif %}">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div class="flex-grow-1 {% if action_item.is_completed %}text-body-secondary{% endif %}">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <h3 class="h5 mb-0 {% if action_item.is_completed %}text-decoration-line-through{% endif %}">{{ action_item.title }}</h3>
+                    <span class="badge text-bg-info">Action item</span>
+                    {% if action_item.due_date %}
+                        {% if not action_item.is_completed and action_item.due_date < today %}
+                        <span class="badge text-bg-danger">Overdue</span>
+                        {% else %}
+                        <span class="badge text-bg-light text-body-secondary">Due {{ action_item.due_date|date:"M j, Y" }}</span>
+                        {% endif %}
+                    {% endif %}
+                </div>
+                <div class="mb-3">{{ action_item.description|linebreaksbr }}</div>
+                <p class="small text-body-secondary mb-0">
+                    Posted {{ action_item.created_at|date:"M j, Y" }} by
+                    {% if action_item.created_by %}
+                        {{ action_item.created_by.get_full_name|default:action_item.created_by.username|default:"Unknown sender" }}
+                    {% else %}
+                        Unknown sender
+                    {% endif %}
+                    ·
+                    {{ action_item.organization.name|default:"Organization unavailable" }}
+                </p>
+                {% if action_item.is_completed %}
+                <p class="small text-body-secondary mb-0">
+                    <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i>
+                    Completed
+                    {% if action_item.completed_by %}
+                        by {{ action_item.completed_by.get_full_name|default:action_item.completed_by.username }}
+                    {% endif %}
+                    {% if action_item.completed_at %}
+                        on {{ action_item.completed_at|date:"M j, Y" }}
+                    {% endif %}
+                </p>
+                {% endif %}
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                {% if action_item.is_completed %}
+                <form method="post" action="{% url 'action_item_uncomplete' action_item.pk %}">
+                    {% csrf_token %}
+                    <button class="btn btn-outline-secondary btn-sm" type="submit" aria-label="Mark {{ action_item.title }} as incomplete">Mark incomplete</button>
+                </form>
+                {% else %}
+                <form method="post" action="{% url 'action_item_complete' action_item.pk %}">
+                    {% csrf_token %}
+                    <button class="btn btn-primary btn-sm" type="submit" aria-label="Mark {{ action_item.title }} complete">Mark complete</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</article>

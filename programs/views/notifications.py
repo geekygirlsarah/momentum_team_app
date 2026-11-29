@@ -2,17 +2,53 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from organizations.platform_views import SuperuserRequiredMixin
+from programs.action_item_utils import visible_action_items_for_user
 from programs.models import Notification, UserNotificationStatus
 from programs.notification_forms import NotificationForm
 from programs.notification_rendering import (
     notification_message_for_display,
     notification_message_text,
 )
-from programs.notification_utils import visible_notifications_for_user
+from programs.notification_utils import (
+    notification_email_recipients,
+    visible_notifications_for_user,
+)
 from programs.permission_views import LeadMentorRequiredMixin
+from programs.utils.notice_email import send_notice_email
+
+
+def _order_action_items(action_items):
+    """Order action items so completed ones sink to the end.
+
+    Uses a stable sort, so incomplete items keep ``visible_action_items_for_user``'s
+    existing (most-recent-first) order, and completed items keep that same
+    relative order among themselves at the end of the list.
+    """
+    return sorted(action_items, key=lambda action_item: action_item.is_completed)
+
+
+def send_notification_notice(notification, *, record=None):
+    """Send the standard announcement notice email to its matched recipients.
+
+    Shared by the tenant and platform create views so a notice always uses
+    the same template, subject, and context.
+    """
+    return send_notice_email(
+        organization=notification.organization,
+        subject=notification.title,
+        template_name="programs/emails/announcement_notice.html",
+        context={
+            "title": notification.title,
+            "body_content": notification.message,
+        },
+        recipients=notification_email_recipients(notification),
+        record=record,
+        history_category="announcement",
+    )
 
 
 class NotificationListView(LoginRequiredMixin, TemplateView):
@@ -38,11 +74,25 @@ class NotificationListView(LoginRequiredMixin, TemplateView):
         read_notifications = [
             notification for notification in notifications if notification.is_seen
         ]
-        unread_count = sum(not notification.is_seen for notification in notifications)
+        action_items = _order_action_items(
+            visible_action_items_for_user(
+                self.request.user,
+                self.get_notification_organization(),
+            )
+        )
+        incomplete_action_item_count = sum(
+            not action_item.is_completed for action_item in action_items
+        )
+        unread_count = (
+            sum(not notification.is_seen for notification in notifications)
+            + incomplete_action_item_count
+        )
         self.request.notification_unread_count = unread_count
         context["notifications"] = notifications
         context["unread_notifications"] = unread_notifications
         context["read_notifications"] = read_notifications
+        context["action_items"] = action_items
+        context["today"] = timezone.localdate()
         context["unread_notification_count"] = unread_count
         context["platform_scope"] = self.platform_scope
         return context
@@ -128,25 +178,26 @@ class PlatformNotificationDismissView(SuperuserRequiredMixin, NotificationDismis
 
 class NotificationUnreadCountView(LoginRequiredMixin, View):
     def get(self, request):
-        notifications = visible_notifications_for_user(
-            request.user,
-            getattr(request, "organization", None),
-        )
-        unread_count = sum(not notification.is_seen for notification in notifications)
+        organization = getattr(request, "organization", None)
+        notifications = visible_notifications_for_user(request.user, organization)
+        action_items = visible_action_items_for_user(request.user, organization)
+        unread_count = sum(
+            not notification.is_seen for notification in notifications
+        ) + sum(not action_item.is_completed for action_item in action_items)
         return JsonResponse({"unread_count": unread_count})
 
 
 class NotificationBadgeView(LoginRequiredMixin, View):
     def get(self, request):
-        notifications = visible_notifications_for_user(
-            request.user,
-            getattr(request, "organization", None),
-        )
+        organization = getattr(request, "organization", None)
+        notifications = visible_notifications_for_user(request.user, organization)
+        action_items = visible_action_items_for_user(request.user, organization)
+        unread_count = sum(
+            not notification.is_seen for notification in notifications
+        ) + sum(not action_item.is_completed for action_item in action_items)
         return JsonResponse(
             {
-                "unread_count": sum(
-                    not notification.is_seen for notification in notifications
-                ),
+                "unread_count": unread_count,
                 "notifications": [
                     {
                         "id": notification.pk,
@@ -188,10 +239,12 @@ class NotificationCreateView(
         return kwargs
 
     def form_valid(self, form):
-        form.save(
+        notification = form.save(
             organization=self.request.organization,
             created_by=self.request.user,
         )
+        if form.cleaned_data.get("send_email"):
+            send_notification_notice(notification, record=notification)
         return super().form_valid(form)
 
 
@@ -206,7 +259,9 @@ class PlatformNotificationCreateView(SuperuserRequiredMixin, FormView):
         return kwargs
 
     def form_valid(self, form):
-        form.save(organization=None, created_by=self.request.user)
+        notification = form.save(organization=None, created_by=self.request.user)
+        if form.cleaned_data.get("send_email"):
+            send_notification_notice(notification, record=notification)
         return super().form_valid(form)
 
 
