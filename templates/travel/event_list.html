@@ -183,8 +183,8 @@
                     {% if rsvp_form %}
                     <form action="{% url 'travel:competition_rsvp' program.id event.id %}" method="post" class="d-flex flex-wrap align-items-end gap-2 mt-2">
                         {% csrf_token %}
-                        <div><label class="small" for="{{ rsvp_form.student.id_for_label }}">Student</label>{{ rsvp_form.student }}</div>
-                        <div><label class="small" for="{{ rsvp_form.response.id_for_label }}">Response</label>{{ rsvp_form.response }}</div>
+                        <div><label class="small" for="{{ rsvp_form.student.id_for_label }}">Add a student</label>{{ rsvp_form.student }}</div>
+                        <div><label class="small" for="{{ rsvp_form.response.id_for_label }}">Attendance response</label>{{ rsvp_form.response }}</div>
                         {% if event.has_multiple_departures or event.departure_required_for_travel %}
                         <div><label class="small" for="lead_rsvp_departure_{{ event.id }}">Departure</label><select class="form-select form-select-sm" name="departure" id="lead_rsvp_departure_{{ event.id }}"><option value="">{% if event.departure_required_for_travel %}Choose a departure{% else %}No specific departure{% endif %}</option>{% for departure in event.ordered_departures %}<option value="{{ departure.id }}">{{ departure.display_label }}</option>{% endfor %}</select></div>
                         {% endif %}
@@ -195,7 +195,7 @@
                     </form>
                     {% endif %}
                     {% endwith %}
-                    <div class="small text-muted mt-1">Responses are separate from guardian approval and chaperone signups.</div>
+                    <div class="small text-muted mt-1">Attending adds the student to the trip pending guardian approval. Not attending withdraws any active trip signup. Chaperone signups are separate.</div>
                 </div>
                 {% endif %}
                 {% endif %}
@@ -367,7 +367,7 @@
                 <p class="text-muted small">No students signed up yet.</p>
                 {% endif %}
 
-                {% if can_manage %}
+                {% if can_manage and not event.is_competition %}
                 {% with staff_form=staff_signup_forms|get_item:event.id %}
                 {% if staff_form %}
                 <form action="{% url 'travel:signup' program.id event.id %}" method="post" class="d-flex flex-wrap align-items-end gap-2 mt-3">

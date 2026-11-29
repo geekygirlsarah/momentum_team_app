@@ -545,6 +545,16 @@ class TravelEventListView(
                 student__organization=org,
             )
             .select_related("student", "responded_by")
+            .order_by(
+                Lower(
+                    Coalesce(
+                        NullIf("student__preferred_first_name", Value("")),
+                        "student__legal_first_name",
+                    )
+                ),
+                Lower("student__last_name"),
+                "student__pk",
+            )
         )
         return (
             TravelEvent.objects.for_organization(
@@ -670,6 +680,15 @@ class TravelEventListView(
             if role == "LeadMentor" and event.is_competition:
                 active_program_students = active_students_in_program(
                     self.program, organization=org
+                ).order_by(
+                    Lower(
+                        Coalesce(
+                            NullIf("preferred_first_name", Value("")),
+                            "legal_first_name",
+                        )
+                    ),
+                    Lower("last_name"),
+                    "pk",
                 )
                 context.setdefault("competition_rsvp_forms", {})[event.pk] = (
                     TravelCompetitionRSVPForm(students=active_program_students)

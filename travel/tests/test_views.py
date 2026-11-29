@@ -668,6 +668,88 @@ class TravelViewTest(TestCase):
             TravelCompetitionRSVP.NO,
         )
 
+    def test_lead_competition_has_one_student_entry_form(self):
+        self.event.is_competition = True
+        self.event.save(update_fields=["is_competition"])
+        self.client.force_login(self.lead)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+
+        self.assertContains(
+            response,
+            reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk]),
+            count=1,
+        )
+        self.assertNotContains(
+            response, reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(response, "Add a student")
+        self.assertContains(response, "Attendance response")
+
+    def test_competition_student_lists_are_ordered_by_display_name(self):
+        from travel.models import TravelCompetitionRSVP
+
+        self.event.is_competition = True
+        self.event.save(update_fields=["is_competition"])
+        preferred = Student.objects.create(
+            legal_first_name="Zoe",
+            preferred_first_name="amy",
+            last_name="Young",
+            school=self.school,
+            graduation_year=2027,
+        )
+        fallback = Student.objects.create(
+            legal_first_name="Bob",
+            last_name="Young",
+            school=self.school,
+            graduation_year=2027,
+        )
+        for student in (fallback, preferred):
+            Enrollment.objects.create(
+                student=student, program=self.program, active=True
+            )
+        for student in (self.student, fallback, preferred):
+            TravelCompetitionRSVP.objects.create(
+                organization=self.organization,
+                event=self.event,
+                student=student,
+                response=TravelCompetitionRSVP.NO,
+            )
+        self.client.force_login(self.lead)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        event = next(
+            e for e in response.context["upcoming_events"] if e.pk == self.event.pk
+        )
+        expected = [preferred.pk, fallback.pk, self.student.pk]
+        with self.subTest("selector"):
+            form = response.context["competition_rsvp_forms"][self.event.pk]
+            self.assertEqual(
+                list(form.fields["student"].queryset.values_list("pk", flat=True)),
+                expected,
+            )
+        with self.subTest("responses"):
+            self.assertEqual(
+                [r.student_id for r in event.competition_rsvp_rows], expected
+            )
+
+    def test_lead_non_competition_retains_student_signup_form(self):
+        self.event.is_competition = False
+        self.event.save(update_fields=["is_competition"])
+        self.client.force_login(self.lead)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+
+        self.assertContains(
+            response,
+            reverse("travel:signup", args=[self.program.pk, self.event.pk]),
+            count=1,
+        )
+        self.assertNotContains(
+            response,
+            reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk]),
+        )
+
     def test_competition_rsvp_controls_show_to_linked_parent_without_existing_signup(
         self,
     ):

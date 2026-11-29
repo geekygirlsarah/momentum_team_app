@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-11-27
+
+### Changed
+- Competition events now show one student entry form with an attendance response instead of a separate, unusable travel signup form.
+- Competition attendance responses and the student selector are sorted by display name.
+
 ## 2026-11-24
 
 ### Changed
