@@ -1,13 +1,18 @@
 import json
 from datetime import datetime, timedelta
+from datetime import timezone as datetime_timezone
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import Group, User
+from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from organizations.models import Organization
 from programs.models import Adult, Enrollment, Program, RolePermission, Student
 
 from .base import (
@@ -55,6 +60,92 @@ class StudentHoursViewTests(TestCase):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Alice Smith")
+
+    def test_weekly_chart_query_count_does_not_grow_with_weeks(self):
+        self.program.start_date = timezone.localdate() - timedelta(days=7)
+        self.program.save(update_fields=["start_date"])
+        with CaptureQueriesContext(connection) as short_queries:
+            short_response = self.client.get(self.url)
+        self.program.start_date -= timedelta(days=7 * 30)
+        self.program.save(update_fields=["start_date"])
+        with CaptureQueriesContext(connection) as long_queries:
+            long_response = self.client.get(self.url)
+        self.assertEqual(short_response.status_code, 200)
+        self.assertEqual(long_response.status_code, 200)
+        self.assertEqual(len(short_queries), len(long_queries))
+
+    def test_weekly_chart_overlaps_open_sessions_and_dst(self):
+        AttendanceSession.objects.filter(student=self.student).delete()
+        self.program.start_date = datetime(2025, 3, 3).date()
+        self.program.save(update_fields=["start_date"])
+        utc = datetime_timezone.utc
+        for check_in, check_out in [
+            (
+                datetime(2025, 3, 3, 4, tzinfo=utc),
+                datetime(2025, 3, 3, 7, tzinfo=utc),
+            ),
+            (
+                datetime(2025, 3, 10, 3, tzinfo=utc),
+                datetime(2025, 3, 10, 6, tzinfo=utc),
+            ),
+            (datetime(2025, 3, 10, 5, tzinfo=utc), None),
+        ]:
+            AttendanceSession.objects.create(
+                program=self.program,
+                student=self.student,
+                check_in=check_in,
+                check_out=check_out,
+            )
+        now = datetime(2025, 3, 11, 5, tzinfo=utc)
+        with (
+            timezone.override(ZoneInfo("America/New_York")),
+            mock.patch("django.utils.timezone.now", return_value=now),
+        ):
+            response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            json.loads(response.context["chart_labels_json"]), ["Mar 03", "Mar 10"]
+        )
+        self.assertEqual(json.loads(response.context["chart_data_json"]), [3.0, 29.0])
+
+    def test_weekly_chart_respects_program_and_organization(self):
+        AttendanceSession.objects.filter(student=self.student).delete()
+        now = timezone.now()
+        other_program = make_program(name="Other", start_date=self.program.start_date)
+        Enrollment.objects.create(
+            student=self.student, program=other_program, active=True
+        )
+        foreign_org = Organization.objects.create(
+            name="Foreign", slug="hours-foreign", subdomain="hours-foreign"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org, name="Foreign"
+        )
+        for program, organization, hours in [
+            (self.program, self.program.organization, 1),
+            (other_program, other_program.organization, 2),
+            (foreign_program, foreign_org, 4),
+            (foreign_program, self.program.organization, 8),
+        ]:
+            AttendanceSession.objects.create(
+                organization=organization,
+                program=program,
+                student=self.student,
+                check_in=now - timedelta(hours=hours),
+                check_out=now,
+            )
+        all_response = self.client.get(self.url)
+        selected_response = self.client.get(self.url, {"program_id": self.program.pk})
+        foreign_response = self.client.get(self.url, {"program_id": foreign_program.pk})
+        self.assertEqual(all_response.status_code, 200)
+        self.assertEqual(json.loads(all_response.context["chart_data_json"])[-1], 3.0)
+        self.assertEqual(
+            json.loads(selected_response.context["chart_data_json"])[-1], 1.0
+        )
+        self.assertIsNone(foreign_response.context["selected_program"])
+        self.assertEqual(
+            json.loads(foreign_response.context["chart_data_json"])[-1], 3.0
+        )
 
     def test_student_can_access_own_page(self):
         user = User.objects.create_user(

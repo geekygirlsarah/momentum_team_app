@@ -103,7 +103,7 @@ These settings take effect when `DEBUG=False`:
 - **Requirement**: Optional in local development; standard in production.
 - **Default**: `sqlite:///db.sqlite3`
 - **Format**: `postgres://USER:PASSWORD@HOST:PORT/NAME` or standard connection string.
-- **Purpose**: Configures the primary database connection using `dj_database_url`. Includes automatic connection health checks and configurable connection persistence.
+- **Purpose**: Configures the primary database connection using `dj_database_url`. Health checks detect stale persistent connections before reuse; they cannot prevent connection failures during an outage.
 
 ### `CONN_MAX_AGE`
 - **Requirement**: Optional.
