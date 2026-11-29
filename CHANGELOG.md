@@ -2,11 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-11-28
+
+### Changed
+- The announcements inbox now links eligible members to action item creation and the completion roster.
+- Action item and announcement emails now explain what the recipient is being notified about.
+
 ## 2026-11-27
 
 ### Changed
 - Competition events now show one student entry form with an attendance response instead of a separate, unusable travel signup form.
 - Competition attendance responses and the student selector are sorted by display name.
+
+## 2026-11-26
+
+### Added
+- Students, Mentors, and Lead Mentors can publish Action Items — to-do items targeted at a role (Student, Parent, Mentor, Lead Mentor, or Alumni), optionally scoped to one Team or one Group, with an optional due date. Action Items appear alongside Announcements in the same notification inbox and badge count, with an opt-in email notice to matched recipients.
+- A student-targeted Action Item can be marked complete by the student themselves or by a linked parent acting on their behalf; completed items show grayed out with a checkmark at the end of the list, and an incomplete item past its due date is visually flagged as overdue.
+- Lead Mentors can edit or delete a published Action Item (sending an opt-in update notice, or an automatic withdrawal notice only when an earlier notice was actually sent), and can view and adjust a completion roster for every matched recipient, including pre-marking members as already complete. Mentors can view the same roster read-only.
+- Announcements can optionally send an email notice to their matched audience at creation, reusing the same notice-email delivery used by Action Items; existing Announcements are unaffected unless the new checkbox is checked.
 
 ## 2026-11-24
 

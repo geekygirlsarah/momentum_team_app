@@ -14,10 +14,18 @@
         <a class="btn btn-primary" href="{% url 'platform_admin:notification_create' %}">Send a platform announcement</a>
         <a class="btn btn-outline-primary" href="{% url 'platform_admin:notification_management' %}">Manage announcements</a>
     </div>
-    {% elif current_navbar_user_role == "LeadMentor" and request.organization %}
+    {% elif request.organization %}
     <div class="d-flex flex-wrap gap-2">
+        {% if current_navbar_user_role == "LeadMentor" %}
         <a class="btn btn-primary" href="{% url 'notification_create' %}">Send an organization announcement</a>
         <a class="btn btn-outline-primary" href="{% url 'notification_management' %}">Manage announcements</a>
+        {% endif %}
+        {% if current_navbar_user_role == "Student" or current_navbar_user_role == "Mentor" or current_navbar_user_role == "LeadMentor" %}
+        <a class="btn btn-outline-primary" href="{% url 'action_item_create' %}">New action item</a>
+        {% endif %}
+        {% if current_navbar_user_role == "Mentor" or current_navbar_user_role == "LeadMentor" %}
+        <a class="btn btn-outline-primary" href="{% url 'action_item_management' %}">Manage action items</a>
+        {% endif %}
     </div>
     {% endif %}
 </div>
@@ -48,7 +56,18 @@
 </section>
 {% endif %}
 
-{% if not notifications %}
+{% if action_items %}
+<section aria-labelledby="action-items-heading" class="mb-5">
+    <h2 id="action-items-heading" class="h4 mb-3">Action items</h2>
+    <div class="vstack gap-3">
+        {% for action_item in action_items %}
+        {% include "programs/_action_item_card.html" %}
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if not notifications and not action_items %}
 <div class="card border-0 bg-body-tertiary">
     <div class="card-body py-5 text-center">
         <h2 class="h5">No announcements right now</h2>

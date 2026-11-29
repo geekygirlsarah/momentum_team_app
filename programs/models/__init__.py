@@ -2,6 +2,7 @@ from django.utils import timezone
 
 from organizations.models import OrganizationManager, OrganizationQuerySet
 
+from .action_items import ActionItem, ActionItemCompletion
 from .adults import (
     CLEARANCE_VALIDITY_YEARS,
     Adult,
@@ -67,6 +68,8 @@ from .students import (
 )
 
 __all__ = [
+    "ActionItem",
+    "ActionItemCompletion",
     "AddressGeocode",
     "Adult",
     "AdultStudentRelationship",

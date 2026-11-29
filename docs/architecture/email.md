@@ -64,6 +64,33 @@ The operator must configure a verified shared Momentum sender with the delivery 
 
 ---
 
+## Shared Notice-Email Helper (Announcements & Action Items)
+
+`programs/utils/notice_email.py::send_notice_email()` is the shared, opt-in
+"send an email notice" building block used by both Announcements
+(`Notification`) and Action Items (`ActionItem`). It follows the same
+individual-dispatch, background-thread pattern as the bulk email pipeline
+(`send_messages_in_background()`), and stamps the passed-in record's
+`email_sent_at` only when at least one address was actually notified.
+
+- `programs/notification_utils.py::notification_email_recipients()` and
+  `programs/action_item_utils.py::action_item_email_recipients()` resolve the
+  validated, organization-scoped recipient addresses for each feature
+  (role-matched active memberships for Announcements; role, Team/Group, and
+  opted-in linked parents for Action Items).
+- Announcements only email when the publisher checks the opt-in "send an
+  email notice" checkbox on `NotificationForm`; existing Announcements are
+  unaffected since the field defaults unchecked.
+- Action Items email on create/update only when the opt-in checkbox is
+  checked; deleting an Action Item sends an automatic withdrawal notice only
+  when `email_sent_at` was already set for that item, i.e. a notice was
+  actually sent at creation or a later edit.
+- `email_sent_at` is never re-stamped on a record that is about to be
+  deleted; the delete email reads the title and recipients from the live
+  object before the row is removed.
+
+---
+
 ## Email Compose Pipeline & Tiptap Editor
 
 The compose interface uses a self-hosted Tiptap editor bundled via esbuild (`frontend/email-editor.js` built to `programs/static_built/email-editor.js`).

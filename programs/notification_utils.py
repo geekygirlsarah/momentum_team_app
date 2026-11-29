@@ -1,3 +1,6 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -85,7 +88,82 @@ def visible_notifications_for_user(user, organization):
 
 
 def unread_notification_count(user, organization):
-    return sum(
+    # Imported locally to avoid a circular import: action_item_utils imports
+    # notification_roles_for_user from this module.
+    from programs.action_item_utils import visible_action_items_for_user
+
+    notification_count = sum(
         not notification.is_seen
         for notification in visible_notifications_for_user(user, organization)
     )
+    action_item_count = sum(
+        not action_item.is_completed
+        for action_item in visible_action_items_for_user(user, organization)
+    )
+    return notification_count + action_item_count
+
+
+def _valid_email(address):
+    if not address:
+        return None
+    address = address.strip()
+    if not address:
+        return None
+    try:
+        validate_email(address)
+    except ValidationError:
+        return None
+    return address
+
+
+def notification_email_recipients(notification):
+    """Return the distinct, validated email addresses for ``notification``'s audience.
+
+    Mirrors ``action_item_email_recipients``: resolves ``notification.target_roles``
+    (or every active member when unset) to active, role-matching account email
+    addresses, scoped to ``notification.organization`` for a tenant notice, or
+    across the platform (superusers plus every active membership) for a
+    platform-wide notice.
+    """
+    User = get_user_model()
+    target_roles = notification.target_roles or []
+    role_names = [
+        role
+        for role, notification_role in MEMBERSHIP_NOTIFICATION_ROLES.items()
+        if not target_roles or notification_role in target_roles
+    ]
+
+    if notification.organization_id is None:
+        user_ids = set()
+        if not target_roles or "admin" in target_roles:
+            user_ids |= set(
+                User.objects.filter(is_active=True, is_superuser=True).values_list(
+                    "id", flat=True
+                )
+            )
+        if role_names:
+            user_ids |= set(
+                UserOrganizationMembership.objects.filter(
+                    role__in=role_names,
+                    is_active=True,
+                    user__is_active=True,
+                ).values_list("user_id", flat=True)
+            )
+        users = User.objects.filter(id__in=user_ids)
+    else:
+        membership_qs = UserOrganizationMembership.objects.filter(
+            organization=notification.organization,
+            role__in=role_names,
+            is_active=True,
+            user__is_active=True,
+        )
+        users = User.objects.filter(
+            id__in=membership_qs.values_list("user_id", flat=True)
+        )
+
+    addresses = set()
+    for user in users:
+        address = _valid_email(user.email)
+        if address:
+            addresses.add(address)
+    return sorted(addresses)

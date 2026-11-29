@@ -1,0 +1,10 @@
+{% extends "programs/emails/base_notification.html" %}
+
+{% block content %}
+    <p>A new announcement has been posted for you.</p>
+    <h2 class="h4 mb-2">{{ title }}</h2>
+    <div class="mb-3">{{ body_content|safe }}</div>
+    {% if cta_url %}
+        <p><a href="{{ cta_url }}">{{ cta_label|default:"View announcement" }}</a></p>
+    {% endif %}
+{% endblock %}
