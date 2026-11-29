@@ -386,6 +386,33 @@ class TravelParentChaperoneStaffForm(forms.ModelForm):
             self.fields["adult"].empty_label = "-- Choose a parent --"
 
 
+class TravelParentSignupForm(TravelSignupForm):
+    """Parents signing up a student for a trip."""
+
+    student = forms.ModelChoiceField(queryset=Student.objects.none(), label="Student")
+
+    def __init__(self, *args, **kwargs):
+        program = kwargs.pop("program", None)
+        super().__init__(*args, **kwargs)
+        if program is not None:
+            self.fields["student"].queryset = active_students_in_program(
+                program
+            ).order_by(
+                Lower(
+                    Coalesce(
+                        NullIf("preferred_first_name", Value("")),
+                        "legal_first_name",
+                    )
+                ),
+                Lower("last_name"),
+                "pk",
+            )
+
+    def clean_departure(self):
+        departure = self.cleaned_data.get("departure")
+        return departure
+
+
 class TravelMentorStaffSignupForm(forms.ModelForm):
     """Lead Mentors add another active mentor to a trip."""
 

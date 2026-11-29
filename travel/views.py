@@ -772,6 +772,33 @@ class TravelEventListView(
                     status_group["departure_groups"].append(departure_group)
                 departure_group["list"].append(signup)
                 status_group["list"].append(signup)
+
+            # Ensure each status group's list is explicitly sorted by display name
+            for status_group_obj in event.signup_status_groups:
+                status_group_obj["list"].sort(
+                    key=lambda signup: (
+                        (
+                            signup.student.preferred_first_name
+                            or signup.student.legal_first_name
+                            or ""
+                        ).casefold(),
+                        (signup.student.last_name or "").casefold(),
+                        signup.student_id,
+                    )
+                )
+                # Also sort departure groups within each status group
+                for departure_group_obj in status_group_obj["departure_groups"]:
+                    departure_group_obj["list"].sort(
+                        key=lambda signup: (
+                            (
+                                signup.student.preferred_first_name
+                                or signup.student.legal_first_name
+                                or ""
+                            ).casefold(),
+                            (signup.student.last_name or "").casefold(),
+                            signup.student_id,
+                        )
+                    )
             event.travel_active_signup_count = len(active_signups)
             event.travel_ready_signup_count = sum(
                 signup.travel_ready for signup in active_signups
