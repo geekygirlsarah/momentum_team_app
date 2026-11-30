@@ -173,13 +173,15 @@ class SignedPermissionFormTests(TestCase):
         name="signed.pdf",
         content=PDF_CONTENT,
         content_type="application/pdf",
+        signup=None,
     ):
+        target_signup = signup or self.signup
         self.client.force_login(user)
         return self.client.post(
-            self.upload_url(),
+            self.upload_url(signup=target_signup),
             {
                 "file": SimpleUploadedFile(name, content, content_type=content_type),
-                "form_version": str(self.event.permission_form_version),
+                "form_version": str(target_signup.event.permission_form_version),
             },
         )
 
@@ -454,7 +456,7 @@ class SignedPermissionFormTests(TestCase):
         with signed.file.open("rb") as decrypted:
             self.assertEqual(decrypted.read(), PDF_CONTENT)
 
-        for user in (self.guardian, self.lead):
+        for user in (self.guardian, self.lead, self.student_user):
             with self.subTest(user=user.username):
                 self.client.force_login(user)
                 response = self.client.get(self.download_url(signed))
@@ -465,7 +467,6 @@ class SignedPermissionFormTests(TestCase):
 
         for user in (
             self.other_guardian,
-            self.student_user,
             self.mentor,
             self.foreign_lead,
         ):
@@ -510,6 +511,22 @@ class SignedPermissionFormTests(TestCase):
         self.upload(self.guardian)
         signed = self.signup.signed_permission_forms.get()
         url = self.download_url(signed)
+        foreign_student_user = User.objects.create_user(
+            username="foreign-signed-student"
+        )
+        Student.objects.create(
+            organization=self.foreign_organization,
+            user=foreign_student_user,
+            legal_first_name="Morgan",
+            last_name="Traveler",
+            school=self.school,
+            graduation_year=2027,
+        )
+        self.client.force_login(foreign_student_user)
+        response = self.client.get(url)
+        self.assertNotEqual(response.status_code, 200)
+        self.assertNotIn(PDF_CONTENT, response.content)
+
         for model, pk in (
             (TravelSignup, self.signup.pk),
             (TravelEvent, self.event.pk),
@@ -719,6 +736,21 @@ class SignedPermissionFormTests(TestCase):
         )
         self.upload(self.guardian)
         signed = self.signup.signed_permission_forms.get()
+        other_event = TravelEvent.objects.create(
+            organization=self.organization,
+            program=self.program,
+            name="Other Signed Forms Trip",
+            start_date=self.event.start_date + timedelta(days=5),
+            end_date=self.event.end_date + timedelta(days=5),
+            permission_form="travel/forms/blank.pdf",
+        )
+        other_event_signup = TravelSignup.objects.create(
+            organization=self.organization,
+            event=other_event,
+            student=other_student,
+        )
+        self.upload(self.other_guardian, signup=other_event_signup)
+        other_signed = other_event_signup.signed_permission_forms.get()
         self.approve()
         self.signup.refresh_from_db()
         self.assertEqual(self.signup.status, TravelSignup.APPROVED)
@@ -748,13 +780,26 @@ class SignedPermissionFormTests(TestCase):
         )
         self.assertContains(response, f'id="signup-edit-modal-{other_signup.pk}"')
 
-        for user in (self.student_user, self.mentor):
-            with self.subTest(user=user.username):
-                self.client.force_login(user)
-                response = self.client.get(url)
-                self.assertEqual(response.status_code, 200)
-                self.assertNotContains(response, self.download_url(signed))
-                self.assertNotContains(response, "Outstanding trip requirements")
+        self.client.force_login(self.student_user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.download_url(signed))
+        self.assertNotContains(response, self.download_url(other_signed))
+        self.assertNotContains(response, "Outstanding trip requirements")
+
+        response = self.client.get(self.download_url(other_signed))
+        self.assertNotEqual(response.status_code, 200)
+        self.assertNotIn(PDF_CONTENT, response.content)
+
+        self.client.force_login(self.mentor)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, self.download_url(signed))
+        self.assertNotContains(response, self.download_url(other_signed))
+        self.assertNotContains(response, "Outstanding trip requirements")
+        response = self.client.get(self.download_url(signed))
+        self.assertNotEqual(response.status_code, 200)
+        self.assertNotIn(PDF_CONTENT, response.content)
         self.client.force_login(self.guardian)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -764,6 +809,14 @@ class SignedPermissionFormTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self.student.display_name)
         self.assertNotContains(response, self.download_url(signed))
+
+        self.event.start_date = timezone.localdate() - timedelta(days=10)
+        self.event.end_date = timezone.localdate() - timedelta(days=8)
+        self.event.save(update_fields=["start_date", "end_date"])
+        self.client.force_login(self.student_user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.download_url(signed))
 
     def test_past_trip_allows_guardian_to_upload_and_approve(self):
         self.event.start_date = timezone.localdate() - timedelta(days=10)

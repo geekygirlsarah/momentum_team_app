@@ -532,6 +532,11 @@
                             {% endif %}
                         </div>
                     </div>
+                    {% if event.requires_permission_form %}
+                    {% with signed_form=my_signup.current_signed_permission_form %}
+                    {% if signed_form %}<div class="small mt-2"><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download your signed permission form</a></div>{% endif %}
+                    {% endwith %}
+                    {% endif %}
                     {% if my_signup.status == 'approved' or my_signup.status == 'interested' %}
                     {% with signup_edit_form=signup_edit_forms|get_item:my_signup.id %}
                     {% if signup_edit_form %}
@@ -1037,6 +1042,11 @@
             <div class="w-100 border-top pt-2 mt-2 small">
                 <strong>Your sign-up</strong> &mdash; {{ past_student_signup.get_status_display }}
                 {% include "travel/_readiness_status.html" with signup=past_student_signup %}
+                {% if event.requires_permission_form %}
+                {% with signed_form=past_student_signup.current_signed_permission_form %}
+                {% if signed_form %}<div><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download your signed permission form</a></div>{% endif %}
+                {% endwith %}
+                {% endif %}
             </div>
             {% endif %}
             {% endwith %}

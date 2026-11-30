@@ -2280,9 +2280,21 @@ class TravelSignupDepartureView(
         return redirect("travel:event_list", program_id=self.program.id)
 
 
-def _can_access_signed_permission(user, signup, organization):
+def _can_access_signed_permission(user, signup, organization, allow_student=False):
     if user_is_lead_mentor(user, org=organization):
         return True
+    if allow_student:
+        try:
+            student = user.student_profile
+        except (Student.DoesNotExist, AttributeError):
+            student = None
+        if (
+            student is not None
+            and student.organization_id == getattr(organization, "pk", None)
+            and signup.organization_id == getattr(organization, "pk", None)
+            and signup.student_id == student.pk
+        ):
+            return True
     if not user_is_parent(user, org=organization):
         return False
     parent = getattr(user, "adult_profile", None)
@@ -2366,7 +2378,7 @@ class TravelSignedPermissionDownloadView(LoginRequiredMixin, TravelProgramMixin,
             pk=pk,
         )
         if not _can_access_signed_permission(
-            request.user, document.signup, organization
+            request.user, document.signup, organization, allow_student=True
         ):
             raise Http404
         response = FileResponse(

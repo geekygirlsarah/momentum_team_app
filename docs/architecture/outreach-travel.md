@@ -173,14 +173,16 @@ included items (required costs plus selected optional costs), rather than the
 historical approval snapshot. The edit modal distinguishes automatically
 included required options from selected and unselected optional options, and the
 missing-items column identifies signups awaiting parent approval. Linked local
-guardians and Lead Mentors may upload signed
-forms; only those guardians and Lead Mentors can download them. Uploading is
-separate from approving the current trip choices. A previously acknowledged form
-does not need acknowledgment again on reapproval if its signed upload is still
-current. Replacing the blank form requires a new signed upload, but does not
-automatically revoke the current approval. Approval submits a signed snapshot of
-the displayed choices, prices, and form version; a stale page must be reloaded
-before it can be approved. Signed files are encrypted and stored
+guardians and Lead Mentors may upload signed forms. Students and their linked
+local guardians can download forms only for the student's own signup; Lead
+Mentors can download all forms in their organization, while regular mentors
+cannot access signed files. Uploading is separate from approving the current trip
+choices. A previously acknowledged form does not need acknowledgment again on
+reapproval if its signed upload is still current. Replacing the blank form
+requires a new signed upload, but does not automatically revoke the current
+approval. Approval submits a signed snapshot of the displayed choices, prices,
+and form version; a stale page must be reloaded before it can be approved. Signed
+files are encrypted and stored
 under the protected `private/` prefix. PDF, JPEG, and PNG uploads are limited to
 10 MB.
 
