@@ -607,14 +607,52 @@
             <div class="card-body p-4">
               <div class="row g-4">
                 {% if can_read_first %}
-                  <div class="col-md-6">
-                    <div class="text-muted small fw-semibold text-uppercase mb-2">FIRST Website</div>
-                    <ul class="list-unstyled mb-0 small">
-                      <li class="mb-1"><span class="fw-semibold">Account on FIRST:</span> {{ student.first_has_account|yesno:"Yes,No" }}</li>
-                      <li class="mb-1"><span class="fw-semibold">Attached to parent:</span> {{ student.first_attached_to_parent_account|yesno:"Yes,No" }}</li>
-                      <li class="mb-1"><span class="fw-semibold">Signed Consent &amp; Release:</span> {{ student.first_signed_cr|yesno:"Yes,No" }}</li>
-                      <li><span class="fw-semibold">Registered teams:</span> {{ student.first_registered_teams|default:'—' }}</li>
-                    </ul>
+                  <div class="col-12">
+                    <div class="text-muted small fw-semibold text-uppercase mb-2">FIRST Status by Program</div>
+                    <div class="table-responsive">
+                      <table class="table table-sm table-bordered align-middle mb-0 small">
+                        <thead class="table-light">
+                          <tr>
+                            <th scope="col">Program</th>
+                            <th scope="col">FIRST account</th>
+                            <th scope="col">Parent attached</th>
+                            <th scope="col">C&amp;R signed</th>
+                            <th scope="col">Registered teams</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {% for enrollment in enrollments %}
+                            <tr>
+                              <th scope="row">{{ enrollment.program.name_with_dates }}</th>
+                              <td>
+                                {% if enrollment.first_has_account %}
+                                  <span role="img" aria-label="Yes"><i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i></span>
+                                {% else %}
+                                  <span role="img" aria-label="No"><i class="bi bi-x-circle text-muted" aria-hidden="true"></i></span>
+                                {% endif %}
+                              </td>
+                              <td>
+                                {% if enrollment.first_attached_to_parent_account %}
+                                  <span role="img" aria-label="Yes"><i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i></span>
+                                {% else %}
+                                  <span role="img" aria-label="No"><i class="bi bi-x-circle text-muted" aria-hidden="true"></i></span>
+                                {% endif %}
+                              </td>
+                              <td>
+                                {% if enrollment.first_signed_cr %}
+                                  <span role="img" aria-label="Yes"><i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i></span>
+                                {% else %}
+                                  <span role="img" aria-label="No"><i class="bi bi-x-circle text-muted" aria-hidden="true"></i></span>
+                                {% endif %}
+                              </td>
+                              <td>{{ enrollment.first_registered_teams|default:"—" }}</td>
+                            </tr>
+                          {% empty %}
+                            <tr><td colspan="5" class="text-muted">No program enrollments recorded.</td></tr>
+                          {% endfor %}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 {% endif %}
 

@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+
+{% block title %}FIRST Status Management{% endblock %}
+
+{% block content %}
+  <div class="row mb-3">
+    <div class="col">
+      <h1 class="h3">FIRST Status Management</h1>
+      <p class="text-muted">Track FIRST account, parent attachment, Consent &amp; Release, and registered teams for each program.</p>
+    </div>
+  </div>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <div class="card shadow-sm mb-4">
+    <div class="card-body">
+      <form method="get" class="row g-3 align-items-end">
+        <div class="col-md-9">
+          <label for="program-select" class="form-label">Program</label>
+          <select class="form-select" id="program-select" name="program" required>
+            <option value="">Select a program...</option>
+            {% if program_groups.active %}
+              <optgroup label="Active Programs">
+                {% for program in program_groups.active %}
+                  <option value="{{ program.pk }}" {% if selected_program.pk == program.pk %}selected{% endif %}>{{ program.name_with_dates }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endif %}
+            {% if program_groups.upcoming %}
+              <optgroup label="Upcoming Programs">
+                {% for program in program_groups.upcoming %}
+                  <option value="{{ program.pk }}" {% if selected_program.pk == program.pk %}selected{% endif %}>{{ program.name_with_dates }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endif %}
+            {% if program_groups.past %}
+              <optgroup label="Past / Archived Programs">
+                {% for program in program_groups.past %}
+                  <option value="{{ program.pk }}" {% if selected_program.pk == program.pk %}selected{% endif %}>{{ program.name_with_dates }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endif %}
+          </select>
+          {% if program_groups.past %}
+            <div class="form-check form-switch mt-1 js-past-programs-toggle-container">
+              <input class="form-check-input js-toggle-past-programs" type="checkbox" id="togglePastPrograms_program-select" data-program-select="program-select">
+              <label class="form-check-label small text-muted" for="togglePastPrograms_program-select">
+                <i class="bi bi-archive me-1"></i>Show past &amp; archived programs
+              </label>
+            </div>
+          {% endif %}
+        </div>
+        <div class="col-md-3 d-grid">
+          <button type="submit" class="btn btn-primary">Show Students</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% if selected_program %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="program" value="{{ selected_program.pk }}">
+      <div class="card shadow-sm">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <h2 class="h5 mb-0">{{ selected_program.name_with_dates }}</h2>
+          <button type="submit" class="btn btn-primary">Save FIRST Statuses</button>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th scope="col">Student</th>
+                <th scope="col" class="text-center">FIRST account</th>
+                <th scope="col" class="text-center">Parent attached</th>
+                <th scope="col" class="text-center">C&amp;R signed</th>
+                <th scope="col">Registered teams</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for enrollment in enrollments %}
+                <tr>
+                  <th scope="row">
+                    <a href="{% url 'student_detail' enrollment.student.pk %}">{{ enrollment.student.display_name }}</a>
+                  </th>
+                  <td class="text-center">
+                    <input class="form-check-input" type="checkbox" name="first_has_account" value="{{ enrollment.pk }}" id="first-account-{{ enrollment.pk }}" {% if enrollment.first_has_account %}checked{% endif %}>
+                    <label class="visually-hidden" for="first-account-{{ enrollment.pk }}">FIRST account for {{ enrollment.student.display_name }}</label>
+                  </td>
+                  <td class="text-center">
+                    <input class="form-check-input" type="checkbox" name="first_attached_to_parent_account" value="{{ enrollment.pk }}" id="first-parent-{{ enrollment.pk }}" {% if enrollment.first_attached_to_parent_account %}checked{% endif %}>
+                    <label class="visually-hidden" for="first-parent-{{ enrollment.pk }}">Parent attached for {{ enrollment.student.display_name }}</label>
+                  </td>
+                  <td class="text-center">
+                    <input class="form-check-input" type="checkbox" name="first_signed_cr" value="{{ enrollment.pk }}" id="first-cr-{{ enrollment.pk }}" {% if enrollment.first_signed_cr %}checked{% endif %}>
+                    <label class="visually-hidden" for="first-cr-{{ enrollment.pk }}">Consent and Release signed for {{ enrollment.student.display_name }}</label>
+                  </td>
+                  <td>
+                    <label class="visually-hidden" for="first-teams-{{ enrollment.pk }}">Registered teams for {{ enrollment.student.display_name }}</label>
+                    <input class="form-control form-control-sm" type="text" name="first_registered_teams_{{ enrollment.pk }}" id="first-teams-{{ enrollment.pk }}" maxlength="200" value="{{ enrollment.first_registered_teams }}" placeholder="Team numbers or names">
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No students are enrolled in this program.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if enrollments %}
+          <div class="card-footer bg-white text-end">
+            <button type="submit" class="btn btn-primary">Save FIRST Statuses</button>
+          </div>
+        {% endif %}
+      </div>
+    </form>
+  {% endif %}
+{% endblock %}

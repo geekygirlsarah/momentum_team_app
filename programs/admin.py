@@ -190,7 +190,17 @@ class PaymentAdmin(admin.ModelAdmin):
 class EnrollmentInline(admin.TabularInline):
     model = Enrollment
     extra = 1
-    fields = ("program", "team", "crew", "subteam", "active")
+    fields = (
+        "program",
+        "team",
+        "crew",
+        "subteam",
+        "active",
+        "first_has_account",
+        "first_attached_to_parent_account",
+        "first_signed_cr",
+        "first_registered_teams",
+    )
 
 
 class StudentDocumentInline(admin.TabularInline):
@@ -318,17 +328,6 @@ class StudentAdmin(admin.ModelAdmin):
                     "seen_once",
                     "on_discord",
                     "discord_handle",
-                )
-            },
-        ),
-        (
-            "FIRST Website",
-            {
-                "fields": (
-                    "first_has_account",
-                    "first_attached_to_parent_account",
-                    "first_signed_cr",
-                    "first_registered_teams",
                 )
             },
         ),

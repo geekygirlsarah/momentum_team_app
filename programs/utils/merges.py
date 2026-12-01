@@ -838,6 +838,17 @@ def _transfer_student_enrollments(keep: Any, source: Any) -> None:
             if not existing.clearance_due and enr.clearance_due:
                 existing.clearance_due = True
                 updated = True
+            for field in (
+                "first_has_account",
+                "first_attached_to_parent_account",
+                "first_signed_cr",
+            ):
+                if not getattr(existing, field) and getattr(enr, field):
+                    setattr(existing, field, True)
+                    updated = True
+            if not existing.first_registered_teams and enr.first_registered_teams:
+                existing.first_registered_teams = enr.first_registered_teams
+                updated = True
             if updated:
                 existing.save()
             enr.delete()

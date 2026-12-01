@@ -127,6 +127,7 @@ from .views.email_issues import (
     EmailHistoryListView,
     tosend_webhook_view,
 )
+from .views.first_status import first_status_management_view
 from .views.notifications import (
     NotificationBadgeView,
     NotificationCreateView,
@@ -873,6 +874,11 @@ urlpatterns = [
         "org-emails/",
         org_email_management_view,
         name="org_email_management",
+    ),
+    path(
+        "first-status/",
+        first_status_management_view,
+        name="first_status_management",
     ),
     path(
         "andrew-ids/",
