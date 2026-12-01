@@ -101,6 +101,7 @@ class PrivateStudentPhotoTests(TestCase):
         self.client.force_login(user)
         allowed = self.client.get(url, HTTP_HOST=self.host)
         self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed["Cache-Control"], "private, max-age=5184000")
         self.assertEqual(b"".join(allowed.streaming_content), b"student photo bytes")
 
         foreign = self.client.get(

@@ -1218,5 +1218,5 @@ class StudentPhotoView(LoginRequiredMixin, View):
             content_type.startswith("image/"), filename
         )
         response["X-Content-Type-Options"] = "nosniff"
-        response["Cache-Control"] = "private, no-store"
+        response["Cache-Control"] = "private, max-age=5184000"
         return response
