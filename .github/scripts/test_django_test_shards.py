@@ -3,54 +3,69 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django_test_shards import (
-    allocate_modules,
-    module_for_test_id,
+    allocate_tests,
+    load_duration_estimates,
     verify_test_coverage,
     write_labels_file,
 )
 
 
-class TestModuleForTestID(unittest.TestCase):
-    def test_extracts_module_label(self):
-        self.assertEqual(
-            module_for_test_id("programs.tests.test_students.StudentTests.test_list"),
-            "programs.tests.test_students",
-        )
-
-    def test_rejects_malformed_test_id(self):
-        with self.assertRaises(ValueError):
-            module_for_test_id("not-a-test-id")
-
-
-class AllocateModulesTests(unittest.TestCase):
-    def test_allocation_is_complete_balanced_and_deterministic(self):
-        module_counts = {
-            "a.tests": 8,
-            "b.tests": 7,
-            "c.tests": 6,
-            "d.tests": 5,
-            "e.tests": 4,
-            "f.tests": 3,
+class AllocateTestsTests(unittest.TestCase):
+    def test_allocation_is_complete_deterministic_and_duration_balanced(self):
+        test_durations = {
+            "a.Test.test_slow_one": 127.5,
+            "b.Test.test_slow_two": 126.9,
+            **{f"normal.Test.test_{index:03}": 1.0 for index in range(260)},
         }
 
-        shards = allocate_modules(module_counts, 3)
+        shards = allocate_tests(test_durations, 4)
 
-        self.assertEqual(shards, allocate_modules(module_counts, 3))
+        self.assertEqual(shards, allocate_tests(test_durations, 4))
         self.assertEqual(
-            sorted(module for shard in shards for module in shard),
-            sorted(module_counts),
+            sorted(test_id for shard in shards for test_id in shard),
+            sorted(test_durations),
         )
-        self.assertLessEqual(max(map(len, shards)), 2)
-        shard_test_counts = [
-            sum(module_counts[module] for module in shard) for shard in shards
+        slow_test_shards = {
+            next(index for index, shard in enumerate(shards) if test_id in shard)
+            for test_id in ("a.Test.test_slow_one", "b.Test.test_slow_two")
+        }
+        self.assertEqual(len(slow_test_shards), 2)
+        shard_durations = [
+            sum(test_durations[test_id] for test_id in shard) for shard in shards
         ]
-        self.assertLessEqual(max(shard_test_counts) - min(shard_test_counts), 5)
+        self.assertLessEqual(max(shard_durations) - min(shard_durations), 1.0)
 
     def test_rejects_invalid_shard_counts(self):
         with self.assertRaises(ValueError):
-            allocate_modules({"a.tests": 1}, 0)
+            allocate_tests({"a.Test.test_one": 1}, 0)
         with self.assertRaises(ValueError):
-            allocate_modules({"a.tests": 1}, 2)
+            allocate_tests({"a.Test.test_one": 1}, 2)
+        with self.assertRaises(ValueError):
+            allocate_tests({"a.Test.test_one": 0}, 1)
+
+
+class LoadDurationEstimatesTests(unittest.TestCase):
+    def test_loads_overrides_and_defaults_unlisted_tests_to_one_second(self):
+        with TemporaryDirectory() as directory:
+            durations_file = Path(directory) / "durations.json"
+            durations_file.write_text('{"a.Test.test_slow": 12.5}', encoding="utf-8")
+
+            durations = load_duration_estimates(
+                ["a.Test.test_slow", "b.Test.test_unlisted"], durations_file
+            )
+
+        self.assertEqual(
+            durations,
+            {"a.Test.test_slow": 12.5, "b.Test.test_unlisted": 1.0},
+        )
+
+    def test_rejects_invalid_duration_overrides(self):
+        with TemporaryDirectory() as directory:
+            durations_file = Path(directory) / "durations.json"
+            durations_file.write_text('{"a.Test.test_one": 0}', encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "positive finite number"):
+                load_duration_estimates(["a.Test.test_one"], durations_file)
 
 
 class VerifyTestCoverageTests(unittest.TestCase):
