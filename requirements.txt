@@ -17,17 +17,17 @@ pillow==13.0.0
 pillow_heif==1.8.1
 openpyxl==3.1.5
 markdown==3.11.3
-nh3==0.3.7
+nh3==0.3.8
 premailer==3.10.0
 python-dateutil==4.0.0
 cryptography==50.0.2
-Authlib==1.9.8
+Authlib==1.9.10
 joserfc==1.8.0
 defusedxml==0.7.1
 python3-openid==3.2.0
 requests==2.34.2
 python-dotenv==1.2.4
 # Transitives OSV treats as declared mins (requests/uvicorn). Pin patched versions.
-certifi==2026.10.23
+certifi==2026.11.20
 idna==3.20
 h11==0.16.0
