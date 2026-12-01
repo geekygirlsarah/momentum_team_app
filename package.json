@@ -22,7 +22,7 @@
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
     "vite": ">=8.3.8",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.1"
   },
   "dependencies": {
     "@tiptap/extension-image": "^3.35.0",
