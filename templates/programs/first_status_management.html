@@ -66,13 +66,16 @@
       {% csrf_token %}
       <input type="hidden" name="program" value="{{ selected_program.pk }}">
       <div class="card shadow-sm">
-        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <h2 class="h5 mb-0">{{ selected_program.name_with_dates }}</h2>
-          <button type="submit" class="btn btn-primary">Save FIRST Statuses</button>
+        <div class="card-header bg-white">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 mb-0">{{ selected_program.name_with_dates }}</h2>
+            <button type="submit" class="btn btn-primary">Save FIRST Statuses</button>
+          </div>
+          <p class="small text-muted mb-0 mt-2" id="first-teams-help">Select every FIRST team the student registered for; the assigned team is preselected. Clear all checks for none.</p>
         </div>
-        <div class="table-responsive">
+        <div class="table-responsive first-status-table-scroll">
           <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
+            <thead class="table-light first-status-table-header">
               <tr>
                 <th scope="col">Student</th>
                 <th scope="col" class="text-center">FIRST account</th>
@@ -86,6 +89,7 @@
                 <tr>
                   <th scope="row">
                     <a href="{% url 'student_detail' enrollment.student.pk %}">{{ enrollment.student.display_name }}</a>
+                    {% if enrollment.student.graduated or not enrollment.active %}<span class="badge text-bg-secondary ms-1">Inactive</span>{% endif %}
                   </th>
                   <td class="text-center">
                     <input class="form-check-input" type="checkbox" name="first_has_account" value="{{ enrollment.pk }}" id="first-account-{{ enrollment.pk }}" {% if enrollment.first_has_account %}checked{% endif %}>
@@ -100,8 +104,19 @@
                     <label class="visually-hidden" for="first-cr-{{ enrollment.pk }}">Consent and Release signed for {{ enrollment.student.display_name }}</label>
                   </td>
                   <td>
-                    <label class="visually-hidden" for="first-teams-{{ enrollment.pk }}">Registered teams for {{ enrollment.student.display_name }}</label>
-                    <input class="form-control form-control-sm" type="text" name="first_registered_teams_{{ enrollment.pk }}" id="first-teams-{{ enrollment.pk }}" maxlength="200" value="{{ enrollment.first_registered_teams }}" placeholder="Team numbers or names">
+                    <div class="dropdown">
+                      <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="first-teams-{{ enrollment.pk }}" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Registered teams for {{ enrollment.student.display_name }}" aria-describedby="first-teams-help">Select teams</button>
+                      <div class="dropdown-menu p-2" aria-labelledby="first-teams-{{ enrollment.pk }}">
+                        {% for team in teams %}
+                          <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="first_registered_teams_{{ enrollment.pk }}" value="{{ team.pk }}" id="first-team-{{ enrollment.pk }}-{{ team.pk }}" {% if team.pk in enrollment.first_registered_team_ids %}checked{% endif %}>
+                            <label class="form-check-label" for="first-team-{{ enrollment.pk }}-{{ team.pk }}">{{ team }}</label>
+                          </div>
+                        {% empty %}
+                          <span class="dropdown-item-text text-muted">No teams configured.</span>
+                        {% endfor %}
+                      </div>
+                    </div>
                   </td>
                 </tr>
               {% empty %}
