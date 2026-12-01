@@ -385,9 +385,6 @@ class StudentMergeTest(TestCase):
             can_receive_texts=True,
             on_discord=True,
             seen_once=True,
-            first_has_account=True,
-            first_attached_to_parent_account=True,
-            first_signed_cr=True,
             graduated=True,
         )
 
@@ -401,9 +398,6 @@ class StudentMergeTest(TestCase):
         self.assertTrue(keep.can_receive_texts)
         self.assertTrue(keep.on_discord)
         self.assertTrue(keep.seen_once)
-        self.assertTrue(keep.first_has_account)
-        self.assertTrue(keep.first_attached_to_parent_account)
-        self.assertTrue(keep.first_signed_cr)
         self.assertTrue(keep.graduated)
 
     def test_merge_copies_missing_photo(self):
@@ -519,6 +513,34 @@ class StudentMergeTest(TestCase):
         self.assertTrue(enr1.clearance_due)
 
         self.assertTrue(Enrollment.objects.filter(student=keep, program=p2).exists())
+
+    def test_merge_transfers_missing_first_statuses_between_enrollments(self):
+        keep = self._student("Jane", "Doe")
+        source = self._student("Janet", "Doe")
+        keep_enrollment = Enrollment.objects.create(
+            student=keep,
+            program=self.program,
+            first_has_account=True,
+        )
+        Enrollment.objects.create(
+            student=source,
+            program=self.program,
+            first_attached_to_parent_account=True,
+            first_signed_cr=True,
+            first_registered_teams="1234",
+        )
+
+        response = self.client.post(
+            reverse("student_merge"),
+            {"keep": keep.pk, "source": source.pk},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        keep_enrollment.refresh_from_db()
+        self.assertTrue(keep_enrollment.first_has_account)
+        self.assertTrue(keep_enrollment.first_attached_to_parent_account)
+        self.assertTrue(keep_enrollment.first_signed_cr)
+        self.assertEqual(keep_enrollment.first_registered_teams, "1234")
 
     def test_merge_transfers_payments(self):
         keep = self._student("Jane", "Doe")

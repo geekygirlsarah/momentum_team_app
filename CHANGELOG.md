@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-11-30
+
+### Added
+- Lead Mentors can see each active travel signup's posted trip charge and the student's current program balance on the travel roster; payment status is account-wide, not assigned to a specific trip.
+- Lead Mentors can bulk update FIRST account, parent attachment, Consent & Release, and registered-team statuses by program; student profiles show the statuses per program. Existing Student-level values and history are intentionally not carried over.
+
 ## 2026-11-28
 
 ### Changed

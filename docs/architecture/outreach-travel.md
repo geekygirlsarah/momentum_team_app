@@ -57,10 +57,11 @@ Mentor access to trip details is controlled by the organization-scoped
 `RolePermission` section `travel_details`. Mentors default to read-only access;
 write access allows creating and editing trip details, including departures,
 costs, and permission-form uploads. Mentors with read or write access can view
-student signup names, statuses, and departures; approved costs, permission-form
-acknowledgements, trip deletion, and student/parent/mentor roster management
-remain Lead-Mentor-only. This setting does not change the
-separate student and parent signup, approval, or chaperone self-service rules.
+student signup names, statuses, and departures; approved costs, posted travel
+charges and program balances, permission-form acknowledgements, trip deletion,
+and student/parent/mentor roster management remain Lead-Mentor-only. This
+setting does not change the separate student and parent signup, approval, or
+chaperone self-service rules.
 Mentor travel links, profile commitments, and digest highlights follow the
 trip-details read permission; calendar feeds retain their separate access rules.
 
@@ -173,14 +174,16 @@ included items (required costs plus selected optional costs), rather than the
 historical approval snapshot. The edit modal distinguishes automatically
 included required options from selected and unselected optional options, and the
 missing-items column identifies signups awaiting parent approval. Linked local
-guardians and Lead Mentors may upload signed
-forms; only those guardians and Lead Mentors can download them. Uploading is
-separate from approving the current trip choices. A previously acknowledged form
-does not need acknowledgment again on reapproval if its signed upload is still
-current. Replacing the blank form requires a new signed upload, but does not
-automatically revoke the current approval. Approval submits a signed snapshot of
-the displayed choices, prices, and form version; a stale page must be reloaded
-before it can be approved. Signed files are encrypted and stored
+guardians and Lead Mentors may upload signed forms. Students and their linked
+local guardians can download forms only for the student's own signup; Lead
+Mentors can download all forms in their organization, while regular mentors
+cannot access signed files. Uploading is separate from approving the current trip
+choices. A previously acknowledged form does not need acknowledgment again on
+reapproval if its signed upload is still current. Replacing the blank form
+requires a new signed upload, but does not automatically revoke the current
+approval. Approval submits a signed snapshot of the displayed choices, prices,
+and form version; a stale page must be reloaded before it can be approved. Signed
+files are encrypted and stored
 under the protected `private/` prefix. PDF, JPEG, and PNG uploads are limited to
 10 MB.
 

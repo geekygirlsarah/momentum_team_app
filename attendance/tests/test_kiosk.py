@@ -259,6 +259,38 @@ class KioskPageViewTests(TestCase):
         content = response.content.decode()
         self.assertIn("showFlash", content)
 
+    def test_kiosk_modal_focus_restoration(self):
+        """Test that focus is properly restored to member input after closing Who's Here modal"""
+        url = reverse("kiosk_signin", args=[self.kiosk_config.pk])
+        _set_unlocked_cookie(self.client, self.kiosk_config)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        # Check that the JavaScript code for modal focus restoration exists
+        self.assertIn("whoIsHereModal._element.addEventListener", content)
+        self.assertIn("memberInput.focus()", content)
+
+    def test_kiosk_page_has_correct_modal_focus_handling(self):
+        """Test that the kiosk page has correct focus handling for the Who's Here modal"""
+        url = reverse("kiosk_signin", args=[self.kiosk_config.pk])
+        _set_unlocked_cookie(self.client, self.kiosk_config)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+
+        # Verify the JavaScript that handles modal closing and focus restoration
+        # This should ensure the member input gets focused after modal closes
+        expected_js = (
+            "whoIsHereModal._element.addEventListener('hidden.bs.modal', function () {"
+        )
+        self.assertIn(expected_js, content)
+
+        # Verify it focuses the member input field
+        self.assertIn(
+            'var memberInput = document.getElementById("memberInput")', content
+        )
+        self.assertIn("memberInput.focus()", content)
+
     def test_kiosk_page_member_column_has_rfid_hint(self):
         url = reverse("kiosk_signin", args=[self.kiosk_config.pk])
         _set_unlocked_cookie(self.client, self.kiosk_config)

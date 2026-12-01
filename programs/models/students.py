@@ -243,24 +243,6 @@ class Student(models.Model):
         help_text="Other health information staff should know (e.g., asthma, seizures, physical limitations).",
     )
 
-    # FIRST Website
-    first_has_account = models.BooleanField(
-        default=False, verbose_name="Has FIRST account"
-    )
-    first_attached_to_parent_account = models.BooleanField(
-        default=False, verbose_name="Attached to parent account"
-    )
-    first_signed_cr = models.BooleanField(
-        default=False, verbose_name="Signed FIRST Consent & Release (C&R)"
-    )
-    first_registered_teams = models.CharField(
-        max_length=200,
-        blank=True,
-        null=True,
-        verbose_name="Registered team(s)",
-        help_text="Team numbers or names, comma-separated",
-    )
-
     # Contact relationships. Primary/secondary point at an
     # AdultStudentRelationship row (the through model behind Adult.students /
     # Student.adults) so the parent side and student side can never drift.

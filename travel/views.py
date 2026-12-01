@@ -31,6 +31,10 @@ from programs.permission_views import (
     user_is_parent,
 )
 from programs.utils import active_students_in_program
+from programs.utils.balances import (
+    InconsistentBalanceStatementError,
+    TenantBalanceStatementCalculator,
+)
 from programs.views.mixins import DynamicReadPermissionMixin
 from travel.forms import (
     TravelApprovalForm,
@@ -223,6 +227,31 @@ def _event_travelers(event, organization, *, for_update=False):
         room_numbers = {number for number in adult.pop("room_numbers") if number}
         adult["room_number"] = room_numbers.pop() if len(room_numbers) == 1 else None
     return students, adults
+
+
+def _attach_program_payment_status(signups, program, organization):
+    active_signups = [
+        signup
+        for signup in signups
+        if signup.status in (TravelSignup.INTERESTED, TravelSignup.APPROVED)
+    ]
+    for signup in active_signups:
+        signup.payment_status_available = False
+        signup.trip_charge_posted = signup.balance_amount is not None
+    if not active_signups:
+        return
+
+    students = {signup.student_id: signup.student for signup in active_signups}
+    calculator = TenantBalanceStatementCalculator(
+        organization, students.values(), [program]
+    )
+    for signup in active_signups:
+        try:
+            balance_data = calculator.get_balance_data(signup.student, program)
+        except InconsistentBalanceStatementError:
+            continue
+        signup.program_balance = balance_data["balance"]
+        signup.payment_status_available = True
 
 
 def _attach_event_guardians(students, organization):
@@ -652,6 +681,13 @@ class TravelEventListView(
         context["user_role"] = role
 
         events = [e for e in self.get_queryset() if e.start_date is not None]
+        is_lead = user_is_lead_mentor(user, org=org)
+        if is_lead:
+            _attach_program_payment_status(
+                [signup for event in events for signup in event.signups.all()],
+                self.program,
+                org,
+            )
         signup_status_order = {
             TravelSignup.APPROVED: 0,
             TravelSignup.INTERESTED: 1,
@@ -772,6 +808,33 @@ class TravelEventListView(
                     status_group["departure_groups"].append(departure_group)
                 departure_group["list"].append(signup)
                 status_group["list"].append(signup)
+
+            # Ensure each status group's list is explicitly sorted by display name
+            for status_group_obj in event.signup_status_groups:
+                status_group_obj["list"].sort(
+                    key=lambda signup: (
+                        (
+                            signup.student.preferred_first_name
+                            or signup.student.legal_first_name
+                            or ""
+                        ).casefold(),
+                        (signup.student.last_name or "").casefold(),
+                        signup.student_id,
+                    )
+                )
+                # Also sort departure groups within each status group
+                for departure_group_obj in status_group_obj["departure_groups"]:
+                    departure_group_obj["list"].sort(
+                        key=lambda signup: (
+                            (
+                                signup.student.preferred_first_name
+                                or signup.student.legal_first_name
+                                or ""
+                            ).casefold(),
+                            (signup.student.last_name or "").casefold(),
+                            signup.student_id,
+                        )
+                    )
             event.travel_active_signup_count = len(active_signups)
             event.travel_ready_signup_count = sum(
                 signup.travel_ready for signup in active_signups
@@ -792,7 +855,6 @@ class TravelEventListView(
 
         # Trip details are editable by mentors when configured; trip rosters
         # and deletion remain Lead-Mentor-only.
-        is_lead = user_is_lead_mentor(user, org=org)
         context["is_lead"] = is_lead
         context["can_manage"] = is_lead
         context["can_view_student_signups"] = is_lead or role == "Mentor"
@@ -2253,9 +2315,21 @@ class TravelSignupDepartureView(
         return redirect("travel:event_list", program_id=self.program.id)
 
 
-def _can_access_signed_permission(user, signup, organization):
+def _can_access_signed_permission(user, signup, organization, allow_student=False):
     if user_is_lead_mentor(user, org=organization):
         return True
+    if allow_student:
+        try:
+            student = user.student_profile
+        except (Student.DoesNotExist, AttributeError):
+            student = None
+        if (
+            student is not None
+            and student.organization_id == getattr(organization, "pk", None)
+            and signup.organization_id == getattr(organization, "pk", None)
+            and signup.student_id == student.pk
+        ):
+            return True
     if not user_is_parent(user, org=organization):
         return False
     parent = getattr(user, "adult_profile", None)
@@ -2339,7 +2413,7 @@ class TravelSignedPermissionDownloadView(LoginRequiredMixin, TravelProgramMixin,
             pk=pk,
         )
         if not _can_access_signed_permission(
-            request.user, document.signup, organization
+            request.user, document.signup, organization, allow_student=True
         ):
             raise Http404
         response = FileResponse(

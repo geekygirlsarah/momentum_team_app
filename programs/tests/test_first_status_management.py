@@ -1,0 +1,261 @@
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from organizations.models import Organization, UserOrganizationMembership
+from programs.models import Enrollment, Program, Student
+
+
+class FirstStatusManagementTests(TestCase):
+    def setUp(self):
+        self.alpha = Organization.objects.create(
+            name="FIRST Alpha", slug="first-alpha", subdomain="first-alpha"
+        )
+        self.beta = Organization.objects.create(
+            name="FIRST Beta", slug="first-beta", subdomain="first-beta"
+        )
+        user_model = get_user_model()
+        self.lead = user_model.objects.create_user(username="first-alpha-lead")
+        UserOrganizationMembership.objects.create(
+            user=self.lead,
+            organization=self.alpha,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.mentor = user_model.objects.create_user(username="first-alpha-mentor")
+        UserOrganizationMembership.objects.create(
+            user=self.mentor,
+            organization=self.alpha,
+            role="Mentor",
+            is_active=True,
+        )
+
+        self.program = Program.objects.create(organization=self.alpha, name="FRC 2026")
+        self.other_program = Program.objects.create(
+            organization=self.alpha, name="FTC 2026"
+        )
+        self.foreign_program = Program.objects.create(
+            organization=self.beta, name="Private FRC 2026"
+        )
+        self.student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Ada",
+            last_name="Lovelace",
+        )
+        self.other_student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Grace",
+            last_name="Hopper",
+        )
+        self.foreign_student = Student.objects.create(
+            organization=self.beta,
+            legal_first_name="Private",
+            last_name="Student",
+        )
+        self.enrollment = Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=self.student,
+        )
+        self.other_enrollment = Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.other_program,
+            student=self.student,
+        )
+        Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=self.other_student,
+        )
+        self.foreign_enrollment = Enrollment.objects.create(
+            organization=self.beta,
+            program=self.foreign_program,
+            student=self.foreign_student,
+        )
+        self.url = reverse("first_status_management")
+        self.host = "first-alpha.localhost"
+        self.client.force_login(self.lead)
+
+    def tenant_get(self, data=None):
+        return self.client.get(self.url, data=data or {}, HTTP_HOST=self.host)
+
+    def tenant_post(self, data):
+        return self.client.post(self.url, data, HTTP_HOST=self.host)
+
+    def test_anonymous_user_is_redirected(self):
+        self.client.logout()
+
+        response = self.tenant_get()
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_selected_program_roster_is_scoped_to_its_enrollments(self):
+        response = self.tenant_get({"program": self.program.pk})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ada Lovelace")
+        self.assertContains(response, "Grace Hopper")
+        self.assertNotContains(response, "Private Student")
+        self.assertNotContains(response, "Private FRC 2026")
+
+    def test_program_dropdown_groups_active_upcoming_and_past_with_toggle(self):
+        today = timezone.now().date()
+        upcoming_program = Program.objects.create(
+            organization=self.alpha,
+            name="Upcoming FIRST Program",
+            start_date=today + timedelta(days=1),
+            end_date=today + timedelta(days=30),
+        )
+        past_program = Program.objects.create(
+            organization=self.alpha,
+            name="Past FIRST Program",
+            start_date=today - timedelta(days=30),
+            end_date=today - timedelta(days=1),
+        )
+
+        response = self.tenant_get()
+
+        self.assertEqual(response.status_code, 200)
+        program_groups = response.context["program_groups"]
+        self.assertIn(self.program, program_groups["active"])
+        self.assertIn(upcoming_program, program_groups["upcoming"])
+        self.assertIn(past_program, program_groups["past"])
+        self.assertContains(response, '<optgroup label="Past / Archived Programs">')
+        self.assertContains(response, "Show past &amp; archived programs")
+        self.assertContains(response, "js-toggle-past-programs")
+
+    def test_past_program_can_still_be_selected_directly(self):
+        today = timezone.now().date()
+        past_program = Program.objects.create(
+            organization=self.alpha,
+            name="Past FIRST Program",
+            start_date=today - timedelta(days=30),
+            end_date=today - timedelta(days=1),
+        )
+
+        response = self.tenant_get({"program": past_program.pk})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_program"], past_program)
+        self.assertContains(response, f'value="{past_program.pk}" selected')
+        self.assertContains(response, "js-toggle-past-programs")
+
+    def test_bulk_changes_apply_only_to_the_selected_program_enrollments(self):
+        response = self.tenant_post(
+            {
+                "program": self.program.pk,
+                "first_has_account": [str(self.enrollment.pk)],
+                "first_signed_cr": [str(self.enrollment.pk)],
+                f"first_registered_teams_{self.enrollment.pk}": "1234",
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.enrollment.refresh_from_db()
+        self.other_enrollment.refresh_from_db()
+        self.assertTrue(self.enrollment.first_has_account)
+        self.assertFalse(self.enrollment.first_attached_to_parent_account)
+        self.assertTrue(self.enrollment.first_signed_cr)
+        self.assertEqual(self.enrollment.first_registered_teams, "1234")
+        self.assertFalse(self.other_enrollment.first_has_account)
+        self.assertFalse(self.other_enrollment.first_signed_cr)
+
+    def test_unchecking_a_status_clears_it_for_the_selected_program(self):
+        self.enrollment.first_has_account = True
+        self.enrollment.save(update_fields=["first_has_account"])
+
+        response = self.tenant_post({"program": self.program.pk})
+
+        self.assertEqual(response.status_code, 302)
+        self.enrollment.refresh_from_db()
+        self.assertFalse(self.enrollment.first_has_account)
+
+    def test_overlong_registered_team_list_is_rejected_without_writes(self):
+        response = self.tenant_post(
+            {
+                "program": self.program.pk,
+                "first_has_account": [str(self.enrollment.pk)],
+                f"first_registered_teams_{self.enrollment.pk}": "x" * 201,
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "200 characters or fewer")
+        self.enrollment.refresh_from_db()
+        self.assertFalse(self.enrollment.first_has_account)
+        self.assertEqual(self.enrollment.first_registered_teams, "")
+
+    def test_non_lead_mentor_cannot_view_or_change_statuses(self):
+        self.client.force_login(self.mentor)
+
+        get_response = self.tenant_get({"program": self.program.pk})
+        self.assertEqual(get_response.status_code, 302)
+
+        response = self.tenant_post(
+            {
+                "program": self.program.pk,
+                "first_has_account": [str(self.enrollment.pk)],
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.enrollment.refresh_from_db()
+        self.assertFalse(self.enrollment.first_has_account)
+
+    def test_foreign_program_cannot_be_viewed_or_updated(self):
+        response = self.tenant_get({"program": self.foreign_program.pk})
+        self.assertNotEqual(response.status_code, 200)
+
+        post_response = self.tenant_post(
+            {
+                "program": self.foreign_program.pk,
+                "first_has_account": [str(self.foreign_enrollment.pk)],
+            }
+        )
+        self.assertNotEqual(post_response.status_code, 200)
+        self.tenant_post(
+            {
+                "program": self.program.pk,
+                "first_has_account": [str(self.foreign_enrollment.pk)],
+            }
+        )
+        self.enrollment.refresh_from_db()
+        self.foreign_enrollment.refresh_from_db()
+        self.assertFalse(self.enrollment.first_has_account)
+        self.assertFalse(self.foreign_enrollment.first_has_account)
+
+    def test_student_profile_shows_program_specific_statuses(self):
+        self.enrollment.first_has_account = True
+        self.enrollment.first_attached_to_parent_account = True
+        self.enrollment.first_signed_cr = True
+        self.enrollment.first_registered_teams = "1234"
+        self.enrollment.save()
+        self.client.force_login(self.lead)
+
+        response = self.client.get(
+            reverse("student_detail", args=[self.student.pk]),
+            HTTP_HOST=self.host,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "FIRST Status by Program")
+        self.assertContains(response, "FRC 2026")
+        self.assertContains(response, "Registered teams")
+        self.assertContains(response, "1234")
+
+    def test_first_status_fields_are_owned_by_enrollment_not_student(self):
+        student_fields = {field.name for field in Student._meta.fields}
+        enrollment_fields = {field.name for field in Enrollment._meta.fields}
+
+        for field in (
+            "first_has_account",
+            "first_attached_to_parent_account",
+            "first_signed_cr",
+            "first_registered_teams",
+        ):
+            with self.subTest(field=field):
+                self.assertNotIn(field, student_fields)
+                self.assertIn(field, enrollment_fields)

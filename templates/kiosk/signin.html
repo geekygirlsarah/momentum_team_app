@@ -1091,6 +1091,14 @@
             whoIsHereBtn.addEventListener("click", function() {
                 loadWhoIsHere();
                 whoIsHereModal.show();
+                // Add event listener to restore focus to member input when modal closes
+                whoIsHereModal._element.addEventListener('hidden.bs.modal', function () {
+                    // Always restore focus to the member input field for continued RFID scanning
+                    var memberInput = document.getElementById("memberInput");
+                    if (memberInput) {
+                        memberInput.focus();
+                    }
+                });
             });
         }
 
