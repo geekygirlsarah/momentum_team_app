@@ -16,9 +16,9 @@ Represents a cost associated with a program (e.g., registration fee, kit fee, co
   - Controlled by `notify_fee_parents()` in `programs/signals.py`.
   - When creating a fee via `ProgramFeeCreateView`, notifications are sent only to parents of the fee's applicable active students (signals are temporarily suppressed during save and `notify_fee_parents()` is invoked once after fee assignments are created).
 
-### `Payment` (`programs/models/payment.py`)
-Records a payment made by or on behalf of a student against a specific program fee:
-- Linked to `Student` and `Fee`.
+### `Payment` (`programs/models/finances.py`)
+Records a payment made by or on behalf of a student toward their program account:
+- Linked to `Student` and `Program`, not to an individual `Fee` or travel event.
 - Stores amount, payment date, method, notes, and recorded-by metadata.
 
 ---
@@ -59,6 +59,14 @@ do not contribute foreign details to local notices.
 ### Travel Charges
 
 Travel fees are per traveler and are not represented as ordinary `Fee` rows, which could charge every enrolled student. A guardian's approval posts that signup's approved total to the student's program balance using its effective date, so the existing sliding-scale and payment calculations apply. If a trip edit changes an approved student's total, the revised charge applies immediately while the signup returns to pending approval; the student and eligible guardians receive a private notice with the old and new totals. A decline, withdrawal, or trip deletion removes the travel charge without changing recorded payments.
+
+The Lead-Mentor travel roster shows the posted charge for each active signup and
+the student's current program balance. Because payments are recorded at program
+level rather than assigned to a specific fee or trip, this status cannot identify
+which individual charge a payment covered; it reports whether the overall
+program account has a balance due. Inconsistent financial ownership makes the
+status unavailable for review rather than displaying a potentially incorrect
+balance.
 
 New travel fee options are required by default. The migration marks existing options optional and backfills non-null approved totals only when signup, student, trip, and program ownership is consistent. Missing amounts and mismatched records are left unchanged for review. Before deployment, review existing ordinary program fees for duplicate historical trip charges; the migration does not attempt to reconcile them automatically.
 

@@ -19,6 +19,8 @@ from programs.models import (
     Adult,
     AdultStudentRelationship,
     Enrollment,
+    Fee,
+    Payment,
     Program,
     ProgramFeature,
     School,
@@ -292,8 +294,114 @@ class TravelViewTest(TestCase):
         approved_row_start = html.index(f'id="travel-signup-{approved_signup.pk}"')
         approved_row_end = html.index("</tr>", approved_row_start)
         approved_row = html[approved_row_start:approved_row_end]
-        self.assertIn("$360.00", approved_row)
-        self.assertNotIn("$350.00", approved_row)
+        cost_cell_start = approved_row.index("<td>")
+        cost_cell_end = approved_row.index("</td>", cost_cell_start)
+        cost_cell = approved_row[cost_cell_start:cost_cell_end]
+        self.assertIn("$360.00", cost_cell)
+        self.assertNotIn("$350.00", cost_cell)
+
+    def test_lead_roster_shows_program_balance_and_posted_trip_charge(self):
+        Fee.objects.create(
+            organization=self.organization,
+            program=self.program,
+            name="Registration",
+            amount="100.00",
+        )
+        paid_signup = TravelSignup.objects.create(
+            organization=self.organization,
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total="350.00",
+            balance_amount="350.00",
+            balance_effective_date=timezone.localdate(),
+        )
+        Payment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=self.program,
+            amount="450.00",
+            paid_on=timezone.localdate(),
+        )
+
+        owing_user = User.objects.create_user(
+            username="owing-student", password="password"
+        )  # nosec B106
+        owing_student = Student.objects.create(
+            user=owing_user,
+            legal_first_name="Owing",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(
+            student=owing_student, program=self.program, active=True
+        )
+        owing_signup = TravelSignup.objects.create(
+            organization=self.organization,
+            student=owing_student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total="350.00",
+            balance_amount="350.00",
+            balance_effective_date=timezone.localdate(),
+        )
+        Payment.objects.create(
+            organization=self.organization,
+            student=owing_student,
+            program=self.program,
+            amount="400.00",
+            paid_on=timezone.localdate(),
+        )
+
+        self.client.force_login(self.lead)
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        html = response.content.decode()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<th scope="col">Payment status</th>', html)
+        self.assertIn("Payments are recorded at program level, not per trip", html)
+        for signup, status in ((paid_signup, "Paid up"), (owing_signup, "$50.00 due")):
+            row_start = html.index(f'id="travel-signup-{signup.pk}"')
+            row_end = html.index("</tr>", row_start)
+            row = html[row_start:row_end]
+            self.assertIn(status, row)
+            self.assertIn("Trip charge: $350.00", row)
+
+    def test_lead_roster_withholds_balance_for_inconsistent_payment_ownership(self):
+        signup = TravelSignup.objects.create(
+            organization=self.organization,
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total="350.00",
+            balance_amount="350.00",
+            balance_effective_date=timezone.localdate(),
+        )
+        foreign_organization = Organization.objects.create(
+            name="Foreign Finance",
+            slug="foreign-finance",
+            subdomain="foreign-finance",
+        )
+        Payment.objects.create(
+            organization=foreign_organization,
+            student=self.student,
+            program=self.program,
+            amount="999.00",
+            paid_on=timezone.localdate(),
+        )
+
+        self.client.force_login(self.lead)
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        html = response.content.decode()
+        row_start = html.index(f'id="travel-signup-{signup.pk}"')
+        row_end = html.index("</tr>", row_start)
+        row = html[row_start:row_end]
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Balance unavailable; review records", row)
+        self.assertNotIn("$999.00", row)
+        self.assertNotIn("Paid up", row)
 
     def test_departure_columns_only_show_for_organized_departures(self):
         departure_label = self.departure.label
@@ -992,13 +1100,28 @@ class TravelViewTest(TestCase):
         self.assertEqual(form.cleaned_data["start_time"], time(10, 0))
 
     def test_mentor_sees_trips_read_only(self):
+        Fee.objects.create(
+            organization=self.organization,
+            program=self.program,
+            name="Registration",
+            amount="100.00",
+        )
         signup = TravelSignup.objects.create(
             student=self.student,
             event=self.event,
             departure=self.departure,
             status=TravelSignup.APPROVED,
             approved_total="350.00",
+            balance_amount="350.00",
+            balance_effective_date=timezone.localdate(),
             permission_acknowledged=True,
+        )
+        Payment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=self.program,
+            amount="400.00",
+            paid_on=timezone.localdate(),
         )
         self.client.login(username="mentor", password="password")  # nosec B106
         url = reverse("travel:event_list", args=[self.program.id])
@@ -1015,6 +1138,9 @@ class TravelViewTest(TestCase):
         self.assertIn(self.student.display_name, html)
         self.assertIn(signup.get_status_display(), html)
         self.assertIn(self.departure.display_label, html)
+        self.assertNotIn("Payment status", html)
+        self.assertNotIn("$50.00 due", html)
+        self.assertNotIn("Trip charge: $350.00", html)
         self.assertNotIn("Approved cost: $350.00", html)
         self.assertNotIn("Permission form acknowledged", html)
         self.assertNotIn("Outstanding trip requirements", html)

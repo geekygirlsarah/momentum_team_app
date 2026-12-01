@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-11-30
+
+### Added
+- Lead Mentors can see each active travel signup's posted trip charge and the student's current program balance on the travel roster; payment status is account-wide, not assigned to a specific trip.
+
 ## 2026-11-28
 
 ### Changed

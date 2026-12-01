@@ -93,7 +93,7 @@
                 <p class="small text-muted mt-2 mb-0">
                     <strong>Travel readiness:</strong> {{ event.travel_ready_signup_count }} of {{ event.travel_active_signup_count }} active sign-up{{ event.travel_active_signup_count|pluralize }} ready.
                     {% if event.travel_outstanding_signups %}<span class="badge rounded-pill bg-warning text-dark">{{ event.travel_outstanding_signups|length }} need follow-up.</span>{% endif %}
-                    Payment is not included.
+                    The payment status below includes program fees and approved travel charges. Payments are recorded at program level, not per trip.
                 </p>
                 {% endif %}
 
@@ -210,6 +210,7 @@
                                 <tr>
                                     <th scope="col">Student</th>
                                     {% if can_manage %}<th scope="col">Cost</th>{% endif %}
+                                    {% if can_manage %}<th scope="col">Payment status</th>{% endif %}
                                     {% if event.has_organized_travel and event.roster_departures %}
                                     <th scope="col">Departure</th>
                                     {% endif %}
@@ -231,6 +232,26 @@
                                     Includes:
                                     {% for cost in signup.roster_included_costs %}{{ cost.name }} (${{ cost.amount|floatformat:2 }}){% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}
                                 </div>
+                                {% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            {% endif %}
+                            {% if can_manage %}
+                            <td>
+                                {% if signup.status == 'approved' or signup.status == 'interested' %}
+                                    {% if signup.payment_status_available %}
+                                        {% if signup.program_balance > 0 %}
+                                        <span class="badge rounded-pill bg-warning text-dark">${{ signup.program_balance|floatformat:2 }} due</span>
+                                        {% else %}
+                                        <span class="badge rounded-pill bg-success">Paid up</span>
+                                        {% endif %}
+                                        {% if signup.trip_charge_posted %}
+                                        <div class="small text-muted">Trip charge: ${{ signup.balance_amount|floatformat:2 }}</div>
+                                        {% else %}
+                                        <div class="small text-muted">No trip charge posted</div>
+                                        {% endif %}
+                                    {% else %}
+                                    <span class="small text-warning">Balance unavailable; review records</span>
+                                    {% endif %}
                                 {% else %}<span class="text-muted">—</span>{% endif %}
                             </td>
                             {% endif %}
