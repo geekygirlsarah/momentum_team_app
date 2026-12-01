@@ -13,8 +13,12 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
     def setUp(self):
         super().setUp()
         executor = MigrationExecutor(connection)
-        executor.migrate([self.migrate_from])
-        old_apps = executor.loader.project_state([self.migrate_from]).apps
+        migration_targets = [
+            self.migrate_from,
+            *executor.loader.graph.leaf_nodes("programs"),
+        ]
+        executor.migrate(migration_targets)
+        old_apps = executor.loader.project_state(migration_targets).apps
 
         Organization = old_apps.get_model("organizations", "Organization")
         School = old_apps.get_model("programs", "School")
@@ -103,8 +107,12 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
         self,
     ):
         executor = MigrationExecutor(connection)
-        executor.migrate([self.migrate_to])
-        new_apps = executor.loader.project_state([self.migrate_to]).apps
+        migration_targets = [
+            self.migrate_to,
+            *executor.loader.graph.leaf_nodes("programs"),
+        ]
+        executor.migrate(migration_targets)
+        new_apps = executor.loader.project_state(migration_targets).apps
         TravelCostOption = new_apps.get_model("travel", "TravelCostOption")
         TravelSignup = new_apps.get_model("travel", "TravelSignup")
 

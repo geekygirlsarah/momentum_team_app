@@ -54,14 +54,18 @@ class StudentApplicationAnswerTests(TestCase):
         migration = import_module(
             "applications.migrations.0020_backfill_student_answers"
         )
-        historical_apps = (
-            MigrationExecutor(connection)
-            .loader.project_state([("applications", "0019_studentapplicationanswer")])
-            .apps
-        )
+        historical_apps = self.historical_migration_apps()
         migration.backfill_answers(
             historical_apps, SimpleNamespace(connection=connection)
         )
+
+    def historical_migration_apps(self):
+        executor = MigrationExecutor(connection)
+        migration_targets = [
+            ("applications", "0019_studentapplicationanswer"),
+            *executor.loader.graph.leaf_nodes("programs"),
+        ]
+        return executor.loader.project_state(migration_targets).apps
 
     def test_reverse_backfill_preserves_answers_and_allows_replay(self):
         application = self.application()
@@ -72,11 +76,7 @@ class StudentApplicationAnswerTests(TestCase):
         )
         operation = migration.Migration.operations[0]
         self.assertTrue(operation.reversible)
-        historical_apps = (
-            MigrationExecutor(connection)
-            .loader.project_state([("applications", "0019_studentapplicationanswer")])
-            .apps
-        )
+        historical_apps = self.historical_migration_apps()
         operation.reverse_code(historical_apps, SimpleNamespace(connection=connection))
         answer.refresh_from_db()
         self.assertEqual(answer.answer, "A friend")
