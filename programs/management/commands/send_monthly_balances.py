@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
+from organizations.utils import get_organization_payment_settings
 from programs.services.balances_digest import get_monthly_balance_recipients
 from programs.utils.balance_email import (
     get_balance_email_from_address,
@@ -124,6 +125,7 @@ class Command(BaseCommand):
 
         total_sent = 0
         branding_by_org = {}
+        payment_settings_by_org = {}
         for r in recipients:
             student = r["student"]
             program = r["program"]
@@ -159,8 +161,17 @@ class Command(BaseCommand):
                         branding_by_org[organization.pk] = get_balance_email_settings(
                             organization
                         )
+                    if organization.pk not in payment_settings_by_org:
+                        payment_settings_by_org[organization.pk] = (
+                            get_organization_payment_settings(organization)
+                        )
                     org_settings = branding_by_org[organization.pk]
+                    payment_settings = payment_settings_by_org[organization.pk]
                     context["org_email_settings"] = org_settings
+                    context["payment_instructions"] = payment_settings["instructions"]
+                    context["online_payment_url"] = payment_settings[
+                        "online_payment_url"
+                    ]
                     send_templated_notification(
                         subject=subject,
                         template_name=template_name,
