@@ -14,5 +14,5 @@
     {% endif %}
     <p>Your parents/guardians will be emailed to review the trip costs and approve the sign-up. You won't be fully registered until they approve.</p>
 </div>
-<p class="small text-muted">Log in to the {{ organization.name|default:"Momentum" }} Portal and open the Travel page for {{ program.name }} to manage this sign-up.</p>
+<p class="small text-muted"><a href="{{ trip_link }}">Log in to the {{ organization.name|default:"Momentum" }} Portal and open the Travel page for {{ program.name }} to manage this sign-up.</a></p>
 {% endblock %}
