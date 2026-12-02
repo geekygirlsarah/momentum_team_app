@@ -575,12 +575,12 @@ class SignoutTenantSecurityTests(TestCase):
             Group.objects.create(
                 organization=self.alpha,
                 program=self.alpha_program,
-                name="Local Crew",
+                name="Local Group One",
             ),
             Group.objects.create(
                 organization=self.alpha,
                 program=self.alpha_program,
-                name="Local Subteam",
+                name="Local Group Two",
             ),
         ]
         foreign_group = Group.objects.create(

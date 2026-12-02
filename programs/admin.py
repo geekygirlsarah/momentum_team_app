@@ -193,8 +193,7 @@ class EnrollmentInline(admin.TabularInline):
     fields = (
         "program",
         "team",
-        "crew",
-        "subteam",
+        "groups",
         "active",
         "first_has_account",
         "first_attached_to_parent_account",

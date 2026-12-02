@@ -27,10 +27,12 @@ from programs.models import (
     Adult,
     AdultStudentRelationship,
     BackgroundCheck,
-    Crew,
     Enrollment,
     Fee,
     FeeAssignment,
+)
+from programs.models import Group as ProgramGroup
+from programs.models import (
     Payment,
     Program,
     ProgramDocument,
@@ -40,7 +42,6 @@ from programs.models import (
     SlidingScale,
     Student,
     StudentDocument,
-    SubTeam,
     Team,
 )
 from programs.models.email_claims import ProfileEmailClaim
@@ -475,23 +476,33 @@ class StudentMergeTest(TestCase):
         team, _ = Team.objects.get_or_create(
             team_type="FRC", number=3504, defaults={"name": "Girls of Steel"}
         )
-        crew = Crew.objects.create(name="Design Crew", program=self.program)
-        subteam = SubTeam.objects.create(name="Chassis", program=self.program)
+        design_group = ProgramGroup.objects.create(
+            organization=self.program.organization,
+            name="Design",
+            program=self.program,
+        )
+        chassis_group = ProgramGroup.objects.create(
+            organization=self.program.organization,
+            name="Chassis",
+            program=self.program,
+        )
 
         keep = self._student("Jane", "Doe")
         source = self._student("Janet", "Doe")
 
         # Overlapping enrollment in self.program
-        Enrollment.objects.create(student=keep, program=self.program, active=False)
-        Enrollment.objects.create(
+        keep_enrollment = Enrollment.objects.create(
+            student=keep, program=self.program, active=False
+        )
+        keep_enrollment.groups.add(design_group)
+        source_enrollment = Enrollment.objects.create(
             student=source,
             program=self.program,
             active=True,
             team=team,
-            crew=crew,
-            subteam=subteam,
             clearance_due=True,
         )
+        source_enrollment.groups.add(chassis_group)
 
         # Non-overlapping enrollment in p2
         Enrollment.objects.create(student=source, program=p2, active=True)
@@ -508,8 +519,10 @@ class StudentMergeTest(TestCase):
         enr1 = Enrollment.objects.get(student=keep, program=self.program)
         self.assertTrue(enr1.active)
         self.assertEqual(enr1.team, team)
-        self.assertEqual(enr1.crew, crew)
-        self.assertEqual(enr1.subteam, subteam)
+        self.assertSetEqual(
+            set(enr1.groups.values_list("pk", flat=True)),
+            {design_group.pk, chassis_group.pk},
+        )
         self.assertTrue(enr1.clearance_due)
 
         self.assertTrue(Enrollment.objects.filter(student=keep, program=p2).exists())

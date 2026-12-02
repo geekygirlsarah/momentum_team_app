@@ -5,8 +5,12 @@ from django.urls import reverse
 
 from attendance.models import KioskConfig
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Crew, Enrollment, Program, Student, SubTeam, Team
-from programs.views.portal_settings import PortalSettingsView, PortalTeamView
+from programs.models import Enrollment, Group, Program, Student, Team
+from programs.views.portal_settings import (
+    PortalGroupView,
+    PortalSettingsView,
+    PortalTeamView,
+)
 
 
 class PortalSettingsTenantIsolationTests(TestCase):
@@ -53,25 +57,15 @@ class PortalSettingsTenantIsolationTests(TestCase):
             number=202,
             name="Beta Team",
         )
-        self.alpha_crew = Crew.objects.create(
+        self.alpha_group = Group.objects.create(
             organization=self.alpha,
             program=self.alpha_program,
-            name="Alpha Crew",
+            name="Alpha Group",
         )
-        self.beta_crew = Crew.objects.create(
+        self.beta_group = Group.objects.create(
             organization=self.beta,
             program=self.beta_program,
-            name="Beta Crew",
-        )
-        self.alpha_subteam = SubTeam.objects.create(
-            organization=self.alpha,
-            program=self.alpha_program,
-            name="Alpha Subteam",
-        )
-        self.beta_subteam = SubTeam.objects.create(
-            organization=self.beta,
-            program=self.beta_program,
-            name="Beta Subteam",
+            name="Beta Group",
         )
         self.alpha_kiosk = KioskConfig.objects.create(
             organization=self.alpha,
@@ -92,8 +86,7 @@ class PortalSettingsTenantIsolationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(list(response.context["teams"]), [self.alpha_team])
-        self.assertEqual(list(response.context["crews"]), [self.alpha_crew])
-        self.assertEqual(list(response.context["subteams"]), [self.alpha_subteam])
+        self.assertEqual(list(response.context["groups"]), [self.alpha_group])
         self.assertEqual(list(response.context["programs"]), [self.alpha_program])
         self.assertEqual(list(response.context["kiosk_configs"]), [self.alpha_kiosk])
 
@@ -112,6 +105,15 @@ class PortalSettingsTenantIsolationTests(TestCase):
         post_request.organization = None
         with self.assertRaises(Http404):
             PortalTeamView().post(post_request)
+
+        group_request = RequestFactory().post(
+            reverse("portal_groups"),
+            {"action": "delete_group", "group_id": self.alpha_group.pk},
+        )
+        group_request.user = self.user
+        group_request.organization = None
+        with self.assertRaises(Http404):
+            PortalGroupView().post(group_request)
 
     def test_non_lead_member_cannot_change_settings_records(self):
         mentor = get_user_model().objects.create_user(
@@ -154,43 +156,24 @@ class PortalSettingsTenantIsolationTests(TestCase):
         self.assertEqual(self.beta_team.name, "Beta Team")
         self.assertTrue(Team.objects.filter(pk=self.beta_team.pk).exists())
 
-    def test_foreign_crew_update_and_delete_are_denied(self):
+    def test_foreign_group_update_and_delete_are_denied(self):
         self.post(
-            "portal_crew",
+            "portal_groups",
             {
-                "action": "update_crew",
-                "crew_id": self.beta_crew.pk,
-                "name": "Tampered Beta Crew",
+                "action": "update_group",
+                "group_id": self.beta_group.pk,
+                "name": "Tampered Beta Group",
                 "color": "#ffffff",
             },
         )
         self.post(
-            "portal_crew",
-            {"action": "delete_crew", "crew_id": self.beta_crew.pk},
+            "portal_groups",
+            {"action": "delete_group", "group_id": self.beta_group.pk},
         )
 
-        self.beta_crew.refresh_from_db()
-        self.assertEqual(self.beta_crew.name, "Beta Crew")
-        self.assertTrue(Crew.objects.filter(pk=self.beta_crew.pk).exists())
-
-    def test_foreign_subteam_update_and_delete_are_denied(self):
-        self.post(
-            "portal_subteam",
-            {
-                "action": "update_subteam",
-                "subteam_id": self.beta_subteam.pk,
-                "name": "Tampered Beta Subteam",
-                "color": "#ffffff",
-            },
-        )
-        self.post(
-            "portal_subteam",
-            {"action": "delete_subteam", "subteam_id": self.beta_subteam.pk},
-        )
-
-        self.beta_subteam.refresh_from_db()
-        self.assertEqual(self.beta_subteam.name, "Beta Subteam")
-        self.assertTrue(SubTeam.objects.filter(pk=self.beta_subteam.pk).exists())
+        self.beta_group.refresh_from_db()
+        self.assertEqual(self.beta_group.name, "Beta Group")
+        self.assertTrue(Group.objects.filter(pk=self.beta_group.pk).exists())
 
     def test_foreign_kiosk_toggle_and_delete_are_denied(self):
         self.post(
@@ -225,20 +208,11 @@ class PortalSettingsTenantIsolationTests(TestCase):
             },
         )
         self.post(
-            "portal_crew",
+            "portal_groups",
             {
-                "action": "add_crew",
+                "action": "add_group",
                 "program_id": self.alpha_program.pk,
-                "name": "New Alpha Crew",
-                "color": "#123456",
-            },
-        )
-        self.post(
-            "portal_subteam",
-            {
-                "action": "add_subteam",
-                "program_id": self.alpha_program.pk,
-                "name": "New Alpha Subteam",
+                "name": "New Alpha Group",
                 "color": "#123456",
             },
         )
@@ -257,17 +231,10 @@ class PortalSettingsTenantIsolationTests(TestCase):
             ).exists()
         )
         self.assertTrue(
-            Crew.objects.filter(
+            Group.objects.filter(
                 organization=self.alpha,
                 program=self.alpha_program,
-                name="New Alpha Crew",
-            ).exists()
-        )
-        self.assertTrue(
-            SubTeam.objects.filter(
-                organization=self.alpha,
-                program=self.alpha_program,
-                name="New Alpha Subteam",
+                name="New Alpha Group",
             ).exists()
         )
         self.assertTrue(
@@ -281,20 +248,11 @@ class PortalSettingsTenantIsolationTests(TestCase):
     def test_foreign_program_ids_are_rejected_for_program_children(self):
         self.client.raise_request_exception = False
         self.post(
-            "portal_crew",
+            "portal_groups",
             {
-                "action": "add_crew",
+                "action": "add_group",
                 "program_id": self.beta_program.pk,
-                "name": "Invalid Crew",
-                "color": "#123456",
-            },
-        )
-        self.post(
-            "portal_subteam",
-            {
-                "action": "add_subteam",
-                "program_id": self.beta_program.pk,
-                "name": "Invalid Subteam",
+                "name": "Invalid Group",
                 "color": "#123456",
             },
         )
@@ -307,8 +265,7 @@ class PortalSettingsTenantIsolationTests(TestCase):
             },
         )
 
-        self.assertFalse(Crew.objects.filter(name="Invalid Crew").exists())
-        self.assertFalse(SubTeam.objects.filter(name="Invalid Subteam").exists())
+        self.assertFalse(Group.objects.filter(name="Invalid Group").exists())
         self.assertFalse(KioskConfig.objects.filter(label="Invalid Kiosk").exists())
 
     def test_deleting_local_team_does_not_change_foreign_enrollment(self):
@@ -333,7 +290,7 @@ class PortalSettingsTenantIsolationTests(TestCase):
         enrollment.refresh_from_db()
         self.assertEqual(enrollment.team_id, self.alpha_team.pk)
 
-    def test_deleting_local_crew_or_subteam_does_not_change_foreign_enrollment(self):
+    def test_deleting_local_group_does_not_change_foreign_enrollment(self):
         beta_student = Student.objects.create(
             organization=self.beta,
             legal_first_name="Beta",
@@ -343,21 +300,17 @@ class PortalSettingsTenantIsolationTests(TestCase):
             organization=self.beta,
             student=beta_student,
             program=self.beta_program,
-            crew=self.alpha_crew,
-            subteam=self.alpha_subteam,
         )
+        enrollment.groups.add(self.alpha_group)
 
         self.post(
-            "portal_crew",
-            {"action": "delete_crew", "crew_id": self.alpha_crew.pk},
-        )
-        self.post(
-            "portal_subteam",
-            {"action": "delete_subteam", "subteam_id": self.alpha_subteam.pk},
+            "portal_groups",
+            {"action": "delete_group", "group_id": self.alpha_group.pk},
         )
 
-        self.assertTrue(Crew.objects.filter(pk=self.alpha_crew.pk).exists())
-        self.assertTrue(SubTeam.objects.filter(pk=self.alpha_subteam.pk).exists())
+        self.assertTrue(Group.objects.filter(pk=self.alpha_group.pk).exists())
         enrollment.refresh_from_db()
-        self.assertEqual(enrollment.crew_id, self.alpha_crew.pk)
-        self.assertEqual(enrollment.subteam_id, self.alpha_subteam.pk)
+        self.assertSetEqual(
+            set(enrollment.groups.values_list("pk", flat=True)),
+            {self.alpha_group.pk},
+        )

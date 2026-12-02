@@ -39,7 +39,6 @@ from programs.forms import (
 )
 from programs.models import (
     BackgroundCheckType,
-    Crew,
     Enrollment,
     Group,
     MentorAgreement,
@@ -47,7 +46,6 @@ from programs.models import (
     RolePermission,
     SlidingScale,
     SlidingScaleSettings,
-    SubTeam,
     Team,
 )
 from programs.permission_views import (
@@ -183,16 +181,6 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
         teams = Team.objects.for_organization(org)
         team_types = TEAM_TYPES
-        crews = (
-            Crew.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
-        subteams = (
-            SubTeam.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
         groups = (
             Group.objects.for_organization(org)
             .filter(program__organization=org)
@@ -202,18 +190,6 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             Program.objects.for_organization(org)
             .prefetch_related(
                 Prefetch(
-                    "crews",
-                    queryset=Crew.objects.for_organization(org).filter(
-                        program__organization=org
-                    ),
-                ),
-                Prefetch(
-                    "subteams",
-                    queryset=SubTeam.objects.for_organization(org).filter(
-                        program__organization=org
-                    ),
-                ),
-                Prefetch(
                     "groups",
                     queryset=Group.objects.for_organization(org).filter(
                         program__organization=org
@@ -221,6 +197,27 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 ),
             )
             .order_by("-active", "name")
+        )
+        active_upcoming_programs = []
+        inactive_past_programs = []
+        for program in programs:
+            if program.status in ("Active", "Upcoming"):
+                active_upcoming_programs.append(program)
+            else:
+                inactive_past_programs.append(program)
+        active_upcoming_programs.sort(
+            key=lambda program: (
+                program.start_date is None,
+                program.start_date or date.max,
+                program.name.casefold(),
+            )
+        )
+        inactive_past_programs.sort(
+            key=lambda program: (
+                program.end_date is None,
+                date.max - program.end_date if program.end_date else timedelta.max,
+                program.name.casefold(),
+            )
         )
         attendance_programs = [p for p in programs if p.has_feature("attendance")]
 
@@ -287,17 +284,15 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             else OrganizationDomain.objects.none()
         )
         active_tab = request.GET.get("tab", "teams")
-        if active_tab in {"crews", "subteams"}:
-            active_tab = "groups"
 
         context = {
             "grouped_permissions": grouped_permissions,
             "teams": teams,
             "team_types": team_types,
-            "crews": crews,
-            "subteams": subteams,
             "groups": groups,
             "programs": programs,
+            "active_upcoming_programs": active_upcoming_programs,
+            "inactive_past_programs": inactive_past_programs,
             "attendance_programs": attendance_programs,
             "kiosk_configs": kiosk_configs,
             "sliding_scale_settings": SlidingScaleSettings.get_solo(
@@ -524,84 +519,6 @@ class PortalTeamView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         return redirect("/programs/settings/?tab=teams")
 
 
-class PortalCrewView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
-    """Handles add/delete/update actions for Crews from the settings page."""
-
-    def post(self, request):
-        organization = _request_organization(request)
-        action = request.POST.get("action")
-
-        if action == "add_crew":
-            program_id = request.POST.get("program_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if program_id and name:
-                program = (
-                    Program.objects.for_organization(organization)
-                    .filter(pk=program_id)
-                    .first()
-                )
-                if program is not None:
-                    Crew.objects.create(
-                        organization=organization,
-                        program=program,
-                        name=name,
-                        color=color,
-                    )
-                    messages.success(request, f"Crew {name} added.")
-            return redirect("/programs/settings/?tab=crews")
-
-        elif action == "delete_crew":
-            crew_id = request.POST.get("crew_id")
-            if crew_id:
-                crew = (
-                    Crew.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=crew_id)
-                    .first()
-                )
-                if crew:
-                    if _has_foreign_enrollments(
-                        "crew", crew, organization, program=crew.program
-                    ):
-                        messages.error(
-                            request,
-                            "This crew cannot be deleted while it is linked to records owned by another organization.",
-                        )
-                        return redirect("/programs/settings/?tab=crews")
-                    log_deletion(
-                        resource=crew,
-                        request=request,
-                        before={
-                            "name": crew.name,
-                            "color": crew.color,
-                            "program_id": crew.program_id,
-                        },
-                        notes="Crew deleted from Portal Settings.",
-                    )
-                    crew.delete()
-                messages.success(request, "Crew deleted.")
-            return redirect("/programs/settings/?tab=crews")
-
-        elif action == "update_crew":
-            crew_id = request.POST.get("crew_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if crew_id:
-                crew = (
-                    Crew.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=crew_id)
-                    .first()
-                )
-                if crew:
-                    crew.name = name
-                    crew.color = color
-                    crew.save()
-                    messages.success(request, "Crew updated.")
-            return redirect("/programs/settings/?tab=crews")
-
-        return redirect("/programs/settings/?tab=crews")
-
-
 class ProgramGroupsView(LoginRequiredMixin, View):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -823,84 +740,6 @@ class PortalGroupView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
         messages.error(request, "Unknown group action.")
         return redirect("/programs/settings/?tab=groups")
-
-
-class PortalSubteamView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
-    """Handles add/delete/update actions for SubTeams from the settings page."""
-
-    def post(self, request):
-        organization = _request_organization(request)
-        action = request.POST.get("action")
-
-        if action == "add_subteam":
-            program_id = request.POST.get("program_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if program_id and name:
-                program = (
-                    Program.objects.for_organization(organization)
-                    .filter(pk=program_id)
-                    .first()
-                )
-                if program is not None:
-                    SubTeam.objects.create(
-                        organization=organization,
-                        program=program,
-                        name=name,
-                        color=color,
-                    )
-                    messages.success(request, f"SubTeam {name} added.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        elif action == "delete_subteam":
-            subteam_id = request.POST.get("subteam_id")
-            if subteam_id:
-                subteam = (
-                    SubTeam.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=subteam_id)
-                    .first()
-                )
-                if subteam:
-                    if _has_foreign_enrollments(
-                        "subteam", subteam, organization, program=subteam.program
-                    ):
-                        messages.error(
-                            request,
-                            "This subteam cannot be deleted while it is linked to records owned by another organization.",
-                        )
-                        return redirect("/programs/settings/?tab=subteams")
-                    log_deletion(
-                        resource=subteam,
-                        request=request,
-                        before={
-                            "name": subteam.name,
-                            "color": subteam.color,
-                            "program_id": subteam.program_id,
-                        },
-                        notes="SubTeam deleted from Portal Settings.",
-                    )
-                    subteam.delete()
-                messages.success(request, "SubTeam deleted.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        elif action == "update_subteam":
-            subteam_id = request.POST.get("subteam_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if subteam_id:
-                subteam = (
-                    SubTeam.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=subteam_id)
-                    .first()
-                )
-                if subteam:
-                    subteam.name = name
-                    subteam.color = color
-                    subteam.save()
-                    messages.success(request, "SubTeam updated.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        return redirect("portal_settings")
 
 
 class PortalKioskView(LoginRequiredMixin, LeadMentorRequiredMixin, View):

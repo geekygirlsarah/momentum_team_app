@@ -390,24 +390,6 @@ class OrderItem(models.Model):
         verbose_name="Groups",
         help_text="Optional program groups this item is for.",
     )
-    crew = models.ForeignKey(
-        "programs.Crew",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="order_items",
-        verbose_name="Crew",
-        help_text="Optional crew/project this item is requested for.",
-    )
-    subteam = models.ForeignKey(
-        "programs.SubTeam",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="order_items",
-        verbose_name="Subteam",
-        help_text="Optional subteam this item is requested for.",
-    )
     notes = models.TextField(blank=True, verbose_name="Notes")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -104,7 +104,7 @@
 {% block extra_scripts %}
 <script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('.team-badge, .crew-badge, .subteam-badge').forEach(function(badge) {
+    document.querySelectorAll('.team-badge, .group-badge').forEach(function(badge) {
         var color = badge.getAttribute('data-color');
         if (color) {
             badge.style.backgroundColor = color;

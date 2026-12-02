@@ -1,11 +1,11 @@
-"""Tests for the unified Program Messaging interface and subgroup filtering.
+"""Tests for the unified Program Messaging interface and group filtering.
 
 Covers:
 - Unified ProgramEmailView accessible from Admin (global) and Program Detail.
 - Role-based program visibility (Lead Mentors see all programs, Mentors see readable programs).
 - Pre-selection of program via URL parameter or query string.
-- Subgroup filtering by Team and Group for Students and Parents.
-- Management command get_program_emails with subgroup filtering flags.
+- Assignment filtering by Team and Group for Students and Parents.
+- Management command get_program_emails with group filtering flags.
 - UI elements, confirmation modal markers, and CSP nonce compliance.
 """
 
@@ -20,14 +20,12 @@ from django.urls import reverse
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
-    Crew,
     Enrollment,
 )
 from programs.models import Group as ProgramGroup
 from programs.models import (
     Program,
     Student,
-    SubTeam,
     Team,
 )
 
@@ -67,7 +65,7 @@ class MessagingUIImprovementsTests(TestCase):
             name="Past Season 2024", active=False
         )
 
-        # Create teams, crews, and subteams
+        # Create teams and groups.
         self.team_frc = Team.objects.create(
             team_type="FRC", number=3504, name="Girls of Steel"
         )
@@ -75,19 +73,6 @@ class MessagingUIImprovementsTests(TestCase):
             team_type="FTC", number=8911, name="Junior Steel"
         )
 
-        self.crew_mech = Crew.objects.create(
-            name="Mechanical", program=self.active_program, color="#0d6efd"
-        )
-        self.crew_soft = Crew.objects.create(
-            name="Software", program=self.active_program, color="#198754"
-        )
-
-        self.subteam_chassis = SubTeam.objects.create(
-            name="Chassis", program=self.active_program, color="#6f42c1"
-        )
-        self.subteam_intake = SubTeam.objects.create(
-            name="Intake", program=self.active_program, color="#ffc107"
-        )
         self.group_mech = ProgramGroup.objects.create(
             name="Mechanical", program=self.active_program
         )
@@ -117,16 +102,12 @@ class MessagingUIImprovementsTests(TestCase):
             student=self.student_mech,
             program=self.active_program,
             team=self.team_frc,
-            crew=self.crew_mech,
-            subteam=self.subteam_chassis,
             active=True,
         )
         soft_enrollment = Enrollment.objects.create(
             student=self.student_soft,
             program=self.active_program,
             team=self.team_ftc,
-            crew=self.crew_soft,
-            subteam=self.subteam_intake,
             active=True,
         )
         Enrollment.objects.create(
@@ -231,13 +212,13 @@ class MessagingUIImprovementsTests(TestCase):
         # 3 students + 2 parents = 5 recipients
         self.assertContains(response, "Email sent to 5 recipient(s)")
 
-    def test_subgroup_filter_by_group(self):
+    def test_group_filter_by_group(self):
         self.client.login(username="lead_mentor", password="password123")  # nosec B106
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students", "parents"],
             "groups": [self.group_mech.pk],
-            "subject": "Mechanical Crew Meeting",
+            "subject": "Mechanical Group Meeting",
             "body": "<p>Mech meeting today</p>",
             "from_account": "DEFAULT",
         }
@@ -248,7 +229,7 @@ class MessagingUIImprovementsTests(TestCase):
         # Maya (student) + Peter (parent) = 2 recipients
         self.assertContains(response, "Email sent to 2 recipient(s)")
 
-    def test_subgroup_filter_by_team(self):
+    def test_team_filter_by_team(self):
         self.client.login(username="lead_mentor", password="password123")  # nosec B106
         post_data = {
             "program": self.active_program.pk,
@@ -265,13 +246,13 @@ class MessagingUIImprovementsTests(TestCase):
         # Only Sofia (student on FTC 8911)
         self.assertContains(response, "Email sent to 1 recipient(s)")
 
-    def test_subgroup_filter_by_multiple_groups_uses_or_without_duplicates(self):
+    def test_multiple_group_filters_use_or_without_duplicates(self):
         self.client.login(username="lead_mentor", password="password123")  # nosec B106
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students", "parents"],
             "groups": [self.group_mech.pk, self.group_soft.pk],
-            "subject": "Chassis Subteam Notice",
+            "subject": "Build Group Notice",
             "body": "<p>Chassis announcement</p>",
             "from_account": "DEFAULT",
         }
@@ -345,15 +326,15 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertIn("\u2022 Second", sent.body)
         self.assertNotIn("<p>", sent.body)
 
-    def test_command_get_program_emails_with_subgroup_filters(self):
+    def test_command_get_program_emails_with_group_filters(self):
         out = StringIO()
         call_command(
             "get_program_emails",
             "--program-id",
             self.active_program.pk,
             "--students",
-            "--crew-id",
-            self.crew_mech.pk,
+            "--group-id",
+            self.group_mech.pk,
             stdout=out,
         )
         output = out.getvalue().strip()
@@ -362,7 +343,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertNotIn("sofia@example.com", emails)
         self.assertNotIn("uma@example.com", emails)
 
-    def test_ui_contains_subgroup_filter_sections_and_csp_nonce(self):
+    def test_ui_contains_assignment_filter_sections_and_csp_nonce(self):
         self.client.login(username="lead_mentor", password="password123")  # nosec B106
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
@@ -371,9 +352,9 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Send Test / Preview Email")
         self.assertContains(
             response,
-            "Parents of enrolled students (or selected subgroups) who opted in to email updates.",
+            "Parents of students matching the selected team and group filters who opted in to email updates.",
         )
-        self.assertContains(response, "Filter by Subgroups")
+        self.assertContains(response, "Filter by Teams and Groups")
         self.assertContains(response, "Teams")
         self.assertContains(response, "Groups")
         self.assertNotContains(response, "Crews / Projects")
@@ -383,22 +364,22 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, 'nonce="')
         self.assertNotContains(response, "onclick=")
 
-    def test_subgroups_without_assigned_students_are_hidden(self):
+    def test_assignment_filters_without_assigned_students_are_hidden(self):
         Team.objects.create(team_type="FLL", number=303, name="Orphan FLL")
         ProgramGroup.objects.create(name="Orphan Group", program=self.active_program)
 
         self.client.login(username="lead_mentor", password="password123")  # nosec B106
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
-        # Assigned subgroups still render
+        # Assignments with enrolled students still render.
         self.assertContains(response, "Girls of Steel")
         self.assertContains(response, "Mechanical")
         self.assertContains(response, "Software")
-        # Subgroups with no assigned students are hidden
+        # Assignments with no students are hidden.
         self.assertNotContains(response, "Orphan FLL")
         self.assertNotContains(response, "Orphan Group")
 
-    def test_subgroup_hidden_when_only_graduated_student_assigned(self):
+    def test_assignment_filter_hidden_when_only_graduated_student_assigned(self):
         graduated = Student.objects.create(
             legal_first_name="Grad",
             last_name="Alumna",
@@ -420,7 +401,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Graduated Team")
 
-    def test_subgroup_hidden_when_enrollment_inactive(self):
+    def test_assignment_filter_hidden_when_enrollment_inactive(self):
         inactive_team = Team.objects.create(
             team_type="FTC", number=998, name="Dropped Out Team"
         )

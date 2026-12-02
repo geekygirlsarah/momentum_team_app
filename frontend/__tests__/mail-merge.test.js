@@ -92,14 +92,13 @@ describe("mail merge grid data helpers", () => {
     });
   });
 
-  it("clears old subgroup filters when the program changes", () => {
+  it("clears assignment filters when the program changes", () => {
     document.body.innerHTML = `
       <div id="root" data-max-columns="20" data-reserved-fields="[]">
         <form class="js-mail-merge-form">
           <select id="merge-program"><option value="1">One</option><option value="2">Two</option></select>
           <select id="merge-teams" multiple><option value="3" selected>Old team</option></select>
-          <select id="merge-crews" multiple><option value="4" selected>Old crew</option></select>
-          <select id="merge-subteams" multiple><option value="5" selected>Old subteam</option></select>
+          <select id="merge-groups" multiple><option value="4" selected>Old group</option></select>
           <input id="merge-data"><input id="preview-index">
           <table id="merge-grid"><thead><tr></tr></thead><tbody></tbody></table>
         </form>
@@ -109,8 +108,7 @@ describe("mail merge grid data helpers", () => {
     root.querySelector("#merge-program").dispatchEvent(new Event("change"));
 
     expect(root.querySelector("#merge-teams").selectedOptions).toHaveLength(0);
-    expect(root.querySelector("#merge-crews").selectedOptions).toHaveLength(0);
-    expect(root.querySelector("#merge-subteams").selectedOptions).toHaveLength(0);
+    expect(root.querySelector("#merge-groups").selectedOptions).toHaveLength(0);
   });
 
   it("wires the page controls when initialized from the document", () => {

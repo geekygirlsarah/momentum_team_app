@@ -28,7 +28,6 @@ from .models import (
     Adult,
     BackgroundCheck,
     BackgroundCheckType,
-    Crew,
     Fee,
     FeeAssignment,
     Group,
@@ -38,7 +37,6 @@ from .models import (
     SchoolDistrict,
     SlidingScale,
     Student,
-    SubTeam,
     Team,
 )
 from .widgets import DualListboxWidget

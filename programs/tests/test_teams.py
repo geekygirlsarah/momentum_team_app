@@ -1,4 +1,4 @@
-"""Team, Crew, and SubTeam management tests."""
+"""Team and program-group management tests."""
 
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
@@ -8,7 +8,6 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
-    Crew,
     Enrollment,
 )
 from programs.models import Group as ProgramGroup
@@ -16,7 +15,6 @@ from programs.models import (
     Program,
     ProgramFeature,
     Student,
-    SubTeam,
     Team,
 )
 
@@ -130,168 +128,6 @@ class TeamSettingsTests(TestCase):
         )
 
 
-class CrewTests(TestCase):
-    def setUp(self):
-        self.password = "password"  # nosec B105
-        self.user = User.objects.create_user(
-            username="leadmentor", password=self.password
-        )
-        self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.user.groups.add(self.lead_group)
-        _add_lead_mentor_membership(self.user)
-        self.client.login(username="leadmentor", password=self.password)
-        self.program = Program.objects.create(name="FLL 2025")
-        self.student = Student.objects.create(
-            legal_first_name="Alex", last_name="Smith"
-        )
-        self.enrollment = Enrollment.objects.create(
-            student=self.student, program=self.program
-        )
-
-    def test_add_crew(self):
-        url = reverse("portal_crew")
-        response = self.client.post(
-            url,
-            {
-                "action": "add_crew",
-                "program_id": self.program.id,
-                "name": "Chassis",
-                "color": "#00ff00",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(
-            Crew.objects.filter(name="Chassis", program=self.program).exists()
-        )
-
-    def test_update_crew(self):
-        crew = Crew.objects.create(
-            name="Old Name", program=self.program, color="#000000"
-        )
-        url = reverse("portal_crew")
-        response = self.client.post(
-            url,
-            {
-                "action": "update_crew",
-                "crew_id": crew.id,
-                "name": "New Name",
-                "color": "#ffffff",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        crew.refresh_from_db()
-        self.assertEqual(crew.name, "New Name")
-        self.assertEqual(crew.color, "#ffffff")
-
-    def test_delete_crew(self):
-        crew = Crew.objects.create(name="Delete Me", program=self.program)
-        url = reverse("portal_crew")
-        response = self.client.post(url, {"action": "delete_crew", "crew_id": crew.id})
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(Crew.objects.filter(id=crew.id).exists())
-
-    def test_assign_crew_to_enrollment(self):
-        crew = Crew.objects.create(name="Programming", program=self.program)
-        url = reverse("program_enrollment_update", args=[self.program.id])
-        response = self.client.post(
-            url, {"enrollment_id": self.enrollment.id, "crew_id": crew.id}
-        )
-        self.assertEqual(response.status_code, 302)
-        self.enrollment.refresh_from_db()
-        self.assertEqual(self.enrollment.crew, crew)
-
-    def test_unassign_crew_from_enrollment(self):
-        crew = Crew.objects.create(name="Programming", program=self.program)
-        self.enrollment.crew = crew
-        self.enrollment.save()
-        url = reverse("program_enrollment_update", args=[self.program.id])
-        response = self.client.post(
-            url, {"enrollment_id": self.enrollment.id, "crew_id": ""}
-        )
-        self.assertEqual(response.status_code, 302)
-        self.enrollment.refresh_from_db()
-        self.assertIsNone(self.enrollment.crew)
-
-
-class SubTeamTests(TestCase):
-    def setUp(self):
-        self.program = Program.objects.create(name="Test Program")
-        self.subteam = SubTeam.objects.create(
-            name="Test SubTeam", program=self.program, color="#ff0000"
-        )
-        self.student = Student.objects.create(
-            legal_first_name="Test", last_name="Student"
-        )
-        self.enrollment = Enrollment.objects.create(
-            student=self.student, program=self.program
-        )
-
-    def test_subteam_creation(self):
-        self.assertEqual(str(self.subteam), "Test SubTeam (Test Program)")
-
-    def test_enrollment_subteam_assignment(self):
-        self.enrollment.subteam = self.subteam
-        self.enrollment.save()
-        self.assertEqual(self.enrollment.subteam, self.subteam)
-
-
-class SubTeamSettingsViewTests(TestCase):
-    def setUp(self):
-        self.password = "password"  # nosec B105
-        self.user = User.objects.create_user(
-            username="leadmentor", password=self.password
-        )
-        self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.user.groups.add(self.lead_group)
-        _add_lead_mentor_membership(self.user)
-        self.client.login(username="leadmentor", password=self.password)
-        self.program = Program.objects.create(name="FLL 2025")
-
-    def test_add_subteam(self):
-        url = reverse("portal_subteam")
-        response = self.client.post(
-            url,
-            {
-                "action": "add_subteam",
-                "program_id": self.program.id,
-                "name": "Design",
-                "color": "#00ff00",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(
-            SubTeam.objects.filter(name="Design", program=self.program).exists()
-        )
-
-    def test_update_subteam(self):
-        subteam = SubTeam.objects.create(
-            name="Old Name", program=self.program, color="#000000"
-        )
-        url = reverse("portal_subteam")
-        response = self.client.post(
-            url,
-            {
-                "action": "update_subteam",
-                "subteam_id": subteam.id,
-                "name": "New Name",
-                "color": "#ffffff",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        subteam.refresh_from_db()
-        self.assertEqual(subteam.name, "New Name")
-        self.assertEqual(subteam.color, "#ffffff")
-
-    def test_delete_subteam(self):
-        subteam = SubTeam.objects.create(name="Delete Me", program=self.program)
-        url = reverse("portal_subteam")
-        response = self.client.post(
-            url, {"action": "delete_subteam", "subteam_id": subteam.id}
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(SubTeam.objects.filter(id=subteam.id).exists())
-
-
 class AssignmentTests(TestCase):
     def setUp(self):
         self.password = "test_pass_123"  # nosec B105
@@ -324,7 +160,6 @@ class AssignmentTests(TestCase):
         self.team = Team.objects.create(
             team_type="FLL_CHALLENGE", number=123, name="Cool Bots"
         )
-        self.crew = Crew.objects.create(name="Chassis", program=self.program)
 
     def test_assignment_page_get(self):
         url = reverse("program_assignment", args=[self.program.id])
@@ -349,20 +184,6 @@ class AssignmentTests(TestCase):
         self.assertEqual(self.enrollment1.team, self.team)
         self.assertEqual(self.enrollment2.team, self.team)
 
-    def test_bulk_assign_crew(self):
-        url = reverse("program_assignment", args=[self.program.id])
-        data = {
-            "assignment_type": "crew",
-            "target_id": self.crew.id,
-            "student_ids": [self.student1.id],
-        }
-        response = self.client.post(url, data)
-        self.assertEqual(response.status_code, 302)
-        self.enrollment1.refresh_from_db()
-        self.enrollment2.refresh_from_db()
-        self.assertEqual(self.enrollment1.crew, self.crew)
-        self.assertIsNone(self.enrollment2.crew)
-
     def test_bulk_unassign_team(self):
         self.enrollment1.team = self.team
         self.enrollment1.save()
@@ -376,35 +197,6 @@ class AssignmentTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.enrollment1.refresh_from_db()
         self.assertIsNone(self.enrollment1.team)
-
-    def test_bulk_unassign_crew(self):
-        self.enrollment1.crew = self.crew
-        self.enrollment1.save()
-        url = reverse("program_assignment", args=[self.program.id])
-        data = {
-            "assignment_type": "crew",
-            "target_id": "",
-            "student_ids": [self.student1.id],
-        }
-        response = self.client.post(url, data)
-        self.assertEqual(response.status_code, 302)
-        self.enrollment1.refresh_from_db()
-        self.assertIsNone(self.enrollment1.crew)
-
-    def test_bulk_unassign_subteam(self):
-        subteam = SubTeam.objects.create(name="Electrical", program=self.program)
-        self.enrollment1.subteam = subteam
-        self.enrollment1.save()
-        url = reverse("program_assignment", args=[self.program.id])
-        data = {
-            "assignment_type": "subteam",
-            "target_id": "",
-            "student_ids": [self.student1.id],
-        }
-        response = self.client.post(url, data)
-        self.assertEqual(response.status_code, 302)
-        self.enrollment1.refresh_from_db()
-        self.assertIsNone(self.enrollment1.subteam)
 
     def test_bulk_group_assignment_adds_multiple_groups_without_removing_existing(self):
         existing_group = ProgramGroup.objects.create(

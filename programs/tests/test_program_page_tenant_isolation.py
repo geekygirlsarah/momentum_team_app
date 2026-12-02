@@ -117,4 +117,4 @@ class ProgramPageTenantIsolationTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context["has_teams_or_subteams"])
+        self.assertFalse(response.context["has_teams_or_groups"])

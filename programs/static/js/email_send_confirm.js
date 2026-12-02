@@ -113,13 +113,9 @@
     if (teamLabels.length) {
       parts.push('Teams: ' + teamLabels.join(', '));
     }
-    var crewLabels = checkedLabels(form, 'crews');
-    if (crewLabels.length) {
-      parts.push('Crews / Projects: ' + crewLabels.join(', '));
-    }
-    var subteamLabels = checkedLabels(form, 'subteams');
-    if (subteamLabels.length) {
-      parts.push('SubTeams: ' + subteamLabels.join(', '));
+    var groupLabels = checkedLabels(form, 'groups');
+    if (groupLabels.length) {
+      parts.push('Groups: ' + groupLabels.join(', '));
     }
 
     var filter = form.querySelector('select[name="recipient_filter"]');

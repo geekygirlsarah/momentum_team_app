@@ -43,18 +43,11 @@ class Command(BaseCommand):
             help="Optionally filter to students on specific team IDs (can be repeated).",
         )
         parser.add_argument(
-            "--crew-id",
+            "--group-id",
             type=int,
             action="append",
-            dest="crew_ids",
-            help="Optionally filter to students on specific crew IDs (can be repeated).",
-        )
-        parser.add_argument(
-            "--subteam-id",
-            type=int,
-            action="append",
-            dest="subteam_ids",
-            help="Optionally filter to students on specific subteam IDs (can be repeated).",
+            dest="group_ids",
+            help="Optionally filter to students in specific group IDs (can be repeated).",
         )
 
     def handle(self, *args, **options):
@@ -85,10 +78,10 @@ class Command(BaseCommand):
         )
         if options.get("team_ids"):
             enrollments = enrollments.filter(team_id__in=options["team_ids"])
-        if options.get("crew_ids"):
-            enrollments = enrollments.filter(crew_id__in=options["crew_ids"])
-        if options.get("subteam_ids"):
-            enrollments = enrollments.filter(subteam_id__in=options["subteam_ids"])
+        if options.get("group_ids"):
+            enrollments = enrollments.filter(
+                groups__id__in=options["group_ids"], groups__program=prog
+            ).distinct()
 
         filtered_student_ids = enrollments.values_list("student_id", flat=True)
 

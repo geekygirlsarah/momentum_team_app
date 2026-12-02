@@ -915,14 +915,12 @@ class PassUserToFormMixin:
 def __getattr__(name):
     if name in (
         "PortalAgreementView",
-        "PortalCrewView",
         "PortalEmailSettingsView",
         "PortalKioskView",
         "PortalLeadMentorView",
         "PortalPermissionsUpdateView",
         "PortalSettingsView",
         "PortalSlidingScaleSettingsView",
-        "PortalSubteamView",
         "PortalTeamView",
     ):
         from .views import portal_settings

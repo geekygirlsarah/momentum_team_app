@@ -151,7 +151,7 @@ export function initMailMerge(root = document) {
 
   if (programSelect) {
     programSelect.addEventListener("change", () => {
-      root.querySelectorAll("#merge-teams, #merge-crews, #merge-subteams").forEach((select) => {
+      root.querySelectorAll("#merge-teams, #merge-groups").forEach((select) => {
         Array.from(select.options).forEach((option) => {
           option.selected = false;
         });

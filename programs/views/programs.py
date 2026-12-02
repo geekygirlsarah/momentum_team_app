@@ -26,14 +26,12 @@ from ..forms import (
 from ..models import (
     Adult,
     AdultStudentRelationship,
-    Crew,
     Enrollment,
     Group,
     Program,
     ProgramDocument,
     Student,
     StudentDocument,
-    SubTeam,
     Team,
 )
 from ..permission_views import (
@@ -242,7 +240,7 @@ class ProgramStudentPhotoListView(
         qs = (
             Enrollment.objects.for_organization(org)
             .filter(program=self.program, student__organization=org)
-            .select_related("student", "team", "crew", "subteam")
+            .select_related("student", "team")
             .prefetch_related(
                 Prefetch(
                     "groups",
@@ -490,7 +488,7 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         base_qs = (
             Enrollment.objects.for_organization(org)
             .filter(program=program)
-            .select_related("student", "student__user", "team", "crew", "subteam")
+            .select_related("student", "student__user", "team")
             .prefetch_related(
                 Prefetch(
                     "groups",
@@ -535,12 +533,6 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         ctx["active_teams_count"] = len(
             {e.team_id for e in active_enrollments_list if e.team_id}
         )
-        ctx["active_subteams_count"] = len(
-            {e.subteam_id for e in active_enrollments_list if e.subteam_id}
-        )
-        ctx["active_crews_count"] = len(
-            {e.crew_id for e in active_enrollments_list if e.crew_id}
-        )
 
         # Detailed group breakdowns with student counts
         team_counts = {}
@@ -561,37 +553,24 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
             )
         ]
 
-        subteam_counts = {}
-        for e in active_enrollments_list:
-            if e.subteam:
-                subteam_counts[e.subteam] = subteam_counts.get(e.subteam, 0) + 1
-        ctx["subteam_breakdown"] = [
+        group_counts = {}
+        for enrollment in active_enrollments_list:
+            for group in enrollment.groups.all():
+                group_counts[group] = group_counts.get(group, 0) + 1
+        ctx["group_breakdown"] = [
             {
-                "id": st.id,
-                "name": st.name,
-                "color": st.color,
+                "id": group.id,
+                "name": group.name,
+                "color": group.color,
                 "count": count,
             }
-            for st, count in sorted(
-                subteam_counts.items(), key=lambda x: x[0].name.lower()
+            for group, count in sorted(
+                group_counts.items(), key=lambda x: x[0].name.lower()
             )
         ]
-
-        crew_counts = {}
-        for e in active_enrollments_list:
-            if e.crew:
-                crew_counts[e.crew] = crew_counts.get(e.crew, 0) + 1
-        ctx["crew_breakdown"] = [
-            {
-                "id": c.id,
-                "name": c.name,
-                "color": c.color,
-                "count": count,
-            }
-            for c, count in sorted(crew_counts.items(), key=lambda x: x[0].name.lower())
-        ]
+        ctx["active_groups_count"] = len(group_counts)
         ctx["has_group_breakdowns"] = bool(
-            ctx["team_breakdown"] or ctx["subteam_breakdown"] or ctx["crew_breakdown"]
+            ctx["team_breakdown"] or ctx["group_breakdown"]
         )
 
         if "background-checks" in program.feature_keys:
@@ -646,20 +625,17 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
             ctx["pending_orders_count"] = 0
             ctx["pending_orders_total"] = Decimal("0")
 
-        # Team / Crew / Subteam Assignments
+        # Team / Group Assignments
         assigned_count = sum(
-            1
-            for e in active_enrollments_list
-            if (e.team_id or e.crew_id or e.subteam_id)
+            1 for e in active_enrollments_list if e.team_id or e.groups.exists()
         )
         ctx["assigned_students_count"] = assigned_count
         ctx["unassigned_students_count"] = (
             ctx["active_enrollments_count"] - assigned_count
         )
-        ctx["has_teams_or_subteams"] = bool(
+        ctx["has_teams_or_groups"] = bool(
             ctx["active_teams_count"] > 0
-            or program.crews.exists()
-            or program.subteams.exists()
+            or program.groups.exists()
             or Team.objects.for_organization(program.organization).exists()
         )
 
@@ -685,13 +661,13 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
 
         # Context-aware metric card selection priority:
         # 1. Pending Orders
-        # 2. Teams / Subteams
+        # 2. Teams / Groups
         # 3. Today's Attendance
         # 4. Program Status
         # 5. Fewer cards (None)
         if ctx["pending_orders_count"] > 0:
             ctx["dynamic_card"] = "orders"
-        elif ctx["has_teams_or_subteams"] and ctx["active_enrollments_count"] > 0:
+        elif ctx["has_teams_or_groups"] and ctx["active_enrollments_count"] > 0:
             ctx["dynamic_card"] = "teams"
         elif ctx["has_attendance"]:
             ctx["dynamic_card"] = "attendance"
@@ -706,7 +682,7 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         ctx["enrolled_students"] = ctx["active_students"] + ctx["inactive_students"]
 
         ctx["teams"] = Team.objects.for_organization(org)
-        ctx["crews"] = program.crews.all()
+        ctx["groups"] = Group.objects.for_organization(org).filter(program=program)
 
         if role in ("Mentor", "Student"):
             ctx["can_manage_students"] = False
@@ -954,8 +930,6 @@ class ProgramEnrollmentUpdateView(
     def post(self, request, pk):
         enrollment_id = request.POST.get("enrollment_id")
         team_id = request.POST.get("team_id")
-        crew_id = request.POST.get("crew_id")
-        subteam_id = request.POST.get("subteam_id")
         group_ids_present = "group_ids" in request.POST
         group_ids = request.POST.getlist("group_ids")
         active = request.POST.get("active")
@@ -967,7 +941,7 @@ class ProgramEnrollmentUpdateView(
         )
 
         updated_fields = []
-        # Only LeadMentors may toggle active status; mentors limited to team/crew/subteam
+        # Only LeadMentors may toggle active status; mentors are limited to assignments.
         role = get_user_role(request.user, org=request.organization)
         if active is not None:
             if role != "LeadMentor":
@@ -988,30 +962,6 @@ class ProgramEnrollmentUpdateView(
             else:
                 enrollment.team = None
             updated_fields.append("Team")
-
-        if crew_id is not None:
-            if crew_id:
-                crew = get_object_or_404(
-                    Crew.objects.for_organization(request.organization),
-                    id=crew_id,
-                    program_id=pk,
-                )
-                enrollment.crew = crew
-            else:
-                enrollment.crew = None
-            updated_fields.append("Crew")
-
-        if subteam_id is not None:
-            if subteam_id:
-                subteam = get_object_or_404(
-                    SubTeam.objects.for_organization(request.organization),
-                    id=subteam_id,
-                    program_id=pk,
-                )
-                enrollment.subteam = subteam
-            else:
-                enrollment.subteam = None
-            updated_fields.append("SubTeam")
 
         selected_groups = None
         current_group_ids = None
@@ -1234,16 +1184,10 @@ class ProgramAssignmentView(LoginRequiredMixin, TeamAssignmentPermissionMixin, V
             cleared = []
             if enrollment.team_id:
                 cleared.append("team")
-            if enrollment.crew_id:
-                cleared.append("crew")
-            if enrollment.subteam_id:
-                cleared.append("subteam")
             group_ids = list(enrollment.groups.values_list("id", flat=True))
             if group_ids:
                 cleared.append("groups")
             enrollment.team = None
-            enrollment.crew = None
-            enrollment.subteam = None
             enrollment.save()
             enrollment.groups.clear()
             name = enrollment.student.display_name
@@ -1280,18 +1224,6 @@ class ProgramAssignmentView(LoginRequiredMixin, TeamAssignmentPermissionMixin, V
                     request,
                     f"Unassigned team from {len(student_ids)} student(s).",
                 )
-            elif assignment_type == "crew":
-                enrollments.update(crew=None)
-                messages.success(
-                    request,
-                    f"Unassigned crew from {len(student_ids)} student(s).",
-                )
-            elif assignment_type == "subteam":
-                enrollments.update(subteam=None)
-                messages.success(
-                    request,
-                    f"Unassigned subteam from {enrollment_count} student(s).",
-                )
             elif assignment_type == "group":
                 selected_enrollments = list(
                     enrollments.select_related("student", "program")
@@ -1326,26 +1258,6 @@ class ProgramAssignmentView(LoginRequiredMixin, TeamAssignmentPermissionMixin, V
             enrollments.update(team=team)
             messages.success(
                 request, f"Assigned {len(student_ids)} students to team {team}."
-            )
-        elif assignment_type == "crew":
-            crew = get_object_or_404(
-                Crew.objects.for_organization(request.organization),
-                id=target_id,
-                program=program,
-            )
-            enrollments.update(crew=crew)
-            messages.success(
-                request, f"Assigned {len(student_ids)} students to crew {crew}."
-            )
-        elif assignment_type == "subteam":
-            subteam = get_object_or_404(
-                SubTeam.objects.for_organization(request.organization),
-                id=target_id,
-                program=program,
-            )
-            enrollments.update(subteam=subteam)
-            messages.success(
-                request, f"Assigned {len(student_ids)} students to subteam {subteam}."
             )
         elif assignment_type == "group":
             groups = list(
@@ -2054,28 +1966,10 @@ class ProgramDigitalSignoutView(LoginRequiredMixin, View):
                 pk__in=[e.team_id for e in enrollments if e.team_id],
             )
         }
-        crews = {
-            crew.pk: crew
-            for crew in Crew.objects.filter(
-                organization=program.organization,
-                program=program,
-                pk__in=[e.crew_id for e in enrollments if e.crew_id],
-            )
-        }
-        subteams = {
-            subteam.pk: subteam
-            for subteam in SubTeam.objects.filter(
-                organization=program.organization,
-                program=program,
-                pk__in=[e.subteam_id for e in enrollments if e.subteam_id],
-            )
-        }
         enrollments_by_student = {}
-        # These instances are only used for display; omit unsafe group references.
+        # These instances are only used for display; omit unsafe team references.
         for enrollment in enrollments:
             enrollment.team = teams.get(enrollment.team_id)
-            enrollment.crew = crews.get(enrollment.crew_id)
-            enrollment.subteam = subteams.get(enrollment.subteam_id)
             enrollments_by_student[enrollment.student_id] = enrollment
         for student in presence_students:
             student.today_presence = today_presence.get(student.pk)

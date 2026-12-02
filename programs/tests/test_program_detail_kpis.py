@@ -12,12 +12,13 @@ from organizations.models import UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
-    Crew,
     Enrollment,
+)
+from programs.models import Group as ProgramGroup
+from programs.models import (
     Program,
     ProgramFeature,
     Student,
-    SubTeam,
     Team,
 )
 
@@ -150,11 +151,11 @@ class ProgramDetailKPITests(TestCase):
         self.assertContains(resp, "Pending Order Requests")
         self.assertContains(resp, "1 Item Pending")
         self.assertContains(resp, "$31.00")
-        # Subteam Placement card should NOT be shown because Orders has higher priority
+        # Roster assignment card should not be shown because Orders has higher priority.
         self.assertNotContains(resp, "Roster Assignments")
 
     def test_priority_2_team_assignments_card_when_no_pending_orders(self):
-        # No pending orders exist, but teams/crews exist
+        # No pending orders exist, but a team exists.
         self.client.login(username="mentor_user", password="password123")  # nosec B106
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
@@ -164,12 +165,11 @@ class ProgramDetailKPITests(TestCase):
         self.assertNotContains(resp, "Pending Order Requests")
 
     def test_priority_3_attendance_card_when_no_orders_and_no_teams(self):
-        # Remove team from enrollment and remove all teams/crews/subteams
+        # Remove team assignments and all teams/groups.
         self.enrollment.team = None
         self.enrollment.save()
         Team.objects.all().delete()
-        Crew.objects.all().delete()
-        SubTeam.objects.all().delete()
+        ProgramGroup.objects.all().delete()
 
         # Mark presence today
         StudentPresence.objects.create(
@@ -220,18 +220,20 @@ class ProgramDetailKPITests(TestCase):
         self.assertNotContains(resp, "Clearances / Safety")
 
     def test_active_students_card_displays_group_counts_and_breakdown(self):
-        # Create subteam and crew (project)
-        subteam = SubTeam.objects.create(
-            name="Mechanical", program=self.program, color="#2196f3"
+        mechanical = ProgramGroup.objects.create(
+            organization=self.program.organization,
+            name="Mechanical",
+            program=self.program,
+            color="#2196f3",
         )
-        crew = Crew.objects.create(
-            name="Chassis Project", program=self.program, color="#4caf50"
+        chassis = ProgramGroup.objects.create(
+            organization=self.program.organization,
+            name="Chassis Project",
+            program=self.program,
+            color="#4caf50",
         )
 
-        # Assign subteam and crew to enrollment
-        self.enrollment.subteam = subteam
-        self.enrollment.crew = crew
-        self.enrollment.save()
+        self.enrollment.groups.add(mechanical, chassis)
 
         # Add second student in FTC team
         student2 = Student.objects.create(
@@ -245,13 +247,13 @@ class ProgramDetailKPITests(TestCase):
             name="Girls of Steel FTC",
             color="#9c27b0",
         )
-        Enrollment.objects.create(
+        second_enrollment = Enrollment.objects.create(
             student=student2,
             program=self.program,
             active=True,
             team=team2,
-            subteam=subteam,
         )
+        second_enrollment.groups.add(mechanical)
 
         self.client.login(username="mentor_user", password="password123")  # nosec B106
         resp = self.client.get(self.url)
@@ -261,8 +263,8 @@ class ProgramDetailKPITests(TestCase):
         self.assertContains(resp, "Active Students")
         self.assertContains(resp, "2 students")
 
-        # Subtitle with teams · subteams · projects formatted with dot
-        self.assertContains(resp, "2 teams &middot; 1 subteam &middot; 1 project")
+        # Subtitle shows the unique assigned teams and groups.
+        self.assertContains(resp, "2 teams &middot; 2 groups")
 
         # Group breakdown pills
         self.assertContains(resp, "FRC 3504: 1")
@@ -279,7 +281,7 @@ class ProgramDetailKPITests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
         self.assertContains(resp, "1 student")
-        self.assertContains(resp, "0 teams &middot; 0 subteams &middot; 0 projects")
+        self.assertContains(resp, "0 teams &middot; 0 groups")
 
     def test_lead_mentor_sees_export_options_modal(self):
         self.client.login(username="lead_user", password="password123")  # nosec B106

@@ -14,7 +14,7 @@ from orders.tests.base import (
     make_program,
     make_student_user,
 )
-from programs.models import Crew, Group, SubTeam, Team
+from programs.models import Group, Team
 
 
 class OrderItemStudentLabelsTests(TestCase):
@@ -156,22 +156,8 @@ class OrderItemStudentLabelsTests(TestCase):
             "Controls, Mechanical",
         )
 
-    def test_legacy_crew_and_subteam_fields_remain_available(self):
-        crew = Crew.objects.create(
-            program=self.program, name="Legacy Crew", color="#198754"
-        )
-        subteam = SubTeam.objects.create(
-            program=self.program, name="Legacy Subteam", color="#6f42c1"
-        )
-        item = make_item(
-            self.program,
-            item_name="Omni Wheel",
-            crew=crew,
-            subteam=subteam,
-        )
-        crew.delete()
-        subteam.delete()
-        item.refresh_from_db()
-        self.assertIsNone(item.crew)
-        self.assertIsNone(item.subteam)
-        self.assertTrue(OrderItem.objects.filter(pk=item.pk).exists())
+    def test_order_item_has_no_legacy_assignment_fields(self):
+        field_names = {field.name for field in OrderItem._meta.get_fields()}
+        self.assertIn("groups", field_names)
+        self.assertNotIn("crew", field_names)
+        self.assertNotIn("subteam", field_names)

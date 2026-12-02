@@ -914,11 +914,9 @@ class ConfirmDialogCoverageTests(TestCase):
         html = self._template("applications/step3_duplicate_found.html")
         self.assertIn("js-confirm", html)
 
-    def test_program_settings_team_crew_subteam_deletes_have_confirm(self):
+    def test_program_settings_team_deletes_have_confirm(self):
         html = self._template("programs/settings.html")
         self.assertIn('data-submit-id="delete-team-{{ team.id }}"', html)
-        self.assertIn('data-submit-id="delete-crew-{{ crew.id }}"', html)
-        self.assertIn('data-submit-id="delete-subteam-{{ subteam.id }}"', html)
 
     def test_settings_agreement_delete_posts_agreement_id(self):
         """Regression: the delete form must post agreement_id (the view's key),

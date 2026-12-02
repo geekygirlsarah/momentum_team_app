@@ -12,12 +12,10 @@ from organizations.models import (
 from programs.models import (
     Adult,
     AdultStudentRelationship,
-    Crew,
     Enrollment,
     Group,
     Program,
     Student,
-    SubTeam,
     Team,
 )
 from programs.views.programs import ProgramEmailView
@@ -128,7 +126,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             follow=True,
         )
 
-    def test_program_sender_and_subgroup_choices_are_tenant_scoped(self):
+    def test_program_sender_and_group_choices_are_tenant_scoped(self):
         alpha_team = Team.objects.create(
             organization=self.alpha,
             team_type="FRC",
@@ -140,26 +138,6 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             team_type="FRC",
             number=202,
             name="Beta Team",
-        )
-        alpha_crew = Crew.objects.create(
-            organization=self.alpha,
-            program=self.alpha_program,
-            name="Alpha Crew",
-        )
-        beta_crew = Crew.objects.create(
-            organization=self.beta,
-            program=self.beta_program,
-            name="Beta Crew",
-        )
-        alpha_subteam = SubTeam.objects.create(
-            organization=self.alpha,
-            program=self.alpha_program,
-            name="Alpha Subteam",
-        )
-        beta_subteam = SubTeam.objects.create(
-            organization=self.beta,
-            program=self.beta_program,
-            name="Beta Subteam",
         )
         alpha_group = Group.objects.create(
             organization=self.alpha, program=self.alpha_program, name="Alpha Group"
@@ -174,16 +152,12 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             alpha_student,
             self.alpha_program,
             team=alpha_team,
-            crew=alpha_crew,
-            subteam=alpha_subteam,
         )
         self.make_enrollment(
             self.beta,
             beta_student,
             self.beta_program,
             team=beta_team,
-            crew=beta_crew,
-            subteam=beta_subteam,
         )
 
         response = self.client.get(reverse("program_messaging"), HTTP_HOST=self.host)
@@ -208,8 +182,6 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         )
         self.assertNotContains(response, "Beta Program")
         self.assertNotContains(response, "Beta Team")
-        self.assertNotContains(response, "Beta Crew")
-        self.assertNotContains(response, "Beta Subteam")
         self.assertNotContains(response, "Beta Group")
 
     def test_foreign_program_url_is_not_accessible(self):
@@ -349,7 +321,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         self.assertEqual(mail.outbox, [])
         self.assertContains(response, "Select a valid choice")
 
-    def test_foreign_subgroup_submission_is_rejected(self):
+    def test_foreign_group_submission_is_rejected(self):
         foreign_group = Group.objects.create(
             organization=self.beta,
             program=self.alpha_program,

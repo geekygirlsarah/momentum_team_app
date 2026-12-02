@@ -211,17 +211,14 @@
                   <div class="text-muted small fw-semibold">Active Students</div>
                   <h4 class="mb-0 fw-bold">{{ active_enrollments_count }} student{{ active_enrollments_count|pluralize }}</h4>
                   <div class="text-muted small">
-                    {{ active_teams_count }} team{{ active_teams_count|pluralize }} &middot; {{ active_subteams_count }} subteam{{ active_subteams_count|pluralize }} &middot; {{ active_crews_count }} project{{ active_crews_count|pluralize }}
+                    {{ active_teams_count }} team{{ active_teams_count|pluralize }} &middot; {{ active_groups_count }} group{{ active_groups_count|pluralize }}
                   </div>
                   {% if has_group_breakdowns %}
                     <div class="d-flex flex-wrap gap-1 mt-2">
                       {% for g in team_breakdown %}
                         <span class="badge rounded-pill" style="background-color: {{ g.color }}; color: {{ g.color|contrast_color }};" title="{{ g.full_name }}">{{ g.short_name }}: {{ g.count }}</span>
                       {% endfor %}
-                      {% for g in subteam_breakdown %}
-                        <span class="badge rounded-pill" style="background-color: {{ g.color }}; color: {{ g.color|contrast_color }};" title="{{ g.name }}">{{ g.name }}: {{ g.count }}</span>
-                      {% endfor %}
-                      {% for g in crew_breakdown %}
+                      {% for g in group_breakdown %}
                         <span class="badge rounded-pill" style="background-color: {{ g.color }}; color: {{ g.color|contrast_color }};" title="{{ g.name }}">{{ g.name }}: {{ g.count }}</span>
                       {% endfor %}
                     </div>
