@@ -35,6 +35,7 @@
             <th>Student</th>
             <th>School</th>
             <th class="text-end">Dues Owed</th>
+            <th class="text-end">Dues Paid</th>
             <th class="text-end">Balance</th>
           </tr>
         </thead>
@@ -49,10 +50,10 @@
               </td>
               <td>{{ r.student.school|default:'' }}</td>
               {% if r.balance_unavailable %}
-                <td class="text-end text-muted">Unavailable</td>
-                <td class="text-end text-muted">Unavailable</td>
+                <td colspan="3" class="text-end text-muted">Unavailable</td>
               {% else %}
                 <td class="text-end">${{ r.dues|floatformat:2 }}</td>
+                <td class="text-end">${{ r.dues_paid|floatformat:2 }}</td>
                 <td class="text-end">${{ r.balance|floatformat:2 }}</td>
               {% endif %}
             </tr>
@@ -62,9 +63,10 @@
             <tr class="table-light fw-bold border-top">
               <th colspan="2" class="text-end">Total</th>
               {% if totals_unavailable %}
-                <th colspan="2" class="text-end text-muted">Unavailable pending review</th>
+                <th colspan="3" class="text-end text-muted">Unavailable pending review</th>
               {% else %}
                 <th class="text-end">${{ total_dues|floatformat:2 }}</th>
+                <th class="text-end">${{ total_dues_paid|floatformat:2 }}</th>
                 <th class="text-end">${{ total_balance|floatformat:2 }}</th>
               {% endif %}
             </tr>
@@ -74,6 +76,7 @@
             <tr class="table-light">
               <th colspan="2" class="text-muted small py-1">Inactive / Graduated Students</th>
               <th class="text-end text-muted small py-1">Dues Owed</th>
+              <th class="text-end text-muted small py-1">Dues Paid</th>
               <th class="text-end text-muted small py-1">Balance</th>
             </tr>
             {% for r in inactive_rows %}
@@ -86,10 +89,10 @@
                 </td>
                 <td>{{ r.student.school|default:'' }}</td>
                 {% if r.balance_unavailable %}
-                  <td class="text-end text-muted">Unavailable</td>
-                  <td class="text-end text-muted">Unavailable</td>
+                  <td colspan="3" class="text-end text-muted">Unavailable</td>
                 {% else %}
                   <td class="text-end">${{ r.dues|floatformat:2 }}</td>
+                  <td class="text-end">${{ r.dues_paid|floatformat:2 }}</td>
                   <td class="text-end">${{ r.balance|floatformat:2 }}</td>
                 {% endif %}
               </tr>
