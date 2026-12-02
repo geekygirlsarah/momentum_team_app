@@ -77,12 +77,6 @@ TSHIRT_SIZE_CHOICES = [
     ("4XL", "Adult 4XL"),
 ]
 
-MENTOR_ROLE_CHOICES = [
-    ("mentor", "Mentor"),
-    ("volunteer", "Volunteer"),
-    ("chaperone", "Chaperone"),
-]
-
 TEAM_TYPES = [
     ("FRC", "FRC"),
     ("FTC", "FTC"),

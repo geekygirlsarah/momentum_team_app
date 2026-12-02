@@ -345,10 +345,6 @@ class AdultForm(forms.ModelForm):
         organization = kwargs.pop("organization", None)
         super().__init__(*args, **kwargs)
 
-        # role has a model-level default so it should not be required in the form
-        if "role" in self.fields:
-            self.fields["role"].required = False
-
         # Protect role flags, active status, and students list from non-Lead Mentors/Admins
         # Only apply protection if user is explicitly provided (e.g. from portal views)
         if user is not None:
@@ -466,7 +462,6 @@ class AdultForm(forms.ModelForm):
             "mentor_active",
             # Mentor-specific
             "start_year",
-            "role",
             "photo",
             "emergency_contact_name",
             "emergency_contact_phone",

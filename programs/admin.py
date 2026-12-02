@@ -463,12 +463,11 @@ class ParentAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "Mentor / Volunteer Details",
+            "Mentor Details",
             {
                 "classes": ("collapse",),
                 "fields": (
                     "start_year",
-                    "role",
                     "photo",
                     "emergency_contact_name",
                     "emergency_contact_phone",

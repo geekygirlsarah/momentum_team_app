@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-02
+
+### Changed
+- Removed the unused legacy mentor/volunteer/chaperone classification from Adult
+  profiles, mentor imports, and the mentor directory. Parent, Mentor, and Alumni
+  profile flags remain unchanged.
+
 ## 2026-12-01
 
 ### Changed
