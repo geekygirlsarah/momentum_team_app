@@ -69,9 +69,6 @@
             {% if adult.preferred_first_name and adult.preferred_first_name != adult.legal_first_name %}
               <span><i class="bi bi-person me-1"></i>Legal first name: {{ adult.legal_first_name }}</span>
             {% endif %}
-            {% if adult.role %}
-              <span><i class="bi bi-briefcase me-1"></i>Role: {{ adult.get_role_display|default:adult.role }}</span>
-            {% endif %}
             {% if adult.employer %}
               <span><i class="bi bi-building me-1"></i>{{ adult.employer }}</span>
             {% endif %}
