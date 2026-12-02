@@ -1,6 +1,8 @@
-"""Discover, balance, and write Django tests as complete module-level shards."""
+"""Discover, balance, and write Django tests as duration-aware shards."""
 
 import argparse
+import json
+import math
 import os
 import sys
 from collections import Counter
@@ -18,35 +20,56 @@ def iter_test_ids(suite):
             yield from iter_test_ids(item)
 
 
-def module_for_test_id(test_id):
-    """Return the importable module label from a unittest test ID."""
-    parts = test_id.rsplit(".", 2)
-    if len(parts) != 3:
-        raise ValueError(f"Test ID is not a module/class/method path: {test_id}")
-    return parts[0]
-
-
-def allocate_modules(module_counts, shard_count):
-    """Greedily assign the largest test modules to the lightest shard."""
+def allocate_tests(test_durations, shard_count):
+    """Greedily assign the longest estimated tests to the lightest shard."""
     if shard_count < 1:
         raise ValueError("shard_count must be at least 1")
-    if len(module_counts) < shard_count:
-        raise ValueError("shard_count cannot exceed the number of test modules")
-    if any(count < 1 for count in module_counts.values()):
-        raise ValueError("each test module must contain at least one test")
+    if len(test_durations) < shard_count:
+        raise ValueError("shard_count cannot exceed the number of tests")
+    if any(
+        not math.isfinite(duration) or duration <= 0
+        for duration in test_durations.values()
+    ):
+        raise ValueError("each test duration must be a positive finite number")
 
     shards = [[] for _ in range(shard_count)]
-    shard_sizes = [0] * shard_count
-    ordered_modules = sorted(
-        module_counts.items(), key=lambda item: (-item[1], item[0])
-    )
-    for module, count in ordered_modules:
+    shard_durations = [0.0] * shard_count
+    ordered_tests = sorted(test_durations.items(), key=lambda item: (-item[1], item[0]))
+    for test_id, duration in ordered_tests:
         shard_index = min(
-            range(shard_count), key=lambda index: (shard_sizes[index], index)
+            range(shard_count), key=lambda index: (shard_durations[index], index)
         )
-        shards[shard_index].append(module)
-        shard_sizes[shard_index] += count
-    return [sorted(modules) for modules in shards]
+        shards[shard_index].append(test_id)
+        shard_durations[shard_index] += duration
+    return [sorted(test_ids) for test_ids in shards]
+
+
+def load_duration_estimates(test_ids, durations_file):
+    """Load prior timings, using one second for tests without an estimate."""
+    estimates = json.loads(Path(durations_file).read_text(encoding="utf-8"))
+    if not isinstance(estimates, dict):
+        raise ValueError("duration estimates must be a JSON object")
+
+    known_test_ids = set(test_ids)
+    stale_test_ids = sorted(set(estimates) - known_test_ids)
+    if stale_test_ids:
+        print(
+            "Ignoring duration estimates for undiscovered tests: "
+            + ", ".join(stale_test_ids[:5]),
+            file=sys.stderr,
+        )
+
+    durations = {}
+    for test_id in test_ids:
+        estimate = estimates.get(test_id, 1.0)
+        if isinstance(estimate, bool) or not isinstance(estimate, (int, float)):
+            raise ValueError(f"duration estimate for {test_id} must be a number")
+        if not math.isfinite(estimate) or estimate <= 0:
+            raise ValueError(
+                f"duration estimate for {test_id} must be a positive finite number"
+            )
+        durations[test_id] = float(estimate)
+    return durations
 
 
 def verify_test_coverage(expected_ids, actual_ids):
@@ -95,7 +118,13 @@ def main():
     parser.add_argument(
         "--labels-file",
         type=Path,
-        help="write this shard's verified module labels to a file",
+        help="write this shard's verified test IDs to a file",
+    )
+    parser.add_argument(
+        "--durations-file",
+        type=Path,
+        default=BASE_DIR / ".github" / "scripts" / "django_test_durations.json",
+        help="JSON object mapping test IDs to prior runtimes in seconds",
     )
     args = parser.parse_args()
     if args.shards < 1 or not 0 <= args.shard_index < args.shards:
@@ -119,24 +148,34 @@ def main():
     if not all_test_ids:
         raise RuntimeError("Django test discovery returned no tests")
 
-    module_counts = Counter(module_for_test_id(test_id) for test_id in all_test_ids)
-    module_shards = allocate_modules(module_counts, args.shards)
+    test_durations = load_duration_estimates(all_test_ids, args.durations_file)
+    test_shards = allocate_tests(test_durations, args.shards)
 
     selected_test_ids = []
-    for modules in module_shards:
-        selected_test_ids.extend(discover_suite_ids(runner, modules))
+    for test_ids in test_shards:
+        selected_test_ids.extend(discover_suite_ids(runner, test_ids))
     verify_test_coverage(all_test_ids, selected_test_ids)
 
-    labels = module_shards[args.shard_index]
-    shard_test_count = sum(module_counts[module] for module in labels)
+    labels = test_shards[args.shard_index]
+    estimated_shard_durations = [
+        sum(test_durations[test_id] for test_id in test_ids) for test_ids in test_shards
+    ]
     print(
-        f"Shard {args.shard_index + 1}/{args.shards}: {shard_test_count} tests "
-        f"across {len(labels)} modules (all {len(all_test_ids)} discovered tests "
+        "Estimated shard runtimes: "
+        + ", ".join(
+            f"{index}: {duration:.1f}s"
+            for index, duration in enumerate(estimated_shard_durations)
+        ),
+        flush=True,
+    )
+    print(
+        f"Shard {args.shard_index + 1}/{args.shards}: {len(labels)} tests "
+        f"(all {len(all_test_ids)} discovered tests "
         "verified exactly once).",
         flush=True,
     )
     if args.dry_run:
-        print("Test labels:")
+        print("Test IDs:")
         print("\n".join(labels))
         return
 

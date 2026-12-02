@@ -10,6 +10,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
+from organizations.utils import update_organization_payment_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -361,6 +362,23 @@ class SendMonthlyBalancesCommandTests(TestCase):
         self.assertNotIn("parent1@example.com", logs)
         self.assertNotIn("parent2@example.com", logs)
         self.assertNotIn(self.student1.display_name, logs)
+
+    def test_command_email_includes_organization_payment_guidance(self):
+        update_organization_payment_settings(
+            self.student1.organization,
+            instructions="Include the student name with your payment.",
+            online_payment_url="https://pay.example.test/monthly",
+        )
+
+        mail.outbox.clear()
+        call_command(
+            "send_monthly_balances", student_id=self.student1.pk, stdout=self.out
+        )
+
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertIn("Include the student name with your payment.", message.body)
+        self.assertIn("https://pay.example.test/monthly", message.alternatives[0][0])
 
     def test_delivery_failure_log_omits_exception_details(self):
         with (

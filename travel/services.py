@@ -11,6 +11,7 @@ import logging
 from django.db.models import F, Prefetch, Q
 from django.urls import reverse
 
+from organizations.utils import get_organization_url
 from programs.models import AdultStudentRelationship
 from programs.utils import send_templated_notification
 from travel.models import (
@@ -26,7 +27,9 @@ logger = logging.getLogger(__name__)
 
 
 def trip_link(event):
-    return reverse("travel:event_list", kwargs={"program_id": event.program_id})
+    path = reverse("travel:event_list", kwargs={"program_id": event.program_id})
+    base_url = get_organization_url(event.organization)
+    return f"{base_url.rstrip('/')}{path}" if base_url else path
 
 
 def _base_context(signup):

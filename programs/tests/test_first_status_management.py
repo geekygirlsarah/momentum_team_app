@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Enrollment, Program, Student
+from programs.models import Enrollment, Program, Student, Team
 
 
 class FirstStatusManagementTests(TestCase):
@@ -40,6 +40,15 @@ class FirstStatusManagementTests(TestCase):
         self.foreign_program = Program.objects.create(
             organization=self.beta, name="Private FRC 2026"
         )
+        self.team = Team.objects.create(
+            organization=self.alpha, team_type="FRC", number=1234
+        )
+        self.other_team = Team.objects.create(
+            organization=self.alpha, team_type="FTC", number=5678
+        )
+        self.foreign_team = Team.objects.create(
+            organization=self.beta, team_type="FRC", number=9999
+        )
         self.student = Student.objects.create(
             organization=self.alpha,
             legal_first_name="Ada",
@@ -59,16 +68,49 @@ class FirstStatusManagementTests(TestCase):
             organization=self.alpha,
             program=self.program,
             student=self.student,
+            team=self.team,
         )
         self.other_enrollment = Enrollment.objects.create(
             organization=self.alpha,
             program=self.other_program,
             student=self.student,
         )
-        Enrollment.objects.create(
+        self.grace_enrollment = Enrollment.objects.create(
             organization=self.alpha,
             program=self.program,
             student=self.other_student,
+        )
+        self.inactive_student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Inactive",
+            last_name="Student",
+        )
+        self.inactive_enrollment = Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=self.inactive_student,
+            active=False,
+        )
+        self.graduated_student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Graduated",
+            last_name="Student",
+            graduated=True,
+        )
+        self.graduated_enrollment = Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=self.graduated_student,
+        )
+        self.active_student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Zed",
+            last_name="Active",
+        )
+        self.active_enrollment = Enrollment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=self.active_student,
         )
         self.foreign_enrollment = Enrollment.objects.create(
             organization=self.beta,
@@ -100,6 +142,51 @@ class FirstStatusManagementTests(TestCase):
         self.assertContains(response, "Grace Hopper")
         self.assertNotContains(response, "Private Student")
         self.assertNotContains(response, "Private FRC 2026")
+
+    def test_registered_team_choices_are_scoped_and_default_to_program_team(self):
+        response = self.tenant_get({"program": self.program.pk})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["teams"], [self.team, self.other_team])
+        enrollment = response.context["enrollments"][0]
+        self.assertEqual(enrollment.first_registered_team_ids, [self.team.pk])
+        self.assertContains(
+            response,
+            f'name="first_registered_teams_{self.enrollment.pk}" value="{self.team.pk}"',
+            html=False,
+        )
+        self.assertContains(
+            response,
+            f'id="first-team-{self.enrollment.pk}-{self.team.pk}" checked',
+            html=False,
+        )
+        self.assertContains(response, 'data-bs-auto-close="outside"')
+        self.assertContains(response, str(self.other_team))
+        self.assertNotContains(response, str(self.foreign_team))
+
+    def test_inactive_students_are_sorted_last_and_labeled(self):
+        response = self.tenant_get({"program": self.program.pk})
+
+        self.assertEqual(response.status_code, 200)
+        student_names = [
+            enrollment.student.display_name
+            for enrollment in response.context["enrollments"]
+        ]
+        self.assertEqual(
+            student_names[:3], ["Ada Lovelace", "Grace Hopper", "Zed Active"]
+        )
+        self.assertEqual(
+            set(student_names[3:]), {"Graduated Student", "Inactive Student"}
+        )
+        self.assertEqual(response.content.count(b">Inactive</span>"), 2)
+
+    def test_roster_table_has_scroll_container_and_sticky_header_class(self):
+        response = self.tenant_get({"program": self.program.pk})
+
+        self.assertContains(
+            response, 'class="table-responsive first-status-table-scroll"'
+        )
+        self.assertContains(response, 'class="table-light first-status-table-header"')
 
     def test_program_dropdown_groups_active_upcoming_and_past_with_toggle(self):
         today = timezone.now().date()
@@ -149,7 +236,7 @@ class FirstStatusManagementTests(TestCase):
                 "program": self.program.pk,
                 "first_has_account": [str(self.enrollment.pk)],
                 "first_signed_cr": [str(self.enrollment.pk)],
-                f"first_registered_teams_{self.enrollment.pk}": "1234",
+                f"first_registered_teams_{self.enrollment.pk}": [str(self.team.pk)],
             }
         )
 
@@ -159,9 +246,70 @@ class FirstStatusManagementTests(TestCase):
         self.assertTrue(self.enrollment.first_has_account)
         self.assertFalse(self.enrollment.first_attached_to_parent_account)
         self.assertTrue(self.enrollment.first_signed_cr)
-        self.assertEqual(self.enrollment.first_registered_teams, "1234")
+        self.assertEqual(self.enrollment.first_registered_teams, "FRC 1234")
         self.assertFalse(self.other_enrollment.first_has_account)
         self.assertFalse(self.other_enrollment.first_signed_cr)
+
+    def test_multiple_registered_teams_can_be_selected(self):
+        response = self.tenant_post(
+            {
+                "program": self.program.pk,
+                f"first_registered_teams_{self.enrollment.pk}": [
+                    str(self.team.pk),
+                    str(self.other_team.pk),
+                ],
+            }
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.enrollment.refresh_from_db()
+        self.assertEqual(self.enrollment.first_registered_teams, "FRC 1234, FTC 5678")
+
+        response = self.tenant_get({"program": self.program.pk})
+        enrollment = response.context["enrollments"][0]
+        self.assertEqual(
+            enrollment.first_registered_team_ids,
+            [self.team.pk, self.other_team.pk],
+        )
+
+    def test_explicitly_empty_registered_teams_do_not_default_again(self):
+        response = self.tenant_post({"program": self.program.pk})
+
+        self.assertEqual(response.status_code, 302)
+        self.enrollment.refresh_from_db()
+        self.assertEqual(self.enrollment.first_registered_teams, "None")
+
+        response = self.tenant_get({"program": self.program.pk})
+        enrollment = response.context["enrollments"][0]
+        self.assertEqual(enrollment.first_registered_team_ids, [])
+
+    def test_legacy_team_number_selects_matching_configured_team(self):
+        self.enrollment.first_registered_teams = "1234"
+        self.enrollment.save(update_fields=["first_registered_teams"])
+
+        response = self.tenant_get({"program": self.program.pk})
+
+        enrollment = response.context["enrollments"][0]
+        self.assertEqual(enrollment.first_registered_team_ids, [self.team.pk])
+
+    def test_foreign_team_registration_is_rejected_without_writes(self):
+        response = self.tenant_post(
+            {
+                "program": self.program.pk,
+                "first_has_account": [str(self.enrollment.pk)],
+                f"first_registered_teams_{self.enrollment.pk}": [
+                    str(self.foreign_team.pk)
+                ],
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, "Select registered teams from your portal settings."
+        )
+        self.enrollment.refresh_from_db()
+        self.assertFalse(self.enrollment.first_has_account)
+        self.assertEqual(self.enrollment.first_registered_teams, "")
 
     def test_unchecking_a_status_clears_it_for_the_selected_program(self):
         self.enrollment.first_has_account = True
@@ -174,11 +322,21 @@ class FirstStatusManagementTests(TestCase):
         self.assertFalse(self.enrollment.first_has_account)
 
     def test_overlong_registered_team_list_is_rejected_without_writes(self):
+        teams = [
+            Team.objects.create(
+                organization=self.alpha,
+                team_type="FRC",
+                number=2000 + index,
+            )
+            for index in range(25)
+        ]
         response = self.tenant_post(
             {
                 "program": self.program.pk,
                 "first_has_account": [str(self.enrollment.pk)],
-                f"first_registered_teams_{self.enrollment.pk}": "x" * 201,
+                f"first_registered_teams_{self.enrollment.pk}": [
+                    str(team.pk) for team in teams
+                ],
             }
         )
 

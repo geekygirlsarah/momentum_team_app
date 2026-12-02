@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from audit.models import AuditLog
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import get_organization_url
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -2842,6 +2843,12 @@ class TravelViewTest(TestCase):
             subjects,
         )
         self.assertIn("Travel: You signed up for Competition Trip", subjects)
+        expected_trip_url = (
+            f"{get_organization_url(self.organization)}"
+            f"{reverse('travel:event_list', args=[self.program.pk])}"
+        )
+        for message in mail.outbox:
+            self.assertIn(expected_trip_url, message.alternatives[0][0])
 
     def test_free_trip_can_be_created_and_students_can_sign_up(self):
         start = timezone.localdate() + timedelta(days=40)

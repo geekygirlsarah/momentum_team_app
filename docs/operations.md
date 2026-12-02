@@ -493,12 +493,14 @@ checkout, run `npm ci && npm run build` first.
 python manage.py test --parallel
 ```
 
-GitHub Actions runs the Django suite in four independent module-level shards,
-with Django's own `--parallel` workers enabled inside each shard. The shard
-helper in `.github/scripts/django_test_shards.py` assigns whole test modules
-using test counts as an initial runtime estimate and verifies that the union of
-the shard labels matches full test discovery exactly before writing any labels.
-Each CI job passes its labels file as individually quoted arguments to
+GitHub Actions runs the Django suite in four independent shards, with Django's
+own `--parallel` workers enabled inside each shard. The shard helper in
+`.github/scripts/django_test_shards.py` assigns individual test IDs using
+duration estimates from `.github/scripts/django_test_durations.json`; tests
+without an estimate default to one second. It verifies that the union of the
+shard labels matches full test discovery exactly before writing any labels.
+Update the duration estimates from observed `--durations` output when runtimes
+change. Each CI job passes its labels file as individually quoted arguments to
 `manage.py test`, preserving Django's parallel workers and timing output. Run a
 dry-run locally to inspect a shard:
 
@@ -518,9 +520,9 @@ python manage.py test --noinput "${test_labels[@]}" --parallel auto --timing --d
 The matrix uses `fail-fast: false`, so all shard failures are reported. After
 merging this workflow change, update branch protection to require `django-checks`
 and every `Django tests (shard N/4)` check. Review shard counts and GitHub
-Actions runtimes over several runs; if module counts do not approximate runtime
-well, rebalance based on measured durations or increase the shard count only
-after accounting for repeated setup and database migration costs.
+Actions runtimes over several runs; update duration estimates based on measured
+runtimes and increase the shard count only after accounting for repeated setup
+and database migration costs.
 
 ### Frontend Tests
 

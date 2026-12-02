@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-01
+
+### Changed
+- Monthly balance statement emails now include each organization's saved payment instructions and validated online payment link.
+
 ## 2026-11-30
 
 ### Added

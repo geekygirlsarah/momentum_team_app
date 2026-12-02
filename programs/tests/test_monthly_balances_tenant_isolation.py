@@ -51,7 +51,11 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                             "organization_name": brand,
                             "notification_from_email": f"{key}-billing@example.test",
                             "reply_to_email": f"{key}-reply@example.test",
-                        }
+                        },
+                        "payment_settings": {
+                            "instructions": f"{key.title()} payment instructions",
+                            "online_payment_url": f"https://pay.{key}.example.test/",
+                        },
                     }
                 },
             )
@@ -121,7 +125,19 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
             set(by_recipient),
             {self.alpha_parent.personal_email, self.beta_parent.personal_email},
         )
-        for email, own, other, student, foreign, sender, reply in (
+        for (
+            email,
+            own,
+            other,
+            student,
+            foreign,
+            sender,
+            reply,
+            own_instructions,
+            own_payment_url,
+            foreign_instructions,
+            foreign_payment_url,
+        ) in (
             (
                 self.alpha_parent.personal_email,
                 "Alpha Monthly Brand",
@@ -130,6 +146,10 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                 "Beta Student",
                 "alpha-billing@example.test",
                 "alpha-reply@example.test",
+                "Alpha payment instructions",
+                "https://pay.alpha.example.test/",
+                "Beta payment instructions",
+                "https://pay.beta.example.test/",
             ),
             (
                 self.beta_parent.personal_email,
@@ -139,6 +159,10 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                 "Alpha Student",
                 "beta-billing@example.test",
                 "beta-reply@example.test",
+                "Beta payment instructions",
+                "https://pay.beta.example.test/",
+                "Alpha payment instructions",
+                "https://pay.alpha.example.test/",
             ),
         ):
             message = by_recipient[email]
@@ -150,6 +174,19 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                 ("reply-to", lambda: self.assertEqual(message.reply_to, [reply])),
                 ("student", lambda: self.assertIn(student, html)),
                 ("foreign student", lambda: self.assertNotIn(foreign, html)),
+                (
+                    "payment instructions",
+                    lambda: self.assertIn(own_instructions, html),
+                ),
+                (
+                    "foreign payment instructions",
+                    lambda: self.assertNotIn(foreign_instructions, html),
+                ),
+                ("payment link", lambda: self.assertIn(own_payment_url, html)),
+                (
+                    "foreign payment link",
+                    lambda: self.assertNotIn(foreign_payment_url, html),
+                ),
                 ("bcc", lambda: self.assertEqual(message.bcc, [])),
             ):
                 with self.subTest(recipient=email, check=label):

@@ -97,6 +97,18 @@
   border-radius: 4px;
 }
 
+.first-status-table-scroll {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.first-status-table-header th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: var(--bs-table-bg);
+}
+
 .placeholder-light::placeholder {
   color: rgba(255, 255, 255, 0.55);
 }
