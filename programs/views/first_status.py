@@ -158,7 +158,7 @@ def first_status_management_view(request):
 
     with transaction.atomic():
         enrollments = list(
-            _program_enrollments(organization, program).select_for_update()
+            _program_enrollments(organization, program).select_for_update(of=("self",))
         )
         teams = _organization_teams(organization)
         teams_by_id = {str(team.pk): team for team in teams}
