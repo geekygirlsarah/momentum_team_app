@@ -140,10 +140,14 @@ def _event_travelers(event, organization, *, for_update=False):
             status__in=active_statuses,
         )
         .select_related("student")
-        .order_by("student__legal_first_name", "student__last_name", "student_id")
+        .order_by("student_id", "pk")
     )
     if for_update:
         student_signups = student_signups.select_for_update()
+    student_signups = sorted(
+        student_signups,
+        key=lambda signup: (signup.student.display_name.casefold(), signup.student_id),
+    )
     students = [
         {
             "person": signup.student,
@@ -839,9 +843,13 @@ class TravelEventListView(
             event.travel_ready_signup_count = sum(
                 signup.travel_ready for signup in active_signups
             )
-            event.travel_outstanding_signups = [
-                signup for signup in active_signups if not signup.travel_ready
-            ]
+            event.travel_outstanding_signups = sorted(
+                (signup for signup in active_signups if not signup.travel_ready),
+                key=lambda signup: (
+                    signup.student.display_name.casefold(),
+                    signup.student_id,
+                ),
+            )
         events.sort(key=lambda e: (e.start_date or date.max, e.name))
         upcoming_events = [e for e in events if not e.is_past]
         past_events = [e for e in events if e.is_past]

@@ -591,6 +591,40 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertContains(response, "Morgan Mentor")
         self.assertContains(response, "412-555-0103")
 
+    def test_emergency_contact_students_sorted_by_display_name(self):
+        preferred_zoe = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Aaron",
+            preferred_first_name="Zoe",
+            last_name="Alias",
+            school=self.school,
+            graduation_year=2028,
+        )
+        preferred_amy = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Zed",
+            preferred_first_name="Amy",
+            last_name="Preferred",
+            school=self.school,
+            graduation_year=2028,
+        )
+        for student in (preferred_zoe, preferred_amy):
+            TravelSignup.objects.create(
+                organization=self.organization,
+                student=student,
+                event=self.event,
+                status=TravelSignup.APPROVED,
+            )
+        self.login_as(self.lead_user)
+
+        response = self.client.get(self.emergency_contacts_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [student["name"] for student in response.context["students"]],
+            ["Amy Preferred", "Taylor Traveler", "Zoe Alias"],
+        )
+
     def test_emergency_page_excludes_declined_students_and_shows_missing_phone(self):
         no_phone_student = Student.objects.create(
             organization=self.organization,

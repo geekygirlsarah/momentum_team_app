@@ -1614,6 +1614,50 @@ class TravelViewTest(TestCase):
                 self.assertContains(response, "Guardian approval: Pending")
                 self.assertContains(response, "Departure: Needed")
 
+    def test_past_trip_outstanding_signups_are_sorted_by_display_name(self):
+        past_date = timezone.localdate() - timedelta(days=2)
+        past_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Past Competition",
+            start_date=past_date,
+            end_date=past_date,
+            requires_departure=True,
+        )
+        signup_data = [
+            ("Zoe", "Zulu", "Zara", TravelSignup.APPROVED),
+            ("Amy", "Alpha", "", TravelSignup.APPROVED),
+            ("Ivy", "Beta", "Bea", TravelSignup.INTERESTED),
+            ("Ben", "Alpha", "", TravelSignup.INTERESTED),
+        ]
+        for legal_first_name, last_name, preferred_first_name, status in signup_data:
+            student = Student.objects.create(
+                organization=self.organization,
+                legal_first_name=legal_first_name,
+                preferred_first_name=preferred_first_name,
+                last_name=last_name,
+                school=self.school,
+                graduation_year=2027,
+            )
+            TravelSignup.objects.create(
+                student=student,
+                event=past_event,
+                status=status,
+            )
+        self.client.force_login(self.lead)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        event = response.context["past_events"][0]
+        self.assertEqual(event.pk, past_event.pk)
+        self.assertEqual(
+            [
+                signup.student.display_name
+                for signup in event.travel_outstanding_signups
+            ],
+            ["Amy Alpha", "Bea Beta", "Ben Alpha", "Zara Zulu"],
+        )
+
     def test_dashboard_shows_independent_readiness_only_for_local_signup(self):
         self.event.permission_form = "travel/forms/blank.pdf"
         self.event.requires_departure = True
