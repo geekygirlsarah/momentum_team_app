@@ -12,6 +12,7 @@ from programs.action_item_utils import (
     visible_action_items_for_user,
 )
 from programs.models import ActionItem, ActionItemCompletion
+from programs.notification_rendering import action_item_description_for_display
 from programs.permission_views import (
     MentorOrLeadMentorRequiredMixin,
     StudentMentorOrLeadMentorRequiredMixin,
@@ -231,6 +232,9 @@ class ActionItemManagementListView(
         context = super().get_context_data(**kwargs)
         action_items = list(self.get_action_items())
         for action_item in action_items:
+            action_item.display_description = action_item_description_for_display(
+                action_item
+            )
             roster = action_item_completion_roster(action_item)
             for entry in roster:
                 recipient = entry["recipient"]

@@ -47,8 +47,18 @@ class _NotificationHTMLBuilder(HTMLParser):
 def notification_message_for_display(notification):
     if not notification.message_is_html:
         return notification.message
+    return _sanitized_html_for_display(notification.message)
+
+
+def action_item_description_for_display(action_item):
+    if not action_item.description_is_html:
+        return action_item.description
+    return _sanitized_html_for_display(action_item.description)
+
+
+def _sanitized_html_for_display(message):
     parser = _NotificationHTMLBuilder()
-    parser.feed(sanitize_notification_html(notification.message))
+    parser.feed(sanitize_notification_html(message))
     parser.close()
     return format_html_join("", "{}", ((part,) for part in parser.parts))
 

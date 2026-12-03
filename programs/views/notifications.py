@@ -10,6 +10,7 @@ from programs.action_item_utils import visible_action_items_for_user
 from programs.models import Notification, UserNotificationStatus
 from programs.notification_forms import NotificationForm
 from programs.notification_rendering import (
+    action_item_description_for_display,
     notification_message_for_display,
     notification_message_text,
 )
@@ -80,6 +81,10 @@ class NotificationListView(LoginRequiredMixin, TemplateView):
                 self.get_notification_organization(),
             )
         )
+        for action_item in action_items:
+            action_item.display_description = action_item_description_for_display(
+                action_item
+            )
         incomplete_action_item_count = sum(
             not action_item.is_completed for action_item in action_items
         )
