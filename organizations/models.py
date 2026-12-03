@@ -405,6 +405,20 @@ def _save_shared_organization_setting(organization, key, value):
     return locked_org, settings_obj
 
 
+def organization_user_display_name(user, organization_id):
+    """Prefer a profile name only when that profile belongs to the organization."""
+    has_foreign_profile = False
+    for profile_attr in ("adult_profile", "student_profile"):
+        profile = getattr(user, profile_attr, None)
+        if profile:
+            if profile.organization_id == organization_id:
+                return profile.display_name
+            has_foreign_profile = True
+    if has_foreign_profile:
+        return user.email or user.username
+    return user.get_full_name() or user.email or user.username
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 
@@ -463,17 +477,10 @@ class UserOrganizationMembership(models.Model):
 
     @property
     def user_display_name(self):
-        """Fetch the best display name for the associated user across Adult/Student profiles or User fields."""
+        """Return the user's display name without exposing another tenant's profile."""
         if not self.user:
             return ""
-        if hasattr(self.user, "adult_profile") and self.user.adult_profile:
-            return self.user.adult_profile.display_name
-        if hasattr(self.user, "student_profile") and self.user.student_profile:
-            return self.user.student_profile.display_name
-        full_name = self.user.get_full_name()
-        if full_name:
-            return full_name
-        return self.user.email or self.user.username
+        return organization_user_display_name(self.user, self.organization_id)
 
 
 class SupportImpersonationHandoff(models.Model):
@@ -662,6 +669,7 @@ class OrganizationInvitation(models.Model):
             self.role == "LeadMentor"
             and hasattr(user, "adult_profile")
             and user.adult_profile
+            and user.adult_profile.organization_id == self.organization_id
         ):
             adult = user.adult_profile
             if not adult.is_mentor:

@@ -81,6 +81,16 @@ Finance and payment views treat any user with parent status as a parent even if 
 - Group name is strictly `"LeadMentor"` (singular, no space).
 - Decoupled from Django `is_superuser` and `is_staff`, which are reserved for system administrators.
 - Lead Mentors are managed via Portal Settings (`/programs/settings/?tab=lead_mentors`).
+- The existing-user selector and its submission accept only active users with an
+  active membership in the current organization. Other people can still be invited
+  by email. Display names use a profile only when it belongs to that organization;
+  a foreign profile and its synchronized user full name are not displayed.
+- Accepting a Lead Mentor invitation updates an existing Adult mentor flag only
+  when that profile belongs to the inviting organization.
+
+Portal Settings background-check type edits, activation changes, and deletion
+are scoped to the current organization. Deletion is blocked when linked
+clearance records or their people belong to another organization.
 
 ---
 

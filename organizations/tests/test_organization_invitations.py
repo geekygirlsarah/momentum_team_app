@@ -137,6 +137,132 @@ class OrganizationInvitationTests(TestCase):
         # Should redirect to home or return 403
         self.assertIn(response.status_code, (302, 403))
 
+    def test_lead_mentor_selector_only_displays_local_members_and_profiles(self):
+        foreign = User.objects.create_user(
+            username="foreignuser", email="foreign@example.com"
+        )
+        Adult.objects.create(
+            user=foreign,
+            organization=self.other_org,
+            legal_first_name="ForeignPrivate",
+            last_name="Person",
+        )
+        UserOrganizationMembership.objects.create(
+            user=foreign, organization=self.other_org, role="Staff"
+        )
+        shared = User.objects.create_user(
+            username="shareduser", email="shared@example.com"
+        )
+        shared_adult = Adult.objects.create(
+            user=shared,
+            organization=self.other_org,
+            legal_first_name="PrivateProfile",
+            last_name="Name",
+        )
+        UserOrganizationMembership.objects.create(
+            user=shared, organization=self.gos, role="Staff"
+        )
+        UserOrganizationMembership.objects.create(
+            user=shared, organization=self.gos, role="Parent"
+        )
+        inactive = User.objects.create_user(
+            username="inactive-member", email="inactive-member@example.com"
+        )
+        UserOrganizationMembership.objects.create(
+            user=inactive, organization=self.gos, role="Staff", is_active=False
+        )
+        OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="invited@example.com",
+            role="LeadMentor",
+            invited_by=shared,
+        )
+        shared.refresh_from_db()
+        self.assertEqual(shared_adult.organization_id, self.other_org.pk)
+        self.assertEqual(shared.get_full_name(), "PrivateProfile Name")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("portal_settings") + "?tab=lead_mentors")
+        self.assertContains(response, "mentor@example.com")
+        self.assertContains(response, "shared@example.com")
+        self.assertNotContains(response, "foreign@example.com")
+        self.assertNotContains(response, "inactive-member@example.com")
+        self.assertNotContains(response, "ForeignPrivate")
+        self.assertNotContains(response, "PrivateProfile")
+        eligible = list(response.context["eligible_lead_mentor_users"])
+        self.assertEqual(sum(user.pk == shared.pk for user in eligible), 1)
+
+        response = self.client.post(
+            reverse("portal_lead_mentors"),
+            {"action": "add_lead_mentor", "user_id": foreign.pk},
+            follow=True,
+        )
+        self.assertContains(response, "Selected user was not found")
+        self.assertFalse(
+            OrganizationInvitation.objects.filter(
+                organization=self.gos, email=foreign.email
+            ).exists()
+        )
+
+        UserOrganizationMembership.objects.create(
+            user=shared, organization=self.gos, role="LeadMentor"
+        )
+        response = self.client.get(reverse("portal_settings") + "?tab=lead_mentors")
+        self.assertNotContains(response, "PrivateProfile")
+
+    @override_settings(MOMENTUM_ROOT_DOMAIN="localhost", ALLOWED_HOSTS=[".localhost"])
+    def test_accepting_other_org_invitation_does_not_change_adult(self):
+        user = User.objects.create_user(
+            username="other_invitee", email="other-invitee@example.com"
+        )
+        adult = Adult.objects.create(
+            organization=self.gos,
+            user=user,
+            legal_first_name="Other",
+            last_name="Invitee",
+            is_mentor=False,
+        )
+        invitation = OrganizationInvitation.objects.create(
+            organization=self.other_org, email=user.email, role="LeadMentor"
+        )
+        self.client.force_login(user)
+        response = self.client.post(
+            reverse("organizations:accept_invitation", args=[invitation.token]),
+            HTTP_HOST="other.localhost",
+        )
+        self.assertEqual(response.status_code, 302)
+        invitation.refresh_from_db()
+        membership = UserOrganizationMembership.objects.get(
+            user=user, organization=self.other_org, role="LeadMentor"
+        )
+        adult.refresh_from_db()
+        self.assertFalse(adult.is_mentor)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=user, organization=self.gos, role="Mentor"
+            ).exists()
+        )
+        self.assertEqual(membership.organization, self.other_org)
+        self.assertTrue(membership.is_active)
+        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_ACCEPTED)
+
+    def test_accepting_local_invitation_updates_local_adult(self):
+        user = User.objects.create_user(
+            username="local_invitee", email="local-invitee@example.com"
+        )
+        adult = Adult.objects.create(
+            organization=self.gos,
+            user=user,
+            legal_first_name="Local",
+            last_name="Invitee",
+            is_mentor=False,
+        )
+        invitation = OrganizationInvitation.objects.create(
+            organization=self.gos, email=user.email, role="LeadMentor"
+        )
+        invitation.accept(user)
+        adult.refresh_from_db()
+        self.assertTrue(adult.is_mentor)
+
 
 class OrganizationInvitationCRUDTests(TestCase):
     """Tests for organization invitation CRUD operations."""
@@ -199,6 +325,9 @@ class OrganizationInvitationCRUDTests(TestCase):
                 email = f"delivery-{index}@example.com"
                 target = User.objects.create_user(
                     username=f"delivery-{index}", email=email
+                )
+                UserOrganizationMembership.objects.create(
+                    user=target, organization=self.gos, role="Staff"
                 )
                 invitation = None
                 if existing:
@@ -323,6 +452,9 @@ class OrganizationInvitationCRUDTests(TestCase):
         pending_user = User.objects.create_user(
             username="pending_user", email="pending@example.com"
         )
+        UserOrganizationMembership.objects.create(
+            user=pending_user, organization=self.gos, role="Staff"
+        )
         mail.outbox.clear()
         self.client.force_login(self.lead_user)
         url = reverse("portal_lead_mentors")
@@ -370,6 +502,9 @@ class OrganizationInvitationCRUDTests(TestCase):
             email="",
             first_name="No",
             last_name="Email",
+        )
+        UserOrganizationMembership.objects.create(
+            user=no_email_user, organization=self.gos, role="Staff"
         )
         self.client.force_login(self.lead_user)
         url = reverse("portal_lead_mentors")
@@ -523,6 +658,9 @@ class OrganizationInvitationCRUDTests(TestCase):
         )
         pending_user = User.objects.create_user(
             username="pending_user", email="pending@example.com"
+        )
+        UserOrganizationMembership.objects.create(
+            user=pending_user, organization=self.gos, role="Staff"
         )
         mail.outbox.clear()
         self.client.force_login(self.lead_user)

@@ -408,7 +408,7 @@
                                     <td class="small text-muted">{{ inv.expires_at|date:"M j, Y" }}</td>
                                     <td class="small text-muted">
                                         {% if inv.invited_by %}
-                                        {{ inv.invited_by.adult_profile.display_name|default:inv.invited_by.get_full_name|default:inv.invited_by.email }}
+                                        {{ inv.inviter_display_name }}
                                         {% else %}
                                         —
                                         {% endif %}
@@ -513,7 +513,7 @@
                                         <option value="">-- Choose a user --</option>
                                         {% for u in eligible_lead_mentor_users %}
                                         <option value="{{ u.id }}">
-                                            {% if u.adult_profile %}{{ u.adult_profile.display_name }}{% elif u.student_profile %}{{ u.student_profile.display_name }}{% elif u.get_full_name %}{{ u.get_full_name }}{% else %}{{ u.email|default:u.username }}{% endif %} ({{ u.email|default:u.username }})
+                                            {{ u.organization_display_name }} ({{ u.email|default:u.username }})
                                         </option>
                                         {% endfor %}
                                     </select>

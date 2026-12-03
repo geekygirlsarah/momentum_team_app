@@ -169,6 +169,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         pending_user = User.objects.create_user(
             username="pending_user", email="pending@example.com"
         )
+        UserOrganizationMembership.objects.create(
+            user=pending_user, organization=self.gos, role="Staff"
+        )
         mail.outbox.clear()
         self.client.force_login(self.lead_user)
         url = reverse("portal_lead_mentors")
@@ -216,6 +219,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             email="",
             first_name="No",
             last_name="Email",
+        )
+        UserOrganizationMembership.objects.create(
+            user=no_email_user, organization=self.gos, role="Staff"
         )
         self.client.force_login(self.lead_user)
         url = reverse("portal_lead_mentors")
@@ -369,6 +375,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         )
         pending_user = User.objects.create_user(
             username="pending_user", email="pending@example.com"
+        )
+        UserOrganizationMembership.objects.create(
+            user=pending_user, organization=self.gos, role="Staff"
         )
         mail.outbox.clear()
         self.client.force_login(self.lead_user)

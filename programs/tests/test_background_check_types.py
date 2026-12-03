@@ -472,6 +472,23 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
         self.assertEqual(bct.student_min_age_cutoff_date, datetime.date(2026, 9, 1))
         self.assertEqual(bct.student_min_age_during_program, 18)
 
+    def test_regular_member_cannot_manage_background_check_types(self):
+        member = User.objects.create_user(username="regular-clearance-user")
+        UserOrganizationMembership.objects.create(
+            user=member, organization=self.org, role="Mentor"
+        )
+        self.client.force_login(member)
+        response = self.client.post(
+            reverse("portal_background_check_types"),
+            {"action": "add_type", "name": "Unauthorized"},
+        )
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertFalse(
+            BackgroundCheckType.objects.filter(
+                organization=self.org, name="Unauthorized"
+            ).exists()
+        )
+
     def test_create_background_check_type_with_month_day_dropdown(self):
         url = reverse("portal_background_check_types")
         response = self.client.post(
@@ -573,3 +590,51 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
             },
         )
         self.assertFalse(BackgroundCheckType.objects.filter(id=bct.id).exists())
+
+    def test_foreign_background_check_type_cannot_be_changed_or_deleted(self):
+        other_org = Organization.objects.create(name="Other", slug="other-clearance")
+        adult = Adult.objects.create(
+            organization=other_org, legal_first_name="Other", last_name="Adult"
+        )
+        for action in ("update_type", "toggle_active", "delete_type"):
+            with self.subTest(action=action):
+                check_type = BackgroundCheckType.objects.create(
+                    organization=other_org, name="Other Clearance", is_active=True
+                )
+                check = BackgroundCheck.objects.create(
+                    organization=other_org, adult=adult, check_type=check_type
+                )
+                response = self.client.post(
+                    reverse("portal_background_check_types"),
+                    {"action": action, "type_id": check_type.pk, "name": "Changed"},
+                )
+                self.assertEqual(response.status_code, 302)
+                check_type.refresh_from_db()
+                self.assertEqual(check_type.name, "Other Clearance")
+                self.assertTrue(check_type.is_active)
+                self.assertTrue(BackgroundCheck.objects.filter(pk=check.pk).exists())
+
+    def test_deleting_local_type_does_not_cascade_foreign_clearance(self):
+        other_org = Organization.objects.create(name="Other", slug="other-clearance")
+        check_type = BackgroundCheckType.objects.create(
+            organization=self.org, name="Local Clearance"
+        )
+        adult = Adult.objects.create(
+            organization=other_org, legal_first_name="Other", last_name="Adult"
+        )
+        for owner in (other_org, self.org):
+            with self.subTest(clearance_owner=owner):
+                check = BackgroundCheck.objects.create(
+                    organization=owner, adult=adult, check_type=check_type
+                )
+                response = self.client.post(
+                    reverse("portal_background_check_types"),
+                    {"action": "delete_type", "type_id": check_type.pk},
+                    follow=True,
+                )
+                self.assertContains(response, "cannot be deleted")
+                self.assertTrue(
+                    BackgroundCheckType.objects.filter(pk=check_type.pk).exists()
+                )
+                self.assertTrue(BackgroundCheck.objects.filter(pk=check.pk).exists())
+                check.delete()
