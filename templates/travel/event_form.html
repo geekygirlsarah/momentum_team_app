@@ -177,6 +177,12 @@
                     <i class="bi bi-cash-coin me-1 text-success"></i>Costs
                 </h2>
                 <p class="text-muted small mb-2">Add costs such as hotels, vans, or flights. Leave this blank for a free trip. New costs are required for every traveler by default; mark a cost optional only when families may decline it. Required costs are included automatically. Sort order: lower numbers appear first.</p>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.travel_fee_due_date.id_for_label }}">{{ form.travel_fee_due_date.label }}</label>
+                    {{ form.travel_fee_due_date }}
+                    {% if form.travel_fee_due_date.help_text %}<div class="form-text">{{ form.travel_fee_due_date.help_text }}</div>{% endif %}
+                    {% if form.travel_fee_due_date.errors %}<div class="text-danger small">{{ form.travel_fee_due_date.errors }}</div>{% endif %}
+                </div>
                 {{ cost_formset.management_form }}
                 {% if cost_formset.non_form_errors %}
                 <div class="alert alert-danger">{{ cost_formset.non_form_errors }}</div>

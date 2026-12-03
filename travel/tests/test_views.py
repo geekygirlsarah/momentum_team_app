@@ -477,6 +477,7 @@ class TravelViewTest(TestCase):
         edit_response = self.client.get(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk])
         )
+        self.assertContains(edit_response, 'name="travel_fee_due_date"')
         edit_html = edit_response.content.decode()
         self.assertContains(edit_response, "data-email-editor")
         self.assertIn("email-editor.js", edit_html)

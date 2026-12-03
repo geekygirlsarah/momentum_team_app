@@ -171,6 +171,38 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertTrue(event.needs_hotel)
         self.assertTrue(event.requires_departure)
 
+    def test_travel_fee_due_date_cannot_be_after_event_start(self):
+        form = TravelEventForm(
+            {
+                "name": self.event.name,
+                "start_date": self.event.start_date.isoformat(),
+                "end_date": self.event.end_date.isoformat(),
+                "travel_fee_due_date": (
+                    self.event.start_date + timedelta(days=1)
+                ).isoformat(),
+            },
+            instance=self.event,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("travel_fee_due_date", form.errors)
+
+    def test_travel_fee_due_date_before_event_start_is_saved(self):
+        due_date = self.event.start_date - timedelta(days=1)
+        form = TravelEventForm(
+            {
+                "name": self.event.name,
+                "start_date": self.event.start_date.isoformat(),
+                "end_date": self.event.end_date.isoformat(),
+                "travel_fee_due_date": due_date.isoformat(),
+            },
+            instance=self.event,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        event = form.save()
+        self.assertEqual(event.travel_fee_due_date, due_date)
+
     def room_assignments_url(self, event=None):
         return reverse(
             "travel:room_assignments",

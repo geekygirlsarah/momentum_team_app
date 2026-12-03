@@ -69,6 +69,7 @@ class TravelEventForm(forms.ModelForm):
             "needs_hotel",
             "start_date",
             "end_date",
+            "travel_fee_due_date",
             "start_time",
             "end_time",
             "signup_deadline",
@@ -81,6 +82,7 @@ class TravelEventForm(forms.ModelForm):
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            "travel_fee_due_date": forms.DateInput(attrs={"type": "date"}),
             "start_time": forms.TimeInput(attrs={"type": "time"}),
             "end_time": forms.TimeInput(attrs={"type": "time"}),
             "signup_deadline": forms.DateTimeInput(

@@ -446,12 +446,14 @@ class FinanceTenantIsolationTests(TestCase):
 
     def test_travel_charge_due_date_is_shown_on_balance_sheets(self):
         trip_start = date(2026, 4, 15)
+        travel_fee_due_date = date(2026, 4, 10)
         event = TravelEvent.objects.create(
             organization=self.alpha,
             program=self.program,
             name="Alpha Trip",
             start_date=trip_start,
             end_date=date(2026, 4, 17),
+            travel_fee_due_date=travel_fee_due_date,
         )
         TravelSignup.objects.create(
             organization=self.alpha,
@@ -480,7 +482,7 @@ class FinanceTenantIsolationTests(TestCase):
                 if entry["type"] == "Travel Fee"
             )
             self.assertEqual(travel_entry["date"], date(2026, 3, 1))
-            self.assertEqual(travel_entry["due_date"], trip_start)
+            self.assertEqual(travel_entry["due_date"], travel_fee_due_date)
             self.assertContains(response, "Due:")
 
     def test_dues_view_fails_closed_without_organization_context(self):
