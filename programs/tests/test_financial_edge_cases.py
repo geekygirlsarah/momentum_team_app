@@ -304,6 +304,7 @@ class SlidingScaleDateWindowEdgeCasesTests(TestCase):
             entry for entry in data["entries"] if entry["type"] == "Travel Fee"
         )
         self.assertEqual(travel_entry["amount"], Decimal("120.00"))
+        self.assertEqual(travel_entry["due_date"], event.start_date)
         self.assertEqual(travel_entry["adjusted_amount"], Decimal("60.00"))
 
         event.delete()
