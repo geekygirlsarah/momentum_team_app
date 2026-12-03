@@ -22,6 +22,27 @@ Never run development seed commands or test-data anonymization against productio
 data. Do not use `--fix`, `--execute`, or `--force` until the proposed changes
 have been reviewed.
 
+## Tenant account transition readiness
+
+The proposed separate-account-per-organization transition is not yet active.
+Before planning a migration, the read-only command
+`python manage.py report_tenant_account_readiness` reports user and profile IDs
+for accounts associated with multiple organizations, platform superusers also
+associated with an organization, accounts without an organization, unlinked
+profiles, profiles without a membership, profile/login email mismatches, and
+login addresses associated with multiple accounts. Both active and inactive
+memberships count as associations; incomplete profiles are included. A mismatch
+means the User email differs from both populated profile email fields, not that
+either value is incorrect. Shared addresses are compared case-insensitively
+across User and allauth EmailAddress records, including unverified aliases.
+
+The report prints no addresses or names and performs no writes. Its IDs and
+results are still sensitive operational data: restrict report access. Findings
+are not identity verification, and the command does not create, split, merge,
+or assign accounts. Review each finding and the eventual migration procedure
+before any production change. A clean report does not establish that the current
+authentication flows are tenant-isolated.
+
 ### Reviewing historical application answers
 
 After applying the application-answer migrations through the approved deployment

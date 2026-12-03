@@ -29,7 +29,7 @@
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
                 <div>
                     <h2 class="h5 mb-2">{{ action_item.title }}</h2>
-                    <div class="mb-3">{{ action_item.description|linebreaksbr }}</div>
+                    <div class="mb-3">{{ action_item.display_description|linebreaksbr }}</div>
                     <p class="small text-body-secondary mb-0">
                         {{ action_item.organization.name|default:"Organization unavailable" }}
                         · Audience: {{ action_item.get_target_role_display }}

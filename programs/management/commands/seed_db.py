@@ -11,7 +11,6 @@ from programs.models import (
     AdultStudentRelationship,
     BackgroundCheck,
     BackgroundCheckType,
-    Crew,
     Enrollment,
     Fee,
     Payment,
@@ -21,7 +20,6 @@ from programs.models import (
     SchoolDistrict,
     SlidingScale,
     Student,
-    SubTeam,
     Team,
 )
 
@@ -340,7 +338,6 @@ class Command(BaseCommand):
                 "legal_first_name": "Sally",
                 "last_name": "Ride",
                 "email": "seed.mentor1@gos.example",
-                "role": "mentor",
                 "paca": True,
                 "patch": True,
                 "fbi": True,
@@ -350,7 +347,6 @@ class Command(BaseCommand):
                 "legal_first_name": "Barbara",
                 "last_name": "McClintock",
                 "email": "seed.mentor2@gos.example",
-                "role": "volunteer",
                 "paca": True,
                 "patch": True,
                 "fbi": False,
@@ -360,7 +356,6 @@ class Command(BaseCommand):
                 "legal_first_name": "Hypatia",
                 "last_name": "Alexandria",
                 "email": "seed.mentor3@gos.example",
-                "role": "chaperone",
                 "paca": True,
                 "patch": False,
                 "fbi": False,
@@ -370,7 +365,6 @@ class Command(BaseCommand):
                 "legal_first_name": "Vera",
                 "last_name": "Rubin",
                 "email": "seed.mentor4@gos.example",
-                "role": "mentor",
                 "paca": True,
                 "patch": True,
                 "fbi": True,
@@ -388,7 +382,6 @@ class Command(BaseCommand):
                     "is_parent": False,
                     "is_mentor": True,
                     "is_alumni": False,
-                    "role": mentor_info["role"],
                     "start_year": this_year - 3,
                     "email_updates": True,
                 },
@@ -914,10 +907,6 @@ def _seed_orders(programs):
                 "unit_price": price,
                 "url": url,
                 "team": Team.objects.order_by("?").first(),
-                "crew": Crew.objects.filter(program=program).order_by("?").first(),
-                "subteam": SubTeam.objects.filter(program=program)
-                .order_by("?")
-                .first(),
             },
         )
         items.append(item)

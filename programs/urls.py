@@ -27,7 +27,6 @@ from .views import (
     ParentUpdateView,
     PortalAgreementView,
     PortalBackgroundCheckTypeView,
-    PortalCrewView,
     PortalDomainView,
     PortalEmailSettingsView,
     PortalGroupView,
@@ -38,7 +37,6 @@ from .views import (
     PortalPermissionsUpdateView,
     PortalSettingsView,
     PortalSlidingScaleSettingsView,
-    PortalSubteamView,
     PortalTeamView,
     PortalTimeZoneSettingsView,
     ProgramApplicationQuestionCreateView,
@@ -819,16 +817,6 @@ urlpatterns = [
         "settings/groups/",
         PortalGroupView.as_view(),
         name="portal_groups",
-    ),
-    path(
-        "settings/crews/",
-        PortalCrewView.as_view(),
-        name="portal_crew",
-    ),
-    path(
-        "settings/subteams/",
-        PortalSubteamView.as_view(),
-        name="portal_subteam",
     ),
     path(
         "settings/kiosks/",

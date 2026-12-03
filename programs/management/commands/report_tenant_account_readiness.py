@@ -1,0 +1,103 @@
+"""Report account ownership conflicts before a tenant-account transition."""
+
+from collections import defaultdict
+
+from allauth.account.models import EmailAddress
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand
+
+from organizations.models import UserOrganizationMembership
+from programs.models import Adult, Student
+
+
+class Command(BaseCommand):
+    help = (
+        "Report account ownership and email conflicts for the proposed "
+        "tenant-account transition. Read-only; no identities are inferred."
+    )
+
+    def handle(self, *args, **options):
+        users = {
+            pk: {"email": email or "", "superuser": superuser, "organizations": set()}
+            for pk, email, superuser in get_user_model()
+            .objects.order_by("pk")
+            .values_list("pk", "email", "is_superuser")
+        }
+        memberships = set(
+            UserOrganizationMembership.objects.values_list("user_id", "organization_id")
+        )
+        for user_id, organization_id in memberships:
+            users[user_id]["organizations"].add(organization_id)
+
+        profiles = []
+        for label, model in (("adult", Adult), ("student", Student)):
+            for (
+                pk,
+                user_id,
+                organization_id,
+                personal_email,
+                org_email,
+            ) in model.all_objects.order_by("pk").values_list(
+                "pk", "user_id", "organization_id", "personal_email", "org_email"
+            ):
+                profiles.append(
+                    (label, pk, user_id, organization_id, personal_email, org_email)
+                )
+                if user_id:
+                    users[user_id]["organizations"].add(organization_id)
+
+        login_addresses = defaultdict(set)
+        for user_id, user in users.items():
+            if user["email"].strip():
+                login_addresses[user["email"].strip().casefold()].add(user_id)
+        for user_id, email in EmailAddress.objects.values_list("user_id", "email"):
+            if email and email.strip():
+                login_addresses[email.strip().casefold()].add(user_id)
+
+        self.stdout.write("Read-only tenant-account readiness report (IDs only).")
+        self.stdout.write(
+            "Findings require review; matching addresses do not establish identity."
+        )
+        findings = 0
+
+        def emit(text):
+            nonlocal findings
+            findings += 1
+            self.stdout.write(text)
+
+        for user_id, user in users.items():
+            organizations = user["organizations"]
+            if len(organizations) > 1:
+                org_ids = ",".join(str(pk) for pk in sorted(organizations))
+                emit(f"MULTI_ORGANIZATION user={user_id} organizations={org_ids}")
+            if user["superuser"] and organizations:
+                emit(f"PLATFORM_AND_ORGANIZATION user={user_id}")
+            if not organizations and not user["superuser"]:
+                emit(f"UNASSIGNED_USER user={user_id}")
+
+        for label, pk, user_id, organization_id, personal_email, org_email in profiles:
+            identity = f"type={label} profile={pk} organization={organization_id}"
+            if not user_id:
+                emit(f"UNLINKED_PROFILE {identity}")
+                continue
+            identity = f"type={label} profile={pk} user={user_id} organization={organization_id}"
+            if (user_id, organization_id) not in memberships:
+                emit(f"PROFILE_WITHOUT_MEMBERSHIP {identity}")
+            profile_addresses = {
+                email.strip().casefold()
+                for email in (personal_email, org_email)
+                if email and email.strip()
+            }
+            login_email = users[user_id]["email"].strip().casefold()
+            if (
+                login_email
+                and profile_addresses
+                and login_email not in profile_addresses
+            ):
+                emit(f"PROFILE_EMAIL_MISMATCH {identity}")
+
+        for user_ids in sorted(
+            {tuple(sorted(ids)) for ids in login_addresses.values() if len(ids) > 1}
+        ):
+            emit("SHARED_LOGIN_ADDRESS users=" + ",".join(map(str, user_ids)))
+        self.stdout.write(f"Findings: {findings}")

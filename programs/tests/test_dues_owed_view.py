@@ -123,10 +123,12 @@ class ProgramDuesOwedViewTests(TestCase):
         # Verify active row values
         row_alice = next(r for r in active_rows if r["student"] == self.student1)
         self.assertEqual(row_alice["dues"], Decimal("100.00"))
+        self.assertEqual(row_alice["dues_paid"], Decimal("40.00"))
         self.assertEqual(row_alice["balance"], Decimal("60.00"))
 
         row_bob = next(r for r in active_rows if r["student"] == self.student2)
         self.assertEqual(row_bob["dues"], Decimal("100.00"))
+        self.assertEqual(row_bob["dues_paid"], Decimal("30.00"))
         self.assertEqual(row_bob["balance"], Decimal("70.00"))
 
         # Verify inactive row values
@@ -134,24 +136,29 @@ class ProgramDuesOwedViewTests(TestCase):
             r for r in inactive_rows if r["student"] == self.student_inactive
         )
         self.assertEqual(row_charlie["dues"], Decimal("150.00"))
+        self.assertEqual(row_charlie["dues_paid"], Decimal("0.00"))
         self.assertEqual(row_charlie["balance"], Decimal("150.00"))
 
         row_diana = next(
             r for r in inactive_rows if r["student"] == self.student_graduated
         )
         self.assertEqual(row_diana["dues"], Decimal("80.00"))
+        self.assertEqual(row_diana["dues_paid"], Decimal("0.00"))
         self.assertEqual(row_diana["balance"], Decimal("80.00"))
 
         # Totals should ONLY include active students (100 + 100 = 200 dues; 60 + 70 = 130 balance)
         # Inactive students ($150 + $80 = $230) must be ignored in the totals!
         self.assertEqual(response.context["total_dues"], Decimal("200.00"))
+        self.assertEqual(response.context["total_dues_paid"], Decimal("70.00"))
         self.assertEqual(response.context["total_balance"], Decimal("130.00"))
 
         # Verify template rendering
         content = response.content.decode("utf-8")
         self.assertIn("Dues Owed", content)
+        self.assertIn("Dues Paid", content)
         self.assertIn("Balance", content)
         self.assertIn("$200.00", content)
+        self.assertIn("$70.00", content)
         self.assertIn("$130.00", content)
 
     def test_filter_owed_updates_totals_for_active_only(self):
@@ -174,4 +181,5 @@ class ProgramDuesOwedViewTests(TestCase):
 
         # Only Bob's dues and balance should be totaled
         self.assertEqual(response.context["total_dues"], Decimal("100.00"))
+        self.assertEqual(response.context["total_dues_paid"], Decimal("30.00"))
         self.assertEqual(response.context["total_balance"], Decimal("70.00"))

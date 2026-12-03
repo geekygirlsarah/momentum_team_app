@@ -175,7 +175,6 @@ class AdultFormFieldsTest(TestCase):
         form = AdultForm()
         mentor_fields = [
             "start_year",
-            "role",
             "emergency_contact_name",
             "emergency_contact_phone",
             "on_discord",
@@ -187,6 +186,11 @@ class AdultFormFieldsTest(TestCase):
                 form.fields,
                 f"AdultForm is missing mentor field: {field}",
             )
+
+    def test_adult_form_does_not_include_legacy_role(self):
+        form = AdultForm()
+        self.assertNotIn("role", form.fields)
+        self.assertNotIn("role", [field.name for field in Adult._meta.get_fields()])
 
     def test_adult_form_no_clearance_fields(self):
         form = AdultForm()

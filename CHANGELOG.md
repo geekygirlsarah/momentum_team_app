@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-03
+
+### Fixed
+- Restricted clearance-type management and existing-user Lead Mentor selection to the current organization. Invitations no longer change an Adult profile belonging to another organization.
+
+## 2026-12-02
+
+### Changed
+- Removed the unused legacy mentor/volunteer/chaperone classification from Adult
+  profiles, mentor imports, and the mentor directory. Parent, Mentor, and Alumni
+  profile flags remain unchanged.
+
 ## 2026-12-01
 
 ### Changed

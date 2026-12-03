@@ -26,6 +26,7 @@ from programs.views.finances import (
     SlidingScaleTaxFormDeleteView,
     SlidingScaleTaxFormViewView,
 )
+from travel.models import TravelEvent, TravelSignup
 
 
 @override_settings(
@@ -442,6 +443,47 @@ class FinanceTenantIsolationTests(TestCase):
         self.assertEqual(
             b"".join(tax_response.streaming_content), b"alpha tax document"
         )
+
+    def test_travel_charge_due_date_is_shown_on_balance_sheets(self):
+        trip_start = date(2026, 4, 15)
+        travel_fee_due_date = date(2026, 4, 10)
+        event = TravelEvent.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            name="Alpha Trip",
+            start_date=trip_start,
+            end_date=date(2026, 4, 17),
+            travel_fee_due_date=travel_fee_due_date,
+        )
+        TravelSignup.objects.create(
+            organization=self.alpha,
+            student=self.student,
+            event=event,
+            balance_amount=Decimal("50.00"),
+            balance_effective_date=date(2026, 3, 1),
+        )
+
+        balance_response = self.tenant_get(
+            reverse("program_student_balance", args=[self.program.pk, self.student.pk])
+        )
+        print_response = self.tenant_get(
+            reverse(
+                "program_student_balance_print",
+                args=[self.program.pk, self.student.pk],
+            )
+        )
+
+        self.assertEqual(balance_response.status_code, 200)
+        self.assertEqual(print_response.status_code, 200)
+        for response in (balance_response, print_response):
+            travel_entry = next(
+                entry
+                for entry in response.context["entries"]
+                if entry["type"] == "Travel Fee"
+            )
+            self.assertEqual(travel_entry["date"], date(2026, 3, 1))
+            self.assertEqual(travel_entry["due_date"], travel_fee_due_date)
+            self.assertContains(response, "Due:")
 
     def test_dues_view_fails_closed_without_organization_context(self):
         request = RequestFactory().get("/")

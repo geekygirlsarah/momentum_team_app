@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.db.models import Q, Value
+from django.db.models import Prefetch, Q, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -58,9 +58,7 @@ BASE_FIELD_LABELS = {
     "email": "Student email",
     "program_name": "Program",
     "team_name": "Team",
-    "crew_name": "Crew",
-    "project_name": "Project (crew)",
-    "subteam_name": "Subteam",
+    "group_names": "Groups",
 }
 GRID_HIDDEN_FIELDS = {"email", "program_name"}
 ATTENDANCE_FIELD_LABELS = {
@@ -82,7 +80,7 @@ OUTREACH_FIELD_LABELS = {
 # First and last name stay visible (and sticky) so rows remain identifiable.
 GRID_COLUMN_GROUPS = (
     ("details", "Full name"),
-    ("groups", "Team, crew & subteam"),
+    ("groups", "Team & groups"),
     ("attendance", "Attendance"),
     ("outreach", "Outreach"),
 )
@@ -96,7 +94,7 @@ def _grid_column_group(field):
         return "attendance"
     if field in OUTREACH_FIELD_LABELS:
         return "outreach"
-    if field in ("team_name", "crew_name", "project_name", "subteam_name"):
+    if field in ("team_name", "group_names"):
         return "groups"
     return "details"
 
@@ -196,7 +194,7 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
             raise Http404
         return program
 
-    def _subgroups(self, program):
+    def _assignment_filters(self, program):
         if program is None:
             return {
                 "teams": Team.objects.none(),
@@ -222,10 +220,10 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
             .order_by("name"),
         }
 
-    def _enrollments(self, program, subgroup_query_data, subgroups):
-        team_ids = _get_selected_ids(subgroup_query_data, "teams", subgroups["teams"])
+    def _enrollments(self, program, query_data, assignment_filters):
+        team_ids = _get_selected_ids(query_data, "teams", assignment_filters["teams"])
         group_ids = _get_selected_ids(
-            subgroup_query_data, "groups", subgroups["groups"]
+            query_data, "groups", assignment_filters["groups"]
         )
         if program is None:
             return Enrollment.objects.none(), team_ids, group_ids
@@ -241,14 +239,6 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
                 student__graduated=False,
             )
             .filter(Q(team__isnull=True) | Q(team__organization=self.organization))
-            .filter(
-                Q(crew__isnull=True)
-                | Q(crew__organization=self.organization, crew__program=program)
-            )
-            .filter(
-                Q(subteam__isnull=True)
-                | Q(subteam__organization=self.organization, subteam__program=program)
-            )
         )
         if team_ids:
             enrollments = enrollments.filter(team_id__in=team_ids)
@@ -259,7 +249,16 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
                 groups__program=program,
             ).distinct()
         return (
-            enrollments.select_related("student", "team", "crew", "subteam").order_by(
+            enrollments.select_related("student", "team")
+            .prefetch_related(
+                Prefetch(
+                    "groups",
+                    queryset=Group.objects.for_organization(self.organization).filter(
+                        program=program
+                    ),
+                )
+            )
+            .order_by(
                 Lower(
                     Coalesce(
                         NullIf("student__preferred_first_name", Value("")),
@@ -435,19 +434,11 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
                 and enrollment.team.organization_id == self.organization.pk
                 else ""
             )
-            crew_name = (
-                enrollment.crew.name
-                if enrollment.crew
-                and enrollment.crew.organization_id == self.organization.pk
-                and enrollment.crew.program_id == program.pk
-                else ""
-            )
-            subteam_name = (
-                enrollment.subteam.name
-                if enrollment.subteam
-                and enrollment.subteam.organization_id == self.organization.pk
-                and enrollment.subteam.program_id == program.pk
-                else ""
+            group_names = ", ".join(
+                group.name
+                for group in enrollment.groups.all()
+                if group.organization_id == self.organization.pk
+                and group.program_id == program.pk
             )
             values = {
                 "first_name": first_name,
@@ -458,9 +449,7 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
                 "email": email,
                 "program_name": program.name,
                 "team_name": team_name,
-                "crew_name": crew_name,
-                "project_name": crew_name,
-                "subteam_name": subteam_name,
+                "group_names": group_names,
             }
             attendance = attendance_by_student.get(student.pk, {})
             if attendance_allowed:
@@ -526,12 +515,12 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
         programs = self._accessible_programs()
         program_groups = group_programs_by_status(programs)
         program = self._resolve_program(request, query_data, programs)
-        subgroups = self._subgroups(program)
+        assignment_filters = self._assignment_filters(program)
         try:
             enrollments, team_ids, group_ids = self._enrollments(
                 program,
                 query_data,
-                subgroups,
+                assignment_filters,
             )
         except Http404:
             raise
@@ -651,8 +640,8 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
             "programs": programs,
             "program_groups": program_groups,
             "program": program,
-            "teams": subgroups["teams"],
-            "groups": subgroups["groups"],
+            "teams": assignment_filters["teams"],
+            "groups": assignment_filters["groups"],
             "selected_teams": [str(value) for value in team_ids],
             "selected_groups": [str(value) for value in group_ids],
             "merge_rows": merge_rows,
@@ -717,8 +706,8 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
         if not can_user_mail_merge(request.user, program, org=self.organization):
             raise Http404
         _, attendance_allowed, outreach_allowed = self._field_labels(request, program)
-        subgroups = self._subgroups(program)
-        enrollments, _, _ = self._enrollments(program, request.POST, subgroups)
+        assignment_filters = self._assignment_filters(program)
+        enrollments, _, _ = self._enrollments(program, request.POST, assignment_filters)
         try:
             merge_rows, available_labels = self._student_fields(
                 program,

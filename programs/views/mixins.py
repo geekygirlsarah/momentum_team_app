@@ -39,7 +39,6 @@ from ..models import (
     SlidingScale,
     SlidingScaleSettings,
     Student,
-    SubTeam,
     TaxForm,
     Team,
 )

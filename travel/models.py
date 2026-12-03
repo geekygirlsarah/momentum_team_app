@@ -52,6 +52,12 @@ class TravelEvent(models.Model):
     name = models.CharField(max_length=255, verbose_name="Trip / event name")
     start_date = models.DateField()
     end_date = models.DateField()
+    travel_fee_due_date = models.DateField(
+        blank=True,
+        null=True,
+        verbose_name="Travel fee due date",
+        help_text="Optional due date for travel fees. If blank, fees are due by the event start date.",
+    )
     is_competition = models.BooleanField(
         default=False,
         help_text="Mark local competitions that need a separate yes/no attendance response.",
@@ -136,6 +142,16 @@ class TravelEvent(models.Model):
             )
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError("End date must be on or after the start date.")
+        if (
+            self.travel_fee_due_date
+            and self.start_date
+            and self.travel_fee_due_date > self.start_date
+        ):
+            raise ValidationError(
+                {
+                    "travel_fee_due_date": "Travel fees must be due on or before the event start date."
+                }
+            )
         if (
             self.start_date
             and self.end_date == self.start_date

@@ -206,7 +206,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             enrollments = (
                 _organization_enrollments(org)
                 .filter(student=student)
-                .select_related("program", "team", "crew", "subteam")
+                .select_related("program", "team")
                 .prefetch_related(
                     Prefetch(
                         "groups",
@@ -339,7 +339,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 parent_enrollments = list(
                     _organization_enrollments(org)
                     .filter(student_id__in=[s.pk for s in linked_students])
-                    .select_related("student", "program", "team", "crew", "subteam")
+                    .select_related("student", "program", "team")
                     .prefetch_related(
                         Prefetch(
                             "groups",

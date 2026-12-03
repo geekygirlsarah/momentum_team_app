@@ -34,20 +34,6 @@ class Enrollment(models.Model):
         related_name="enrollments",
     )
     groups = models.ManyToManyField("Group", blank=True, related_name="enrollments")
-    crew = models.ForeignKey(
-        "Crew",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="enrollments",
-    )
-    subteam = models.ForeignKey(
-        "SubTeam",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="enrollments",
-    )
     active = models.BooleanField(default=True)
     clearance_due = models.BooleanField(
         default=False,

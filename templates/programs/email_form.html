@@ -26,7 +26,7 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
         <h1 class="h4 mb-0 fw-bold text-dark"><i class="bi bi-envelope-paper text-primary me-2"></i>Program Messaging</h1>
-        <p class="text-muted small mb-0">Broadcast announcements and updates to enrolled students, parents/guardians, and mentors with optional subgroup targeting.</p>
+        <p class="text-muted small mb-0">Broadcast announcements and updates to enrolled students, parents/guardians, and mentors with optional team and group filters.</p>
       </div>
     </div>
 
@@ -58,7 +58,7 @@
                     <input class="form-check-input" type="radio" name="audience_mode" id="mode_broadcast" value="broadcast" {% if not form.test_email.value %}checked{% endif %}>
                     <label class="form-check-label fw-bold text-dark d-block" for="mode_broadcast">
                       <i class="bi bi-broadcast text-primary me-1"></i> Broadcast to Program
-                      <span class="text-muted fw-normal small d-block mt-1">Send to enrolled students, parents, and/or mentors using program and subgroup filters.</span>
+                      <span class="text-muted fw-normal small d-block mt-1">Send to enrolled students, parents, and/or mentors using program, team, and group filters.</span>
                     </label>
                   </div>
                 </div>
@@ -123,7 +123,7 @@
                       <input class="form-check-input" type="checkbox" name="recipient_groups" value="students" id="grp_students" {% if 'students' in form.recipient_groups.value %}checked{% endif %}>
                       <label class="form-check-label fw-bold text-dark d-block" for="grp_students">
                         <i class="bi bi-mortarboard text-primary me-1"></i> Students
-                        <span class="text-muted fw-normal small d-block mt-1">Enrolled students in the program (or selected subgroups).</span>
+                        <span class="text-muted fw-normal small d-block mt-1">Enrolled students matching the selected team and group filters.</span>
                       </label>
                     </div>
                   </div>
@@ -134,7 +134,7 @@
                       <input class="form-check-input" type="checkbox" name="recipient_groups" value="parents" id="grp_parents" {% if 'parents' in form.recipient_groups.value %}checked{% endif %}>
                       <label class="form-check-label fw-bold text-dark d-block" for="grp_parents">
                         <i class="bi bi-people-fill text-success me-1"></i> Parents / Guardians
-                        <span class="text-muted fw-normal small d-block mt-1">Parents of enrolled students (or selected subgroups) who opted in to email updates.</span>
+                        <span class="text-muted fw-normal small d-block mt-1">Parents of students matching the selected team and group filters who opted in to email updates.</span>
                       </label>
                     </div>
                   </div>
@@ -153,10 +153,10 @@
               </div>
             </div>
 
-            <!-- Subgroup Filtering Section -->
+            <!-- Team and Group Filters -->
             <div class="border rounded-3 p-3 bg-light">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <h6 class="mb-0 fw-bold text-dark"><i class="bi bi-funnel text-primary me-1"></i> Filter by Subgroups (Optional)</h6>
+                <h6 class="mb-0 fw-bold text-dark"><i class="bi bi-funnel text-primary me-1"></i> Filter by Teams and Groups (Optional)</h6>
                 <span class="badge bg-secondary-subtle text-secondary border">Optional</span>
               </div>
               <p class="text-muted small mb-3">No groups selected means no group restriction. When multiple groups are checked, include students assigned to ANY of them. Teams are a separate filter; if selected, students must also belong to a selected team. These filters apply to students and their parents, not mentors.</p>
@@ -168,7 +168,7 @@
                   <div class="bg-white border rounded-3 p-2 overflow-auto" style="max-height: 180px;">
                     {% for team in teams %}
                       <div class="form-check mb-1">
-                        <input class="form-check-input js-subgroup-input" type="checkbox" name="teams" value="{{ team.id }}" id="team_{{ team.id }}" {% if team.id|stringformat:"s" in form.teams.value or team in form.teams.value %}checked{% endif %}>
+                        <input class="form-check-input js-assignment-filter" type="checkbox" name="teams" value="{{ team.id }}" id="team_{{ team.id }}" {% if team.id|stringformat:"s" in form.teams.value or team in form.teams.value %}checked{% endif %}>
                         <label class="form-check-label small" for="team_{{ team.id }}">
                           <span class="badge" style="background-color: {{ team.color }};">{{ team.team_type }} {{ team.number }}</span>
                           {% if team.name %}<span class="text-dark">{{ team.name }}</span>{% endif %}
@@ -186,7 +186,7 @@
                   <div class="bg-white border rounded-3 p-2 overflow-auto" style="max-height: 180px;" id="groupsContainer">
                     {% for group in groups %}
                       <div class="form-check mb-1 js-group-item" data-program="{{ group.program_id }}">
-                        <input class="form-check-input js-subgroup-input" type="checkbox" name="groups" value="{{ group.id }}" id="group_{{ group.id }}" {% if group.id|stringformat:"s" in form.groups.value or group in form.groups.value %}checked{% endif %}>
+                        <input class="form-check-input js-assignment-filter" type="checkbox" name="groups" value="{{ group.id }}" id="group_{{ group.id }}" {% if group.id|stringformat:"s" in form.groups.value or group in form.groups.value %}checked{% endif %}>
                         <label class="form-check-label small" for="group_{{ group.id }}">
                           <span class="badge" style="background-color: {{ group.color }};">{{ group.name }}</span>
                         </label>
@@ -317,7 +317,7 @@
         }
       }
 
-      function updateSubgroupVisibility() {
+      function updateAssignmentVisibility() {
         var progSelect = document.getElementById('id_program');
         if (!progSelect) return;
         var selectedProgId = String(progSelect.value || '');
@@ -348,7 +348,7 @@
       document.addEventListener('DOMContentLoaded', function () {
         var progSelect = document.getElementById('id_program');
         if (progSelect) {
-          progSelect.addEventListener('change', updateSubgroupVisibility);
+          progSelect.addEventListener('change', updateAssignmentVisibility);
         }
         var modeRadios = document.querySelectorAll('input[name="audience_mode"]');
         modeRadios.forEach(function (radio) {
@@ -380,7 +380,7 @@
         }
 
         updateAudienceMode();
-        updateSubgroupVisibility();
+        updateAssignmentVisibility();
       });
     })();
   </script>

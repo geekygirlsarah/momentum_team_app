@@ -13,7 +13,7 @@
                         {% endif %}
                     {% endif %}
                 </div>
-                <div class="mb-3">{{ action_item.description|linebreaksbr }}</div>
+                <div class="mb-3">{{ action_item.display_description|linebreaksbr }}</div>
                 <p class="small text-body-secondary mb-0">
                     Posted {{ action_item.created_at|date:"M j, Y" }} by
                     {% if action_item.created_by %}

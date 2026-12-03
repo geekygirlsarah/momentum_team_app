@@ -43,6 +43,12 @@ class AdultSortingTest(TestCase):
         expected_names = ["Alice Brown", "Bob Jones", "Zander Smith"]
         self.assertEqual(names, expected_names)
 
+    def test_mentor_list_does_not_show_legacy_role_column(self):
+        Adult.objects.all().update(is_mentor=True)
+        response = self.client.get(reverse("mentor_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "sort=role")
+
     def test_adults_list_sorting_explicit(self):
         """Test that AdultsListView sorts by preferred first name then last name when sort=name."""
         response = self.client.get(

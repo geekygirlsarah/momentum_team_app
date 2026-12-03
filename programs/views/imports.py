@@ -995,7 +995,6 @@ class MentorImportView(
                 org_account_id = val(
                     d, "org_account_id", "andrew_id", "Andrew ID", "AndrewID"
                 )
-                role = val(d, "role", "Role") or "mentor"
                 # Coordinate with other profile-email writers before
                 # checking/writing this row's emails, so a concurrent writer
                 # for the same organization/email can't interleave with it.
@@ -1011,7 +1010,6 @@ class MentorImportView(
                             "personal_email": email,
                             "org_email": org_email,
                             "org_account_id": org_account_id,
-                            "role": role,
                             "is_mentor": True,
                         },
                     )
@@ -1033,7 +1031,6 @@ class MentorImportView(
                             ("personal_email", email),
                             ("org_email", org_email),
                             ("org_account_id", org_account_id),
-                            ("role", role),
                         ]:
                             if value and getattr(obj, field) != value:
                                 setattr(obj, field, value)

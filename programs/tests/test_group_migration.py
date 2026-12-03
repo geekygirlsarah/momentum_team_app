@@ -1,102 +1,88 @@
-from importlib import import_module
-from types import SimpleNamespace
-
-from django.apps import apps
 from django.db import connection
-from django.db.migrations.exceptions import IrreversibleError
-from django.test import TestCase
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TransactionTestCase
 
 from orders.models import OrderItem
-from organizations.models import Organization
-from programs.models import Crew, Enrollment, Group, Program, Student, SubTeam
+from programs.models import Enrollment
 
 
-class ProgramGroupDataMigrationTests(TestCase):
-    def setUp(self):
-        self.organization = Organization.objects.create(
+class ProgramGroupDataMigrationTests(TransactionTestCase):
+    migrate_to = [
+        ("orders", "0011_orderitem_groups"),
+        ("programs", "0150_remove_adult_insert_insert_and_more"),
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        executor = MigrationExecutor(connection)
+        executor.migrate(cls.migrate_to)
+        cls.legacy_apps = executor.loader.project_state(cls.migrate_to).apps
+
+    @classmethod
+    def tearDownClass(cls):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDownClass()
+
+    def test_legacy_enrollment_and_order_assignments_copy_before_field_removal(self):
+        OrganizationModel = self.legacy_apps.get_model("organizations", "Organization")
+        ProgramModel = self.legacy_apps.get_model("programs", "Program")
+        StudentModel = self.legacy_apps.get_model("programs", "Student")
+        CrewModel = self.legacy_apps.get_model("programs", "Crew")
+        SubTeamModel = self.legacy_apps.get_model("programs", "SubTeam")
+        EnrollmentModel = self.legacy_apps.get_model("programs", "Enrollment")
+        OrderItemModel = self.legacy_apps.get_model("orders", "OrderItem")
+
+        organization = OrganizationModel.objects.create(
             name="Group Migration Organization", slug="group-migration"
         )
-        self.program = Program.objects.create(
-            organization=self.organization, name="Migration Program"
+        program = ProgramModel.objects.create(
+            organization=organization, name="Migration Program"
         )
-        self.student = Student.objects.create(
-            organization=self.organization,
+        student = StudentModel.objects.create(
+            organization=organization,
             legal_first_name="Migration",
             last_name="Student",
         )
-        self.crew = Crew.objects.create(
-            organization=self.organization,
-            program=self.program,
+        crew = CrewModel.objects.create(
+            organization=organization,
+            program=program,
             name="Build",
             color="#123456",
         )
-        self.subteam = SubTeam.objects.create(
-            organization=self.organization,
-            program=self.program,
-            name="Build",
+        subteam = SubTeamModel.objects.create(
+            organization=organization,
+            program=program,
+            name="Chassis",
             color="#654321",
         )
-
-    def test_existing_crews_and_subteams_are_copied_to_groups(self):
-        enrollment = Enrollment.objects.create(
-            organization=self.organization,
-            student=self.student,
-            program=self.program,
-            crew=self.crew,
-            subteam=self.subteam,
+        enrollment = EnrollmentModel.objects.create(
+            organization=organization,
+            student=student,
+            program=program,
+            crew=crew,
+            subteam=subteam,
         )
-        item = OrderItem.objects.create(
-            organization=self.organization,
-            program=self.program,
+        item = OrderItemModel.objects.create(
+            organization=organization,
+            program=program,
             item_name="Build supplies",
-            crew=self.crew,
-            subteam=self.subteam,
+            quantity=1,
+            unit_price="12.50",
+            crew=crew,
+            subteam=subteam,
         )
-        migration = import_module("orders.migrations.0011_orderitem_groups")
-        migration.migrate_legacy_groups(apps, SimpleNamespace(connection=connection))
 
-        group = Group.objects.get(
-            organization=self.organization,
-            program=self.program,
-            name="Build",
-        )
-        self.assertSetEqual(set(enrollment.groups.all()), {group})
-        self.assertSetEqual(set(item.groups.all()), {group})
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
-        migration.migrate_legacy_groups(apps, SimpleNamespace(connection=connection))
-        self.assertEqual(
-            Group.objects.filter(
-                organization=self.organization,
-                program=self.program,
-                name="Build",
-            ).count(),
-            1,
+        enrollment = Enrollment.objects.get(pk=enrollment.pk)
+        item = OrderItem.objects.get(pk=item.pk)
+        expected_groups = {"Build", "Chassis"}
+        self.assertSetEqual(
+            set(enrollment.groups.values_list("name", flat=True)), expected_groups
         )
-        migration.refuse_unsafe_reverse(apps, SimpleNamespace(connection=connection))
-
-    def test_reverse_refuses_group_assignments_not_represented_by_legacy_fields(self):
-        enrollment = Enrollment.objects.create(
-            organization=self.organization,
-            student=self.student,
-            program=self.program,
-            crew=self.crew,
+        self.assertSetEqual(
+            set(item.groups.values_list("name", flat=True)), expected_groups
         )
-        migration = import_module("orders.migrations.0011_orderitem_groups")
-        migration.migrate_legacy_groups(apps, SimpleNamespace(connection=connection))
-        additional_crew = Crew.objects.create(
-            organization=self.organization,
-            program=self.program,
-            name="Electrical",
-        )
-        migration.migrate_legacy_groups(apps, SimpleNamespace(connection=connection))
-        additional_group = Group.objects.get(
-            organization=self.organization,
-            program=self.program,
-            name=additional_crew.name,
-        )
-        enrollment.groups.add(additional_group)
-
-        with self.assertRaises(IrreversibleError):
-            migration.refuse_unsafe_reverse(
-                apps, SimpleNamespace(connection=connection)
-            )

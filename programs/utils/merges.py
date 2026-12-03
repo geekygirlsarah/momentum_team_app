@@ -368,12 +368,25 @@ def _validate_student_merge_ownership(keep: Any, source: Any) -> None:
                     "Merge blocked because a contact relationship is inconsistent."
                 )
 
+    enrollments = Enrollment.objects.filter(student_id__in=student_ids)
     _validate_related_organization(
-        Enrollment.objects.filter(student_id__in=student_ids),
+        enrollments,
         organization_id,
         ("organization_id", "student__organization_id", "program__organization_id"),
-        ("team__organization_id", "crew__organization_id", "subteam__organization_id"),
+        (
+            "team__organization_id",
+            "groups__organization_id",
+            "groups__program__organization_id",
+        ),
     )
+    if (
+        enrollments.filter(groups__isnull=False)
+        .exclude(groups__program_id=models.F("program_id"))
+        .exists()
+    ):
+        raise ValidationError(
+            "Merge blocked because an enrollment is linked to a group in another program."
+        )
     _validate_related_organization(
         Payment.objects.filter(student_id__in=student_ids),
         organization_id,
@@ -660,8 +673,6 @@ def _carry_over_missing_parent_fields(keep: Any, source: Any) -> bool:
         (keep.address and str(keep.address).strip())
         or (keep.city and str(keep.city).strip())
     )
-    keep_had_mentor_role = bool(keep.is_mentor and keep.role and keep.role != "mentor")
-
     changed = False
 
     # 1. OneToOne student_record (Alumni profile link)
@@ -692,15 +703,6 @@ def _carry_over_missing_parent_fields(keep: Any, source: Any) -> bool:
     if not keep_had_address and (source.address or source.city) and source.state:
         keep.state = source.state
         changed = True
-    if (
-        not keep_had_mentor_role
-        and source.is_mentor
-        and source.role
-        and source.role != "mentor"
-    ):
-        keep.role = source.role
-        changed = True
-
     # 5. Generic field carry over
     handled_special_fields = {
         "id",
@@ -714,7 +716,6 @@ def _carry_over_missing_parent_fields(keep: Any, source: Any) -> bool:
         "photo",
         "phone_type",
         "state",
-        "role",
         "created_at",
         "updated_at",
     }
@@ -826,12 +827,6 @@ def _transfer_student_enrollments(keep: Any, source: Any) -> None:
             if not existing.team_id and enr.team_id:
                 existing.team = enr.team
                 updated = True
-            if not existing.crew_id and enr.crew_id:
-                existing.crew = enr.crew
-                updated = True
-            if not existing.subteam_id and enr.subteam_id:
-                existing.subteam = enr.subteam
-                updated = True
             if not existing.active and enr.active:
                 existing.active = True
                 updated = True
@@ -851,6 +846,7 @@ def _transfer_student_enrollments(keep: Any, source: Any) -> None:
                 updated = True
             if updated:
                 existing.save()
+            existing.groups.add(*enr.groups.all())
             enr.delete()
         else:
             enr.student = keep

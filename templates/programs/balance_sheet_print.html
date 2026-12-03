@@ -107,7 +107,7 @@
                                     {% if e.type == 'Sliding Scale' and sliding_scale and sliding_scale.date %}
                                         <div class="text-muted small">Effective: {{ sliding_scale.date }}</div>
                                     {% endif %}
-                                    {% if e.type == 'Fee' and e.due_date %}
+                                    {% if e.due_date %}
                                         <div class="text-danger small">Due: {{ e.due_date }}</div>
                                     {% endif %}
                                 </td>

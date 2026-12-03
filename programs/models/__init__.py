@@ -48,7 +48,7 @@ from .finances import (
     _tax_form_upload_to,
 )
 from .geocoding import AddressGeocode
-from .groups import Crew, Group, SubTeam, Team
+from .groups import Group, Team
 from .notifications import Notification, UserNotificationStatus
 from .permissions import RolePermission
 from .programs import (
@@ -76,7 +76,6 @@ __all__ = [
     "BackgroundCheck",
     "BackgroundCheckType",
     "CLEARANCE_VALIDITY_YEARS",
-    "Crew",
     "EmailDeliveryEvent",
     "EmailDeliveryQuarantine",
     "EmailHistory",
@@ -113,7 +112,6 @@ __all__ = [
     "Student",
     "StudentDocument",
     "StudentPhotoRetentionInventory",
-    "SubTeam",
     "TaxForm",
     "Team",
     "UserNotificationStatus",

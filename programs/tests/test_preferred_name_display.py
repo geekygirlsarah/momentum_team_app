@@ -90,6 +90,11 @@ class PreferredNameDisplayTest(TestCase):
         self.assertContains(response, "Bobby Smith")
         self.assertNotContains(response, "Robert Smith")
 
+    def test_adult_detail_uses_profile_flags_not_legacy_role(self):
+        response = self.client.get(reverse("adult_detail", args=[self.parent.pk]))
+        self.assertContains(response, "Parent")
+        self.assertNotContains(response, "Role: Mentor")
+
     def test_adult_detail_still_shows_legal_name_field(self):
         """The detail fields section should still show legal first name."""
         response = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))

@@ -414,6 +414,9 @@ class PortalSettingsLeadMentorViewTests(TestCase):
             first_name="No",
             last_name="Email",
         )
+        UserOrganizationMembership.objects.create(
+            user=no_email_user, organization=self.gos, role="Staff"
+        )
         self.client.force_login(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(

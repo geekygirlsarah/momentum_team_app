@@ -132,6 +132,29 @@ class ActionItemViewTests(TestCase):
                     else:
                         self.assertNotContains(response, f'href="{url}"')
 
+    def test_inbox_action_item_renders_sanitized_rich_description(self):
+        self.make_action_item(
+            target_role="mentor",
+            description=(
+                "<p><strong>Register now</strong></p>"
+                '<p><em>Before Friday</em> <img src=x onerror="run()"></p>'
+                "<script>run()</script>"
+            ),
+            description_is_html=True,
+        )
+        self.client.force_login(self.mentor)
+
+        response = self.client.get(
+            reverse("notification_list"),
+            HTTP_HOST=f"{self.organization.slug}.localhost",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<strong>Register now</strong>", html=True)
+        self.assertContains(response, "<em>Before Friday</em>", html=True)
+        self.assertNotContains(response, "<script>run()</script>")
+        self.assertNotContains(response, "onerror")
+
     # -- Create --------------------------------------------------------
 
     def test_student_mentor_and_lead_mentor_can_create(self):
@@ -834,6 +857,26 @@ class ActionItemManagementViewTests(TestCase):
 
     def toggle_url(self, action_item):
         return reverse("action_item_roster_toggle", kwargs={"pk": action_item.pk})
+
+    def test_management_list_renders_sanitized_rich_description(self):
+        self.action_item.description = (
+            "<p><strong>Register now</strong></p>"
+            '<p><em>Before Friday</em> <img src=x onerror="run()"></p>'
+            "<script>run()</script>"
+        )
+        self.action_item.description_is_html = True
+        self.action_item.save(update_fields=["description", "description_is_html"])
+        self.client.force_login(self.lead)
+
+        response = self.client.get(
+            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<strong>Register now</strong>", html=True)
+        self.assertContains(response, "<em>Before Friday</em>", html=True)
+        self.assertNotContains(response, "<script>run()</script>")
+        self.assertNotContains(response, "onerror")
 
     # -- Management list access --------------------------------------------
 

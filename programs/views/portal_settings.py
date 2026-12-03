@@ -9,7 +9,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -20,7 +20,12 @@ from audit.service import log_deletion, log_event
 from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
 from organizations.domain_verification import verify_domain_txt
-from organizations.models import Organization, OrganizationDomain, OrganizationSettings
+from organizations.models import (
+    Organization,
+    OrganizationDomain,
+    OrganizationSettings,
+    organization_user_display_name,
+)
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_momentum_url,
@@ -38,8 +43,8 @@ from programs.forms import (
     PaymentInstructionsForm,
 )
 from programs.models import (
+    BackgroundCheck,
     BackgroundCheckType,
-    Crew,
     Enrollment,
     Group,
     MentorAgreement,
@@ -47,7 +52,6 @@ from programs.models import (
     RolePermission,
     SlidingScale,
     SlidingScaleSettings,
-    SubTeam,
     Team,
 )
 from programs.permission_views import (
@@ -183,16 +187,6 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
         teams = Team.objects.for_organization(org)
         team_types = TEAM_TYPES
-        crews = (
-            Crew.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
-        subteams = (
-            SubTeam.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
         groups = (
             Group.objects.for_organization(org)
             .filter(program__organization=org)
@@ -202,18 +196,6 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             Program.objects.for_organization(org)
             .prefetch_related(
                 Prefetch(
-                    "crews",
-                    queryset=Crew.objects.for_organization(org).filter(
-                        program__organization=org
-                    ),
-                ),
-                Prefetch(
-                    "subteams",
-                    queryset=SubTeam.objects.for_organization(org).filter(
-                        program__organization=org
-                    ),
-                ),
-                Prefetch(
                     "groups",
                     queryset=Group.objects.for_organization(org).filter(
                         program__organization=org
@@ -221,6 +203,27 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 ),
             )
             .order_by("-active", "name")
+        )
+        active_upcoming_programs = []
+        inactive_past_programs = []
+        for program in programs:
+            if program.status in ("Active", "Upcoming"):
+                active_upcoming_programs.append(program)
+            else:
+                inactive_past_programs.append(program)
+        active_upcoming_programs.sort(
+            key=lambda program: (
+                program.start_date is None,
+                program.start_date or date.max,
+                program.name.casefold(),
+            )
+        )
+        inactive_past_programs.sort(
+            key=lambda program: (
+                program.end_date is None,
+                date.max - program.end_date if program.end_date else timedelta.max,
+                program.name.casefold(),
+            )
         )
         attendance_programs = [p for p in programs if p.has_feature("attendance")]
 
@@ -263,11 +266,20 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         )
 
         eligible_lead_mentor_users = (
-            User.objects.filter(is_active=True)
+            User.objects.filter(
+                is_active=True,
+                organization_memberships__organization=org,
+                organization_memberships__is_active=True,
+            )
             .exclude(id__in=lead_mentor_user_ids)
             .select_related("adult_profile", "student_profile")
             .order_by("first_name", "last_name", "email", "username")
+            .distinct()
         )
+        for user in eligible_lead_mentor_users:
+            user.organization_display_name = organization_user_display_name(
+                user, org.pk
+            )
 
         pending_lead_mentor_invitations = (
             OrganizationInvitation.objects.filter(
@@ -275,9 +287,18 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 role="LeadMentor",
                 status=OrganizationInvitation.STATUS_PENDING,
             )
-            .select_related("invited_by")
+            .select_related(
+                "invited_by",
+                "invited_by__adult_profile",
+                "invited_by__student_profile",
+            )
             .order_by("-created_at")
         )
+        for invitation in pending_lead_mentor_invitations:
+            if invitation.invited_by:
+                invitation.inviter_display_name = organization_user_display_name(
+                    invitation.invited_by, org.pk
+                )
 
         organization_domains = (
             OrganizationDomain.objects.for_organization(org).order_by(
@@ -287,17 +308,15 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             else OrganizationDomain.objects.none()
         )
         active_tab = request.GET.get("tab", "teams")
-        if active_tab in {"crews", "subteams"}:
-            active_tab = "groups"
 
         context = {
             "grouped_permissions": grouped_permissions,
             "teams": teams,
             "team_types": team_types,
-            "crews": crews,
-            "subteams": subteams,
             "groups": groups,
             "programs": programs,
+            "active_upcoming_programs": active_upcoming_programs,
+            "inactive_past_programs": inactive_past_programs,
             "attendance_programs": attendance_programs,
             "kiosk_configs": kiosk_configs,
             "sliding_scale_settings": SlidingScaleSettings.get_solo(
@@ -524,84 +543,6 @@ class PortalTeamView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         return redirect("/programs/settings/?tab=teams")
 
 
-class PortalCrewView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
-    """Handles add/delete/update actions for Crews from the settings page."""
-
-    def post(self, request):
-        organization = _request_organization(request)
-        action = request.POST.get("action")
-
-        if action == "add_crew":
-            program_id = request.POST.get("program_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if program_id and name:
-                program = (
-                    Program.objects.for_organization(organization)
-                    .filter(pk=program_id)
-                    .first()
-                )
-                if program is not None:
-                    Crew.objects.create(
-                        organization=organization,
-                        program=program,
-                        name=name,
-                        color=color,
-                    )
-                    messages.success(request, f"Crew {name} added.")
-            return redirect("/programs/settings/?tab=crews")
-
-        elif action == "delete_crew":
-            crew_id = request.POST.get("crew_id")
-            if crew_id:
-                crew = (
-                    Crew.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=crew_id)
-                    .first()
-                )
-                if crew:
-                    if _has_foreign_enrollments(
-                        "crew", crew, organization, program=crew.program
-                    ):
-                        messages.error(
-                            request,
-                            "This crew cannot be deleted while it is linked to records owned by another organization.",
-                        )
-                        return redirect("/programs/settings/?tab=crews")
-                    log_deletion(
-                        resource=crew,
-                        request=request,
-                        before={
-                            "name": crew.name,
-                            "color": crew.color,
-                            "program_id": crew.program_id,
-                        },
-                        notes="Crew deleted from Portal Settings.",
-                    )
-                    crew.delete()
-                messages.success(request, "Crew deleted.")
-            return redirect("/programs/settings/?tab=crews")
-
-        elif action == "update_crew":
-            crew_id = request.POST.get("crew_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if crew_id:
-                crew = (
-                    Crew.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=crew_id)
-                    .first()
-                )
-                if crew:
-                    crew.name = name
-                    crew.color = color
-                    crew.save()
-                    messages.success(request, "Crew updated.")
-            return redirect("/programs/settings/?tab=crews")
-
-        return redirect("/programs/settings/?tab=crews")
-
-
 class ProgramGroupsView(LoginRequiredMixin, View):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -823,84 +764,6 @@ class PortalGroupView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
         messages.error(request, "Unknown group action.")
         return redirect("/programs/settings/?tab=groups")
-
-
-class PortalSubteamView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
-    """Handles add/delete/update actions for SubTeams from the settings page."""
-
-    def post(self, request):
-        organization = _request_organization(request)
-        action = request.POST.get("action")
-
-        if action == "add_subteam":
-            program_id = request.POST.get("program_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if program_id and name:
-                program = (
-                    Program.objects.for_organization(organization)
-                    .filter(pk=program_id)
-                    .first()
-                )
-                if program is not None:
-                    SubTeam.objects.create(
-                        organization=organization,
-                        program=program,
-                        name=name,
-                        color=color,
-                    )
-                    messages.success(request, f"SubTeam {name} added.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        elif action == "delete_subteam":
-            subteam_id = request.POST.get("subteam_id")
-            if subteam_id:
-                subteam = (
-                    SubTeam.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=subteam_id)
-                    .first()
-                )
-                if subteam:
-                    if _has_foreign_enrollments(
-                        "subteam", subteam, organization, program=subteam.program
-                    ):
-                        messages.error(
-                            request,
-                            "This subteam cannot be deleted while it is linked to records owned by another organization.",
-                        )
-                        return redirect("/programs/settings/?tab=subteams")
-                    log_deletion(
-                        resource=subteam,
-                        request=request,
-                        before={
-                            "name": subteam.name,
-                            "color": subteam.color,
-                            "program_id": subteam.program_id,
-                        },
-                        notes="SubTeam deleted from Portal Settings.",
-                    )
-                    subteam.delete()
-                messages.success(request, "SubTeam deleted.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        elif action == "update_subteam":
-            subteam_id = request.POST.get("subteam_id")
-            name = request.POST.get("name")
-            color = request.POST.get("color")
-            if subteam_id:
-                subteam = (
-                    SubTeam.objects.for_organization(organization)
-                    .filter(program__organization=organization, id=subteam_id)
-                    .first()
-                )
-                if subteam:
-                    subteam.name = name
-                    subteam.color = color
-                    subteam.save()
-                    messages.success(request, "SubTeam updated.")
-            return redirect("/programs/settings/?tab=subteams")
-
-        return redirect("portal_settings")
 
 
 class PortalKioskView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
@@ -1559,7 +1422,11 @@ class PortalBackgroundCheckTypeView(LoginRequiredMixin, LeadMentorRequiredMixin,
 
         elif action == "update_type":
             type_id = request.POST.get("type_id")
-            bct = BackgroundCheckType.objects.filter(id=type_id).first()
+            bct = (
+                BackgroundCheckType.objects.for_organization(org)
+                .filter(id=type_id)
+                .first()
+            )
             if not bct:
                 messages.error(request, "Background check type not found.")
                 return redirect("/programs/settings/?tab=background_checks")
@@ -1647,18 +1514,43 @@ class PortalBackgroundCheckTypeView(LoginRequiredMixin, LeadMentorRequiredMixin,
 
         elif action == "toggle_active":
             type_id = request.POST.get("type_id")
-            bct = BackgroundCheckType.objects.filter(id=type_id).first()
+            bct = (
+                BackgroundCheckType.objects.for_organization(org)
+                .filter(id=type_id)
+                .first()
+            )
             if bct:
                 bct.is_active = not bct.is_active
                 bct.save(update_fields=["is_active", "updated_at"])
                 state = "activated" if bct.is_active else "deactivated"
                 messages.success(request, f"Clearance type '{bct.name}' {state}.")
+            else:
+                messages.error(request, "Background check type not found.")
             return redirect("/programs/settings/?tab=background_checks")
 
         elif action == "delete_type":
             type_id = request.POST.get("type_id")
-            bct = BackgroundCheckType.objects.filter(id=type_id).first()
+            bct = (
+                BackgroundCheckType.objects.for_organization(org)
+                .filter(id=type_id)
+                .first()
+            )
             if bct:
+                if (
+                    BackgroundCheck.objects.filter(check_type=bct)
+                    .filter(
+                        ~Q(organization=org)
+                        | (Q(student__isnull=False) & ~Q(student__organization=org))
+                        | (Q(adult__isnull=False) & ~Q(adult__organization=org))
+                    )
+                    .exists()
+                ):
+                    messages.error(
+                        request,
+                        "This clearance type has records belonging to another "
+                        "organization and cannot be deleted.",
+                    )
+                    return redirect("/programs/settings/?tab=background_checks")
                 log_deletion(
                     resource=bct,
                     request=request,
@@ -1671,6 +1563,8 @@ class PortalBackgroundCheckTypeView(LoginRequiredMixin, LeadMentorRequiredMixin,
                 )
                 bct.delete()
                 messages.success(request, "Background check type deleted.")
+            else:
+                messages.error(request, "Background check type not found.")
             return redirect("/programs/settings/?tab=background_checks")
 
         return redirect("/programs/settings/?tab=background_checks")
@@ -1721,24 +1615,17 @@ class PortalLeadMentorView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 )
                 return redirect("/programs/settings/?tab=lead_mentors")
 
-            target_user = User.objects.filter(id=user_id, is_active=True).first()
+            target_user = User.objects.filter(
+                id=user_id,
+                is_active=True,
+                organization_memberships__organization=org,
+                organization_memberships__is_active=True,
+            ).first()
             if not target_user:
                 messages.error(request, "Selected user was not found or is inactive.")
                 return redirect("/programs/settings/?tab=lead_mentors")
 
-            target_name = (
-                (
-                    getattr(target_user, "adult_profile", None)
-                    and target_user.adult_profile.display_name
-                )
-                or (
-                    getattr(target_user, "student_profile", None)
-                    and target_user.student_profile.display_name
-                )
-                or target_user.get_full_name()
-                or target_user.email
-                or target_user.username
-            )
+            target_name = organization_user_display_name(target_user, org.pk)
 
             if not target_user.email or "@" not in target_user.email:
                 messages.error(
@@ -1817,10 +1704,20 @@ class PortalLeadMentorView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 messages.error(request, "Target user not specified.")
                 return redirect("/programs/settings/?tab=lead_mentors")
 
-            target_user = User.objects.filter(id=user_id).first()
-            if not target_user:
-                messages.error(request, "User not found.")
+            membership = (
+                UserOrganizationMembership.objects.filter(
+                    user_id=user_id,
+                    organization=org,
+                    role="LeadMentor",
+                    is_active=True,
+                )
+                .select_related("user")
+                .first()
+            )
+            if not membership:
+                messages.warning(request, "User is not an active Lead Mentor.")
                 return redirect("/programs/settings/?tab=lead_mentors")
+            target_user = membership.user
 
             # Lockout protection: Cannot remove yourself if you're the sole active Lead Mentor and not superuser
             if target_user.id == request.user.id and not request.user.is_superuser:
@@ -1837,42 +1734,19 @@ class PortalLeadMentorView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                     )
                     return redirect("/programs/settings/?tab=lead_mentors")
 
-            membership = UserOrganizationMembership.objects.filter(
-                user=target_user,
-                organization=org,
-                role="LeadMentor",
-                is_active=True,
-            ).first()
-
-            if membership:
-                membership.is_active = False
-                membership.save(update_fields=["is_active", "updated_at"])
-
-                log_event(
-                    request=request,
-                    event=AuditEvent.ROLE_CHANGED,
-                    resource=target_user,
-                    notes=f"Removed Lead Mentor role for user {target_user} in organization '{org.name}'.",
-                )
-                target_name = (
-                    (
-                        getattr(target_user, "adult_profile", None)
-                        and target_user.adult_profile.display_name
-                    )
-                    or (
-                        getattr(target_user, "student_profile", None)
-                        and target_user.student_profile.display_name
-                    )
-                    or target_user.get_full_name()
-                    or target_user.email
-                    or target_user.username
-                )
-                messages.success(
-                    request,
-                    f"Removed Lead Mentor role from {target_name}.",
-                )
-            else:
-                messages.warning(request, "User is not an active Lead Mentor.")
+            membership.is_active = False
+            membership.save(update_fields=["is_active", "updated_at"])
+            log_event(
+                request=request,
+                event=AuditEvent.ROLE_CHANGED,
+                resource=target_user,
+                notes=f"Removed Lead Mentor role for user {target_user} in organization '{org.name}'.",
+            )
+            target_name = organization_user_display_name(target_user, org.pk)
+            messages.success(
+                request,
+                f"Removed Lead Mentor role from {target_name}.",
+            )
 
             return redirect("/programs/settings/?tab=lead_mentors")
 

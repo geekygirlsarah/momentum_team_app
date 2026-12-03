@@ -5,13 +5,13 @@ from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from organizations.models import Organization, OrganizationDomain
 from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
-    Crew,
     Fee,
 )
 from programs.models import Group as ProgramGroup
@@ -24,7 +24,6 @@ from programs.models import (
     SlidingScale,
     SlidingScaleSettings,
     Student,
-    SubTeam,
     Team,
 )
 
@@ -71,15 +70,15 @@ class SettingsUIImprovementsTests(TestCase):
         )
         self.program.features.add(self.feat_orders, self.feat_attendance)
 
-        # Create team, crew, subteam
+        # Create a team and a program group.
         self.team = Team.objects.create(
             team_type="FRC", number=3504, name="Girls of Steel", color="#e83e8c"
         )
-        self.crew = Crew.objects.create(
-            program=self.program, name="Chassis & Drivetrain", color="#0d6efd"
-        )
-        self.subteam = SubTeam.objects.create(
-            program=self.program, name="Mechanical", color="#198754"
+        self.program_group = ProgramGroup.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Chassis & Drivetrain",
+            color="#0d6efd",
         )
 
     def _login(self, user):
@@ -176,8 +175,8 @@ class SettingsUIImprovementsTests(TestCase):
 
         permissions_response = self.client.get(url, {"tab": "permissions"})
         self.assertEqual(permissions_response.context["active_tab"], "permissions")
-        legacy_groups_response = self.client.get(url, {"tab": "crews"})
-        self.assertEqual(legacy_groups_response.context["active_tab"], "groups")
+        groups_response = self.client.get(url, {"tab": "groups"})
+        self.assertEqual(groups_response.context["active_tab"], "groups")
 
         # Verify role headers and permission controls
         self.assertContains(response, "Lead Mentor")
@@ -293,23 +292,95 @@ class SettingsUIImprovementsTests(TestCase):
             "Your portal address and your email sending domain are configured separately.",
         )
 
-    def test_crews_and_subteams_grouped_by_program(self):
-        """Portal Settings should render Crews and SubTeams grouped into cards by Program with inline quick-add forms."""
+    def test_program_groups_are_managed_within_their_program(self):
         self._login(self.lead_user)
         url = reverse("portal_settings")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
-        # Crews tab checks
+        self.assertContains(response, "Program Groups")
         self.assertContains(response, "Girls of Steel FRC")
-        self.assertContains(response, "Chassis &amp; Drivetrain")
-        self.assertContains(response, "1 Crew")
-        self.assertContains(response, "New crew name for Girls of Steel FRC...")
+        self.assertContains(response, "1 group")
+        self.assertNotContains(response, "Crews / Projects")
+        self.assertNotContains(response, "SubTeams")
 
-        # Subteams tab checks
-        self.assertContains(response, "Mechanical")
-        self.assertContains(response, "1 SubTeam")
-        self.assertContains(response, "New subteam name for Girls of Steel FRC...")
+    def test_program_groups_page_separates_and_sorts_programs(self):
+        self._login(self.lead_user)
+        today = timezone.now().date()
+        organization = self.program.organization
+        past_earlier = Program.objects.create(
+            name="Past earlier",
+            organization=organization,
+            start_date=today - datetime.timedelta(days=60),
+            end_date=today - datetime.timedelta(days=40),
+        )
+        past_recent = Program.objects.create(
+            name="Past recent",
+            organization=organization,
+            start_date=today - datetime.timedelta(days=30),
+            end_date=today - datetime.timedelta(days=5),
+        )
+        upcoming_later = Program.objects.create(
+            name="Upcoming later",
+            organization=organization,
+            start_date=today + datetime.timedelta(days=40),
+            end_date=today + datetime.timedelta(days=60),
+        )
+        upcoming_sooner = Program.objects.create(
+            name="Upcoming sooner",
+            organization=organization,
+            start_date=today + datetime.timedelta(days=5),
+            end_date=today + datetime.timedelta(days=20),
+        )
+        inactive_upcoming = Program.objects.create(
+            name="Inactive upcoming",
+            organization=organization,
+            active=False,
+            start_date=today + datetime.timedelta(days=1),
+            end_date=today + datetime.timedelta(days=10),
+        )
+        undated_active = Program.objects.create(
+            name="Undated active",
+            organization=organization,
+        )
+        undated_inactive = Program.objects.create(
+            name="Undated inactive",
+            organization=organization,
+            active=False,
+        )
+
+        response = self.client.get(reverse("portal_settings"), {"tab": "groups"})
+
+        self.assertEqual(response.status_code, 200)
+        active_upcoming_names = [
+            program.name for program in response.context["active_upcoming_programs"]
+        ]
+        inactive_past_names = [
+            program.name for program in response.context["inactive_past_programs"]
+        ]
+        self.assertLess(
+            active_upcoming_names.index(upcoming_sooner.name),
+            active_upcoming_names.index(upcoming_later.name),
+        )
+        self.assertGreater(
+            active_upcoming_names.index(undated_active.name),
+            active_upcoming_names.index(upcoming_later.name),
+        )
+        self.assertNotIn(inactive_upcoming.name, active_upcoming_names)
+        self.assertLess(
+            inactive_past_names.index(inactive_upcoming.name),
+            inactive_past_names.index(past_recent.name),
+        )
+        self.assertLess(
+            inactive_past_names.index(past_recent.name),
+            inactive_past_names.index(past_earlier.name),
+        )
+        self.assertGreater(
+            inactive_past_names.index(undated_inactive.name),
+            inactive_past_names.index(past_earlier.name),
+        )
+        self.assertContains(response, "Active and Upcoming Programs")
+        self.assertContains(response, "Inactive and Past Programs")
 
     def test_student_and_mentor_photo_crop_assets_rendering(self):
         """Photo crop modal renders local Cropper assets with a showing crop box."""

@@ -252,7 +252,6 @@ class MentorListView(LoginRequiredMixin, SortableListViewMixin, ListView):
 
     sort_fields = {
         "name": (Lower("sort_first"), Lower("last_name")),
-        "role": "role",
         "mentor_active": "mentor_active",
     }
     default_sort_field = "name"

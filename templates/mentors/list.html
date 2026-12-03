@@ -106,7 +106,6 @@
           <thead class="table-light">
             <tr>
               <th class="ps-3"><a href="{% sort_url 'name' %}" class="text-decoration-none text-dark">Name{% sort_icon 'name' %}</a></th>
-              <th><a href="{% sort_url 'role' %}" class="text-decoration-none text-dark">Role{% sort_icon 'role' %}</a></th>
               <th><a href="{% sort_url 'mentor_active' %}" class="text-decoration-none text-dark">Active{% sort_icon 'mentor_active' %}</a></th>
               <th class="text-end pe-3">Actions</th>
             </tr>
@@ -134,9 +133,6 @@
                   </div>
                 </td>
                 <td>
-                  <span class="badge bg-light text-dark border">{{ m.get_role_display|default:"Mentor" }}</span>
-                </td>
-                <td>
                   <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-1">
                     Active
                   </span>
@@ -158,7 +154,7 @@
 
             {% if inactive_mentors %}
               <tr class="table-light">
-                <th colspan="4" class="text-muted small py-2 ps-3 fw-bold text-uppercase tracking-wide">Inactive Mentors</th>
+                <th colspan="3" class="text-muted small py-2 ps-3 fw-bold text-uppercase tracking-wide">Inactive Mentors</th>
               </tr>
               {% for m in inactive_mentors %}
                 <tr class="text-muted">
@@ -180,9 +176,6 @@
                         {% endif %}
                       </div>
                     </div>
-                  </td>
-                  <td>
-                    <span class="badge bg-light text-muted border">{{ m.get_role_display|default:"Mentor" }}</span>
                   </td>
                   <td>
                     <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-2 py-1">

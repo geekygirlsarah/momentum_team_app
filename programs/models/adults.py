@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from organizations.models import OrganizationManager, OrganizationQuerySet
 from programs.constants import (
-    MENTOR_ROLE_CHOICES,
     PHONE_TYPE_CHOICES,
     RELATIONSHIP_CHOICES,
     STATE_CHOICES,
@@ -243,9 +242,6 @@ class Adult(models.Model):
 
     # Mentor-like fields
     start_year = models.PositiveSmallIntegerField(blank=True, null=True)
-    role = models.CharField(
-        max_length=20, choices=MENTOR_ROLE_CHOICES, default="mentor"
-    )
     photo = models.ImageField(
         upload_to=_adult_photo_upload_to, blank=True, null=True, max_length=255
     )

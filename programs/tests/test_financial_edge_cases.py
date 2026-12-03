@@ -304,7 +304,18 @@ class SlidingScaleDateWindowEdgeCasesTests(TestCase):
             entry for entry in data["entries"] if entry["type"] == "Travel Fee"
         )
         self.assertEqual(travel_entry["amount"], Decimal("120.00"))
+        self.assertEqual(travel_entry["due_date"], event.start_date)
         self.assertEqual(travel_entry["adjusted_amount"], Decimal("60.00"))
+
+        event.travel_fee_due_date = datetime.date(2026, 4, 10)
+        event.save(update_fields=["travel_fee_due_date"])
+        overridden_data = get_student_balance_data(self.student, self.program)
+        overridden_travel_entry = next(
+            entry
+            for entry in overridden_data["entries"]
+            if entry["type"] == "Travel Fee"
+        )
+        self.assertEqual(overridden_travel_entry["due_date"], event.travel_fee_due_date)
 
         event.delete()
 

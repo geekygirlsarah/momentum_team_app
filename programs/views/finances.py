@@ -1608,6 +1608,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         active_rows = []
         inactive_rows = []
         total_dues = Decimal("0.00")
+        total_dues_paid = Decimal("0.00")
         total_balance = Decimal("0.00")
         unavailable_count = int(has_mismatched_enrollments)
         filter_owed = request.GET.get("filter") == "owed"
@@ -1626,6 +1627,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                     active_rows.append(row)
                 continue
             dues = balance_data["total_fees"] - balance_data["total_sliding"]
+            dues_paid = balance_data["total_payments"]
             balance = balance_data["balance"]
             if filter_owed and balance <= 0:
                 continue
@@ -1634,6 +1636,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 "student": s,
                 "dues": dues,
                 "dues_owed": dues,
+                "dues_paid": dues_paid,
                 "balance": balance,
                 "amount_owed": balance,
             }
@@ -1645,6 +1648,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             else:
                 active_rows.append(row)
                 total_dues += dues
+                total_dues_paid += dues_paid
                 total_balance += balance
 
         return render(
@@ -1656,6 +1660,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 "inactive_rows": inactive_rows,
                 "rows": active_rows + inactive_rows,
                 "total_dues": total_dues,
+                "total_dues_paid": total_dues_paid,
                 "total_balance": total_balance,
                 "grand_total": total_balance,
                 "unavailable_count": unavailable_count,

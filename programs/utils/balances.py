@@ -230,7 +230,7 @@ def get_student_balance_data(student, program, can_view_sliding=True):
         entries.append(
             {
                 "date": fee_date,
-                "due_date": None,
+                "due_date": signup.event.travel_fee_due_date or signup.event.start_date,
                 "type": "Travel Fee",
                 "name": f"Travel: {signup.event.name}",
                 "amount": signup.balance_amount,
@@ -605,7 +605,8 @@ class TenantBalanceStatementCalculator:
             entries.append(
                 {
                     "date": fee_date,
-                    "due_date": None,
+                    "due_date": signup.event.travel_fee_due_date
+                    or signup.event.start_date,
                     "type": "Travel Fee",
                     "name": f"Travel: {signup.event.name}",
                     "amount": signup.balance_amount,

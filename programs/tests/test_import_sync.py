@@ -73,7 +73,7 @@ class ImportSyncTests(TestCase):
         csv_text = "\n".join(
             [
                 "First Name,Last Name,Personal Email,Andrew Email,Role",
-                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,mentor",
+                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,volunteer",
             ]
         )
 
@@ -216,6 +216,7 @@ class ImportEmailCoordinationTests(TestCase):
         )
         response = self._upload_csv("mentor_import", csv_text)
         self.assertEqual(response.status_code, 200)
+        self.assertTrue(Adult.objects.get(legal_first_name="Grace").is_mentor)
         self.assertTrue(self._claimed("grace.hopper@example.com"))
         self.assertTrue(self._claimed("ghopper@andrew.cmu.edu"))
 
@@ -325,6 +326,7 @@ class ImportSampleCsvIntegrationTests(TestCase):
 
     def test_mentors_sample_csv_round_trips_through_mentor_import(self):
         csv_text = self._download_csv("mentors_sample_csv")
+        self.assertNotIn("Role", csv_text.splitlines()[0].split(","))
 
         response = self._post_csv("mentor_import", csv_text)
 

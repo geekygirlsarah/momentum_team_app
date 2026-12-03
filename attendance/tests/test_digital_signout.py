@@ -327,8 +327,7 @@ class SignoutGroupBadgeTests(TestCase):
         )
         self.assertContains(response, "Grace")
         self.assertNotContains(response, "team-badge")
-        self.assertNotContains(response, "crew-badge")
-        self.assertNotContains(response, "subteam-badge")
+        self.assertNotContains(response, "group-badge")
 
     def test_badges_come_from_this_programs_enrollment(self):
         # A student can hold a different team in another program; the badges

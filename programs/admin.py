@@ -193,8 +193,7 @@ class EnrollmentInline(admin.TabularInline):
     fields = (
         "program",
         "team",
-        "crew",
-        "subteam",
+        "groups",
         "active",
         "first_has_account",
         "first_attached_to_parent_account",
@@ -463,12 +462,11 @@ class ParentAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "Mentor / Volunteer Details",
+            "Mentor Details",
             {
                 "classes": ("collapse",),
                 "fields": (
                     "start_year",
-                    "role",
                     "photo",
                     "emergency_contact_name",
                     "emergency_contact_phone",

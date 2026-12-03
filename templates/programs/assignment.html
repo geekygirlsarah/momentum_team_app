@@ -265,7 +265,7 @@
                     {% endwith %}
                   </td>
                   <td class="pe-3 text-end">
-                    {% if e.team or e.crew or e.subteam or e.groups.exists %}
+                    {% if e.team or e.groups.exists %}
                       <form method="post" class="d-inline js-confirm" data-confirm="Remove all tags from {{ e.student.display_name }}?">
                         {% csrf_token %}
                         <input type="hidden" name="clear_enrollment_id" value="{{ e.pk }}">

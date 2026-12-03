@@ -24,8 +24,8 @@ from programs.models import (
     AdultStudentRelationship,
     BackgroundCheck,
     BackgroundCheckType,
-    Crew,
     Enrollment,
+    Group,
     Program,
     RaceEthnicity,
     School,
@@ -268,17 +268,22 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
         self.client.force_login(self.user)
 
         self.program = Program.objects.create(name="Photo Program")
-        self.crew = Crew.objects.create(name="Crew A", program=self.program)
+        self.group = Group.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Group A",
+        )
         for i in range(self.NUM):
             student = Student.objects.create(
                 legal_first_name=f"Student{i}", last_name="Zebra"
             )
-            Enrollment.objects.create(
-                student=student, program=self.program, crew=self.crew
+            enrollment = Enrollment.objects.create(
+                student=student, program=self.program
             )
+            enrollment.groups.add(self.group)
 
     def test_program_photo_grid_query_count_is_bounded(self):
-        # Each card renders the enrollment's crew, so it must be select_related.
+        # Each card renders the enrollment's groups, so they must be prefetched.
         def fetch():
             return self.client.get(
                 reverse("program_student_photos", args=[self.program.pk])
