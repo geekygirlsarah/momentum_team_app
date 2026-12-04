@@ -83,10 +83,9 @@
                     <span style="color: #495057;">{{ s.date|date:"l, F j, Y" }} &bull; {{ s.start_time|time:"g:i A" }} &ndash; {{ s.end_time|time:"g:i A" }}</span><br>
                     <span style="color: #6c757d; font-size: 14px;">Location: {{ s.location_name }}{% if s.location_address %} ({{ s.location_address }}){% endif %}</span><br>
                     <span style="font-size: 13px; color: #dc3545;">
-                        {% if s.needs_mentors %}<strong>Needs Mentor (0 signed up)</strong>{% endif %}
-                        {% if s.needs_mentors and s.needs_champions %} &bull; {% endif %}
-                        {% if s.needs_champions %}Needs Champion{% endif %}
-                        {% if s.needs_helpers and not s.needs_champions %} &bull; Needs Helpers{% endif %}
+                        {% if s.needs_mentors %}<strong>Needs at least one mentor</strong>{% endif %}
+                        {% if s.needs_champions %}{% if s.needs_mentors %} &bull; {% endif %}Need {{ s.open_champion_slots }} champion{{ s.open_champion_slots|pluralize }}{% endif %}
+                        {% if s.needs_helpers %}{% if s.needs_mentors or s.needs_champions %} &bull; {% endif %}Need {{ s.open_helper_slots }} helper{{ s.open_helper_slots|pluralize }}{% endif %}
                     </span>
                 </td>
             </tr>

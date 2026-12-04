@@ -9,6 +9,7 @@ from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.core.management import call_command
 from django.db.models.signals import post_init
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.utils import timezone
 
@@ -264,6 +265,68 @@ class WeeklyDigestServiceTests(TestCase):
 
         # shift2 needs a mentor (0 signed up)
         self.assertGreaterEqual(len(data["needs_support_shifts"]), 1)
+
+    def test_mentor_digest_shows_remaining_outreach_support_counts(self):
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
+        data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        shift2_support = next(
+            shift
+            for shift in data["needs_support_shifts"]
+            if shift["date"] == self.shift2.date
+            and shift["start_time"] == self.shift2.start_time
+        )
+
+        self.assertEqual(shift2_support["open_champion_slots"], 1)
+        self.assertEqual(shift2_support["open_helper_slots"], 3)
+        self.assertTrue(shift2_support["needs_mentors"])
+
+        rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **data,
+                "org_email_settings": get_organization_email_settings(
+                    self.mentor.organization
+                ),
+            },
+        )
+        self.assertIn("Needs at least one mentor", rendered)
+        self.assertIn("Need 1 champion", rendered)
+        self.assertIn("Need 3 helpers", rendered)
+
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift2, role=OutreachSignup.CHAMPION
+        )
+        OutreachSignup.objects.create(
+            student=self.student2, shift=self.shift2, role=OutreachSignup.HELPER
+        )
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift2)
+
+        partially_staffed_data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        partially_staffed_shift = next(
+            shift
+            for shift in partially_staffed_data["needs_support_shifts"]
+            if shift["date"] == self.shift2.date
+            and shift["start_time"] == self.shift2.start_time
+        )
+        self.assertEqual(partially_staffed_shift["open_champion_slots"], 0)
+        self.assertEqual(partially_staffed_shift["open_helper_slots"], 2)
+        self.assertFalse(partially_staffed_shift["needs_mentors"])
+
+        partially_rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **partially_staffed_data,
+                "org_email_settings": get_organization_email_settings(
+                    self.mentor.organization
+                ),
+            },
+        )
+        self.assertIn("Need 2 helpers", partially_rendered)
+        self.assertNotIn("Needs at least one mentor", partially_rendered)
 
     def test_mentor_digest_travel_highlights_respect_trip_details_permission(self):
         event = TravelEvent.objects.create(

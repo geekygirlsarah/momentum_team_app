@@ -812,8 +812,10 @@ def collect_mentor_digest_data(
         n_helpers = sum(1 for su in signups if su.role == OutreachSignup.HELPER)
         n_mentors = len(mentor_signups)
 
-        needs_champ = n_champions < sh.max_champions
-        needs_help = n_helpers < sh.max_helpers
+        open_champion_slots = max(0, sh.max_champions - n_champions)
+        open_helper_slots = max(0, sh.max_helpers - n_helpers)
+        needs_champ = open_champion_slots > 0
+        needs_help = open_helper_slots > 0
         needs_mentor = n_mentors == 0
 
         if needs_mentor or needs_champ or needs_help:
@@ -829,7 +831,9 @@ def collect_mentor_digest_data(
                     "needs_mentors": needs_mentor,
                     "mentor_count": n_mentors,
                     "needs_champions": needs_champ,
+                    "open_champion_slots": open_champion_slots,
                     "needs_helpers": needs_help,
+                    "open_helper_slots": open_helper_slots,
                 }
             )
 
