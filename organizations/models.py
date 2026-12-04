@@ -434,6 +434,39 @@ class AccountOwnership(models.Model):
         blank=True,
         related_name="owned_accounts",
     )
+    login_email = models.EmailField(null=True, blank=True)
+    login_email_key = models.CharField(max_length=254, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(login_email__isnull=True, login_email_key__isnull=True)
+                    | (
+                        ~models.Q(login_email="")
+                        & models.Q(login_email__isnull=False)
+                        & models.Q(login_email_key__isnull=False)
+                        & ~models.Q(login_email_key="")
+                        & models.Q(login_email_key=Lower(Trim("login_email_key")))
+                    )
+                ),
+                name="account_login_email_canonical",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "login_email_key"),
+                condition=models.Q(
+                    organization__isnull=False, login_email_key__isnull=False
+                ),
+                name="account_org_login_email_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("login_email_key",),
+                condition=models.Q(
+                    organization__isnull=True, login_email_key__isnull=False
+                ),
+                name="account_platform_login_email_unique",
+            ),
+        ]
 
 
 class UserOrganizationMembership(models.Model):

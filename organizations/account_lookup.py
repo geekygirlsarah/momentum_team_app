@@ -11,22 +11,11 @@ from organizations.models import UserOrganizationMembership
 logger = logging.getLogger(__name__)
 
 
-def _find_login_account(email, *, organization_id, platform):
-    if not isinstance(email, str) or not email.strip():
-        raise ValueError("A login email is required.")
-    email = email.strip()
-    verified_aliases = EmailAddress.objects.filter(
-        user_id=OuterRef("pk"), email__iexact=email, verified=True
-    )
-    users = (
-        get_user_model()
-        .objects.filter(
-            is_active=True,
-            account_ownership__isnull=False,
-            account_ownership__organization_id=organization_id,
-        )
-        .annotate(has_verified_login_alias=Exists(verified_aliases))
-        .filter(Q(email__iexact=email) | Q(has_verified_login_alias=True))
+def _eligible_login_accounts(*, organization_id, platform):
+    users = get_user_model().objects.filter(
+        is_active=True,
+        account_ownership__isnull=False,
+        account_ownership__organization_id=organization_id,
     )
     if platform:
         users = users.filter(is_superuser=True)
@@ -37,6 +26,21 @@ def _find_login_account(email, *, organization_id, platform):
         users = users.filter(
             is_superuser=False, account_ownership__organization__is_active=True
         ).filter(Exists(memberships))
+    return users
+
+
+def _find_login_account(email, *, organization_id, platform):
+    if not isinstance(email, str) or not email.strip():
+        raise ValueError("A login email is required.")
+    email = email.strip()
+    verified_aliases = EmailAddress.objects.filter(
+        user_id=OuterRef("pk"), email__iexact=email, verified=True
+    )
+    users = (
+        _eligible_login_accounts(organization_id=organization_id, platform=platform)
+        .annotate(has_verified_login_alias=Exists(verified_aliases))
+        .filter(Q(email__iexact=email) | Q(has_verified_login_alias=True))
+    )
 
     matches = list(users.order_by("pk")[:2])
     if len(matches) > 1:

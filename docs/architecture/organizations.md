@@ -73,6 +73,31 @@ wired together in any future rollout. They do not bind authenticated sessions,
 protect other authentication flows, or resolve allauth's global verified-email
 constraint and verification behavior, and are not enabled in production.
 
+The additive `AccountOwnership.login_email` and `login_email_key` fields and
+`organizations.login_identity` lookup are the beginning of a separate
+authentication identity. Both fields are nullable and are not populated by the
+migration; they are independent of User email, profile contacts, and allauth
+addresses. The address retains the delivery spelling; the separate key is
+for matching and must never be substituted as a delivery address. Database
+constraints require the two fields together and reject duplicate keys in the
+same organization or platform scope. Keys must be nonblank,
+database-lowercase, and space-trimmed. Writers must validate the address and
+derive its key with `normalize_login_email`, which uses Unicode casefolding;
+the database does not verify that the key corresponds to the address or enforce
+full Unicode casefolding, particularly on SQLite. Direct database writes
+bypass those application invariants. The lookup uses only the key and the
+existing active account, ownership, and membership rules; it never falls back
+to User email or allauth aliases.
+
+An address stored here is not evidence that the account holder controls it.
+There is no enrollment, address-change, verification, or code-delivery flow for
+this field yet, and neither the existing staged allauth forms nor live login
+use it. Do not populate it or enable the new lookup in production until
+verification, audited changes, session binding, recovery, provisioning, and
+the other authentication routes are designed and reviewed together. SQLite
+and PostgreSQL support the partial unique constraints used here; any other
+database backend must be checked for equivalent enforcement before deployment.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
