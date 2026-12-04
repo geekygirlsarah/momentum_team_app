@@ -46,6 +46,13 @@ Monthly balance emails are sent separately for each eligible program, with filte
 
 Weekly student and parent digests select recipients and children only through ownership-consistent active enrollments and parent relationships. Outreach signups, shifts, events, travel signups, and required-document submissions are included only when their related ownership chain is local; open outreach capacity counts only valid local signups. The digest uses the tenant-safe balance calculator, and an inconsistent statement is shown as unavailable rather than as a zero or partial balance.
 
+Weekly student, parent, and mentor digests and monthly balance statements use
+profile personal email, then profile organization email. They never substitute
+the account login address when both profile addresses are blank; the recipient
+is skipped and a warning identifies the profile and organization by ID so an
+operator can correct the contact details. Other communication paths still
+require the same review. Account-security messages continue to use login email.
+
 Fee-added and payment-recorded notices keep valid local parent delivery and
 ownership checks, but use only the owning organization's validated payment
 instructions and optional HTTP(S) destination; blank instructions use the

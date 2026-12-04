@@ -1,6 +1,7 @@
 """Weekly digest service for students, parents, and mentors."""
 
 import datetime
+import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +37,9 @@ from programs.utils.balances import (
     InconsistentBalanceStatementError,
     TenantBalanceStatementCalculator,
 )
+from programs.utils.contact_email import profile_contact_email
+
+logger = logging.getLogger(__name__)
 
 
 def get_upcoming_calendar_events(
@@ -969,12 +973,8 @@ def get_weekly_digest_recipients(
     # 1. Students
     if role in ("all", "student"):
         for st in active_student_qs:
-            email = (
-                st.personal_email
-                or st.andrew_email
-                or (st.user.email if st.user else None)
-            )
-            if email and email.strip():
+            email = profile_contact_email(st)
+            if email:
                 data = collect_student_digest_data(
                     st, days_ahead=days_ahead, reference_date=ref_date
                 )
@@ -983,14 +983,21 @@ def get_weekly_digest_recipients(
                         "role": "student",
                         "user": st.user,
                         "recipient_obj": st,
-                        "email": email.strip(),
+                        "email": email,
                         "data": data,
                     }
+                )
+            else:
+                logger.warning(
+                    "Weekly digest skipped: student profile %s in organization %s has no contact email.",
+                    st.pk,
+                    st.organization_id,
                 )
 
     # 2. Parents (strictly opted in via email_updates=True)
     if role in ("all", "parent"):
         parent_candidates = {}
+        missing_parent_ids = set()
         parent_relationships = (
             AdultStudentRelationship.objects.filter(
                 student__in=active_student_qs,
@@ -1008,13 +1015,16 @@ def get_weekly_digest_recipients(
             parent = relationship.adult
             if not getattr(parent, "login_enabled", True):
                 continue
-            email = (
-                parent.personal_email
-                or parent.andrew_email
-                or (parent.user.email if parent.user else None)
-            )
-            if email and email.strip():
-                parent_candidates[parent.pk] = (parent, email.strip())
+            email = profile_contact_email(parent)
+            if email:
+                parent_candidates[parent.pk] = (parent, email)
+            elif parent.pk not in missing_parent_ids:
+                missing_parent_ids.add(parent.pk)
+                logger.warning(
+                    "Weekly digest skipped: parent profile %s in organization %s has no contact email.",
+                    parent.pk,
+                    parent.organization_id,
+                )
 
         for adult_pk, (adult, email) in parent_candidates.items():
             data = collect_parent_digest_data(
@@ -1042,10 +1052,8 @@ def get_weekly_digest_recipients(
             .select_related("user", "organization__organization_settings")
         )
         for m in mentors:
-            email = (
-                m.personal_email or m.andrew_email or (m.user.email if m.user else None)
-            )
-            if email and email.strip():
+            email = profile_contact_email(m)
+            if email:
                 data = collect_mentor_digest_data(
                     m, days_ahead=days_ahead, reference_date=ref_date
                 )
@@ -1054,9 +1062,15 @@ def get_weekly_digest_recipients(
                         "role": "mentor",
                         "user": m.user,
                         "recipient_obj": m,
-                        "email": email.strip(),
+                        "email": email,
                         "data": data,
                     }
+                )
+            else:
+                logger.warning(
+                    "Weekly digest skipped: mentor profile %s in organization %s has no contact email.",
+                    m.pk,
+                    m.organization_id,
                 )
 
     return targets

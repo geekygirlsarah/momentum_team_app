@@ -164,6 +164,36 @@ class WeeklyDigestServiceTests(TestCase):
             max_helpers=3,
         )
 
+    def test_digest_recipients_use_profile_email_not_login_email(self):
+        for role, profile in (
+            ("student", self.student),
+            ("parent", self.parent),
+            ("mentor", self.mentor),
+        ):
+            with self.subTest(role=role):
+                profile.personal_email = ""
+                profile.org_email = "contact@example.com"
+                profile.save(update_fields=["personal_email", "org_email"])
+                recipients = get_weekly_digest_recipients(role=role)
+                self.assertIn(
+                    (profile.pk, "contact@example.com"),
+                    [(r["recipient_obj"].pk, r["email"]) for r in recipients],
+                )
+                profile.personal_email = "   "
+                profile.save(update_fields=["personal_email"])
+                recipients = get_weekly_digest_recipients(role=role)
+                self.assertIn(
+                    (profile.pk, "contact@example.com"),
+                    [(r["recipient_obj"].pk, r["email"]) for r in recipients],
+                )
+                profile.org_email = ""
+                profile.save(update_fields=["org_email"])
+                with self.assertLogs("programs.services.digest", level="WARNING"):
+                    recipients = get_weekly_digest_recipients(role=role)
+                self.assertNotIn(
+                    profile.pk, [r["recipient_obj"].pk for r in recipients]
+                )
+
     def test_student_digest_data_collection(self):
         # Sign up student for shift1 as Champion
         OutreachSignup.objects.create(
@@ -1398,6 +1428,18 @@ class SendWeeklyDigestCommandTests(TestCase):
         self.assertIn("Would send student weekly digest.", logs)
         self.assertNotIn("student@example.com", logs)
         self.assertNotIn("student@example.com", output)
+
+    def test_command_does_not_send_to_login_email_without_contact_address(self):
+        self.student.personal_email = ""
+        self.student.org_email = ""
+        self.student.save(update_fields=["personal_email", "org_email"])
+        mail.outbox.clear()
+        with self.assertLogs("programs.services.digest", level="WARNING") as logs:
+            call_command(
+                "send_weekly_digest", role="student", force=True, stdout=self.out
+            )
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertNotIn("student@example.com", "\n".join(logs.output))
 
     def test_command_sends_emails_to_active_users(self):
         mail.outbox.clear()
