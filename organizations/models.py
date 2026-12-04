@@ -469,6 +469,23 @@ class AccountOwnership(models.Model):
         ]
 
 
+class ScopedLoginChallenge(models.Model):
+    """Staged login-code state; never stores a plaintext code or session key."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ownership = models.ForeignKey(
+        AccountOwnership, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 

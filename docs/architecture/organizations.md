@@ -98,6 +98,26 @@ the other authentication routes are designed and reviewed together. SQLite
 and PostgreSQL support the partial unique constraints used here; any other
 database backend must be checked for equivalent enforcement before deployment.
 
+`organizations.login_challenge` is an unconnected challenge primitive for the
+replacement login flow. It stores a keyed digest of the code, session key, and
+account email identity; the plaintext code and delivery address are returned
+only to the internal caller. Challenges expire after ten minutes, permit at
+most five atomic attempt reservations, and are bound to the exact validated
+host, tenant or platform scope, and existing session key. Success atomically
+consumes the challenge after rechecking account activity, ownership, local
+membership, and the original email identity. Unknown accounts get a challenge
+with no recipient and cannot succeed. This does not establish a Django login.
+
+Do not expose or enable this primitive yet. It does not implement issuance
+throttling, IP throttling, email delivery, public responses, authenticated
+session binding, challenge cleanup, or a full enumeration and concurrency
+review. Per-challenge attempt limits do not protect against repeated requests
+for fresh codes. A future endpoint needs reliable shared atomic limits, a
+trusted client-IP policy, CSRF/session protections, safe recipient handling,
+and bounded retention before use. The underlying application secret must
+remain confidential; rotating it invalidates pending challenges. The migration
+adds an empty table and does not change existing users or login behavior.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
