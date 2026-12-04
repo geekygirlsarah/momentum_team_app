@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Weekly digests and monthly balance statements now use profile contact email only; recipients without a contact address are skipped and logged instead of using their login email.
 - Mentor weekly digests now show the remaining champion and helper openings for each outreach shift and call out when a mentor is still needed.
+- Weekly digests now group the week’s outreach, travel, chaperone, and calendar items under “Coming up this week.”
 
 ## 2026-12-03
 

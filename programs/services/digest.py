@@ -449,7 +449,7 @@ def collect_student_digest_data(
                     student__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .filter(
                     Q(event__program__isnull=True)
@@ -667,7 +667,7 @@ def collect_parent_digest_data(
                     adult__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .filter(
                     Q(event__program__isnull=True)
@@ -693,6 +693,16 @@ def collect_parent_digest_data(
     except Exception:
         chaperone_signups = []
 
+    has_upcoming_events = bool(
+        calendar_events
+        or chaperone_signups
+        or any(
+            s_data["confirmed_shifts"]
+            or s_data["open_opportunities"]
+            or s_data["travel_highlights"]
+            for s_data in students_data
+        )
+    )
     has_content = (
         any(sd["has_content"] for sd in students_data)
         or bool(calendar_events)
@@ -708,6 +718,7 @@ def collect_parent_digest_data(
         "students_data": students_data,
         "calendar_events": calendar_events,
         "chaperone_signups": chaperone_signups,
+        "has_upcoming_events": has_upcoming_events,
         "has_content": has_content,
     }
 
@@ -870,7 +881,7 @@ def collect_mentor_digest_data(
                     adult__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .select_related("event")
                 .filter(

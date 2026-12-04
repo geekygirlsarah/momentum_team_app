@@ -8,6 +8,63 @@
 <p>Hi {{ adult.preferred_first_name|default:adult.legal_first_name }},</p>
 <p>Here is your weekly summary of upcoming shifts, attendance progress, open opportunities, and team events for your student(s) for the week ahead.</p>
 
+{% if has_upcoming_events %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Coming up this week
+    </h3>
+    {% for s_data in students_data %}
+    {% if s_data.confirmed_shifts or s_data.open_opportunities or s_data.travel_highlights %}
+    <h4 style="font-size: 16px; margin-bottom: 6px; color: #495057;">For {{ s_data.student.display_name }}</h4>
+    <ul style="margin: 4px 0 12px; padding-left: 20px; font-size: 14px; color: #495057;">
+        {% for s in s_data.confirmed_shifts %}
+        <li>
+            <strong>{{ s.event_name }}</strong> &mdash; {{ s.role_display }}<br>
+            {{ s.date|date:"l, F j" }} &bull; {{ s.start_time|time:"g:i A" }}&ndash;{{ s.end_time|time:"g:i A" }}<br>
+            Location: {{ s.location_name }}{% if s.location_address %} ({{ s.location_address }}){% endif %}
+        </li>
+        {% endfor %}
+        {% for o in s_data.open_opportunities %}
+        <li>
+            <strong>{{ o.event_name }}</strong> &mdash; Volunteer opportunity<br>
+            {{ o.date|date:"l, F j" }} &bull; {{ o.start_time|time:"g:i A" }}&ndash;{{ o.end_time|time:"g:i A" }}<br>
+            Location: {{ o.location_name }}
+        </li>
+        {% endfor %}
+        {% for t in s_data.travel_highlights %}
+        <li>
+            <strong>{{ t.event_name }}</strong> &mdash; Travel ({{ t.start_date|date:"M j" }}{% if t.end_date != t.start_date %} &ndash; {{ t.end_date|date:"M j" }}{% endif %}): {{ t.status }}
+            {% if t.requires_permission_form %}<span style="color: #dc3545; font-size: 12px;"> &bull; Permission form required</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% endfor %}
+    {% if chaperone_signups %}
+    <h4 style="font-size: 16px; margin-bottom: 6px; color: #6f42c1;">Your Chaperone Commitments</h4>
+    <ul style="margin: 4px 0 12px; padding-left: 20px; font-size: 14px; color: #495057;">
+        {% for cs in chaperone_signups %}
+        <li><strong>{{ cs.event_name }}</strong> &mdash; Travel ({{ cs.start_date|date:"M j" }}{% if cs.end_date != cs.start_date %} &ndash; {{ cs.end_date|date:"M j" }}{% endif %})</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if calendar_events %}
+    <h4 style="font-size: 16px; margin-bottom: 6px; color: #0d6efd;">Team & Calendar Events</h4>
+    <p style="margin: 0 0 8px; color: #6c757d; font-size: 13px;">Times shown in {{ calendar_time_zone }}.</p>
+    <ul style="margin: 4px 0; padding-left: 20px; font-size: 14px; color: #495057;">
+        {% for ce in calendar_events %}
+        <li>
+            <strong>{{ ce.title }}</strong>{% if ce.feed_name %} ({{ ce.feed_name }}){% endif %}<br>
+            {{ ce.date|date:"l, F j" }}
+            {% if not ce.all_day and ce.start_time %} &bull; {{ ce.start_time|time:"g:i A" }}{% if ce.end_time %}&ndash;{{ ce.end_time|time:"g:i A" }}{% endif %}{% else %} &bull; All Day{% endif %}
+            {% if ce.location %}<br>Location: {{ ce.location }}{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</div>
+{% endif %}
+
 {% for s_data in students_data %}
 <div style="background-color: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 16px; margin-top: 20px; margin-bottom: 24px;">
     <h2 style="font-size: 20px; margin-top: 0; margin-bottom: 12px; color: #0d6efd; border-bottom: 2px solid #dee2e6; padding-bottom: 6px;">
@@ -105,110 +162,8 @@
     </div>
     {% endif %}
 
-    {% if s_data.confirmed_shifts %}
-    <div style="margin-bottom: 16px;">
-        <h3 style="font-size: 16px; margin-bottom: 6px; color: #198754;">
-            Confirmed Outreach Shifts
-        </h3>
-        <table style="width: 100%; border-collapse: collapse;">
-            <tbody>
-                {% for s in s_data.confirmed_shifts %}
-                <tr style="border-bottom: 1px solid #e9ecef;">
-                    <td style="padding: 8px 0; vertical-align: top;">
-                        <strong>{{ s.event_name }}</strong> &mdash; <span style="background-color: #e9ecef; padding: 2px 6px; border-radius: 4px; font-size: 12px;">{{ s.role_display }}</span><br>
-                        <span style="color: #495057;">{{ s.date|date:"l, F j, Y" }} &bull; {{ s.start_time|time:"g:i A" }} &ndash; {{ s.end_time|time:"g:i A" }}</span><br>
-                        <span style="color: #6c757d; font-size: 14px;">Location: {{ s.location_name }}{% if s.location_address %} ({{ s.location_address }}){% endif %}</span>
-                        {% if s.description %}
-                        <div style="color: #6c757d; font-size: 13px; margin-top: 2px;"><em>{{ s.description }}</em></div>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% if s_data.open_opportunities %}
-    <div style="margin-bottom: 16px;">
-        <h3 style="font-size: 16px; margin-bottom: 6px; color: #0d6efd;">
-            Open Outreach Opportunities
-        </h3>
-        <p style="margin-bottom: 6px; color: #495057; font-size: 13px;">Upcoming events still seeking student volunteers:</p>
-        <table style="width: 100%; border-collapse: collapse;">
-            <tbody>
-                {% for o in s_data.open_opportunities %}
-                <tr style="border-bottom: 1px solid #e9ecef;">
-                    <td style="padding: 6px 0; vertical-align: top;">
-                        <strong>{{ o.event_name }}</strong> &bull; <span style="color: #495057;">{{ o.date|date:"l, F j" }} ({{ o.start_time|time:"g:i A" }}&ndash;{{ o.end_time|time:"g:i A" }})</span><br>
-                        <span style="color: #6c757d; font-size: 13px;">Location: {{ o.location_name }}</span>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% if s_data.travel_highlights %}
-    <div style="margin-bottom: 8px;">
-        <h3 style="font-size: 16px; margin-bottom: 4px; color: #6f42c1;">
-            Upcoming Travel & Trips
-        </h3>
-        <ul style="margin: 4px 0; padding-left: 20px; font-size: 14px;">
-            {% for t in s_data.travel_highlights %}
-            <li>
-                <strong>{{ t.event_name }}</strong> ({{ t.start_date|date:"M j" }}{% if t.end_date != t.start_date %} &ndash; {{ t.end_date|date:"M j" }}{% endif %}): {{ t.status }}
-                {% if t.requires_permission_form %}<span style="color: #dc3545; font-size: 12px;"> &bull; Permission form required</span>{% endif %}
-            </li>
-            {% endfor %}
-        </ul>
-    </div>
-    {% endif %}
 </div>
 {% endfor %}
-
-{% if chaperone_signups %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #6f42c1; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
-        Your Chaperone Commitments
-    </h3>
-    <ul style="margin: 4px 0; padding-left: 20px; font-size: 14px; color: #495057;">
-        {% for cs in chaperone_signups %}
-        <li>
-            <strong>{{ cs.event_name }}</strong> ({{ cs.start_date|date:"M j" }}{% if cs.end_date != cs.start_date %} &ndash; {{ cs.end_date|date:"M j" }}{% endif %})
-        </li>
-        {% endfor %}
-    </ul>
-</div>
-{% endif %}
-
-{% if calendar_events %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
-        Upcoming Team & Calendar Events
-    </h3>
-    <p style="margin: 0 0 8px; color: #6c757d; font-size: 13px;">Times shown in {{ calendar_time_zone }}.</p>
-    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
-        <tbody>
-            {% for ce in calendar_events %}
-            <tr style="border-bottom: 1px solid #f0f0f0;">
-                <td style="padding: 8px 0; vertical-align: top;">
-                    <strong>{{ ce.title }}</strong>{% if ce.feed_name %} <span style="color: #6c757d; font-size: 12px;">({{ ce.feed_name }})</span>{% endif %}<br>
-                    <span style="color: #495057; font-size: 14px;">
-                        {{ ce.date|date:"l, F j" }}
-                        {% if not ce.all_day and ce.start_time %} &bull; {{ ce.start_time|time:"g:i A" }}{% if ce.end_time %} &ndash; {{ ce.end_time|time:"g:i A" }}{% endif %}{% else %} &bull; All Day{% endif %}
-                    </span>
-                    {% if ce.location %}
-                    <br><span style="color: #6c757d; font-size: 13px;">Location: {{ ce.location }}</span>
-                    {% endif %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-{% endif %}
 
 <div style="margin-top: 24px;">
     <p>Please log in to the {% if org_email_settings.portal_url %}<a href="{{ org_email_settings.portal_url }}">{{ org_email_settings.organization_name|default:"Organization" }} Portal</a>{% else %}{{ org_email_settings.organization_name|default:"Organization" }} Portal{% endif %} to review student schedules or manage permissions and balances.</p>

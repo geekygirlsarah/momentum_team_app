@@ -547,6 +547,110 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(outreach_summary.get("completed_events"), 1)
         self.assertEqual(outreach_summary.get("championed_count"), 1)
 
+    def test_digest_templates_group_week_ahead_events(self):
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift1, role=OutreachSignup.CHAMPION
+        )
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
+        trip = TravelEvent.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Weekly Digest Trip",
+            start_date=self.today + datetime.timedelta(days=4),
+            end_date=self.today + datetime.timedelta(days=5),
+        )
+        TravelSignup.objects.create(
+            organization=self.program.organization,
+            student=self.student,
+            event=trip,
+        )
+        TravelMentorSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.mentor,
+            event=trip,
+        )
+        TravelParentChaperoneSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.parent,
+            event=trip,
+        )
+        later_trip = TravelEvent.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Beyond This Week Trip",
+            start_date=self.today + datetime.timedelta(days=10),
+            end_date=self.today + datetime.timedelta(days=11),
+        )
+        TravelSignup.objects.create(
+            organization=self.program.organization,
+            student=self.student,
+            event=later_trip,
+        )
+        TravelMentorSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.mentor,
+            event=later_trip,
+        )
+        TravelParentChaperoneSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.parent,
+            event=later_trip,
+        )
+        feed = CalendarFeed.objects.create(
+            organization=self.program.organization,
+            name="Weekly Digest Calendar",
+            slug="weekly-digest-calendar",
+            visibility=CalendarFeed.VISIBILITY_ANONYMOUS,
+            is_active=True,
+        )
+        event_start = timezone.now() + datetime.timedelta(days=3)
+        CalendarEvent.objects.create(
+            organization=self.program.organization,
+            feed=feed,
+            title="Weekly Digest Team Event",
+            start_datetime=event_start,
+            end_datetime=event_start + datetime.timedelta(hours=1),
+        )
+
+        email_settings = get_organization_email_settings(self.program.organization)
+        rendered_emails = (
+            render_to_string(
+                "programs/emails/weekly_digest_student.html",
+                {
+                    **collect_student_digest_data(
+                        self.student, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+            render_to_string(
+                "programs/emails/weekly_digest_parent.html",
+                {
+                    **collect_parent_digest_data(
+                        self.parent, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+            render_to_string(
+                "programs/emails/weekly_digest_mentor.html",
+                {
+                    **collect_mentor_digest_data(
+                        self.mentor, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+        )
+
+        for rendered in rendered_emails:
+            with self.subTest(rendered=rendered[:80]):
+                self.assertEqual(rendered.count("Coming up this week"), 1)
+                self.assertIn("Community STEM Fair", rendered)
+                self.assertIn("Weekly Digest Trip", rendered)
+                self.assertIn("Weekly Digest Team Event", rendered)
+                self.assertNotIn("Beyond This Week Trip", rendered)
+
     def test_calendar_events_included_in_digest(self):
         feed = CalendarFeed.objects.create(
             name="Team Calendar",

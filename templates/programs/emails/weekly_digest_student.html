@@ -99,11 +99,17 @@
 </div>
 {% endif %}
 
+{% if confirmed_shifts or open_opportunities or calendar_events or travel_highlights %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Coming up this week
+    </h3>
+
 {% if confirmed_shifts %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #198754; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #198754;">
         Your Upcoming Outreach Shifts
-    </h3>
+    </h4>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
             {% for s in confirmed_shifts %}
@@ -125,9 +131,9 @@
 
 {% if open_opportunities %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #0d6efd;">
         Open Outreach Opportunities
-    </h3>
+    </h4>
     <p style="margin-bottom: 8px; color: #495057; font-size: 14px;">The following upcoming events still need student signups:</p>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
@@ -152,9 +158,9 @@
 
 {% if calendar_events %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #0d6efd;">
         Upcoming Team & Calendar Events
-    </h3>
+    </h4>
     <p style="margin: 0 0 8px; color: #6c757d; font-size: 13px;">Times shown in {{ calendar_time_zone }}.</p>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
@@ -179,9 +185,9 @@
 
 {% if travel_highlights %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #6f42c1; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #6f42c1;">
         Upcoming Travel & Trips
-    </h3>
+    </h4>
     <ul style="margin-top: 4px; padding-left: 20px; color: #495057;">
         {% for t in travel_highlights %}
         <li>
@@ -190,6 +196,8 @@
         </li>
         {% endfor %}
     </ul>
+</div>
+{% endif %}
 </div>
 {% endif %}
 
