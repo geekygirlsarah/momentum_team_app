@@ -99,6 +99,7 @@
 {% endif %}
 
 {% for s_data in students_data %}
+{% if s_data.attendance_stats.total_hours or s_data.attendance_stats.recent_hours or s_data.outreach_summary.total_hours or s_data.outreach_summary.completed_events %}
 <div style="background-color: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 16px; margin-top: 20px; margin-bottom: 24px;">
     <h2 style="font-size: 20px; margin-top: 0; margin-bottom: 12px; color: #0d6efd; border-bottom: 2px solid #dee2e6; padding-bottom: 6px;">
         {{ s_data.student.display_name }}
@@ -165,6 +166,7 @@
     {% endif %}
 
 </div>
+{% endif %}
 {% endfor %}
 
 <div style="margin-top: 24px;">

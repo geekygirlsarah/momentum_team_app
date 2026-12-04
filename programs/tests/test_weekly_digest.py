@@ -249,6 +249,20 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(len(student_data["confirmed_shifts"]), 1)
         self.assertEqual(student_data["confirmed_shifts"][0]["role_display"], "Helper")
 
+    def test_parent_digest_omits_empty_student_progress_card(self):
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift1, role=OutreachSignup.HELPER
+        )
+
+        data = collect_parent_digest_data(
+            self.parent, days_ahead=7, reference_date=self.today
+        )
+        rendered = render_to_string("programs/emails/weekly_digest_parent.html", data)
+
+        self.assertIn("Community STEM Fair", rendered)
+        self.assertIn("For Jane Doe", rendered)
+        self.assertNotIn("background-color: #f8f9fa", rendered)
+
     def test_mentor_digest_data_collection(self):
         # Mentor signs up for shift1
         OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
