@@ -552,6 +552,38 @@ class WeeklyDigestServiceTests(TestCase):
             student=self.student, shift=self.shift1, role=OutreachSignup.CHAMPION
         )
         OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
+        past_event = OutreachEvent.objects.create(
+            program=self.program,
+            name="Past Workshop",
+            location_name="High School",
+        )
+        past_shift = OutreachShift.objects.create(
+            event=past_event,
+            date=self.today - datetime.timedelta(days=5),
+            start_time=datetime.time(10, 0),
+            end_time=datetime.time(13, 0),
+            max_champions=1,
+            max_helpers=3,
+        )
+        OutreachSignup.objects.create(
+            student=self.student,
+            shift=past_shift,
+            role=OutreachSignup.CHAMPION,
+            checked_in_at=timezone.now() - datetime.timedelta(days=5, hours=3),
+            checked_out_at=timezone.now() - datetime.timedelta(days=5),
+        )
+        AttendanceSession.objects.create(
+            program=self.program,
+            student=self.student,
+            check_in=timezone.now() - datetime.timedelta(days=1, hours=3),
+            check_out=timezone.now() - datetime.timedelta(days=1),
+            duration_minutes=180,
+        )
+        finances, _ = ProgramFeature.objects.get_or_create(
+            key="finances", defaults={"name": "Finances"}
+        )
+        self.program.features.add(finances)
+        Fee.objects.create(program=self.program, name="Season Registration", amount=50)
         trip = TravelEvent.objects.create(
             organization=self.program.organization,
             program=self.program,
@@ -650,6 +682,30 @@ class WeeklyDigestServiceTests(TestCase):
                 self.assertIn("Weekly Digest Trip", rendered)
                 self.assertIn("Weekly Digest Team Event", rendered)
                 self.assertNotIn("Beyond This Week Trip", rendered)
+
+        student_email, parent_email, mentor_email = rendered_emails
+        for rendered in rendered_emails:
+            self.assertLess(
+                rendered.index("Weekly Digest Trip"),
+                rendered.index("Weekly Digest Team Event"),
+            )
+        for rendered in (student_email, parent_email):
+            self.assertLess(
+                rendered.index("Action Items & Reminders"),
+                rendered.index("Coming up this week"),
+            )
+            self.assertLess(
+                rendered.index("Coming up this week"),
+                rendered.index("Attendance Snapshot"),
+            )
+            self.assertLess(
+                rendered.index("Coming up this week"),
+                rendered.index("Outreach Progress"),
+            )
+        self.assertLess(
+            mentor_email.index("Coming up this week"),
+            mentor_email.index("Weekly Digest Team Event"),
+        )
 
     def test_calendar_events_included_in_digest(self):
         feed = CalendarFeed.objects.create(

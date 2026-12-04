@@ -8,6 +8,39 @@
 <p>Hi {{ adult.preferred_first_name|default:adult.legal_first_name }},</p>
 <p>Here is your weekly summary of upcoming shifts, attendance progress, open opportunities, and team events for your student(s) for the week ahead.</p>
 
+{% for s_data in students_data %}
+{% if s_data.action_items.has_action_items %}
+<div style="background-color: #fff3cd; border: 1px solid #ffe69c; border-radius: 6px; padding: 12px 14px; margin-top: 16px; margin-bottom: 16px;">
+    <h4 style="font-size: 15px; margin-top: 0; margin-bottom: 6px; color: #664d03;">
+        Action Items & Reminders for {{ s_data.student.display_name }}
+    </h4>
+    <ul style="margin: 4px 0; padding-left: 20px; color: #664d03; font-size: 13px;">
+        {% if s_data.action_items.balance_unavailable %}
+        <li><strong>Program balance:</strong> Balance unavailable. Please contact the lead mentors for assistance.</li>
+        {% elif s_data.action_items.total_balance_due > 0 %}
+        <li>
+            <strong>Program Balance Due:</strong> ${{ s_data.action_items.total_balance_due|floatformat:2 }}
+            {% if s_data.action_items.program_balances %}
+            <span>({% for pb in s_data.action_items.program_balances %}{{ pb.program.name }}: ${{ pb.balance|floatformat:2 }}{% if not forloop.last %}, {% endif %}{% endfor %})</span>
+            {% endif %}
+        </li>
+        {% endif %}
+        {% if s_data.action_items.missing_documents %}
+        <li>
+            <strong>Missing Documents:</strong>
+            {% for doc in s_data.action_items.missing_documents %}{{ doc.name }} ({{ doc.program.name }}){% if not forloop.last %}, {% endif %}{% endfor %}
+        </li>
+        {% endif %}
+        {% if s_data.action_items.needs_background_check %}
+        <li>
+            <strong>Clearances Needed:</strong> Student has reached age 17 and requires PA background clearances for team participation.
+        </li>
+        {% endif %}
+    </ul>
+</div>
+{% endif %}
+{% endfor %}
+
 {% if has_upcoming_events %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
     <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
@@ -70,37 +103,6 @@
     <h2 style="font-size: 20px; margin-top: 0; margin-bottom: 12px; color: #0d6efd; border-bottom: 2px solid #dee2e6; padding-bottom: 6px;">
         {{ s_data.student.display_name }}
     </h2>
-
-    {% if s_data.action_items.has_action_items %}
-    <div style="background-color: #fff3cd; border: 1px solid #ffe69c; border-radius: 6px; padding: 12px 14px; margin-bottom: 16px;">
-        <h4 style="font-size: 15px; margin-top: 0; margin-bottom: 6px; color: #664d03;">
-            Action Items & Reminders
-        </h4>
-        <ul style="margin: 4px 0; padding-left: 20px; color: #664d03; font-size: 13px;">
-            {% if s_data.action_items.balance_unavailable %}
-            <li><strong>Program balance:</strong> Balance unavailable. Please contact the lead mentors for assistance.</li>
-            {% elif s_data.action_items.total_balance_due > 0 %}
-            <li>
-                <strong>Program Balance Due:</strong> ${{ s_data.action_items.total_balance_due|floatformat:2 }}
-                {% if s_data.action_items.program_balances %}
-                <span>({% for pb in s_data.action_items.program_balances %}{{ pb.program.name }}: ${{ pb.balance|floatformat:2 }}{% if not forloop.last %}, {% endif %}{% endfor %})</span>
-                {% endif %}
-            </li>
-            {% endif %}
-            {% if s_data.action_items.missing_documents %}
-            <li>
-                <strong>Missing Documents:</strong>
-                {% for doc in s_data.action_items.missing_documents %}{{ doc.name }} ({{ doc.program.name }}){% if not forloop.last %}, {% endif %}{% endfor %}
-            </li>
-            {% endif %}
-            {% if s_data.action_items.needs_background_check %}
-            <li>
-                <strong>Clearances Needed:</strong> Student has reached age 17 and requires PA background clearances for team participation.
-            </li>
-            {% endif %}
-        </ul>
-    </div>
-    {% endif %}
 
     {% if s_data.attendance_stats.total_hours or s_data.attendance_stats.recent_hours %}
     <div style="margin-bottom: 16px;">

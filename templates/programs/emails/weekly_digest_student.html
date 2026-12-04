@@ -39,66 +39,6 @@
 </div>
 {% endif %}
 
-{% if attendance_stats.total_hours or attendance_stats.recent_hours %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #495057; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
-        Attendance Snapshot
-    </h3>
-    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
-        <tbody>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Total Logged Hours:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;"><strong>{{ attendance_stats.total_hours }} hrs</strong></td>
-            </tr>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Average Hours / Week:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.avg_hours_per_week }} hrs/wk</td>
-            </tr>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Past {{ days_ahead }} Days:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.recent_days }} day{{ attendance_stats.recent_days|pluralize }} logged ({{ attendance_stats.recent_hours }} hrs)</td>
-            </tr>
-        </tbody>
-    </table>
-    {% if attendance_stats.by_program|length > 1 %}
-    <div style="margin-top: 8px; font-size: 13px; color: #6c757d;">
-        <strong>By Program:</strong>
-        <ul style="margin: 4px 0; padding-left: 20px;">
-            {% for bp in attendance_stats.by_program %}
-            <li>{{ bp.program.name }}: {{ bp.total_hours }} hrs (avg {{ bp.avg_hours_per_week }} hrs/wk, {{ bp.recent_days }} day{{ bp.recent_days|pluralize }} in past {{ days_ahead }} days)</li>
-            {% endfor %}
-        </ul>
-    </div>
-    {% endif %}
-</div>
-{% endif %}
-
-{% if outreach_summary.total_hours or outreach_summary.completed_events %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #198754; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
-        Outreach Progress
-    </h3>
-    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
-        <tbody>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Completed Outreach Hours:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;"><strong>{{ outreach_summary.total_hours }} hrs</strong></td>
-            </tr>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Completed Events:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ outreach_summary.completed_events }} event{{ outreach_summary.completed_events|pluralize }}</td>
-            </tr>
-            {% if outreach_summary.championed_count %}
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Events Championed:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ outreach_summary.championed_count }}</td>
-            </tr>
-            {% endif %}
-        </tbody>
-    </table>
-</div>
-{% endif %}
-
 {% if confirmed_shifts or open_opportunities or calendar_events or travel_highlights %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
     <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
@@ -156,6 +96,22 @@
 </div>
 {% endif %}
 
+{% if travel_highlights %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #6f42c1;">
+        Upcoming Travel & Trips
+    </h4>
+    <ul style="margin-top: 4px; padding-left: 20px; color: #495057;">
+        {% for t in travel_highlights %}
+        <li>
+            <strong>{{ t.event_name }}</strong> ({{ t.start_date|date:"M j" }}{% if t.end_date != t.start_date %} &ndash; {{ t.end_date|date:"M j" }}{% endif %}): {{ t.status }}
+            {% if t.requires_permission_form %}<span style="color: #dc3545; font-size: 13px;"> &bull; Permission form required</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 {% if calendar_events %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
     <h4 style="font-size: 16px; margin-bottom: 8px; color: #0d6efd;">
@@ -182,22 +138,66 @@
     </table>
 </div>
 {% endif %}
-
-{% if travel_highlights %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h4 style="font-size: 16px; margin-bottom: 8px; color: #6f42c1;">
-        Upcoming Travel & Trips
-    </h4>
-    <ul style="margin-top: 4px; padding-left: 20px; color: #495057;">
-        {% for t in travel_highlights %}
-        <li>
-            <strong>{{ t.event_name }}</strong> ({{ t.start_date|date:"M j" }}{% if t.end_date != t.start_date %} &ndash; {{ t.end_date|date:"M j" }}{% endif %}): {{ t.status }}
-            {% if t.requires_permission_form %}<span style="color: #dc3545; font-size: 13px;"> &bull; Permission form required</span>{% endif %}
-        </li>
-        {% endfor %}
-    </ul>
 </div>
 {% endif %}
+
+{% if attendance_stats.total_hours or attendance_stats.recent_hours %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #495057; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Attendance Snapshot
+    </h3>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
+        <tbody>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Total Logged Hours:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;"><strong>{{ attendance_stats.total_hours }} hrs</strong></td>
+            </tr>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Average Hours / Week:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.avg_hours_per_week }} hrs/wk</td>
+            </tr>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Past {{ days_ahead }} Days:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.recent_days }} day{{ attendance_stats.recent_days|pluralize }} logged ({{ attendance_stats.recent_hours }} hrs)</td>
+            </tr>
+        </tbody>
+    </table>
+    {% if attendance_stats.by_program|length > 1 %}
+    <div style="margin-top: 8px; font-size: 13px; color: #6c757d;">
+        <strong>By Program:</strong>
+        <ul style="margin: 4px 0; padding-left: 20px;">
+            {% for bp in attendance_stats.by_program %}
+            <li>{{ bp.program.name }}: {{ bp.total_hours }} hrs (avg {{ bp.avg_hours_per_week }} hrs/wk, {{ bp.recent_days }} day{{ bp.recent_days|pluralize }} in past {{ days_ahead }} days)</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if outreach_summary.total_hours or outreach_summary.completed_events %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #198754; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Outreach Progress
+    </h3>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
+        <tbody>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Completed Outreach Hours:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;"><strong>{{ outreach_summary.total_hours }} hrs</strong></td>
+            </tr>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Completed Events:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ outreach_summary.completed_events }} event{{ outreach_summary.completed_events|pluralize }}</td>
+            </tr>
+            {% if outreach_summary.championed_count %}
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Events Championed:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ outreach_summary.championed_count }}</td>
+            </tr>
+            {% endif %}
+        </tbody>
+    </table>
 </div>
 {% endif %}
 
