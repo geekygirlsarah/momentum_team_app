@@ -53,6 +53,15 @@ logged without email addresses and denied. It is not connected to any authentica
 first-time provisioning, invitations, recovery, session isolation, and the
 allauth uniqueness constraint still require coordinated implementation.
 
+The staged `organizations.tenant_login_forms` code covers both allauth's
+separate login-code request form and its passwordless main login form, which
+otherwise uses allauth's global lookup directly. These forms are not configured
+or used by live routes. They do not provision new accounts, support phone login,
+or authenticate passwords; the staged main form deliberately rejects passwords
+rather than falling back to global backends. They must not be enabled on their
+own: code confirmation, host-bound sessions, provisioning, recovery, invitations,
+and email ownership still require a coordinated rollout and review.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
