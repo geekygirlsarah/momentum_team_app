@@ -419,6 +419,23 @@ def organization_user_display_name(user, organization_id):
     return user.get_full_name() or user.email or user.username
 
 
+class AccountOwnership(models.Model):
+    """Explicit account owner; a null organization denotes the platform."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="account_ownership",
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="owned_accounts",
+    )
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 

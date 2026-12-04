@@ -29,6 +29,21 @@ Represents an independent tenant in the platform.
 
 The legacy Girls of Steel organization with slug `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures.
 
+### Account ownership transition (not yet enforced)
+
+`AccountOwnership` is an additive foundation for the planned separate-account
+authentication model. A row associates one user with one organization, or
+explicitly with the platform when its organization is null. A missing row means
+unassigned, not platform-owned. Organization deletion is blocked while an
+account ownership row references it. Multiple users may have the same User
+email; this table does not change allauth's email uniqueness constraints.
+
+The schema migration creates no ownership rows and makes no changes to existing
+accounts. This table is not yet consulted by login, sessions, memberships,
+invitations, recovery, or permissions and must not be used as evidence of
+tenant isolation. Do not populate or rely on it in production until the
+assignment and authentication rollout has been implemented and reviewed.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
