@@ -43,6 +43,26 @@ or assign accounts. Review each finding and the eventual migration procedure
 before any production change. A clean report does not establish that the current
 authentication flows are tenant-isolated.
 
+After migration `organizations.0014_accountownership`, the staged command
+`python manage.py assign_account_ownership --user-id <id> --organization-id <id> --actor-id <superuser-id>`
+previews a single assignment without writes. The user must not be a superuser,
+all their active and inactive membership rows must belong to that organization,
+and any linked Adult and Student profiles must also belong to it. An account
+without a membership, a cross-organization account, or an account with a
+conflicting existing owner is rejected; no email matching is used. Already
+matching ownership is left unchanged.
+
+The command is not part of an authentication rollout and must not be used in
+production until that rollout is implemented and approved. Once approved,
+execution additionally requires `--execute --confirm-quiescent`: stop all
+account, profile, and membership writers first, including background jobs and
+other operators. The flag is an operator assertion, not a lock on every
+possible writer. Each assignment is transactional, records the specified
+active superuser as its audit actor, and rolls back if audit logging fails.
+Production execution requires the normal separate operational approval. The
+command does not assign platform accounts or split combined platform/team
+accounts.
+
 ### Reviewing historical application answers
 
 After applying the application-answer migrations through the approved deployment
