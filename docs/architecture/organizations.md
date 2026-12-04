@@ -62,6 +62,17 @@ rather than falling back to global backends. They must not be enabled on their
 own: code confirmation, host-bound sessions, provisioning, recovery, invitations,
 and email ownership still require a coordinated rollout and review.
 
+The staged code-request view and confirmation wrapper in
+`organizations.tenant_login_code` bind a pending login code to the exact
+validated host and its resolved organization or platform scope. A custom domain
+and its tenant's subdomain therefore require separate code requests. The
+confirmation wrapper rechecks account ownership, membership, activity, and
+login-email selection before displaying, verifying, or resending a code;
+missing or stale bindings are denied. Both entry paths and the wrapper must be
+wired together in any future rollout. They do not bind authenticated sessions,
+protect other authentication flows, or resolve allauth's global verified-email
+constraint and verification behavior, and are not enabled in production.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.

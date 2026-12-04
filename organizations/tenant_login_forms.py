@@ -58,3 +58,14 @@ class TenantLoginForm(LoginForm):
             for error in form.errors.get("email", []):
                 self.add_error("login", error)
         return self.cleaned_data
+
+    def _login_by_code(self, request, redirect_url, credentials):
+        from organizations.tenant_login_code import (
+            bind_pending_login_code,
+            check_login_code_selection,
+        )
+
+        check_login_code_selection(request, credentials.get("email"), self.user)
+        response = super()._login_by_code(request, redirect_url, credentials)
+        bind_pending_login_code(request)
+        return response
