@@ -44,6 +44,15 @@ invitations, recovery, or permissions and must not be used as evidence of
 tenant isolation. Do not populate or rely on it in production until the
 assignment and authentication rollout has been implemented and reviewed.
 
+The staged account lookup in `organizations.account_lookup` requires an
+explicit tenant or platform entry point. It selects active, owned accounts by
+User email or a verified allauth email alias; tenant accounts must have an
+active local membership, belong to an active organization, and not be a
+superuser, while platform accounts must be superusers. Ambiguous matches are
+logged without email addresses and denied. It is not connected to any authentication route yet;
+first-time provisioning, invitations, recovery, session isolation, and the
+allauth uniqueness constraint still require coordinated implementation.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
