@@ -50,7 +50,7 @@ class ScopedLoginChallengeTests(TestCase):
         return request
 
     def issue(self, email="person@example.test", request=None):
-        return issue_challenge(request or self.request(), email)
+        return issue_challenge(request or self.request(), email, client_ip="192.0.2.1")
 
     def test_code_is_hashed_session_bound_and_single_use(self):
         issued = self.issue()

@@ -486,6 +486,22 @@ class ScopedLoginChallenge(models.Model):
     consumed_at = models.DateTimeField(null=True)
 
 
+class LoginIssueRateLimit(models.Model):
+    """Fixed-window issuance counter keyed by a secret-derived digest."""
+
+    key_digest = models.CharField(max_length=64)
+    window_start = models.PositiveBigIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("key_digest", "window_start"), name="login_issue_window_unique"
+            )
+        ]
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 

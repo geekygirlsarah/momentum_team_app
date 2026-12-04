@@ -16,6 +16,7 @@ from organizations.login_identity import (
     find_platform_identity,
     normalize_login_email,
 )
+from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import ScopedLoginChallenge, UserOrganizationMembership
 
 logger = logging.getLogger(__name__)
@@ -59,10 +60,11 @@ def _identity_is_consistent(ownership):
         return False
 
 
-def issue_challenge(request, email):
-    """Create a challenge without delivering it; callers must enforce rate limits."""
+def issue_challenge(request, email, *, client_ip):
+    """Create a limited challenge without delivering it."""
     host, organization_id, organization, session_key = _scope(request)
     normalized = normalize_login_email(email)
+    consume_login_issue_limits(normalized, client_ip)
     user = (
         find_organization_identity(normalized, organization)
         if organization is not None

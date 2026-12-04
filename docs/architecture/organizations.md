@@ -108,15 +108,29 @@ consumes the challenge after rechecking account activity, ownership, local
 membership, and the original email identity. Unknown accounts get a challenge
 with no recipient and cannot succeed. This does not establish a Django login.
 
-Do not expose or enable this primitive yet. It does not implement issuance
-throttling, IP throttling, email delivery, public responses, authenticated
-session binding, challenge cleanup, or a full enumeration and concurrency
-review. Per-challenge attempt limits do not protect against repeated requests
-for fresh codes. A future endpoint needs reliable shared atomic limits, a
-trusted client-IP policy, CSRF/session protections, safe recipient handling,
-and bounded retention before use. The underlying application secret must
-remain confidential; rotating it invalidates pending challenges. The migration
-adds an empty table and does not change existing users or login behavior.
+Issuance also reserves shared database counters before looking up an account:
+five requests per normalized address per fixed hour across all hosts, and 20
+per caller-supplied client IP per fixed minute across all addresses. Counters
+use keyed digests, not plaintext addresses or IPs, and conditional database
+updates enforce each limit across workers. Both counters are charged even when
+one limit is exceeded. A fixed window can permit bursts across its boundary;
+the address limit also permits targeted denial of service against an address.
+IPv4-mapped IPv6 addresses share the IPv4 counter. Database errors fail the
+request rather than allowing issuance. Invalid email inputs are rejected
+before these counters are charged, so the future endpoint also needs an
+independent ingress limit covering malformed requests. These staged limits are
+not yet a complete public endpoint abuse policy.
+
+Do not expose or enable this primitive yet. The future endpoint must provide
+an IP from a trusted proxy policy, never directly from an untrusted forwarding
+header, and must not wrap the limiter in a transaction that rolls back consumed
+counters when a request fails. It also needs email delivery, indistinguishable
+public responses, authenticated session binding, CSRF/session protections,
+bounded challenge and rate-counter retention, and a full enumeration and
+concurrency review. The underlying application secret must remain confidential;
+rotating it invalidates pending challenges and resets rate-limit identities.
+The migrations add empty tables and do not change existing users or login
+behavior.
 
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
