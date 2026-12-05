@@ -157,7 +157,7 @@ class TenantLoginFormsTests(TestCase):
             form = TenantLoginForm(
                 request=request,
                 data={"login": "shared@example.test", "password": "a-test-password"},
-            )
+            )  # nosec B105
             self.assertFalse(form.is_valid())
             self.assertIsNone(form.user)
 
