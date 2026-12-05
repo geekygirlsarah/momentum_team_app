@@ -152,6 +152,18 @@ session cookies are host-only, and test the complete middleware and routing
 chain. The guard intentionally denies unbound authenticated requests including
 login and logout; it is not suitable for deployment alone.
 
+`organizations.scoped_login_session.complete_scoped_login` is a staged internal
+bridge from the code challenge to a Django session and the binding above. It
+does not replace authenticated sessions, and a failed code creates no login.
+The verified ownership and login-address values are checked again while binding;
+if they change, the new session is logged out and the challenge remains
+consumed. Django's login and logout signals still run, including if this
+post-login binding check fails, so audit-event semantics and failure handling
+must be reviewed before enabling this bridge. It is not a view and does not
+send email, expose a route, authenticate support handoffs, or protect any
+existing authentication path. Keep it disabled until the surrounding flows and
+guard can be rolled out and independently reviewed together.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.

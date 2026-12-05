@@ -54,7 +54,7 @@ def _identity_digest(owner):
     ).hexdigest()
 
 
-def bind_authenticated_session(request):
+def bind_authenticated_session(request, *, expected_identity=None):
     """Bind after a trusted authentication or audited support handoff succeeds."""
     request.session.pop(SESSION_BINDING_KEY, None)
     scope = _scope(request)
@@ -64,6 +64,8 @@ def bind_authenticated_session(request):
     owner = _eligible_ownership(request.user, organization_id, platform)
     if owner is None:
         raise PermissionDenied("Account is not eligible for this host.")
+    if expected_identity is not None and owner != expected_identity:
+        raise PermissionDenied("Login identity changed during authentication.")
     request.session[SESSION_BINDING_KEY] = {
         "host": host,
         "organization_id": organization_id,

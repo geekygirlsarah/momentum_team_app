@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, F, OuterRef
 from django.utils import timezone
@@ -29,6 +30,12 @@ class IssuedChallenge:
     challenge_id: uuid.UUID
     code: str = field(repr=False)
     recipient: str | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class VerifiedChallenge:
+    user: AbstractBaseUser = field(repr=False)
+    identity: tuple[int, str, str] = field(repr=False)
 
 
 def _digest(purpose, value):
@@ -91,8 +98,7 @@ def issue_challenge(request, email, *, client_ip):
     return IssuedChallenge(challenge_id, code, owner.login_email if owner else None)
 
 
-def verify_challenge(request, challenge_id, code):
-    """Consume one attempt atomically and return the user once, or None."""
+def _verify_challenge(request, challenge_id, code):
     try:
         host, organization_id, _, session_key = _scope(request)
         challenge_id = uuid.UUID(str(challenge_id))
@@ -155,4 +161,13 @@ def verify_challenge(request, challenge_id, code):
     selected = selected.filter(attempts__lte=MAX_ATTEMPTS)
     if selected.update(consumed_at=timezone.now()) != 1:
         return None
-    return owner.user
+    return VerifiedChallenge(
+        user=owner.user,
+        identity=(owner.pk, owner.login_email, owner.login_email_key),
+    )
+
+
+def verify_challenge(request, challenge_id, code):
+    """Consume one attempt atomically and return the user once, or None."""
+    verified = _verify_challenge(request, challenge_id, code)
+    return verified.user if verified else None
