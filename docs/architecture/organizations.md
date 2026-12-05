@@ -132,6 +132,26 @@ rotating it invalidates pending challenges and resets rate-limit identities.
 The migrations add empty tables and do not change existing users or login
 behavior.
 
+`organizations.scoped_auth_session` contains an **unconfigured** session guard
+and explicit binding helper. The guard checks the current authenticated session
+against its exact host, platform or organization, account owner, active
+membership and account status on every non-lightweight request. It also
+invalidates the binding when the scoped login address changes; the session
+stores a keyed digest, not that address. Static, media, and health requests
+remain database-free. An invalid binding is denied without logging out or
+modifying a session presented on a different host.
+
+Binding alone does not authenticate a user or prove control of an email. It
+must only be called after a successfully verified login or authorized, audited
+support-impersonation handoff, never merely to adopt an existing session.
+Django may temporarily have no session key immediately after replacing a
+logged-in user; the guard requires a persisted session on subsequent requests.
+Before enabling it, wire all legitimate login and support-handoff paths, decide
+how to end existing unbound sessions and permit safe logout/recovery, ensure
+session cookies are host-only, and test the complete middleware and routing
+chain. The guard intentionally denies unbound authenticated requests including
+login and logout; it is not suitable for deployment alone.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
