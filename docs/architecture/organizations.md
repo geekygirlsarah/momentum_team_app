@@ -90,9 +90,9 @@ existing active account, ownership, and membership rules; it never falls back
 to User email or allauth aliases.
 
 An address stored here is not evidence that the account holder controls it.
-There is no enrollment, address-change, verification, or code-delivery flow for
-this field yet, and neither the existing staged allauth forms nor live login
-use it. Do not populate it or enable the new lookup in production until
+There is no enrollment, address-change, or verification flow for this field
+yet, and neither the existing staged allauth forms nor live login use it.
+Do not populate it or enable the new lookup in production until
 verification, audited changes, session binding, recovery, provisioning, and
 the other authentication routes are designed and reviewed together. SQLite
 and PostgreSQL support the partial unique constraints used here; any other
@@ -124,13 +124,37 @@ not yet a complete public endpoint abuse policy.
 Do not expose or enable this primitive yet. The future endpoint must provide
 an IP from a trusted proxy policy, never directly from an untrusted forwarding
 header, and must not wrap the limiter in a transaction that rolls back consumed
-counters when a request fails. It also needs email delivery, indistinguishable
-public responses, authenticated session binding, CSRF/session protections,
-bounded challenge and rate-counter retention, and a full enumeration and
-concurrency review. The underlying application secret must remain confidential;
-rotating it invalidates pending challenges and resets rate-limit identities.
+counters when a request fails. It also needs a reviewed delivery integration,
+indistinguishable public responses, authenticated session binding,
+CSRF/session protections, bounded challenge and rate-counter retention, and a
+full enumeration and concurrency review. The underlying application secret
+must remain confidential; rotating it invalidates pending challenges and
+resets rate-limit identities.
 The migrations add empty tables and do not change existing users or login
 behavior.
+
+`organizations.scoped_login_delivery.request_scoped_login_code` is an
+unconnected internal bridge that issues a challenge and sends a code to the
+scoped login address through the configured mailer. It returns only a
+challenge ID for known and unknown accounts; unknown accounts get no email.
+Tenant messages use tenant branding and existing metadata-only OTP email
+history; platform messages use platform branding and have no tenant history.
+An exception or a send count other than one invalidates the challenge and
+raises a sanitized internal error. If the invalidation database update itself
+fails, its error propagates and invalidation is not guaranteed. A backend
+accepting a message does not prove delivery or mailbox control: dummy and
+redirect backends can report success without delivery to the intended mailbox.
+Console, file, and redirect backends can expose codes to their operators and
+must not be treated as secure production delivery.
+
+The caller must not run this operation in an outer transaction that can roll
+back rate counters or challenge invalidation, including per-request atomic
+transactions. A message may already have reached a recipient before a
+delivery failure is reported; invalidation cannot undo any login completed
+before the failure. Generic public responses, timing and delivery-error
+enumeration risks, safe logging, trusted IPs, and transaction boundaries still
+require an end-to-end review. This bridge does not add a route or make the new
+authentication flow ready for production.
 
 `organizations.scoped_auth_session` contains an **unconfigured** session guard
 and explicit binding helper. The guard checks the current authenticated session

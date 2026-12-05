@@ -82,7 +82,7 @@ def generate_otp(length=6):
     return "".join(secrets.choice(string.digits) for _ in range(length))
 
 
-def send_otp_email(email, otp, organization=None):
+def send_otp_email(email, otp, organization=None, *, expires_in=None):
     from django.template.loader import render_to_string
 
     from organizations.utils import get_organization_email_settings
@@ -108,6 +108,7 @@ def send_otp_email(email, otp, organization=None):
         "code": otp,
         "org_email_settings": org_cfg,
         "organization": organization,
+        "expires_in": expires_in,
     }
     subject = render_to_string("account/email/login_code_subject.txt", context).strip()
     subject = "".join(subject.splitlines())
@@ -130,7 +131,7 @@ def send_otp_email(email, otp, organization=None):
     )
     from programs.utils.email_history import send_messages_with_history
 
-    send_messages_with_history([msg])
+    return send_messages_with_history([msg])
 
 
 def get_sender_connection(from_account, organization=None):
