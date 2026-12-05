@@ -29,6 +29,129 @@ Represents an independent tenant in the platform.
 
 The legacy Girls of Steel organization with slug `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures.
 
+### Account ownership transition (not yet enforced)
+
+`AccountOwnership` is an additive foundation for the planned separate-account
+authentication model. A row associates one user with one organization, or
+explicitly with the platform when its organization is null. A missing row means
+unassigned, not platform-owned. Organization deletion is blocked while an
+account ownership row references it. Multiple users may have the same User
+email; this table does not change allauth's email uniqueness constraints.
+
+The schema migration creates no ownership rows and makes no changes to existing
+accounts. This table is not yet consulted by login, sessions, memberships,
+invitations, recovery, or permissions and must not be used as evidence of
+tenant isolation. Do not populate or rely on it in production until the
+assignment and authentication rollout has been implemented and reviewed.
+
+The staged account lookup in `organizations.account_lookup` requires an
+explicit tenant or platform entry point. It selects active, owned accounts by
+User email or a verified allauth email alias; tenant accounts must have an
+active local membership, belong to an active organization, and not be a
+superuser, while platform accounts must be superusers. Ambiguous matches are
+logged without email addresses and denied. It is not connected to any authentication route yet;
+first-time provisioning, invitations, recovery, session isolation, and the
+allauth uniqueness constraint still require coordinated implementation.
+
+The staged `organizations.tenant_login_forms` code covers both allauth's
+separate login-code request form and its passwordless main login form, which
+otherwise uses allauth's global lookup directly. These forms are not configured
+or used by live routes. They do not provision new accounts, support phone login,
+or authenticate passwords; the staged main form deliberately rejects passwords
+rather than falling back to global backends. They must not be enabled on their
+own: code confirmation, host-bound sessions, provisioning, recovery, invitations,
+and email ownership still require a coordinated rollout and review.
+
+The staged code-request view and confirmation wrapper in
+`organizations.tenant_login_code` bind a pending login code to the exact
+validated host and its resolved organization or platform scope. A custom domain
+and its tenant's subdomain therefore require separate code requests. The
+confirmation wrapper rechecks account ownership, membership, activity, and
+login-email selection before displaying, verifying, or resending a code;
+missing or stale bindings are denied. Both entry paths and the wrapper must be
+wired together in any future rollout. They do not bind authenticated sessions,
+protect other authentication flows, or resolve allauth's global verified-email
+constraint and verification behavior, and are not enabled in production.
+
+The additive `AccountOwnership.login_email` and `login_email_key` fields and
+`organizations.login_identity` lookup are the beginning of a separate
+authentication identity. Both fields are nullable and are not populated by the
+migration; they are independent of User email, profile contacts, and allauth
+addresses. The address retains the delivery spelling; the separate key is
+for matching and must never be substituted as a delivery address. Database
+constraints require the two fields together and reject duplicate keys in the
+same organization or platform scope. Keys must be nonblank,
+database-lowercase, and space-trimmed. Writers must validate the address and
+derive its key with `normalize_login_email`, which uses Unicode casefolding;
+the database does not verify that the key corresponds to the address or enforce
+full Unicode casefolding, particularly on SQLite. Direct database writes
+bypass those application invariants. The lookup uses only the key and the
+existing active account, ownership, and membership rules; it never falls back
+to User email or allauth aliases.
+
+An address stored here is not evidence that the account holder controls it.
+There is no enrollment, address-change, verification, or code-delivery flow for
+this field yet, and neither the existing staged allauth forms nor live login
+use it. Do not populate it or enable the new lookup in production until
+verification, audited changes, session binding, recovery, provisioning, and
+the other authentication routes are designed and reviewed together. SQLite
+and PostgreSQL support the partial unique constraints used here; any other
+database backend must be checked for equivalent enforcement before deployment.
+
+`organizations.login_challenge` is an unconnected challenge primitive for the
+replacement login flow. It stores a keyed digest of the code, session key, and
+account email identity; the plaintext code and delivery address are returned
+only to the internal caller. Challenges expire after ten minutes, permit at
+most five atomic attempt reservations, and are bound to the exact validated
+host, tenant or platform scope, and existing session key. Success atomically
+consumes the challenge after rechecking account activity, ownership, local
+membership, and the original email identity. Unknown accounts get a challenge
+with no recipient and cannot succeed. This does not establish a Django login.
+
+Issuance also reserves shared database counters before looking up an account:
+five requests per normalized address per fixed hour across all hosts, and 20
+per caller-supplied client IP per fixed minute across all addresses. Counters
+use keyed digests, not plaintext addresses or IPs, and conditional database
+updates enforce each limit across workers. Both counters are charged even when
+one limit is exceeded. A fixed window can permit bursts across its boundary;
+the address limit also permits targeted denial of service against an address.
+IPv4-mapped IPv6 addresses share the IPv4 counter. Database errors fail the
+request rather than allowing issuance. Invalid email inputs are rejected
+before these counters are charged, so the future endpoint also needs an
+independent ingress limit covering malformed requests. These staged limits are
+not yet a complete public endpoint abuse policy.
+
+Do not expose or enable this primitive yet. The future endpoint must provide
+an IP from a trusted proxy policy, never directly from an untrusted forwarding
+header, and must not wrap the limiter in a transaction that rolls back consumed
+counters when a request fails. It also needs email delivery, indistinguishable
+public responses, authenticated session binding, CSRF/session protections,
+bounded challenge and rate-counter retention, and a full enumeration and
+concurrency review. The underlying application secret must remain confidential;
+rotating it invalidates pending challenges and resets rate-limit identities.
+The migrations add empty tables and do not change existing users or login
+behavior.
+
+`organizations.scoped_auth_session` contains an **unconfigured** session guard
+and explicit binding helper. The guard checks the current authenticated session
+against its exact host, platform or organization, account owner, active
+membership and account status on every non-lightweight request. It also
+invalidates the binding when the scoped login address changes; the session
+stores a keyed digest, not that address. Static, media, and health requests
+remain database-free. An invalid binding is denied without logging out or
+modifying a session presented on a different host.
+
+Binding alone does not authenticate a user or prove control of an email. It
+must only be called after a successfully verified login or authorized, audited
+support-impersonation handoff, never merely to adopt an existing session.
+Django may temporarily have no session key immediately after replacing a
+logged-in user; the guard requires a persisted session on subsequent requests.
+Before enabling it, wire all legitimate login and support-handoff paths, decide
+how to end existing unbound sessions and permit safe logout/recovery, ensure
+session cookies are host-only, and test the complete middleware and routing
+chain. The guard intentionally denies unbound authenticated requests including
+login and logout; it is not suitable for deployment alone.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.

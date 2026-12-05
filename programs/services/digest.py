@@ -1,6 +1,7 @@
 """Weekly digest service for students, parents, and mentors."""
 
 import datetime
+import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +37,9 @@ from programs.utils.balances import (
     InconsistentBalanceStatementError,
     TenantBalanceStatementCalculator,
 )
+from programs.utils.contact_email import profile_contact_email
+
+logger = logging.getLogger(__name__)
 
 
 def get_upcoming_calendar_events(
@@ -445,7 +449,7 @@ def collect_student_digest_data(
                     student__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .filter(
                     Q(event__program__isnull=True)
@@ -663,7 +667,7 @@ def collect_parent_digest_data(
                     adult__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .filter(
                     Q(event__program__isnull=True)
@@ -689,6 +693,16 @@ def collect_parent_digest_data(
     except Exception:
         chaperone_signups = []
 
+    has_upcoming_events = bool(
+        calendar_events
+        or chaperone_signups
+        or any(
+            s_data["confirmed_shifts"]
+            or s_data["open_opportunities"]
+            or s_data["travel_highlights"]
+            for s_data in students_data
+        )
+    )
     has_content = (
         any(sd["has_content"] for sd in students_data)
         or bool(calendar_events)
@@ -704,6 +718,7 @@ def collect_parent_digest_data(
         "students_data": students_data,
         "calendar_events": calendar_events,
         "chaperone_signups": chaperone_signups,
+        "has_upcoming_events": has_upcoming_events,
         "has_content": has_content,
     }
 
@@ -808,8 +823,10 @@ def collect_mentor_digest_data(
         n_helpers = sum(1 for su in signups if su.role == OutreachSignup.HELPER)
         n_mentors = len(mentor_signups)
 
-        needs_champ = n_champions < sh.max_champions
-        needs_help = n_helpers < sh.max_helpers
+        open_champion_slots = max(0, sh.max_champions - n_champions)
+        open_helper_slots = max(0, sh.max_helpers - n_helpers)
+        needs_champ = open_champion_slots > 0
+        needs_help = open_helper_slots > 0
         needs_mentor = n_mentors == 0
 
         if needs_mentor or needs_champ or needs_help:
@@ -825,7 +842,9 @@ def collect_mentor_digest_data(
                     "needs_mentors": needs_mentor,
                     "mentor_count": n_mentors,
                     "needs_champions": needs_champ,
+                    "open_champion_slots": open_champion_slots,
                     "needs_helpers": needs_help,
+                    "open_helper_slots": open_helper_slots,
                 }
             )
 
@@ -862,7 +881,7 @@ def collect_mentor_digest_data(
                     adult__organization_id=organization_id,
                     event__organization_id=organization_id,
                     event__end_date__gte=ref_date,
-                    event__start_date__lte=end_date + datetime.timedelta(days=14),
+                    event__start_date__lte=end_date,
                 )
                 .select_related("event")
                 .filter(
@@ -969,12 +988,8 @@ def get_weekly_digest_recipients(
     # 1. Students
     if role in ("all", "student"):
         for st in active_student_qs:
-            email = (
-                st.personal_email
-                or st.andrew_email
-                or (st.user.email if st.user else None)
-            )
-            if email and email.strip():
+            email = profile_contact_email(st)
+            if email:
                 data = collect_student_digest_data(
                     st, days_ahead=days_ahead, reference_date=ref_date
                 )
@@ -983,14 +998,21 @@ def get_weekly_digest_recipients(
                         "role": "student",
                         "user": st.user,
                         "recipient_obj": st,
-                        "email": email.strip(),
+                        "email": email,
                         "data": data,
                     }
+                )
+            else:
+                logger.warning(
+                    "Weekly digest skipped: student profile %s in organization %s has no contact email.",
+                    st.pk,
+                    st.organization_id,
                 )
 
     # 2. Parents (strictly opted in via email_updates=True)
     if role in ("all", "parent"):
         parent_candidates = {}
+        missing_parent_ids = set()
         parent_relationships = (
             AdultStudentRelationship.objects.filter(
                 student__in=active_student_qs,
@@ -1008,13 +1030,16 @@ def get_weekly_digest_recipients(
             parent = relationship.adult
             if not getattr(parent, "login_enabled", True):
                 continue
-            email = (
-                parent.personal_email
-                or parent.andrew_email
-                or (parent.user.email if parent.user else None)
-            )
-            if email and email.strip():
-                parent_candidates[parent.pk] = (parent, email.strip())
+            email = profile_contact_email(parent)
+            if email:
+                parent_candidates[parent.pk] = (parent, email)
+            elif parent.pk not in missing_parent_ids:
+                missing_parent_ids.add(parent.pk)
+                logger.warning(
+                    "Weekly digest skipped: parent profile %s in organization %s has no contact email.",
+                    parent.pk,
+                    parent.organization_id,
+                )
 
         for adult_pk, (adult, email) in parent_candidates.items():
             data = collect_parent_digest_data(
@@ -1042,10 +1067,8 @@ def get_weekly_digest_recipients(
             .select_related("user", "organization__organization_settings")
         )
         for m in mentors:
-            email = (
-                m.personal_email or m.andrew_email or (m.user.email if m.user else None)
-            )
-            if email and email.strip():
+            email = profile_contact_email(m)
+            if email:
                 data = collect_mentor_digest_data(
                     m, days_ahead=days_ahead, reference_date=ref_date
                 )
@@ -1054,9 +1077,15 @@ def get_weekly_digest_recipients(
                         "role": "mentor",
                         "user": m.user,
                         "recipient_obj": m,
-                        "email": email.strip(),
+                        "email": email,
                         "data": data,
                     }
+                )
+            else:
+                logger.warning(
+                    "Weekly digest skipped: mentor profile %s in organization %s has no contact email.",
+                    m.pk,
+                    m.organization_id,
                 )
 
     return targets
