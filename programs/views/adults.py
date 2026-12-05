@@ -392,6 +392,7 @@ class AdultDetailView(
                     retry_after,
                     return_url=reverse("adult_list"),
                     return_label="Back to the adult directory",
+                    profile_access_limit=True,
                 )
 
         return super().get(request, *args, **kwargs)

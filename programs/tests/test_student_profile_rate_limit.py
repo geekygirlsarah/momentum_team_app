@@ -87,6 +87,10 @@ class StudentProfileRateLimitViewTests(TestCase):
         self.assertGreaterEqual(int(response["Retry-After"]), 1)
         self.assertLessEqual(int(response["Retry-After"]), 60)
         self.assertContains(response, "student directory", status_code=429)
+        self.assertContains(response, "approved in-portal workflow", status_code=429)
+        self.assertContains(
+            response, "Do not use another person's account", status_code=429
+        )
         self.assertTrue(
             any("rate limit" in message.lower() for message in captured.output)
         )

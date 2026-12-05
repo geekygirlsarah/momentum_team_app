@@ -108,6 +108,7 @@ def rate_limited_response(
     retry_after: int,
     return_url: str = "/apply/",
     return_label: str = "Back to the application",
+    profile_access_limit: bool = False,
 ):
     """Build a 429 response with a Retry-After header and a friendly page."""
     response = render(
@@ -119,6 +120,7 @@ def rate_limited_response(
             "return_url": return_url,
             "return_label": return_label,
             "rate_limit_contact_email": _organization_contact_email(request),
+            "profile_access_limit": profile_access_limit,
         },
         status=429,
     )

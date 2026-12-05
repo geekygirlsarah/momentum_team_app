@@ -433,6 +433,7 @@ class StudentDetailView(
                     retry_after,
                     return_url=reverse("student_list"),
                     return_label="Back to the student directory",
+                    profile_access_limit=True,
                 )
 
         return super().get(request, *args, **kwargs)

@@ -85,6 +85,7 @@ class AdultProfileRateLimitTests(TestCase):
         self.assertLessEqual(int(response["Retry-After"]), 60)
         self.assertContains(response, "adult directory", status_code=429)
         self.assertContains(response, "wait", status_code=429)
+        self.assertContains(response, "approved in-portal workflow", status_code=429)
         self.assertTrue(any("adult" in line.lower() for line in captured.output))
         self.assertEqual(
             AuditLog.objects.filter(

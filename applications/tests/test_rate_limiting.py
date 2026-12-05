@@ -83,6 +83,7 @@ class RateLimitedResponseTests(TestCase):
         self.assertEqual(response["Retry-After"], "45")
         self.assertContains(response, "Just a moment", status_code=429)
         self.assertContains(response, "about 45 seconds", status_code=429)
+        self.assertNotContains(response, "approved in-portal workflow", status_code=429)
 
     def test_retry_after_renders_friendly_minutes(self):
         response = rate_limited_response(self.request, 3540)
