@@ -26,6 +26,11 @@
                 <p class="text-muted mb-4">
                     If an assigned task requires information about multiple participants, contact your organization's designated administrator to confirm the approved in-portal workflow and the minimum information needed. Do not use another person's account or download, export, or keep records unless your organization has explicitly authorized that process.
                 </p>
+                {% if data_access_policy_url %}
+                <p class="text-muted mb-4">
+                    Questions about what information you may access? <a href="{{ data_access_policy_url }}">Review your organization's data access policy.</a>
+                </p>
+                {% endif %}
                 {% endif %}
                 <div class="d-grid gap-2 d-sm-flex justify-content-sm-center">
                     <a href="{{ return_url|default:'/apply/' }}" class="btn btn-primary btn-lg px-4">{{ return_label|default:"Back to the application" }}</a>

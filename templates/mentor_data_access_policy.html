@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}{{ policy.title }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm mt-4">
+            <div class="card-header bg-primary text-white">
+                <h1 class="h4 mb-0">{{ policy.title }}</h1>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">
+                    Version {{ policy.version }} &mdash; Effective {{ policy.effective_date|date:"F j, Y" }}
+                </p>
+                {% if content_html %}
+                <div class="agreement-content">
+                    {{ content_html|safe }}
+                </div>
+                {% endif %}
+                {% if policy.document %}
+                <a href="{{ policy.document.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary mt-3">
+                    View policy document
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

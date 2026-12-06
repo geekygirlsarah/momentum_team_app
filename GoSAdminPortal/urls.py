@@ -25,6 +25,7 @@ from programs.views.email_issues import tosend_webhook_view
 from programs.views.mentor_agreement import (
     MentorAgreementSubmissionDownloadView,
     mentor_agreement_view,
+    mentor_data_access_policy_view,
 )
 
 handler404 = "GoSAdminPortal.views.handler404"
@@ -47,6 +48,11 @@ urlpatterns = [
     path("api/webhooks/tosend/", tosend_webhook_view, name="api_tosend_webhook"),
     path("profile/", include("portal.urls")),
     path("mentor-agreement/", mentor_agreement_view, name="mentor_agreement"),
+    path(
+        "mentor-agreement/data-access-policy/",
+        mentor_data_access_policy_view,
+        name="mentor_data_access_policy",
+    ),
     path(
         "mentor-agreement/submissions/<int:pk>/",
         MentorAgreementSubmissionDownloadView.as_view(),

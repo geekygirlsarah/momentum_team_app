@@ -18,6 +18,7 @@ import time
 from django.conf import settings
 from django.db import DatabaseError
 from django.shortcuts import render
+from django.urls import reverse
 
 from organizations.models import Organization, OrganizationSettings
 
@@ -103,6 +104,27 @@ def _organization_contact_email(request) -> str:
     return email.strip() if isinstance(email, str) else ""
 
 
+def _organization_data_access_policy_url(request) -> str:
+    organization = getattr(request, "organization", None)
+    if organization is None:
+        return ""
+
+    try:
+        from programs.models import MentorAgreement
+
+        has_active_policy = MentorAgreement.objects.filter(
+            organization=organization,
+            slug="data-access-policy",
+            is_active=True,
+        ).exists()
+    except DatabaseError:
+        return ""
+
+    if not has_active_policy:
+        return ""
+    return reverse("mentor_data_access_policy")
+
+
 def rate_limited_response(
     request,
     retry_after: int,
@@ -121,6 +143,11 @@ def rate_limited_response(
             "return_label": return_label,
             "rate_limit_contact_email": _organization_contact_email(request),
             "profile_access_limit": profile_access_limit,
+            "data_access_policy_url": (
+                _organization_data_access_policy_url(request)
+                if profile_access_limit
+                else ""
+            ),
         },
         status=429,
     )
