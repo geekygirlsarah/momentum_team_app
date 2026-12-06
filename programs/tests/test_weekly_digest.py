@@ -529,6 +529,49 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(stats["recent_days"], 2)
         self.assertEqual(stats["recent_hours"], 5.0)
 
+    def test_mentor_digest_hides_total_hours_but_keeps_recent_metrics(self):
+        check_in = timezone.now() - datetime.timedelta(days=1, hours=3)
+        AttendanceSession.objects.create(
+            program=self.program,
+            student=self.student,
+            check_in=check_in,
+            check_out=check_in + datetime.timedelta(hours=3),
+            duration_minutes=180,
+        )
+        AttendanceSession.objects.create(
+            program=self.program,
+            adult=self.mentor,
+            check_in=check_in,
+            check_out=check_in + datetime.timedelta(hours=2),
+            duration_minutes=120,
+        )
+
+        email_settings = get_organization_email_settings(self.program.organization)
+        student_email = render_to_string(
+            "programs/emails/weekly_digest_student.html",
+            {
+                **collect_student_digest_data(
+                    self.student, days_ahead=7, reference_date=self.today
+                ),
+                "org_email_settings": email_settings,
+            },
+        )
+        mentor_email = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **collect_mentor_digest_data(
+                    self.mentor, days_ahead=7, reference_date=self.today
+                ),
+                "org_email_settings": email_settings,
+            },
+        )
+
+        self.assertIn("Total Logged Hours:", student_email)
+        self.assertNotIn("Total Hours:", mentor_email)
+        self.assertIn("Average Hours / Week:", mentor_email)
+        self.assertIn("Past 7 Days:", mentor_email)
+        self.assertIn("1 day logged (2.0 hrs)", mentor_email)
+
     def test_student_digest_outreach_summary(self):
         # Create past finalized shift
         past_event = OutreachEvent.objects.create(
