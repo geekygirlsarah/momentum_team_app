@@ -219,6 +219,10 @@ These settings take effect when `DEBUG=False`:
 The legacy `STUDENT_PROFILE_RATE_LIMIT_*` environment variables are accepted as
 fallbacks when their corresponding `PROFILE_RATE_LIMIT_*` variables are unset.
 Student and adult profiles have separate budgets.
+Lead Mentors can set each organization's profile-detail count to 5 or 10 and
+the rolling window to 60 or 120 seconds in Portal Settings. These organization
+values override the platform defaults for that tenant, but the settings UI
+cannot disable the limiter or allow more than 10 requests per 60 seconds.
 
 ### Student Profile Access Anomaly Alerts
 

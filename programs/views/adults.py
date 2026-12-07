@@ -372,7 +372,10 @@ class AdultDetailView(
         ):
             try:
                 allowed, retry_after = check_profile_rate_limit(
-                    request.user.pk, organization.pk, profile_type="adult"
+                    request.user.pk,
+                    organization.pk,
+                    profile_type="adult",
+                    organization=organization,
                 )
             except RateLimitCacheUnavailable:
                 logging.getLogger(__name__).exception(

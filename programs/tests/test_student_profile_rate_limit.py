@@ -74,6 +74,26 @@ class StudentProfileRateLimitViewTests(TestCase):
             2,
         )
 
+    def test_organization_profile_limit_overrides_platform_default(self):
+        self.organization.set_setting("profile_rate_limit_count", 5)
+        students = self.students + [
+            Student.objects.create(
+                organization=self.organization,
+                legal_first_name=f"ExtraStudent{index}",
+                last_name="Tester",
+            )
+            for index in range(3)
+        ]
+
+        responses = [self._get_student(student) for student in students[:5]]
+
+        self.assertEqual([response.status_code for response in responses], [200] * 5)
+        with self.assertLogs(
+            "programs.utils.profile_rate_limit", level=logging.WARNING
+        ):
+            response = self._get_student(students[5])
+        self.assertEqual(response.status_code, 429)
+
     def test_exceeded_limit_returns_429_retry_after_and_security_warning(self):
         for student in self.students[:2]:
             self.assertEqual(self._get_student(student).status_code, 200)

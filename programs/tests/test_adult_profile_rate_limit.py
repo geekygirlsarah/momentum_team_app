@@ -105,6 +105,35 @@ class AdultProfileRateLimitTests(TestCase):
         self.assertEqual(self.get_adult(self.adults[2]).status_code, 429)
         self.assertEqual(self.client.get(student_url).status_code, 429)
 
+    def test_organization_profile_limit_overrides_platform_default(self):
+        self.organization.set_setting("profile_rate_limit_count", 5)
+        self.organization.set_setting("profile_rate_limit_window_seconds", 120)
+        adults = list(self.adults)
+        for index in range(3):
+            adult = Adult.objects.create(
+                organization=self.organization,
+                legal_first_name=f"ExtraParent{index}",
+                last_name="Test",
+                is_parent=True,
+            )
+            AdultStudentRelationship.objects.create(
+                organization=self.organization,
+                adult=adult,
+                student=self.student,
+            )
+            adults.append(adult)
+
+        responses = [self.get_adult(adult) for adult in adults[:5]]
+
+        self.assertEqual([response.status_code for response in responses], [200] * 5)
+        with self.assertLogs(
+            "programs.utils.profile_rate_limit", level=logging.WARNING
+        ):
+            response = self.get_adult(adults[5])
+        self.assertEqual(response.status_code, 429)
+        self.assertGreater(int(response["Retry-After"]), 60)
+        self.assertLessEqual(int(response["Retry-After"]), 120)
+
     def test_denied_and_foreign_adults_do_not_consume_budget(self):
         foreign_org = Organization.objects.create(name="Foreign", slug="foreign")
         foreign = Adult.objects.create(
