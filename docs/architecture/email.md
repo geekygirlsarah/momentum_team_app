@@ -58,7 +58,7 @@ ownership checks, but use only the owning organization's validated payment
 instructions and optional HTTP(S) destination; blank instructions use the
 neutral contact-the-lead-mentors message. Their branding uses saved local
 settings or a neutral Momentum fallback. Sliding-scale reviewer emails are
-sent only to active local Lead Mentors with usable account email addresses and
+sent only to active local Lead Mentors with usable profile contact addresses and
 contain a generic review notice, not student identity or household financial
 details. Parent submission and decision notices retain their local content
 and tenant branding.
@@ -142,7 +142,16 @@ The provider contract was checked against the official [send API](https://tosend
 
 After signature verification, the handler matches both provider message ID and exact recipient fingerprint against one unambiguous mapping. Only then is an `EmailDeliveryEvent` stored as verified with that mapping. A message accepted by the provider but whose webhook arrives before the send mapping commits is first quarantined and reconciled after the mapping is persisted. Replays produce one verified event. A later-discovered provider-ID collision makes the mapping ambiguous and hides its events from tenant queries without deleting their history.
 
-Profile and application resolution is limited to unique, ownership-consistent records in the verified organization; shared email addresses do not select a first match. Verified critical alerts go only to active local Lead Mentors with valid account email addresses and contain a generic notice, not recipient, profile, or provider diagnostic data. Audit records likewise omit addresses, payloads, and raw provider reasons.
+Profile and application resolution is limited to unique, ownership-consistent records in the verified organization; shared email addresses do not select a first match. Verified critical alerts go only to active local Lead Mentors with valid profile contact addresses and contain a generic notice, not recipient, profile, or provider diagnostic data. Audit records likewise omit addresses, payloads, and raw provider reasons.
+
+Sliding-scale reviewer notices and critical delivery alerts require a complete,
+same-organization Adult profile for each active Lead Mentor. They use personal
+email first, then organization email, and never fall back to a login address.
+An invalid nonblank personal address is skipped rather than falling back.
+Missing or invalid contacts are skipped with an ID-only warning; if no local
+Lead Mentor has a usable contact, no notice is sent. Check Lead Mentor profiles
+before deployment, particularly because missed critical alerts require manual
+review of delivery events.
 
 Existing delivery events default to unverified and remain unchanged; they are hidden from tenant issue lists, profile badges, counts, resolution actions, and audit summaries until separately reviewed. New unmatched, ambiguous, malformed, or early events are retained in an encrypted quarantine available only to platform superusers on the root domain. Review is read-only. `cleanup_email_delivery_quarantine` is dry-run by default; `--execute` deletes only records received at least 30 days earlier. A separately approved scheduled execution is a release prerequisite; this implementation does not configure a scheduler, and retention is not operationally guaranteed until one is configured.
 

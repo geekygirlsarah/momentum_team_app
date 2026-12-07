@@ -85,8 +85,8 @@ destination from `OrganizationSettings`; when instructions are blank, the
 email asks the parent to contact the lead mentors. These notices use saved
 organization branding or a neutral Momentum fallback, and do not inherit
 another organization's payment details. Sliding-scale reviewer notices go
-only to active Lead Mentors with usable account email addresses in the scale's
-organization; they contain a generic review notice and no student or household
-financial details. There is no global reviewer-email fallback. Parent
-submission and decision notices retain their useful local content and use the
-owning organization's branding.
+only to active Lead Mentors with usable local profile contact email addresses
+in the scale's organization; they contain a generic review notice and no
+student or household financial details. There is no global reviewer-email
+fallback. Parent submission and decision notices retain their useful local
+content and use the owning organization's branding.

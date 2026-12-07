@@ -15,11 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 def get_local_lead_mentor_notification_emails(organization):
-    """Return distinct, usable account addresses for active local Lead Mentors."""
+    """Return distinct local profile contacts for active local Lead Mentors."""
     from django.core.exceptions import ValidationError
     from django.core.validators import validate_email
 
     from organizations.models import UserOrganizationMembership
+
+    from .contact_email import profile_contact_email
 
     if organization is None:
         return []
@@ -33,17 +35,39 @@ def get_local_lead_mentor_notification_emails(organization):
             user__is_active=True,
         )
         .order_by("user_id")
-        .values_list("user__email", flat=True)
+        .select_related("user__adult_profile")
     )
     addresses = []
     seen = set()
-    for candidate in memberships:
-        address = candidate.strip() if isinstance(candidate, str) else ""
+    for membership in memberships:
+        profile = getattr(membership.user, "adult_profile", None)
+        if (
+            profile is None
+            or profile.organization_id != organization_id
+            or profile.is_incomplete_application_profile
+        ):
+            logger.warning(
+                "Lead Mentor notification skipped: user %s in organization %s has no local complete adult profile.",
+                membership.user_id,
+                organization_id,
+            )
+            continue
+        address = profile_contact_email(profile)
         if not address:
+            logger.warning(
+                "Lead Mentor notification skipped: adult profile %s in organization %s has no contact email.",
+                profile.pk,
+                organization_id,
+            )
             continue
         try:
             validate_email(address)
         except ValidationError:
+            logger.warning(
+                "Lead Mentor notification skipped: adult profile %s in organization %s has an invalid contact email.",
+                profile.pk,
+                organization_id,
+            )
             continue
         normalized = address.casefold()
         if normalized in seen:

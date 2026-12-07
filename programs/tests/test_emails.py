@@ -262,6 +262,13 @@ class AutoEmailNotificationsTest(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        Adult.objects.create(
+            organization=self.program.organization,
+            user=self.lead_user,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="lead-contact@example.com",
+        )
         self.student = Student.objects.create(
             preferred_first_name="Alice", last_name="Alpha"
         )
@@ -414,7 +421,7 @@ class AutoEmailNotificationsTest(TestCase):
             for message in mail.outbox
             if "Sliding Scale Application to Review" in message.subject
         )
-        self.assertEqual(reviewer_email.to, ["lead-mentor@example.com"])
+        self.assertEqual(reviewer_email.to, ["lead-contact@example.com"])
         self.assertEqual(
             reviewer_email.subject, "New Sliding Scale Application to Review"
         )
@@ -488,7 +495,7 @@ class AutoEmailNotificationsTest(TestCase):
         reviewer_email = next(
             m for m in mail.outbox if "Application to Review" in m.subject
         )
-        self.assertEqual(reviewer_email.to, ["lead-mentor@example.com"])
+        self.assertEqual(reviewer_email.to, ["lead-contact@example.com"])
         self.assertNotIn("Alice Alpha", reviewer_email.body)
         self.assertNotIn("30000.00", reviewer_email.body)
 

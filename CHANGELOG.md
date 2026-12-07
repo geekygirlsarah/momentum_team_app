@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-07
+
+### Changed
+- Sliding-scale reviewer notices and critical delivery alerts use Lead Mentors' local profile contact emails, not login addresses. Lead Mentors without usable local profile contacts are skipped.
+
 ## 2026-12-04
 
 ### Changed
