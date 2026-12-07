@@ -70,8 +70,7 @@ def _identity_is_consistent(ownership):
 def issue_challenge(request, email, *, client_ip):
     """Create a limited challenge without delivering it."""
     host, organization_id, organization, session_key = _scope(request)
-    normalized = normalize_login_email(email)
-    consume_login_issue_limits(normalized, client_ip)
+    normalized = consume_login_issue_limits(email, client_ip)
     user = (
         find_organization_identity(normalized, organization)
         if organization is not None

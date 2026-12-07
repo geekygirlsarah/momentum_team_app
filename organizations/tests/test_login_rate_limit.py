@@ -111,10 +111,51 @@ class LoginIssueRateLimitTests(TestCase):
                 consume_login_issue_limits("a@example.test", ip)
         self.assertFalse(LoginIssueRateLimit.objects.exists())
 
-    def test_invalid_email_is_not_counted(self):
+    def test_invalid_email_counts_toward_ip_limit_without_creating_email_buckets(self):
+        for n in range(20):
+            with self.assertRaises(ValidationError):
+                issue_challenge(self.request(), f"invalid-{n}", client_ip="192.0.2.1")
+        self.assertEqual(LoginIssueRateLimit.objects.count(), 1)
+        self.assertEqual(LoginIssueRateLimit.objects.get().count, 20)
+        with self.assertRaises(LoginRateLimitExceeded):
+            issue_challenge(self.request(), "invalid", client_ip="192.0.2.1")
+        self.assertFalse(ScopedLoginChallenge.objects.exists())
         with self.assertRaises(ValidationError):
-            consume_login_issue_limits("invalid", "192.0.2.1")
-        self.assertFalse(LoginIssueRateLimit.objects.exists())
+            issue_challenge(self.request(), "invalid", client_ip="192.0.2.2")
+
+    def test_malformed_and_valid_requests_share_ip_budget_across_hosts(self):
+        for _ in range(19):
+            with self.assertRaises(ValidationError):
+                issue_challenge(self.request(), "invalid", client_ip="192.0.2.1")
+        issue_challenge(
+            self.request("momentumteam.app"), "a@example.test", client_ip="192.0.2.1"
+        )
+        with self.assertRaises(LoginRateLimitExceeded):
+            issue_challenge(self.request(), "b@example.test", client_ip="192.0.2.1")
+        self.assertEqual(ScopedLoginChallenge.objects.count(), 1)
+        self.assertEqual(
+            sorted(LoginIssueRateLimit.objects.values_list("count", flat=True)),
+            [1, 1, 20],
+        )
+
+    def test_invalid_types_and_oversized_email_count_toward_ip_limit(self):
+        for value in (None, [], "", "x" * 255):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                consume_login_issue_limits(value, "192.0.2.1")
+        self.assertEqual(LoginIssueRateLimit.objects.get().count, 4)
+
+    def test_invalid_requests_use_normalized_ip_and_reset_on_window_boundary(self):
+        for _ in range(20):
+            with self.assertRaises(ValidationError):
+                consume_login_issue_limits("invalid", "192.0.2.1")
+        with self.assertRaises(LoginRateLimitExceeded):
+            consume_login_issue_limits("invalid", "::ffff:192.0.2.1")
+        with patch(
+            "organizations.login_rate_limit.timezone.now",
+            return_value=self.now + timedelta(minutes=1),
+        ):
+            with self.assertRaises(ValidationError):
+                consume_login_issue_limits("invalid", "192.0.2.1")
 
     def test_stored_keys_do_not_contain_email_or_ip(self):
         consume_login_issue_limits("a@example.test", "192.0.2.1")
@@ -141,4 +182,6 @@ class LoginIssueRateLimitTests(TestCase):
         ):
             with self.assertRaises(DatabaseError):
                 issue_challenge(self.request(), "a@example.test", client_ip="192.0.2.1")
+            with self.assertRaises(DatabaseError):
+                issue_challenge(self.request(), "invalid", client_ip="192.0.2.1")
         self.assertFalse(ScopedLoginChallenge.objects.exists())

@@ -4,6 +4,7 @@ import ipaddress
 from datetime import datetime
 from datetime import timezone as datetime_timezone
 
+from django.core.exceptions import ValidationError
 from django.db.models import F
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -44,8 +45,7 @@ def _consume(scope, value, limit, window_seconds, now):
 
 
 def consume_login_issue_limits(email, client_ip):
-    """Reserve limits using a caller-supplied, trusted client IP."""
-    email = normalize_login_email(email)
+    """Reserve limits and return the normalized email, using a trusted client IP."""
     try:
         if not isinstance(client_ip, str):
             raise ValueError("A trusted client IP is required.")
@@ -61,6 +61,13 @@ def consume_login_issue_limits(email, client_ip):
 
     now = timezone.now()
     ip_allowed = _consume("ip", address, IP_LIMIT, IP_WINDOW_SECONDS, now)
+    try:
+        email = normalize_login_email(email)
+    except ValidationError:
+        if not ip_allowed:
+            raise LoginRateLimitExceeded("Login-code request limit exceeded.") from None
+        raise
     email_allowed = _consume("email", email, EMAIL_LIMIT, EMAIL_WINDOW_SECONDS, now)
     if not ip_allowed or not email_allowed:
         raise LoginRateLimitExceeded("Login-code request limit exceeded.")
+    return email

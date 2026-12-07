@@ -112,20 +112,26 @@ Issuance also reserves shared database counters before looking up an account:
 five requests per normalized address per fixed hour across all hosts, and 20
 per caller-supplied client IP per fixed minute across all addresses. Counters
 use keyed digests, not plaintext addresses or IPs, and conditional database
-updates enforce each limit across workers. Both counters are charged even when
-one limit is exceeded. A fixed window can permit bursts across its boundary;
-the address limit also permits targeted denial of service against an address.
+updates enforce each limit across workers. The IP counter is reserved before
+email validation, so invalid addresses consume the same IP budget without
+creating address counters; after that budget is exhausted, invalid input raises
+the rate-limit error instead of a validation error. Valid addresses attempt to
+reserve both counters even when one limit is exceeded. A fixed window can
+permit bursts across its boundary; the address limit also permits targeted
+denial of service against an address.
 IPv4-mapped IPv6 addresses share the IPv4 counter. Database errors fail the
-request rather than allowing issuance. Invalid email inputs are rejected
-before these counters are charged, so the future endpoint also needs an
-independent ingress limit covering malformed requests. These staged limits are
-not yet a complete public endpoint abuse policy.
+request rather than allowing issuance. These staged limits apply only once
+challenge issuance is reached for a recognized host and existing session.
+They do not cover malformed requests rejected earlier, oversized request
+bodies, or other routes, so a future endpoint also needs independent ingress
+controls. They are not yet a complete public endpoint abuse policy.
 
 Do not expose or enable this primitive yet. The future endpoint must provide
 an IP from a trusted proxy policy, never directly from an untrusted forwarding
 header, and must not wrap the limiter in a transaction that rolls back consumed
-counters when a request fails. It also needs a reviewed delivery integration,
-indistinguishable public responses, authenticated session binding,
+counters when a request fails, including validation or rate-limit errors. It
+also needs a reviewed delivery integration, indistinguishable public responses,
+authenticated session binding,
 CSRF/session protections, bounded challenge and rate-counter retention, and a
 full enumeration and concurrency review. The underlying application secret
 must remain confidential; rotating it invalidates pending challenges and
