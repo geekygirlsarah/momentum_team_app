@@ -1,6 +1,5 @@
 """Staged, shared limits for issuing login challenges."""
 
-import ipaddress
 from datetime import datetime
 from datetime import timezone as datetime_timezone
 
@@ -9,6 +8,7 @@ from django.db.models import F
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
+from organizations.login_client_ip import normalize_ip_address
 from organizations.login_identity import normalize_login_email
 from organizations.models import LoginIssueRateLimit
 
@@ -47,15 +47,7 @@ def _consume(scope, value, limit, window_seconds, now):
 def consume_login_issue_limits(email, client_ip):
     """Reserve limits and return the normalized email, using a trusted client IP."""
     try:
-        if not isinstance(client_ip, str):
-            raise ValueError("A trusted client IP is required.")
-        ip = ipaddress.ip_address(client_ip)
-        if isinstance(ip, ipaddress.IPv6Address):
-            if ip.scope_id:
-                raise ValueError("Scoped IPv6 addresses are not supported.")
-            if ip.ipv4_mapped:
-                ip = ip.ipv4_mapped
-        address = str(ip)
+        address = str(normalize_ip_address(client_ip))
     except ValueError as exc:
         raise ValueError("A valid trusted client IP is required.") from exc
 

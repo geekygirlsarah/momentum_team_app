@@ -9,6 +9,7 @@ from django.test import RequestFactory, TestCase, override_settings
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.login_challenge import issue_challenge
+from organizations.login_client_ip import ClientIPError, resolve_login_client_ip
 from organizations.login_rate_limit import (
     LoginRateLimitExceeded,
     consume_login_issue_limits,
@@ -86,6 +87,40 @@ class LoginIssueRateLimitTests(TestCase):
         with self.assertRaises(LoginRateLimitExceeded):
             consume_login_issue_limits("other@example.test", "192.0.2.1")
         consume_login_issue_limits("other@example.test", "192.0.2.2")
+
+    def test_proxy_spoofing_does_not_change_issuance_budget(self):
+        for n in range(20):
+            request = self.request()
+            request.META["REMOTE_ADDR"] = "198.51.100.1"
+            request.META["HTTP_X_FORWARDED_FOR"] = f"203.0.113.{n + 1}, 192.0.2.1"
+            client_ip = resolve_login_client_ip(
+                request, trusted_proxies=("198.51.100.0/24",)
+            )
+            issue_challenge(request, f"user{n}@example.test", client_ip=client_ip)
+        request.META["HTTP_X_FORWARDED_FOR"] = "203.0.113.100, 192.0.2.1"
+        with self.assertRaises(LoginRateLimitExceeded):
+            issue_challenge(
+                request,
+                "other@example.test",
+                client_ip=resolve_login_client_ip(
+                    request, trusted_proxies=("198.51.100.0/24",)
+                ),
+            )
+        self.assertEqual(ScopedLoginChallenge.objects.count(), 20)
+
+    def test_unresolved_proxy_client_cannot_reach_issuance(self):
+        request = self.request()
+        request.META["REMOTE_ADDR"] = "198.51.100.1"
+        with self.assertRaises(ClientIPError):
+            issue_challenge(
+                request,
+                "user@example.test",
+                client_ip=resolve_login_client_ip(
+                    request, trusted_proxies=("198.51.100.0/24",)
+                ),
+            )
+        self.assertFalse(ScopedLoginChallenge.objects.exists())
+        self.assertFalse(LoginIssueRateLimit.objects.exists())
 
     def test_limits_reset_at_window_boundary(self):
         for _ in range(5):

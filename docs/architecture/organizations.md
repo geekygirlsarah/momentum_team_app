@@ -127,17 +127,40 @@ bodies, or other routes, so a future endpoint also needs independent ingress
 controls. They are not yet a complete public endpoint abuse policy.
 
 Do not expose or enable this primitive yet. The future endpoint must provide
-an IP from a trusted proxy policy, never directly from an untrusted forwarding
-header, and must not wrap the limiter in a transaction that rolls back consumed
-counters when a request fails, including validation or rate-limit errors. It
-also needs a reviewed delivery integration, indistinguishable public responses,
-authenticated session binding,
+an IP from an approved trusted proxy policy, never directly from an untrusted
+forwarding header, and must not wrap the limiter in a transaction that rolls
+back consumed counters when a request fails, including validation or
+rate-limit errors. It also needs a reviewed delivery integration,
+indistinguishable public responses, authenticated session binding,
 CSRF/session protections, bounded challenge and rate-counter retention, and a
 full enumeration and concurrency review. The underlying application secret
 must remain confidential; rotating it invalidates pending challenges and
 resets rate-limit identities.
 The migrations add empty tables and do not change existing users or login
 behavior.
+
+`organizations.login_client_ip.resolve_login_client_ip` is a staged, unconfigured
+resolver for a future login endpoint. The caller must explicitly supply the
+trusted proxy IPs or CIDR networks. It ignores `X-Forwarded-For` for an
+untrusted direct peer; for a trusted peer it requires a valid chain and scans
+from right to left to select the first untrusted IP. It rejects missing,
+malformed, oversized, or all-trusted chains and normalizes IPv4-mapped IPv6
+addresses. The chain is limited to 32 entries and 4096 characters. Invalid peer
+addresses and invalid network specifications fail closed. No IP or header is
+included in its errors.
+
+This algorithm is safe only when each trusted proxy overwrites the forwarded
+header or appends its actual upstream peer, and cannot be bypassed by an
+untrusted connection masquerading as a trusted peer. Before wiring it in,
+confirm the real ingress topology, header handling, Django server's
+`REMOTE_ADDR`, network isolation, and a narrowly scoped list of trusted proxy
+networks. Do not trust broad networks containing arbitrary clients; client IPs
+within a trusted range cannot be distinguished from proxy hops. Scoped IPv6
+networks and IPv4-mapped IPv6 networks are rejected; use IPv4 networks for
+IPv4-mapped peers. An empty list means direct connections only;
+behind a proxy it would identify the proxy as the client and is not a suitable
+fallback. This resolver does not change existing rate limiters or audit IP
+handling and is not a complete ingress abuse policy.
 
 `organizations.scoped_login_delivery.request_scoped_login_code` is an
 unconnected internal bridge that issues a challenge and sends a code to the
