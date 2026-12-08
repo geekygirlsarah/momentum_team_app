@@ -150,8 +150,9 @@ email first, then organization email, and never fall back to a login address.
 An invalid nonblank personal address is skipped rather than falling back.
 Missing or invalid contacts are skipped with an ID-only warning; if no local
 Lead Mentor has a usable contact, no notice is sent. Check Lead Mentor profiles
-before deployment, particularly because missed critical alerts require manual
-review of delivery events.
+before deployment with the read-only `report_lead_contact_readiness` command
+described in `docs/operations.md`; missed critical alerts require manual review
+of delivery events.
 
 Existing delivery events default to unverified and remain unchanged; they are hidden from tenant issue lists, profile badges, counts, resolution actions, and audit summaries until separately reviewed. New unmatched, ambiguous, malformed, or early events are retained in an encrypted quarantine available only to platform superusers on the root domain. Review is read-only. `cleanup_email_delivery_quarantine` is dry-run by default; `--execute` deletes only records received at least 30 days earlier. A separately approved scheduled execution is a release prerequisite; this implementation does not configure a scheduler, and retention is not operationally guaranteed until one is configured.
 

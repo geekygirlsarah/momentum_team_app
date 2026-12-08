@@ -63,6 +63,30 @@ Production execution requires the normal separate operational approval. The
 command does not assign platform accounts or split combined platform/team
 accounts.
 
+### Lead Mentor notification contacts
+
+Before deploying the profile-contact change for sliding-scale reviewer notices
+and critical delivery alerts, run the read-only
+`python manage.py report_lead_contact_readiness --organization <slug>` from
+the release code in an approved environment with access to the data being
+checked. The command is not available in older deployed code; it may be
+deployed separately ahead of the behavior change or run using release tooling
+before the cutover. A staging copy can help rehearse but may be stale.
+Omit `--organization` to report every organization, including inactive ones.
+The report uses the same contact selection and validation as those notices:
+active Lead Mentor memberships and active users need a complete, same-tenant
+Adult profile with a valid personal email, or an organization email when the
+personal email is blank. An invalid personal email does not fall back.
+
+Findings identify users and organizations by ID, never by name or email.
+`NO_LOCAL_PROFILE`, `NO_CONTACT`, and `INVALID_CONTACT` identify recipients
+that would be skipped; `NO_USABLE_CONTACT` means no Lead Mentor in that
+organization would receive these notices, including when there are no active
+Lead Mentors. IDs are still sensitive operational data; restrict report access.
+The report reads only and sends no email. It does not verify mailbox control,
+provider delivery, or alert monitoring; correct profiles through the normal
+authorized workflow and rerun it before release.
+
 ### Reviewing historical application answers
 
 After applying the application-answer migrations through the approved deployment
