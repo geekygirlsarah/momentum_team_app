@@ -25,7 +25,45 @@ from programs.models import (
     Student,
     Team,
 )
+from programs.utils.contact_email import unambiguous_local_profile
 from programs.utils.notice_email import send_notice_email
+
+
+class LocalContactSelectionTests(TestCase):
+    def test_only_graduated_alumni_pair_prefers_local_adult(self):
+        organization = Organization.objects.create(name="Local", slug="local-contact")
+        user = get_user_model().objects.create_user(username="alumni-contact")
+        student = Student.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Student",
+            last_name="Example",
+        )
+        adult = Adult.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Adult",
+            last_name="Example",
+        )
+        for is_alumni, graduated in (
+            (False, False),
+            (True, False),
+            (False, True),
+            (True, True),
+        ):
+            with self.subTest(is_alumni=is_alumni, graduated=graduated):
+                Adult.objects.filter(pk=adult.pk).update(is_alumni=is_alumni)
+                Student.objects.filter(pk=student.pk).update(graduated=graduated)
+                loaded = (
+                    get_user_model()
+                    .objects.select_related("adult_profile", "student_profile")
+                    .get(pk=user.pk)
+                )
+                profile = unambiguous_local_profile(loaded, organization)
+                self.assertEqual(
+                    profile.pk if profile else None,
+                    adult.pk if is_alumni and graduated else None,
+                )
 
 
 class ActionItemModelTests(TestCase):
@@ -655,6 +693,30 @@ class ActionItemEmailRecipientTests(TestCase):
             action_item_email_recipients(self.make_item("mentor")),
             ["mentor-contact@example.com"],
         )
+
+    def test_alumni_mentor_uses_adult_contact_not_historical_student_or_login(self):
+        Student.objects.create(
+            organization=self.organization,
+            user=self.mentor_user,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.com",
+        )
+        adult = Adult.objects.get(user=self.mentor_user)
+        adult.is_alumni = True
+        adult.save()
+        for role in ("mentor", "alumni"):
+            with self.subTest(role=role):
+                self.assertEqual(
+                    action_item_email_recipients(self.make_item(role)),
+                    ["mentor-contact@example.com"],
+                )
+        adult.personal_email = ""
+        adult.org_email = ""
+        adult.save()
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            self.assertEqual(action_item_email_recipients(self.make_item("mentor")), [])
 
     def test_foreign_membership_and_other_roles_are_not_notified(self):
         for username, organization, role in (

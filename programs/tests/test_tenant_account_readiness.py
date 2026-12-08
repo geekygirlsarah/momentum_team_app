@@ -213,3 +213,27 @@ class TenantAccountReadinessTests(TestCase):
         output = self.run_report()
         self.assertIn(f"MULTI_ORGANIZATION user={user.pk}", output)
         self.assertNotIn(f"AMBIGUOUS_LOCAL_PROFILES user={user.pk}", output)
+
+    def test_historical_alumni_pair_is_distinguished_from_ambiguous_pairs(self):
+        user = User.objects.create_user(username="alumni")
+        student = Student.objects.create(
+            organization=self.alpha,
+            user=user,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+        )
+        adult = Adult.objects.create(
+            organization=self.alpha,
+            user=user,
+            legal_first_name="Current",
+            last_name="Adult",
+            is_alumni=True,
+        )
+        output = self.run_report()
+        self.assertIn(
+            f"ALUMNI_LOCAL_PROFILES user={user.pk} organization={self.alpha.pk} "
+            f"adult={adult.pk} student={student.pk}",
+            output,
+        )
+        self.assertNotIn(f"AMBIGUOUS_LOCAL_PROFILES user={user.pk}", output)

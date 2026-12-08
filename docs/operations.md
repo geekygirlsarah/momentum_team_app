@@ -36,16 +36,18 @@ means the User email differs from both populated profile email fields, not that
 either value is incorrect. Shared addresses are compared case-insensitively
 across User and allauth EmailAddress records, including unverified aliases.
 
-`AMBIGUOUS_LOCAL_PROFILES` identifies a user linked to both a complete Adult
-and Student profile in the same organization. It reports user, organization,
-and profile IDs, including inactive accounts and memberships. Tenant
-announcements, mentor/Lead Mentor/alumni action-item emails, and calendar
-reminders require exactly one complete local profile for those users and may
-skip them; actual delivery also depends on role, activity, and eligibility.
-Different-organization profiles are not counted as a local pair. Review each
-finding without assuming the profiles represent the same person or unlinking
-either profile automatically. Student and parent action-item recipients use
-their matched profiles directly.
+`AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
+to both a complete Adult and Student profile in the same organization. They
+report user, organization, and profile IDs, including inactive accounts and
+memberships. `ALUMNI_LOCAL_PROFILES` means the Adult is marked alumni and the
+Student graduated: tenant announcements, mentor/Lead Mentor/alumni action-item
+emails, and calendar reminders choose that Adult's contact. Other pairs remain
+ambiguous and are skipped for those messages. Actual delivery also depends on
+role, activity, eligibility, and a usable contact. Different-organization
+profiles are not counted as a local pair. Review findings without assuming
+identity or unlinking either profile automatically. Student and parent
+action-item recipients use their matched profiles directly. No report finding
+marks a Student graduated or alters an account.
 
 The report prints no addresses or names and performs no writes. Its IDs and
 results are still sensitive operational data: restrict report access. Findings

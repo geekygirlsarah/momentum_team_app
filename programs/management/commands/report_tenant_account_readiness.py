@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand
 
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Student
+from programs.utils.contact_email import is_historical_alumni_pair
 
 
 class Command(BaseCommand):
@@ -31,7 +32,10 @@ class Command(BaseCommand):
 
         profiles = []
         local_profiles = defaultdict(dict)
-        for label, model in (("adult", Adult), ("student", Student)):
+        for label, model, status_field in (
+            ("adult", Adult, "is_alumni"),
+            ("student", Student, "graduated"),
+        ):
             for (
                 pk,
                 user_id,
@@ -39,6 +43,7 @@ class Command(BaseCommand):
                 personal_email,
                 org_email,
                 is_incomplete,
+                status,
             ) in model.all_objects.order_by("pk").values_list(
                 "pk",
                 "user_id",
@@ -46,6 +51,7 @@ class Command(BaseCommand):
                 "personal_email",
                 "org_email",
                 "is_incomplete_application_profile",
+                status_field,
             ):
                 profiles.append(
                     (label, pk, user_id, organization_id, personal_email, org_email)
@@ -53,7 +59,7 @@ class Command(BaseCommand):
                 if user_id:
                     users[user_id]["organizations"].add(organization_id)
                     if not is_incomplete:
-                        local_profiles[(user_id, organization_id)][label] = pk
+                        local_profiles[(user_id, organization_id)][label] = (pk, status)
 
         login_addresses = defaultdict(set)
         for user_id, user in users.items():
@@ -86,9 +92,16 @@ class Command(BaseCommand):
 
         for (user_id, organization_id), local in sorted(local_profiles.items()):
             if "adult" in local and "student" in local:
+                adult_id, is_alumni = local["adult"]
+                student_id, graduated = local["student"]
+                finding = (
+                    "ALUMNI_LOCAL_PROFILES"
+                    if is_historical_alumni_pair(is_alumni, graduated)
+                    else "AMBIGUOUS_LOCAL_PROFILES"
+                )
                 emit(
-                    f"AMBIGUOUS_LOCAL_PROFILES user={user_id} organization={organization_id} "
-                    f"adult={local['adult']} student={local['student']}"
+                    f"{finding} user={user_id} organization={organization_id} "
+                    f"adult={adult_id} student={student_id}"
                 )
 
         for label, pk, user_id, organization_id, personal_email, org_email in profiles:

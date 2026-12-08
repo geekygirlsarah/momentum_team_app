@@ -56,8 +56,9 @@ Outreach signup, reminder, and cancellation notices follow the same profile
 contact rule and refuse notifications when their ownership chain is inconsistent.
 Travel student, mentor, and chaperone notifications also use profile contacts;
 travel guardians retain their existing eligibility and personal-email rules.
-Calendar reminders require one unambiguous linked local profile and use its
-contact address and display name; missing or ambiguous profiles are skipped.
+Calendar reminders use a linked local profile's contact address and display
+name; missing or ambiguous profiles are skipped. A complete alumni Adult takes
+precedence over the same user's complete graduated Student in that organization.
 
 Fee-added and payment-recorded notices keep valid local parent delivery and
 ownership checks, but use only the owning organization's validated payment
@@ -87,13 +88,14 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
 `email_sent_at` only when at least one address was actually notified.
 
 - Tenant Announcements use validated profile contacts from role-matched active
-  memberships. Each user must have exactly one complete local Adult or Student
-  profile; missing, ambiguous, or invalid contacts are skipped and logged by
-  ID. Platform-wide Announcements still use account addresses and need a
-  separate contact-routing review.
+  memberships. Each user must have an unambiguous complete local Adult or
+  Student profile. When both are linked locally, an alumni Adult takes
+  precedence only if the Student is graduated. Missing, ambiguous, or invalid
+  contacts are skipped and logged by ID. Platform-wide Announcements still
+  use account addresses and need a separate contact-routing review.
 - Action Item emails use validated profile contacts, never login addresses.
-  Mentor, Lead Mentor, and alumni memberships require exactly one complete
-  local Adult or Student profile, as for tenant Announcements. Student and
+  Mentor, Lead Mentor, and alumni memberships use the same local profile
+  selection as tenant Announcements. Student and
   parent notices use the matched local profiles directly, including unlinked
   profiles; parent recipients must have email updates and login enabled.
   Targeted enrollments and parent relationships must have a consistent local

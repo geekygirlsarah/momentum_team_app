@@ -11,6 +11,10 @@ def profile_contact_email(profile):
     return None
 
 
+def is_historical_alumni_pair(is_alumni, graduated):
+    return is_alumni and graduated
+
+
 def unambiguous_local_profile(user, organization):
     profiles = [
         profile
@@ -22,7 +26,13 @@ def unambiguous_local_profile(user, organization):
         and profile.organization_id == getattr(organization, "pk", organization)
         and not profile.is_incomplete_application_profile
     ]
-    return profiles[0] if len(profiles) == 1 else None
+    if len(profiles) == 1:
+        return profiles[0]
+    if len(profiles) == 2:
+        adult, student = profiles
+        if is_historical_alumni_pair(adult.is_alumni, student.graduated):
+            return adult
+    return None
 
 
 def assess_lead_mentor_contact(membership):

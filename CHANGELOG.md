@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-08
 
 ### Changed
+- Tenant announcements, calendar reminders, and mentor/alumni action-item emails use the local alumni Adult contact when the linked Student is graduated.
 - Targeted action-item visibility and completion exclude enrollments with inconsistent organization ownership.
 - Outreach confirmations, reminders, and cancellation notices use profile contact email instead of login email and skip records with inconsistent organization ownership.
 - Travel student, mentor, and chaperone notices use profile contact email instead of login email; missing contacts are logged and skipped.

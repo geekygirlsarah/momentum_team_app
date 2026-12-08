@@ -592,6 +592,31 @@ class NotificationTests(TestCase):
         ):
             self.assertNotIn(address, output)
 
+    def test_tenant_notice_uses_alumni_adult_contact_for_graduated_student(self):
+        notice = Notification.objects.create(
+            organization=self.organization,
+            title="Team",
+            message="Team",
+            target_roles=["lead_mentor"],
+        )
+        Student.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.test",
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Current",
+            last_name="Adult",
+            is_alumni=True,
+            personal_email="adult@example.test",
+        )
+        self.assertEqual(notification_email_recipients(notice), ["adult@example.test"])
+
     def test_platform_announcement_recipient_routing_is_unchanged(self):
         notice = self.create_platform_notice(
             title="Platform", message="Platform", target_roles=["admin"]

@@ -425,6 +425,32 @@ class CalendarReminderTenantIsolationTests(TestCase):
             [message.to for message in self.run_reminders()], [[user.email]]
         )
 
+    def test_alumni_reminder_uses_adult_contact_and_name(self):
+        organization = self.make_organization("calendar-alumni", "Alumni")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_upcoming_event(feed, "Upcoming")
+        user = self.make_member("alumni-mentor", organization)
+        Student.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.test",
+        )
+        adult = Adult.objects.get(user=user)
+        adult.is_alumni = True
+        adult.legal_first_name = "Current"
+        adult.last_name = "Adult"
+        adult.personal_email = "adult@example.test"
+        adult.save()
+        messages = self.run_reminders()
+        self.assertEqual([message.to for message in messages], [["adult@example.test"]])
+        self.assertIn("Current Adult", self.html_body(messages[0]))
+        self.assertNotIn("Historical Student", self.html_body(messages[0]))
+
     def test_profile_selection_does_not_add_queries_per_member(self):
         organization = self.make_organization("calendar-query-count", "Queries")
         feed = self.make_feed(
