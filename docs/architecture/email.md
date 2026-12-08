@@ -56,6 +56,8 @@ Outreach signup, reminder, and cancellation notices follow the same profile
 contact rule and refuse notifications when their ownership chain is inconsistent.
 Travel student, mentor, and chaperone notifications also use profile contacts;
 travel guardians retain their existing eligibility and personal-email rules.
+Calendar reminders require one unambiguous linked local profile and use its
+contact address and display name; missing or ambiguous profiles are skipped.
 
 Fee-added and payment-recorded notices keep valid local parent delivery and
 ownership checks, but use only the owning organization's validated payment
