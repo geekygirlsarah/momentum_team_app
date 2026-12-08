@@ -86,11 +86,14 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
 (`send_messages_in_background()`), and stamps the passed-in record's
 `email_sent_at` only when at least one address was actually notified.
 
-- `programs/notification_utils.py::notification_email_recipients()` and
-  `programs/action_item_utils.py::action_item_email_recipients()` resolve the
-  validated, organization-scoped recipient addresses for each feature
-  (role-matched active memberships for Announcements; role, Team/Group, and
-  opted-in linked parents for Action Items).
+- Tenant Announcements use validated profile contacts from role-matched active
+  memberships. Each user must have exactly one complete local Adult or Student
+  profile; missing, ambiguous, or invalid contacts are skipped and logged by
+  ID. Platform-wide Announcements still use account addresses and need a
+  separate contact-routing review.
+- `programs/action_item_utils.py::action_item_email_recipients()` selects
+  recipients by role, Team/Group, and opted-in linked parents; its remaining
+  account-address paths require separate review.
 - Announcements only email when the publisher checks the opt-in "send an
   email notice" checkbox on `NotificationForm`; existing Announcements are
   unaffected since the field defaults unchecked.

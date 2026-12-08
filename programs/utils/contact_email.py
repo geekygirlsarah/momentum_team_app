@@ -11,6 +11,20 @@ def profile_contact_email(profile):
     return None
 
 
+def unambiguous_local_profile(user, organization):
+    profiles = [
+        profile
+        for profile in (
+            getattr(user, "adult_profile", None),
+            getattr(user, "student_profile", None),
+        )
+        if profile is not None
+        and profile.organization_id == getattr(organization, "pk", organization)
+        and not profile.is_incomplete_application_profile
+    ]
+    return profiles[0] if len(profiles) == 1 else None
+
+
 def assess_lead_mentor_contact(membership):
     """Return a local contact and its status without logging or sending."""
     profile = getattr(membership.user, "adult_profile", None)

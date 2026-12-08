@@ -14,30 +14,23 @@ from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, CalendarFeedACL
 from organizations.models import UserOrganizationMembership
-from programs.utils.contact_email import profile_contact_email
+from programs.utils.contact_email import (
+    profile_contact_email,
+    unambiguous_local_profile,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def _local_contact(user, organization):
-    profiles = [
-        profile
-        for profile in (
-            getattr(user, "adult_profile", None),
-            getattr(user, "student_profile", None),
-        )
-        if profile is not None
-        and profile.organization_id == organization.pk
-        and not profile.is_incomplete_application_profile
-    ]
-    if len(profiles) != 1:
+    profile = unambiguous_local_profile(user, organization)
+    if profile is None:
         logger.warning(
             "Calendar reminder skipped: missing or ambiguous local profile user=%s organization=%s.",
             user.pk,
             organization.pk,
         )
         return None, None
-    profile = profiles[0]
     address = profile_contact_email(profile)
     if not address:
         logger.warning(
