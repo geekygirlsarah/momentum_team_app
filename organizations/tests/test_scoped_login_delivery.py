@@ -1,11 +1,15 @@
 import re
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
-from django.test import RequestFactory, TestCase, override_settings
+from django.core.exceptions import ValidationError
+from django.db import connection, transaction
+from django.db.transaction import TransactionManagementError
+from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.models import (
@@ -27,8 +31,9 @@ from programs.models import Adult, EmailHistory
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
 )
-class ScopedLoginDeliveryTests(TestCase):
+class ScopedLoginDeliveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
@@ -87,6 +92,39 @@ class ScopedLoginDeliveryTests(TestCase):
         match = re.search(r"Your login code is:\s+([0-9]{6})\b", mail.outbox[-1].body)
         self.assertIsNotNone(match)
         return match.group(1)
+
+    def test_outer_transaction_is_rejected_before_challenge_or_mail(self):
+        request = self.request()
+        with transaction.atomic():
+            with self.assertRaises(TransactionManagementError):
+                request_scoped_login_code(
+                    request, "same@example.test", client_ip="192.0.2.1"
+                )
+        self.assertFalse(ScopedLoginChallenge.objects.exists())
+        self.assertFalse(LoginIssueRateLimit.objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_disabled_autocommit_is_rejected_before_any_side_effect(self):
+        request = self.request()
+        connection.set_autocommit(False)
+        try:
+            with self.assertRaises(TransactionManagementError):
+                request_scoped_login_code(
+                    request, "same@example.test", client_ip="192.0.2.1"
+                )
+        finally:
+            connection.rollback()
+            connection.set_autocommit(True)
+        self.assertFalse(ScopedLoginChallenge.objects.exists())
+        self.assertFalse(LoginIssueRateLimit.objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_invalid_email_keeps_ip_counter_after_validation_failure(self):
+        with self.assertRaises(ValidationError):
+            request_scoped_login_code(self.request(), "invalid", client_ip="192.0.2.1")
+        connection.close()
+        self.assertEqual(LoginIssueRateLimit.objects.get().count, 1)
+        self.assertFalse(ScopedLoginChallenge.objects.exists())
 
     def test_delivery_uses_scoped_login_address_and_metadata_only_history(self):
         with self.assertNoLogs("organizations.scoped_login_delivery", level="WARNING"):
@@ -216,6 +254,7 @@ class ScopedLoginDeliveryTests(TestCase):
                     )
         self.assertNotIn("secret code and recipient", str(error.exception))
         self.assertNotIn("secret code and recipient", " ".join(logs.output))
+        connection.close()
         self.assertIsNotNone(ScopedLoginChallenge.objects.get().consumed_at)
         self.assertEqual(
             list(LoginIssueRateLimit.objects.values_list("count", flat=True)), [1, 1]

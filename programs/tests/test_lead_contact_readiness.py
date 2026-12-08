@@ -6,7 +6,6 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
@@ -56,7 +55,13 @@ class LeadContactReadinessTests(TestCase):
             "valid", self.alpha, profile_org=self.alpha, org_email="valid@example.test"
         )
         self.lead("beta", self.beta)
-        with CaptureQueriesContext(connection) as queries:
+        queries = []
+
+        def capture_sql(execute, sql, params, many, context):
+            queries.append(sql)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(capture_sql):
             output = self.report("--organization", self.alpha.slug)
         for user in (missing, foreign):
             self.assertIn(
@@ -72,9 +77,9 @@ class LeadContactReadinessTests(TestCase):
         self.assertNotIn(f"organization={self.beta.pk}", output)
         self.assertNotIn("@example.test", output)
         self.assertNotIn("bad-address", output)
-        self.assertTrue(
-            all(q["sql"].lstrip().upper().startswith("SELECT") for q in queries)
-        )
+        self.assertTrue(queries)
+        for sql in queries:
+            self.assertRegex(sql, r"(?i)^\s*SELECT\b")
         self.assertNotIn(f"NO_USABLE_CONTACT organization={self.alpha.pk}", output)
 
     def test_organizations_without_usable_leads_are_reported(self):

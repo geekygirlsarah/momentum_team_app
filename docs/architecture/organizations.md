@@ -184,11 +184,13 @@ redirect backends can report success without delivery to the intended mailbox.
 Console, file, and redirect backends can expose codes to their operators and
 must not be treated as secure production delivery.
 
-The caller must not run this operation in an outer transaction that can roll
-back rate counters or challenge invalidation, including per-request atomic
-transactions. A message may already have reached a recipient before a
-delivery failure is reported; invalidation cannot undo any login completed
-before the failure. Generic public responses, timing and delivery-error
+The delivery bridge rejects calls inside an outer atomic block or with
+autocommit disabled before issuing a challenge or sending mail, including
+per-request atomic transactions. The lower-level `issue_challenge` primitive
+does not enforce this boundary; callers must not use it inside a transaction
+that can roll back its counters. A message may already have reached a recipient
+before a delivery failure is reported; invalidation cannot undo any login
+completed before the failure. Generic public responses, timing and delivery-error
 enumeration risks, safe logging, trusted IPs, and transaction boundaries still
 require an end-to-end review. This bridge does not add a route or make the new
 authentication flow ready for production.
