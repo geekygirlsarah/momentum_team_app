@@ -107,6 +107,33 @@ does not establish that an address belongs to the account or has been verified.
 Future authentication must enforce it again when consuming a challenge and
 establishing a session, alongside the identity and ownership checks.
 
+`ScopedLoginAddress` and `organizations.login_address_reservation` are an
+unconnected experiment for separate personal and organization login addresses.
+The schema migration creates an empty table and does not backfill accounts.
+An explicit owner can reserve one current address and one unverified replacement
+per kind; a replacement requires an existing current address and does not
+change it. Both current and replacement rows reserve their normalized address
+within their tenant or platform scope. An initial reservation is also
+unverified: it is not evidence of mailbox control. The service does not
+authenticate, verify, promote, expire, or release addresses, authorize callers,
+link profiles, or record audit events. Do not use it for production enrollment
+or email changes. Future verification must atomically validate a challenge and
+account eligibility before marking an initial address verified or promoting a
+replacement, and must preserve disabled accounts and audit changes.
+
+The database enforces slot and within-table scope uniqueness, not uniqueness
+against the older `AccountOwnership.login_email_key` store. It also cannot
+enforce that an address's organization matches its owner, or that its key
+matches its validated email. The reservation service derives these values
+from the locked owner and validated address, and rejects pre-existing owner
+scope inconsistencies; direct writes and ownership changes can bypass those
+checks. A future lookup must reject inconsistencies, and a coordinated cutover
+must eliminate the cross-store uniqueness gap and address ownership changes
+before either store is used for production authentication. `kind` is a slot
+label, not proof of domain or permission: the role policy must be evaluated
+independently. Pending replacements must not be usable for login before a
+verified promotion. Never infer ownership from a matching profile address.
+
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
 account email identity; the plaintext code and delivery address are returned

@@ -469,6 +469,58 @@ class AccountOwnership(models.Model):
         ]
 
 
+class ScopedLoginAddress(models.Model):
+    """Unconnected reservation for a future scoped login identity."""
+
+    PERSONAL = "personal"
+    ORGANIZATION = "organization"
+    KIND_CHOICES = [(PERSONAL, "Personal"), (ORGANIZATION, "Organization")]
+
+    ownership = models.ForeignKey(
+        AccountOwnership, on_delete=models.CASCADE, related_name="login_addresses"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, null=True, blank=True
+    )
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    email = models.EmailField()
+    email_key = models.CharField(max_length=254)
+    is_replacement = models.BooleanField(default=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(email="")
+                    & ~models.Q(email_key="")
+                    & models.Q(email_key=Lower(Trim("email_key")))
+                    & models.Q(kind__in=["personal", "organization"])
+                    & (
+                        models.Q(is_replacement=False)
+                        | models.Q(verified_at__isnull=True)
+                    )
+                ),
+                name="scoped_address_valid_fields",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "email_key"),
+                condition=models.Q(organization__isnull=False),
+                name="scoped_address_org_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("email_key",),
+                condition=models.Q(organization__isnull=True),
+                name="scoped_address_platform_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("ownership", "kind", "is_replacement"),
+                name="scoped_address_slot_unique",
+            ),
+        ]
+
+
 class ScopedLoginChallenge(models.Model):
     """Staged login-code state; never stores a plaintext code or session key."""
 
