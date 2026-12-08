@@ -3,7 +3,9 @@ from io import StringIO
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
@@ -127,3 +129,87 @@ class TenantAccountReadinessTests(TestCase):
         self.assertEqual(
             output.count(f"SHARED_LOGIN_ADDRESS users={first.pk},{second.pk}"), 1
         )
+
+    def test_reports_multiple_complete_local_profiles_without_changing_records(self):
+        user = User.objects.create_user(
+            username="ambiguous", email="login@example.test"
+        )
+        adult = Adult.objects.create(
+            organization=self.alpha,
+            user=user,
+            legal_first_name="Adult",
+            last_name="Private",
+            personal_email="adult@example.test",
+        )
+        student = Student.objects.create(
+            organization=self.alpha,
+            user=user,
+            legal_first_name="Student",
+            last_name="Private",
+            personal_email="student@example.test",
+        )
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        UserOrganizationMembership.objects.filter(user=user).update(is_active=False)
+        before_adult = list(
+            Adult.all_objects.filter(pk=adult.pk).values(
+                "user_id", "organization_id", "personal_email", "profile_revision"
+            )
+        )
+        before_student = list(
+            Student.all_objects.filter(pk=student.pk).values(
+                "user_id", "organization_id", "personal_email", "profile_revision"
+            )
+        )
+        with CaptureQueriesContext(connection) as queries:
+            output = self.run_report()
+        finding = (
+            f"AMBIGUOUS_LOCAL_PROFILES user={user.pk} organization={self.alpha.pk} "
+            f"adult={adult.pk} student={student.pk}"
+        )
+        self.assertEqual(output.count(finding), 1)
+        self.assertNotIn("example.test", output)
+        self.assertNotIn("Private", output)
+        self.assertTrue(queries)
+        self.assertTrue(
+            all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries)
+        )
+        self.assertEqual(
+            before_adult,
+            list(
+                Adult.all_objects.filter(pk=adult.pk).values(
+                    "user_id", "organization_id", "personal_email", "profile_revision"
+                )
+            ),
+        )
+        self.assertEqual(
+            before_student,
+            list(
+                Student.all_objects.filter(pk=student.pk).values(
+                    "user_id", "organization_id", "personal_email", "profile_revision"
+                )
+            ),
+        )
+
+    def test_foreign_and_unlinked_incomplete_profiles_are_not_local_ambiguity(self):
+        user = User.objects.create_user(username="cross-tenant")
+        Adult.objects.create(
+            organization=self.alpha,
+            user=user,
+            legal_first_name="Local",
+            last_name="Adult",
+        )
+        Student.objects.create(
+            organization=self.beta,
+            user=user,
+            legal_first_name="Foreign",
+            last_name="Student",
+        )
+        Student.all_objects.create(
+            organization=self.alpha,
+            legal_first_name="Incomplete",
+            last_name="Student",
+            is_incomplete_application_profile=True,
+        )
+        output = self.run_report()
+        self.assertIn(f"MULTI_ORGANIZATION user={user.pk}", output)
+        self.assertNotIn(f"AMBIGUOUS_LOCAL_PROFILES user={user.pk}", output)

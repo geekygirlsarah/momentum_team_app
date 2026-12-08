@@ -30,6 +30,7 @@ class Command(BaseCommand):
             users[user_id]["organizations"].add(organization_id)
 
         profiles = []
+        local_profiles = defaultdict(dict)
         for label, model in (("adult", Adult), ("student", Student)):
             for (
                 pk,
@@ -37,14 +38,22 @@ class Command(BaseCommand):
                 organization_id,
                 personal_email,
                 org_email,
+                is_incomplete,
             ) in model.all_objects.order_by("pk").values_list(
-                "pk", "user_id", "organization_id", "personal_email", "org_email"
+                "pk",
+                "user_id",
+                "organization_id",
+                "personal_email",
+                "org_email",
+                "is_incomplete_application_profile",
             ):
                 profiles.append(
                     (label, pk, user_id, organization_id, personal_email, org_email)
                 )
                 if user_id:
                     users[user_id]["organizations"].add(organization_id)
+                    if not is_incomplete:
+                        local_profiles[(user_id, organization_id)][label] = pk
 
         login_addresses = defaultdict(set)
         for user_id, user in users.items():
@@ -74,6 +83,13 @@ class Command(BaseCommand):
                 emit(f"PLATFORM_AND_ORGANIZATION user={user_id}")
             if not organizations and not user["superuser"]:
                 emit(f"UNASSIGNED_USER user={user_id}")
+
+        for (user_id, organization_id), local in sorted(local_profiles.items()):
+            if "adult" in local and "student" in local:
+                emit(
+                    f"AMBIGUOUS_LOCAL_PROFILES user={user_id} organization={organization_id} "
+                    f"adult={local['adult']} student={local['student']}"
+                )
 
         for label, pk, user_id, organization_id, personal_email, org_email in profiles:
             identity = f"type={label} profile={pk} organization={organization_id}"
