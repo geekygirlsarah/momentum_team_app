@@ -98,6 +98,15 @@ the other authentication routes are designed and reviewed together. SQLite
 and PostgreSQL support the partial unique constraints used here; any other
 database backend must be checked for equivalent enforcement before deployment.
 
+`organizations.login_email_policy` is a separate, unconnected policy check.
+It requires an active tenant-owned account and local membership, and applies
+the strictest organization-email requirement across all active local roles;
+Lead Mentors use the Mentor setting. If a requirement is enabled but the
+organization email facility or domain is missing, it denies login. The policy
+does not establish that an address belongs to the account or has been verified.
+Future authentication must enforce it again when consuming a challenge and
+establishing a session, alongside the identity and ownership checks.
+
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
 account email identity; the plaintext code and delivery address are returned
