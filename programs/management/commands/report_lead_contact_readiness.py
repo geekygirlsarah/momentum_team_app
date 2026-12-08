@@ -1,29 +1,9 @@
 """Read-only report of Lead Mentor notification contact readiness."""
 
-from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.core.validators import validate_email
 
 from organizations.models import Organization, UserOrganizationMembership
-from programs.utils.contact_email import profile_contact_email
-
-
-def assess_lead_mentor_contact(membership):
-    profile = getattr(membership.user, "adult_profile", None)
-    if (
-        profile is None
-        or profile.organization_id != membership.organization_id
-        or profile.is_incomplete_application_profile
-    ):
-        return None, "NO_LOCAL_PROFILE"
-    address = profile_contact_email(profile)
-    if not address:
-        return None, "NO_CONTACT"
-    try:
-        validate_email(address)
-    except ValidationError:
-        return None, "INVALID_CONTACT"
-    return address, None
+from programs.utils import contact_email
 
 
 class Command(BaseCommand):
@@ -56,7 +36,7 @@ class Command(BaseCommand):
         self.stdout.write("Read-only Lead Mentor contact readiness report (IDs only).")
         findings = 0
         for membership in memberships.iterator():
-            _, problem = assess_lead_mentor_contact(membership)
+            _, problem = contact_email.assess_lead_mentor_contact(membership)
             if problem is None:
                 usable[membership.organization_id] = True
             else:

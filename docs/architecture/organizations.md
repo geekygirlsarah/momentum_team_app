@@ -139,6 +139,14 @@ resets rate-limit identities.
 The migrations add empty tables and do not change existing users or login
 behavior.
 
+`organizations.tests.test_login_concurrency` exercises concurrent code
+verification and issuance limits using separate database connections. SQLite
+can return database-lock errors under contention, so its test run establishes
+only the safety bounds for completed operations, not PostgreSQL concurrency
+behavior. Before rollout, run these tests against a dedicated local or test
+PostgreSQL database, including the PostgreSQL-specific assertions, and review
+the results. Never point the test runner at production or shared data.
+
 `organizations.login_client_ip.resolve_login_client_ip` is a staged, unconfigured
 resolver for a future login endpoint. The caller must explicitly supply the
 trusted proxy IPs or CIDR networks. It ignores `X-Forwarded-For` for an

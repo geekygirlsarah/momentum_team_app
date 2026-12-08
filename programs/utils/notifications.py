@@ -16,12 +16,9 @@ logger = logging.getLogger(__name__)
 
 def get_local_lead_mentor_notification_emails(organization):
     """Return distinct local profile contacts for active local Lead Mentors."""
-    from django.core.exceptions import ValidationError
-    from django.core.validators import validate_email
-
     from organizations.models import UserOrganizationMembership
 
-    from .contact_email import profile_contact_email
+    from . import contact_email
 
     if organization is None:
         return []
@@ -40,32 +37,25 @@ def get_local_lead_mentor_notification_emails(organization):
     addresses = []
     seen = set()
     for membership in memberships:
-        profile = getattr(membership.user, "adult_profile", None)
-        if (
-            profile is None
-            or profile.organization_id != organization_id
-            or profile.is_incomplete_application_profile
-        ):
+        address, problem = contact_email.assess_lead_mentor_contact(membership)
+        if problem == "NO_LOCAL_PROFILE":
             logger.warning(
                 "Lead Mentor notification skipped: user %s in organization %s has no local complete adult profile.",
                 membership.user_id,
                 organization_id,
             )
             continue
-        address = profile_contact_email(profile)
-        if not address:
+        if problem == "NO_CONTACT":
             logger.warning(
                 "Lead Mentor notification skipped: adult profile %s in organization %s has no contact email.",
-                profile.pk,
+                membership.user.adult_profile.pk,
                 organization_id,
             )
             continue
-        try:
-            validate_email(address)
-        except ValidationError:
+        if problem == "INVALID_CONTACT":
             logger.warning(
                 "Lead Mentor notification skipped: adult profile %s in organization %s has an invalid contact email.",
-                profile.pk,
+                membership.user.adult_profile.pk,
                 organization_id,
             )
             continue

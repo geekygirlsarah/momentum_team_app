@@ -1,4 +1,5 @@
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -9,6 +10,7 @@ from django.test.utils import CaptureQueriesContext
 
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
+from programs.utils.notifications import get_local_lead_mentor_notification_emails
 
 
 class LeadContactReadinessTests(TestCase):
@@ -121,3 +123,19 @@ class LeadContactReadinessTests(TestCase):
         with self.assertNumQueries(3):
             output = self.report("--organization", self.alpha.slug)
         self.assertIn("Findings: 0", output)
+
+    def test_report_and_sender_share_contact_assessment(self):
+        lead = self.lead(
+            "shared-rule", self.alpha, profile_org=self.alpha, personal="a@example.test"
+        )
+        with patch(
+            "programs.utils.contact_email.assess_lead_mentor_contact",
+            return_value=(None, "NO_CONTACT"),
+        ) as assessment:
+            output = self.report("--organization", self.alpha.slug)
+            with self.assertLogs("programs.utils.notifications", level="WARNING"):
+                recipients = get_local_lead_mentor_notification_emails(self.alpha)
+        self.assertIn(f"NO_CONTACT organization={self.alpha.pk} user={lead.pk}", output)
+        self.assertIn(f"NO_USABLE_CONTACT organization={self.alpha.pk}", output)
+        self.assertEqual(recipients, [])
+        self.assertEqual(assessment.call_count, 2)
