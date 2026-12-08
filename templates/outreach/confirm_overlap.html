@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Confirm Overlapping Shift - {{ organization_name }} Portal{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-7">
+            <div class="card shadow-sm border-warning">
+                <div class="card-header bg-warning-subtle">
+                    <h1 class="h5 mb-0">Confirm overlapping shift</h1>
+                </div>
+                <div class="card-body">
+                    <p>
+                        You are already signed up for another shift that overlaps
+                        this one on {{ shift.date }} ({{ shift.start_time|time:"g:i A" }}–{{ shift.end_time|time:"g:i A" }}).
+                    </p>
+                    <p class="text-muted">
+                        You can still sign up, but overlapping time will only be
+                        counted once toward your outreach hours.
+                    </p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="role" value="{{ role }}">
+                        <input type="hidden" name="confirm_overlap" value="1">
+                        <div class="d-flex justify-content-between mt-4">
+                            <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Cancel</a>
+                            <button type="submit" class="btn btn-warning">Confirm signup</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

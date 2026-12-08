@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Sliding-scale reviewer notices and critical delivery alerts use Lead Mentors' local profile contact emails, not login addresses. Lead Mentors without usable local profile contacts are skipped.
+- Outreach students can confirm signups for overlapping shifts; overlapping scheduled or completed intervals count only once toward hours.
 
 ## 2026-12-04
 
