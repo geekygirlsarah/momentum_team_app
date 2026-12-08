@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-08
+
+### Changed
+- Outreach confirmations, reminders, and cancellation notices use profile contact email instead of login email and skip records with inconsistent organization ownership.
+
 ## 2026-12-07
 
 ### Changed

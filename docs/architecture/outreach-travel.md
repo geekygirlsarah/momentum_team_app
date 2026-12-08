@@ -31,6 +31,11 @@ Scheduled outreach reminders send only for shifts, signups, students or mentors,
 events, and optional programs with consistent organization ownership. The weekly
 mentor digest similarly scopes outreach shifts, attendance, and travel highlights
 to the mentor's organization. Mismatched rows are omitted rather than repaired.
+Outreach signup confirmations, reminders, and cancellation notices require the
+same ownership consistency before sending. They use the participant's profile
+personal email, then organization email, never the login address. Missing
+contacts and inconsistent ownership are logged using record IDs; affected
+notices are skipped until the underlying data is corrected.
 
 ### Saved Locations (`OutreachLocation`)
 - Directory of venues (`name`, `address`) managed by mentors.

@@ -108,7 +108,7 @@ class Command(BaseCommand):
                 Q(shift__event__program__isnull=True)
                 | Q(student__enrollment__program_id=F("shift__event__program_id"))
             )
-            .select_related("student__user")
+            .select_related("student")
             .distinct()
         )
         local_mentor_signups = (
@@ -123,7 +123,7 @@ class Command(BaseCommand):
                 Q(shift__event__program__isnull=True)
                 | Q(shift__event__program__organization_id=F("shift__organization_id"))
             )
-            .select_related("adult__user")
+            .select_related("adult")
         )
         shifts = (
             OutreachShift.objects.filter(
@@ -136,7 +136,7 @@ class Command(BaseCommand):
                 | Q(event__program__organization_id=F("organization_id"))
             )
             .filter(Q(event__program__isnull=True) | Q(event__program__active=True))
-            .select_related("event", "event__program")
+            .select_related("event__organization", "event__program")
             .prefetch_related(
                 Prefetch("signups", queryset=local_signups),
                 Prefetch("mentor_signups", queryset=local_mentor_signups),
