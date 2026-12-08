@@ -91,9 +91,17 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
   profile; missing, ambiguous, or invalid contacts are skipped and logged by
   ID. Platform-wide Announcements still use account addresses and need a
   separate contact-routing review.
-- `programs/action_item_utils.py::action_item_email_recipients()` selects
-  recipients by role, Team/Group, and opted-in linked parents; its remaining
-  account-address paths require separate review.
+- Action Item emails use validated profile contacts, never login addresses.
+  Mentor, Lead Mentor, and alumni memberships require exactly one complete
+  local Adult or Student profile, as for tenant Announcements. Student and
+  parent notices use the matched local profiles directly, including unlinked
+  profiles; parent recipients must have email updates and login enabled.
+  Targeted enrollments and parent relationships must have a consistent local
+  ownership chain, and a targeted group must belong to the enrollment's
+  program. Missing, ambiguous, or invalid contacts are skipped with ID-only
+  warnings. Personal email takes precedence; an invalid nonblank personal
+  address does not fall back to organization email. These checks affect email
+  selection, not in-portal action-item visibility or completion.
 - Announcements only email when the publisher checks the opt-in "send an
   email notice" checkbox on `NotificationForm`; existing Announcements are
   unaffected since the field defaults unchecked.

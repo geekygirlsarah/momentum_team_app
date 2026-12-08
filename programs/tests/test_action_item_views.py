@@ -65,6 +65,13 @@ class ActionItemViewTests(TestCase):
             organization=self.other_organization,
             role="LeadMentor",
         )
+        self.mentor_profile = Adult.objects.create(
+            organization=self.organization,
+            user=self.mentor,
+            legal_first_name="Mentor",
+            last_name="Example",
+            personal_email="mentor-contact@example.com",
+        )
         self.program = Program.objects.create(
             organization=self.organization, name="Season"
         )
@@ -216,7 +223,26 @@ class ActionItemViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         action_item = ActionItem.objects.get()
         self.assertIsNotNone(action_item.email_sent_at)
-        self.assertTrue(len(mail.outbox) >= 1)
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["mentor-contact@example.com"]]
+        )
+
+    def test_create_without_contact_does_not_send_or_stamp_notice(self):
+        self.mentor_profile.personal_email = ""
+        self.mentor_profile.org_email = ""
+        self.mentor_profile.save()
+        request = self.make_request(
+            "/programs/action-items/new/",
+            self.lead,
+            self.organization,
+            self.valid_post_data(target_role="mentor", send_email="on"),
+            method="post",
+        )
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            response = ActionItemCreateView.as_view()(request)
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(ActionItem.objects.get().email_sent_at)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_create_does_not_send_email_when_unchecked(self):
         request = self.make_request(
@@ -346,7 +372,9 @@ class ActionItemViewTests(TestCase):
 
         action_item.refresh_from_db()
         self.assertIsNotNone(action_item.email_sent_at)
-        self.assertTrue(len(mail.outbox) >= 1)
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["mentor-contact@example.com"]]
+        )
 
     def test_update_does_not_send_email_when_unchecked(self):
         action_item = self.make_action_item()
@@ -449,10 +477,33 @@ class ActionItemViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(ActionItem.objects.filter(pk=action_item.pk).exists())
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["mentor-contact@example.com"])
         self.assertEqual(
             mail.outbox[0].subject,
             action_item.title,
         )
+
+    def test_withdrawal_uses_current_contact_and_never_login_email(self):
+        from programs.views.action_items import send_action_item_notice
+
+        action_item = self.make_action_item(target_role="mentor")
+        send_action_item_notice(action_item, record=action_item)
+        self.assertIsNotNone(action_item.email_sent_at)
+        mail.outbox = []
+        self.mentor_profile.personal_email = ""
+        self.mentor_profile.org_email = ""
+        self.mentor_profile.save()
+        request = self.make_request(
+            f"/programs/action-items/{action_item.pk}/delete/",
+            self.lead,
+            self.organization,
+            method="post",
+        )
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            response = ActionItemDeleteView.as_view()(request, pk=action_item.pk)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(ActionItem.objects.filter(pk=action_item.pk).exists())
+        self.assertEqual(len(mail.outbox), 0)
 
     # -- Templates -------------------------------------------------------
 

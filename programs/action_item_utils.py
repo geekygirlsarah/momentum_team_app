@@ -1,10 +1,25 @@
+import logging
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db.models import F, Q
 
 from organizations.models import UserOrganizationMembership
-from programs.models import ActionItem, ActionItemCompletion, Enrollment, Student
+from programs.models import (
+    ActionItem,
+    ActionItemCompletion,
+    AdultStudentRelationship,
+    Enrollment,
+    Student,
+)
 from programs.notification_utils import notification_roles_for_user
+from programs.utils.contact_email import (
+    profile_contact_email,
+    unambiguous_local_profile,
+)
+
+logger = logging.getLogger(__name__)
 
 ROLE_TO_MEMBERSHIP_ROLE = {
     "student": "Student",
@@ -85,6 +100,39 @@ def _valid_email(address):
     return address
 
 
+def _email_matched_students(action_item):
+    organization_id = action_item.organization_id
+    students = Student.objects.for_organization(organization_id).filter(
+        organization_id=organization_id
+    )
+    if not action_item.target_team_id and not action_item.target_group_id:
+        return students
+
+    enrollments = (
+        Enrollment.objects.for_organization(organization_id)
+        .filter(
+            organization_id=organization_id,
+            student__organization_id=organization_id,
+            program__organization_id=organization_id,
+            active=True,
+        )
+        .filter(Q(team__isnull=True) | Q(team__organization_id=organization_id))
+    )
+    if action_item.target_team_id:
+        enrollments = enrollments.filter(
+            team_id=action_item.target_team_id,
+            team__organization_id=organization_id,
+        )
+    else:
+        enrollments = enrollments.filter(
+            groups__id=action_item.target_group_id,
+            groups__organization_id=organization_id,
+            groups__program__organization_id=organization_id,
+            groups__program_id=F("program_id"),
+        )
+    return students.filter(pk__in=enrollments.values("student_id"))
+
+
 def action_item_email_recipients(action_item):
     """Return the distinct, validated email addresses to notify for ``action_item``.
 
@@ -92,25 +140,65 @@ def action_item_email_recipients(action_item):
     any) plus any opted-in linked parent(s), since a parent may complete the
     item on the student's behalf. For the ``parent`` role, notifies only the
     opted-in linked parent(s), since the item is addressed to parents. For
-    the other roles, notifies the matched users' account email addresses.
+    the other roles, notifies matched users' unambiguous local profile contacts.
     """
-    recipients = action_item_recipients(action_item)
     addresses = set()
-
-    for student in recipients["students"]:
+    organization_id = action_item.organization_id
+    if action_item.target_role in ("student", "parent"):
+        students = _email_matched_students(action_item)
         if action_item.target_role == "student":
-            address = _valid_email(student.personal_email or student.org_email)
+            for student in students:
+                address = _valid_email(profile_contact_email(student))
+                if address:
+                    addresses.add(address)
+                else:
+                    logger.warning(
+                        "Action item email skipped: missing or invalid student contact student=%s organization=%s.",
+                        student.pk,
+                        organization_id,
+                    )
+        relationships = (
+            AdultStudentRelationship.objects.for_organization(organization_id)
+            .filter(
+                organization_id=organization_id,
+                student__in=students,
+                student__organization_id=organization_id,
+                adult__organization_id=organization_id,
+                adult__email_updates=True,
+                adult__login_enabled=True,
+            )
+            .select_related("adult")
+        )
+        seen_parents = set()
+        for relationship in relationships:
+            parent = relationship.adult
+            if parent.pk in seen_parents:
+                continue
+            seen_parents.add(parent.pk)
+            address = _valid_email(profile_contact_email(parent))
             if address:
                 addresses.add(address)
-        for parent in student.parents.filter(email_updates=True, login_enabled=True):
-            address = _valid_email(parent.personal_email or parent.org_email)
+            else:
+                logger.warning(
+                    "Action item email skipped: missing or invalid parent contact adult=%s organization=%s.",
+                    parent.pk,
+                    organization_id,
+                )
+    else:
+        users = _matched_users(action_item).select_related(
+            "adult_profile", "student_profile"
+        )
+        for user in users:
+            profile = unambiguous_local_profile(user, organization_id)
+            address = _valid_email(profile_contact_email(profile)) if profile else None
             if address:
                 addresses.add(address)
-
-    for user in recipients["users"]:
-        address = _valid_email(user.email)
-        if address:
-            addresses.add(address)
+            else:
+                logger.warning(
+                    "Action item email skipped: missing, ambiguous, or invalid local profile contact user=%s organization=%s.",
+                    user.pk,
+                    organization_id,
+                )
 
     return sorted(addresses)
 

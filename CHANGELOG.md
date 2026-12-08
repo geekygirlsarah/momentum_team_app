@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Travel student, mentor, and chaperone notices use profile contact email instead of login email; missing contacts are logged and skipped.
 - Calendar reminders use a single local profile's contact address and name instead of login details; missing or ambiguous profiles are skipped.
 - Tenant announcement emails use local profile contacts instead of account login addresses; missing, ambiguous, or invalid contacts are skipped.
+- Action-item emails use local profile contacts rather than login addresses and exclude inconsistent enrollment and parent-relationship ownership.
 
 ## 2026-12-07
 
