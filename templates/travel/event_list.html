@@ -199,6 +199,11 @@
                 </div>
                 {% endif %}
                 {% endif %}
+                {% if can_manage and not event.is_past and event.roster_active_signups and event.roster_optional_cost_options %}
+                <div class="d-flex justify-content-end mb-3">
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#bulk-costs-modal-{{ event.pk }}">Bulk edit optional activities</button>
+                </div>
+                {% endif %}
                 {% if event.signup_status_groups %}
                 {% for status_group in event.signup_status_groups %}
                 <div class="student-signup-status-group mb-4 {% if not forloop.first %}mt-4{% endif %}" data-status="{{ status_group.grouper }}">
@@ -351,8 +356,8 @@
                                     {% endif %}
                                     {% if event.roster_cost_options %}
                                     <div class="border-top mt-3 pt-3">
-                                        <h3 class="h6">Current trip costs</h3>
-                                        <p class="small text-muted mb-2">Current total: <strong>${{ signup.roster_current_total|floatformat:2 }}</strong>. Required costs are included automatically. Optional selections can be changed here; cost changes require guardian approval.</p>
+                                        <h3 class="h6">Activities and associated costs</h3>
+                                        <p class="small text-muted mb-2">Current total: <strong>${{ signup.roster_current_total|floatformat:2 }}</strong>. Required activities are included automatically. Optional activities can be changed here; changing selections or the total requires guardian approval.</p>
                                         <form action="{% url 'travel:signup_costs' program.id signup.id %}" method="post">
                                             {% csrf_token %}
                                             <ul class="list-unstyled small mb-2">
@@ -360,7 +365,7 @@
                                             <li class="mb-1">
                                                 {% if cost_row.option.is_required %}
                                                 <span>{{ cost_row.option.name }} (${{ cost_row.option.amount|floatformat:2 }})</span>
-                                                <span class="badge rounded-pill bg-secondary">Required · included automatically</span>
+                                                <span class="badge rounded-pill bg-secondary">Required activity · included automatically</span>
                                                 {% else %}
                                                 <div class="form-check">
                                                     <input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost_row.option.pk }}" id="staff_signup_cost_{{ signup.pk }}_{{ cost_row.option.pk }}" {% if cost_row.included %}checked{% endif %}>
@@ -370,7 +375,7 @@
                                             </li>
                                             {% endfor %}
                                             </ul>
-                                            <button type="submit" class="btn btn-sm btn-primary">Save costs</button>
+                                            <button type="submit" class="btn btn-sm btn-primary">Save activity selections</button>
                                         </form>
                                     </div>
                                     {% endif %}
@@ -386,6 +391,57 @@
                     {% endfor %}
                 {% else %}
                 <p class="text-muted small">No students signed up yet.</p>
+                {% endif %}
+
+                {% if can_manage and not event.is_past and event.roster_active_signups and event.roster_optional_cost_options %}
+                <div class="modal fade" id="bulk-costs-modal-{{ event.pk }}" tabindex="-1" aria-labelledby="bulk-costs-modal-title-{{ event.pk }}" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered modal-xl">
+                        <div class="modal-content">
+                            <form action="{% url 'travel:signup_costs_bulk' program.id event.pk %}" method="post">
+                                {% csrf_token %}
+                                <div class="modal-header">
+                                    <h2 class="modal-title h5" id="bulk-costs-modal-title-{{ event.pk }}">Edit optional activities — {{ event.name }}</h2>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <p class="small text-muted">Required activities are included automatically. Families receive an update when a student’s activity selections or total changes; changing an approved signup requires guardian approval again.</p>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm align-middle">
+                                            <caption class="visually-hidden">Optional activity selections for {{ event.name }}</caption>
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th scope="col">Student</th>
+                                                    {% for option in event.roster_optional_cost_options %}
+                                                    <th scope="col">{{ option.name }}<span class="d-block small text-muted">${{ option.amount|floatformat:2 }}</span></th>
+                                                    {% endfor %}
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for signup in event.roster_active_signups %}
+                                                <tr>
+                                                    <th scope="row"><input type="hidden" name="signup_ids" value="{{ signup.pk }}">{{ signup.student.display_name }}</th>
+                                                    {% for option in event.roster_optional_cost_options %}
+                                                    <td>
+                                                        <div class="form-check">
+                                                            <input class="form-check-input" type="checkbox" name="signup-{{ signup.pk }}-cost_items" value="{{ option.pk }}" id="bulk_signup_{{ signup.pk }}_cost_{{ option.pk }}" {% if option.pk in signup.roster_optional_cost_ids %}checked{% endif %}>
+                                                            <label class="form-check-label visually-hidden" for="bulk_signup_{{ signup.pk }}_cost_{{ option.pk }}">{{ signup.student.display_name }} — {{ option.name }}</label>
+                                                        </div>
+                                                    </td>
+                                                    {% endfor %}
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-primary">Save activity selections</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
                 {% endif %}
 
                 {% if can_manage and not event.is_competition %}
@@ -571,7 +627,7 @@
                         {% endif %}
                         {% if event.ordered_cost_options %}
                         <div class="mb-2">
-                            <label class="form-label small mb-0" for="{{ signup_edit_form.cost_items.id_for_label }}">Trip costs</label>
+                            <label class="form-label small mb-0" for="{{ signup_edit_form.cost_items.id_for_label }}">Activities and associated costs</label>
                             <div class="small">{{ signup_edit_form.cost_items }}</div>
                         </div>
                         {% endif %}
@@ -606,7 +662,7 @@
                         </button>
                     </div>
                     <div class="d-flex flex-wrap gap-3 mt-2">
-                        <span class="small text-muted me-2">Trip costs (required items are included automatically):</span>
+                        <span class="small text-muted me-2">Activities and associated costs (required activities are included automatically):</span>
                         {% for opt in event.ordered_cost_options %}
                         <div class="form-check form-check-inline small">
                             {% if opt.is_required %}

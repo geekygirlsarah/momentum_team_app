@@ -2280,7 +2280,7 @@ class TravelViewTest(TestCase):
             self.assertNotIn("300.00", messages_by_recipient[recipient])
             self.assertNotIn("425.00", messages_by_recipient[recipient])
 
-    def test_trip_edit_keeps_approval_when_student_total_does_not_change(self):
+    def test_trip_edit_does_not_email_for_editorial_changes(self):
         signup = TravelSignup.objects.create(
             student=self.student,
             event=self.event,
@@ -2304,7 +2304,63 @@ class TravelViewTest(TestCase):
         self.assertEqual(signup.status, TravelSignup.APPROVED)
         self.assertEqual(signup.approved_total, Decimal("300.00"))
         self.assertEqual(signup.balance_amount, Decimal("300.00"))
-        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(mail.outbox, [])
+
+    def test_trip_cost_restructuring_with_same_total_does_not_email(self):
+        signup = TravelSignup.objects.create(
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total=Decimal("350.00"),
+            balance_amount=Decimal("350.00"),
+        )
+        signup.cost_items.set([self.hotel, self.van])
+        payload = self.event_edit_payload()
+        payload["costs-0-amount"] = "250.00"
+        payload["costs-1-amount"] = "100.00"
+        self.client.force_login(self.lead)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("travel:event_edit", args=[self.program.pk, self.event.pk]),
+                payload,
+            )
+
+        self.assertEqual(response.status_code, 302)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertEqual(signup.approved_total, Decimal("350.00"))
+        self.assertEqual(signup.balance_amount, Decimal("350.00"))
+        self.assertEqual(signup.total_cost, Decimal("350.00"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_material_trip_change_emails_participants_without_editorial_details(self):
+        TravelSignup.objects.create(
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total=Decimal("300.00"),
+            balance_amount=Decimal("300.00"),
+        )
+        payload = self.event_edit_payload()
+        payload["location_name"] = "New venue"
+        payload["description"] = "Updated itinerary notes"
+        self.client.force_login(self.lead)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("travel:event_edit", args=[self.program.pk, self.event.pk]),
+                payload,
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            {message.to[0] for message in mail.outbox},
+            {"student@example.com", "parent@example.com"},
+        )
+        for message in mail.outbox:
+            self.assertIn("New venue", message.body)
+            self.assertNotIn("Updated itinerary notes", message.body)
 
     def test_cost_change_notifies_pending_signup_of_its_new_total(self):
         signup = TravelSignup.objects.create(
@@ -2438,10 +2494,10 @@ class TravelViewTest(TestCase):
         page = response.content.decode()
         self.assertIn("alert-info", page)
         self.assertIn("Trip updated.", page)
-        self.assertIn("when email addresses are available", page)
+        self.assertIn("Email updates are sent only when changes affect travel", page)
         self.assertEqual(mail.outbox, [])
 
-    def test_edit_notifies_signed_up_adults_without_approved_students(self):
+    def test_cost_option_edit_does_not_email_adults_without_affected_students(self):
         self.mentor_user.email = "mentor@example.com"
         self.mentor_user.save(update_fields=["email"])
         self.mentor_adult.personal_email = ""
@@ -2467,17 +2523,7 @@ class TravelViewTest(TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            {message.to[0] for message in mail.outbox},
-            {"mentor@example.com", "parent@example.com"},
-        )
-        self.assertEqual(len(mail.outbox), 2)
-        for message in mail.outbox:
-            self.assertIn("Hotel", message.body)
-            self.assertNotIn("425.00", message.body)
-            self.assertIn(
-                "Families receive their own signup total separately", message.body
-            )
+        self.assertEqual(mail.outbox, [])
 
     def test_edit_deduplicates_signed_up_guardian_and_mentor(self):
         TravelSignup.objects.create(
@@ -2507,7 +2553,7 @@ class TravelViewTest(TestCase):
             organization=self.organization, event=self.event, adult=shared_email_mentor
         )
         payload = self.event_edit_payload()
-        payload["description"] = "Updated itinerary"
+        payload["location_name"] = "Updated venue"
         self.client.force_login(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -2592,7 +2638,7 @@ class TravelViewTest(TestCase):
                     departure=departure,
                 )
         payload = self.event_edit_payload()
-        payload["description"] = "Updated itinerary"
+        payload["location_name"] = "Updated venue"
         self.client.force_login(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -3177,7 +3223,9 @@ class TravelViewTest(TestCase):
             roster_response.content.decode(),
             rf'name="cost_items" value="{self.van.pk}"[^>]*checked',
         )
-        self.assertContains(roster_response, "Required · included automatically")
+        self.assertContains(
+            roster_response, "Required activity · included automatically"
+        )
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(url, {"cost_items": []})
@@ -3206,6 +3254,161 @@ class TravelViewTest(TestCase):
             self.assertIn("approval", message.body.lower())
             self.assertIn("300.00", message.body)
             self.assertIn("350.00", message.body)
+
+    def test_lead_can_bulk_edit_signup_costs_for_event(self):
+        first_signup = TravelSignup.objects.create(
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.APPROVED,
+            approved_total=Decimal("350.00"),
+            approved_by=self.parent_adult,
+            approved_at=timezone.now(),
+            balance_amount=Decimal("350.00"),
+        )
+        first_signup.cost_items.set([self.hotel, self.van])
+        second_user = User.objects.create_user(
+            username="bulk-second-student",
+            email="bulk-second-student@example.com",
+            password="password",
+        )  # nosec B106
+        second_student = Student.objects.create(
+            user=second_user,
+            legal_first_name="Second",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(student=second_student, program=self.program)
+        second_signup = TravelSignup.objects.create(
+            student=second_student,
+            event=self.event,
+            status=TravelSignup.INTERESTED,
+        )
+        second_signup.cost_items.set([self.hotel])
+        self.client.force_login(self.lead)
+        url = reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk])
+
+        roster_response = self.client.get(
+            reverse("travel:event_list", args=[self.program.pk])
+        )
+        self.assertContains(roster_response, f'action="{url}"')
+        self.assertContains(roster_response, "Bulk edit optional activities")
+        self.assertContains(roster_response, "Hotel")
+        self.assertContains(roster_response, "Van")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                url,
+                {
+                    "signup_ids": [str(first_signup.pk), str(second_signup.pk)],
+                    f"signup-{first_signup.pk}-cost_items": [],
+                    f"signup-{second_signup.pk}-cost_items": [str(self.van.pk)],
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        first_signup.refresh_from_db()
+        second_signup.refresh_from_db()
+        self.assertEqual(first_signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(first_signup.approved_total)
+        self.assertEqual(first_signup.balance_amount, Decimal("300.00"))
+        self.assertEqual(set(first_signup.cost_items.all()), {self.hotel})
+        self.assertEqual(set(second_signup.cost_items.all()), {self.hotel, self.van})
+        self.assertEqual(
+            AuditLog.objects.filter(
+                organization=self.organization,
+                event="TRAVEL_CHARGE_UPDATED",
+                resource_id=str(first_signup.pk),
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            {message.to[0] for message in mail.outbox},
+            {
+                "student@example.com",
+                "parent@example.com",
+                "bulk-second-student@example.com",
+            },
+        )
+
+    def test_non_lead_cannot_bulk_edit_signup_costs(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.mentor_user)
+
+        response = self.client.post(
+            reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk]),
+            {
+                "signup_ids": [str(signup.pk)],
+                f"signup-{signup.pk}-cost_items": [str(self.van.pk)],
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        signup.refresh_from_db()
+        self.assertEqual(set(signup.cost_items.all()), set())
+
+    def test_bulk_cost_edit_rejects_signups_outside_event_or_organization(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date + timedelta(days=60),
+            end_date=self.event.end_date + timedelta(days=60),
+        )
+        other_signup = TravelSignup.objects.create(
+            student=self.student, event=other_event
+        )
+        foreign_org = Organization.objects.create(
+            name="Foreign Bulk Travel",
+            slug="foreign-bulk-travel",
+            subdomain="foreign-bulk-travel",
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org, name="Foreign Program"
+        )
+        foreign_event = TravelEvent.objects.create(
+            organization=foreign_org,
+            program=foreign_program,
+            name="Foreign trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        foreign_student = Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Foreign",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        foreign_signup = TravelSignup.objects.create(
+            organization=foreign_org,
+            student=foreign_student,
+            event=foreign_event,
+        )
+        self.client.force_login(self.lead)
+        url = reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk])
+
+        response = self.client.post(
+            url,
+            {
+                "signup_ids": [
+                    str(signup.pk),
+                    str(other_signup.pk),
+                    str(foreign_signup.pk),
+                ],
+                f"signup-{signup.pk}-cost_items": [str(self.van.pk)],
+                f"signup-{other_signup.pk}-cost_items": [str(self.van.pk)],
+                f"signup-{foreign_signup.pk}-cost_items": [str(self.van.pk)],
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        signup.refresh_from_db()
+        other_signup.refresh_from_db()
+        foreign_signup.refresh_from_db()
+        self.assertEqual(set(signup.cost_items.all()), set())
+        self.assertEqual(set(other_signup.cost_items.all()), set())
+        self.assertEqual(set(foreign_signup.cost_items.all()), set())
 
     def test_lead_cost_noop_preserves_approval_and_sends_no_notice(self):
         signup = TravelSignup.objects.create(

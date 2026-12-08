@@ -591,6 +591,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 {
                     "title": f"{item_name} removed",
                     "detail": _format_trip_change_value(old_identity, identity_field),
+                    "category": item_name.casefold(),
+                    "field": "DELETE",
                 }
             )
             continue
@@ -605,7 +607,12 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 and field_name != "DELETE"
             ]
             changes.append(
-                {"title": f"{item_name} added", "detail": "; ".join(details)}
+                {
+                    "title": f"{item_name} added",
+                    "detail": "; ".join(details),
+                    "category": item_name.casefold(),
+                    "field": "add",
+                }
             )
             continue
 
@@ -621,6 +628,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                     "detail": "Changed from "
                     f"{_format_trip_change_value(old_value, field_name)} to "
                     f"{_format_trip_change_value(new_value, field_name)}",
+                    "category": item_name.casefold(),
+                    "field": field_name,
                 }
             )
 
@@ -640,7 +649,14 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 detail = "Removed"
             else:
                 detail = "Updated"
-            changes.append({"title": "Permission form", "detail": detail})
+            changes.append(
+                {
+                    "title": "Permission form",
+                    "detail": detail,
+                    "category": "event",
+                    "field": field_name,
+                }
+            )
             continue
 
         changes.append(
@@ -649,6 +665,8 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 "detail": "Changed from "
                 f"{_format_trip_change_value(old_value, field_name)} to "
                 f"{_format_trip_change_value(new_value, field_name)}",
+                "category": "event",
+                "field": field_name,
             }
         )
 
@@ -665,9 +683,50 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
 
 
 def notify_approved_trip_changes(event_id, organization_id, changes, signup_updates=()):
-    """Notify active families and signed-up adults about event edits."""
-    if not changes:
-        return
+    """Notify participants only about changes that affect their trip."""
+    material_event_fields = {
+        "name",
+        "start_date",
+        "end_date",
+        "start_time",
+        "end_time",
+        "location_name",
+        "location_address",
+        "travel_fee_due_date",
+        "has_organized_travel",
+        "requires_departure",
+        "permission_form",
+    }
+    material_departure_fields = {
+        "label",
+        "leave_date",
+        "leave_time",
+        "meeting_location",
+        "return_date",
+        "return_time",
+        "add",
+        "DELETE",
+    }
+    material_changes = [
+        change
+        for change in changes
+        if (
+            change.get("category") == "event"
+            and change.get("field") in material_event_fields
+        )
+        or (
+            change.get("category") == "departure"
+            and change.get("field") in material_departure_fields
+        )
+    ]
+    material_changes.extend(
+        change
+        for change in changes
+        if change.get("title", "").casefold() == "departure"
+    )
+    signup_updates_by_id = {update["signup_id"]: update for update in signup_updates}
+    if not material_changes and not signup_updates_by_id:
+        return True
 
     event = (
         TravelEvent.objects.for_organization(organization_id)
@@ -681,7 +740,6 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
     if event.program_id and event.program.organization_id != organization.pk:
         return
 
-    signup_updates_by_id = {update["signup_id"]: update for update in signup_updates}
     delivery_results = []
     relationships = (
         AdultStudentRelationship.objects.for_organization(organization)
@@ -717,6 +775,8 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             )
         )
     )
+    if not material_changes:
+        signups = signups.filter(pk__in=signup_updates_by_id)
     family_recipients = set()
     for signup in signups:
         if _trusted_notification_organization(signup, signup.student) != organization:
@@ -726,11 +786,11 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             "event": event,
             "program": event.program,
             "student": signup.student,
-            "changes": changes,
+            "changes": material_changes,
             "signup_update": update,
             "approval_pending": signup.status == TravelSignup.INTERESTED,
             "permission_form_changed": any(
-                change["title"] == "Permission form" for change in changes
+                change.get("field") == "permission_form" for change in material_changes
             ),
             "trip_link": trip_link(event),
         }
@@ -748,7 +808,9 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             )
 
     adult_recipients = {}
-    for model in (TravelMentorSignup, TravelParentChaperoneSignup):
+    for model in (
+        (TravelMentorSignup, TravelParentChaperoneSignup) if material_changes else ()
+    ):
         adult_signups = (
             model.objects.for_organization(organization)
             .filter(
@@ -777,7 +839,7 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
     context = {
         "event": event,
         "program": event.program,
-        "changes": changes,
+        "changes": material_changes,
         "trip_link": trip_link(event),
     }
     if adult_recipients:
@@ -790,6 +852,4 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
                 organization,
             )
         )
-    return bool(delivery_results) and all(
-        _delivery_succeeded(result) for result in delivery_results
-    )
+    return all(_delivery_succeeded(result) for result in delivery_results)
