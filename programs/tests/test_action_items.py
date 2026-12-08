@@ -877,6 +877,18 @@ class ActionItemEmailRecipientTests(TestCase):
             action_item_email_recipients(self.make_item(target_team=team)),
             ["ada@example.com", "grace@example.com"],
         )
+        team_item = self.make_item(target_team=team)
+        group_item = self.make_item(target_group=group)
+        self.assertEqual(
+            set(action_item_recipients(team_item)["students"]), {self.student}
+        )
+        self.assertEqual(
+            set(action_item_recipients(group_item)["students"]), {self.student}
+        )
+        self.assertEqual(
+            [entry["recipient"] for entry in action_item_completion_roster(group_item)],
+            [self.student],
+        )
         self.assertEqual(
             action_item_email_recipients(self.make_item(target_group=group)),
             ["ada@example.com", "grace@example.com"],
@@ -888,6 +900,11 @@ class ActionItemEmailRecipientTests(TestCase):
         self.assertEqual(
             action_item_email_recipients(self.make_item(target_team=foreign_team)), []
         )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_team=foreign_team))[
+                "students"
+            ].exists()
+        )
         foreign_group = Group.objects.create(
             organization=self.other_organization,
             name="Foreign",
@@ -895,6 +912,11 @@ class ActionItemEmailRecipientTests(TestCase):
         )
         self.assertEqual(
             action_item_email_recipients(self.make_item(target_group=foreign_group)), []
+        )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_group=foreign_group))[
+                "students"
+            ].exists()
         )
         inconsistent_group = Group.objects.create(
             organization=self.organization, name="Inconsistent", program=foreign_program
@@ -905,6 +927,11 @@ class ActionItemEmailRecipientTests(TestCase):
                 self.make_item(target_group=inconsistent_group)
             ),
             [],
+        )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_group=inconsistent_group))[
+                "students"
+            ].exists()
         )
 
     def test_recipient_queries_do_not_grow_per_student_or_user(self):

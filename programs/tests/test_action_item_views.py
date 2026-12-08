@@ -13,6 +13,7 @@ from programs.models import (
     ActionItemCompletion,
     Adult,
     AdultStudentRelationship,
+    Enrollment,
     Group,
     Program,
     Student,
@@ -742,6 +743,115 @@ class ActionItemCompletionViewTests(TestCase):
             ActionItemCompletion.objects.filter(
                 action_item=self.student_action_item
             ).exists()
+        )
+
+    def test_inconsistent_targeted_enrollment_denies_visibility_and_completion(self):
+        from django.http import Http404
+
+        from programs.views.action_items import ActionItemCompletionToggleView
+
+        team = Team.objects.create(
+            organization=self.organization, team_type="FRC", number=23
+        )
+        foreign_program = Program.objects.create(
+            organization=self.other_organization, name="Foreign"
+        )
+        enrollment = Enrollment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=foreign_program,
+            team=team,
+        )
+        self.student_action_item.target_team = team
+        self.student_action_item.save(update_fields=["target_team"])
+        for user in (self.student_user, self.parent_user):
+            with self.subTest(user=user.pk):
+                self.assertEqual(
+                    visible_action_items_for_user(user, self.organization), []
+                )
+                with self.assertRaises(Http404):
+                    self.complete(self.student_action_item, user)
+                with self.assertRaises(Http404):
+                    self.uncomplete(self.student_action_item, user)
+
+        request = self.make_request(
+            "/programs/action-items/toggle/", self.lead_user, self.organization
+        )
+        request.POST = request.POST.copy()
+        request.POST["student_id"] = str(self.student.pk)
+        with self.assertRaises(Http404):
+            ActionItemCompletionToggleView.as_view()(
+                request, pk=self.student_action_item.pk
+            )
+        self.assertFalse(ActionItemCompletion.objects.exists())
+
+        local_program = Program.objects.create(
+            organization=self.organization, name="Local"
+        )
+        enrollment.program = local_program
+        enrollment.save(update_fields=["program"])
+        for user in (self.student_user, self.parent_user):
+            with self.subTest(allowed_user=user.pk):
+                self.assertEqual(
+                    [
+                        item.pk
+                        for item in visible_action_items_for_user(
+                            user, self.organization
+                        )
+                    ],
+                    [self.student_action_item.pk],
+                )
+        self.assertEqual(
+            self.complete(self.student_action_item, self.parent_user).status_code, 302
+        )
+        self.assertEqual(
+            ActionItemCompletionToggleView.as_view()(
+                request, pk=self.student_action_item.pk
+            ).status_code,
+            302,
+        )
+
+    def test_group_program_mismatch_denies_parent_until_enrollment_matches(self):
+        from django.http import Http404
+
+        group_program = Program.objects.create(
+            organization=self.organization, name="Group program"
+        )
+        enrollment_program = Program.objects.create(
+            organization=self.organization, name="Other program"
+        )
+        group = Group.objects.create(
+            organization=self.organization, name="Group", program=group_program
+        )
+        enrollment = Enrollment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=enrollment_program,
+        )
+        enrollment.groups.add(group)
+        self.student_action_item.target_role = "parent"
+        self.student_action_item.target_group = group
+        self.student_action_item.save(update_fields=["target_role", "target_group"])
+        self.assertEqual(
+            visible_action_items_for_user(self.parent_user, self.organization), []
+        )
+        with self.assertRaises(Http404):
+            self.complete(self.student_action_item, self.parent_user)
+        self.assertFalse(ActionItemCompletion.objects.exists())
+
+        enrollment.program = group_program
+        enrollment.save(update_fields=["program"])
+        self.assertEqual(
+            [
+                item.pk
+                for item in visible_action_items_for_user(
+                    self.parent_user, self.organization
+                )
+            ],
+            [self.student_action_item.pk],
+        )
+        self.assertEqual(
+            self.complete(self.student_action_item, self.parent_user).status_code, 302
         )
 
     # -- Idempotency ---------------------------------------------------------

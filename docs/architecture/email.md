@@ -100,8 +100,9 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
   ownership chain, and a targeted group must belong to the enrollment's
   program. Missing, ambiguous, or invalid contacts are skipped with ID-only
   warnings. Personal email takes precedence; an invalid nonblank personal
-  address does not fall back to organization email. These checks affect email
-  selection, not in-portal action-item visibility or completion.
+  address does not fall back to organization email. The same targeted
+  enrollment ownership checks apply to in-portal action-item visibility,
+  completion, and management rosters.
 - Announcements only email when the publisher checks the opt-in "send an
   email notice" checkbox on `NotificationForm`; existing Announcements are
   unaffected since the field defaults unchecked.

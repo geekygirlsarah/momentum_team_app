@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-08
 
 ### Changed
+- Targeted action-item visibility and completion exclude enrollments with inconsistent organization ownership.
 - Outreach confirmations, reminders, and cancellation notices use profile contact email instead of login email and skip records with inconsistent organization ownership.
 - Travel student, mentor, and chaperone notices use profile contact email instead of login email; missing contacts are logged and skipped.
 - Calendar reminders use a single local profile's contact address and name instead of login details; missing or ambiguous profiles are skipped.

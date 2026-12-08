@@ -32,23 +32,36 @@ ROLE_TO_MEMBERSHIP_ROLE = {
 
 def _matched_students(action_item):
     """Return the Students matched by a student/parent-targeted action item."""
-    organization = action_item.organization
-    students = Student.objects.for_organization(organization)
+    organization_id = action_item.organization_id
+    students = Student.objects.for_organization(organization_id).filter(
+        organization_id=organization_id
+    )
+    if not action_item.target_team_id and not action_item.target_group_id:
+        return students
+
+    enrollments = (
+        Enrollment.objects.for_organization(organization_id)
+        .filter(
+            organization_id=organization_id,
+            student__organization_id=organization_id,
+            program__organization_id=organization_id,
+            active=True,
+        )
+        .filter(Q(team__isnull=True) | Q(team__organization_id=organization_id))
+    )
     if action_item.target_team_id:
-        student_ids = (
-            Enrollment.objects.for_organization(organization)
-            .filter(team_id=action_item.target_team_id, active=True)
-            .values_list("student_id", flat=True)
+        enrollments = enrollments.filter(
+            team_id=action_item.target_team_id,
+            team__organization_id=organization_id,
         )
-        students = students.filter(id__in=student_ids)
-    elif action_item.target_group_id:
-        student_ids = (
-            Enrollment.objects.for_organization(organization)
-            .filter(groups__id=action_item.target_group_id, active=True)
-            .values_list("student_id", flat=True)
+    else:
+        enrollments = enrollments.filter(
+            groups__id=action_item.target_group_id,
+            groups__organization_id=organization_id,
+            groups__program__organization_id=organization_id,
+            groups__program_id=F("program_id"),
         )
-        students = students.filter(id__in=student_ids)
-    return students.distinct()
+    return students.filter(pk__in=enrollments.values("student_id"))
 
 
 def _matched_users(action_item):
@@ -100,39 +113,6 @@ def _valid_email(address):
     return address
 
 
-def _email_matched_students(action_item):
-    organization_id = action_item.organization_id
-    students = Student.objects.for_organization(organization_id).filter(
-        organization_id=organization_id
-    )
-    if not action_item.target_team_id and not action_item.target_group_id:
-        return students
-
-    enrollments = (
-        Enrollment.objects.for_organization(organization_id)
-        .filter(
-            organization_id=organization_id,
-            student__organization_id=organization_id,
-            program__organization_id=organization_id,
-            active=True,
-        )
-        .filter(Q(team__isnull=True) | Q(team__organization_id=organization_id))
-    )
-    if action_item.target_team_id:
-        enrollments = enrollments.filter(
-            team_id=action_item.target_team_id,
-            team__organization_id=organization_id,
-        )
-    else:
-        enrollments = enrollments.filter(
-            groups__id=action_item.target_group_id,
-            groups__organization_id=organization_id,
-            groups__program__organization_id=organization_id,
-            groups__program_id=F("program_id"),
-        )
-    return students.filter(pk__in=enrollments.values("student_id"))
-
-
 def action_item_email_recipients(action_item):
     """Return the distinct, validated email addresses to notify for ``action_item``.
 
@@ -145,7 +125,7 @@ def action_item_email_recipients(action_item):
     addresses = set()
     organization_id = action_item.organization_id
     if action_item.target_role in ("student", "parent"):
-        students = _email_matched_students(action_item)
+        students = _matched_students(action_item)
         if action_item.target_role == "student":
             for student in students:
                 address = _valid_email(profile_contact_email(student))
