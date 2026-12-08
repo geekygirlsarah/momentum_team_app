@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 def sync_linked_user(profile, login_enabled):
     """Copy a profile's display name and login-active state onto its linked
-    User account (if any).
+    User account (if any). ``login_enabled=None`` preserves account activity.
 
     Shared by ``Student.save`` and ``Adult.save``. Returns True if the linked
     User was updated.
@@ -23,19 +23,22 @@ def sync_linked_user(profile, login_enabled):
     if not user:
         return False
     target_first = profile.preferred_first_name or profile.legal_first_name
-    changed = False
+    changed = []
     if user.first_name != target_first:
         user.first_name = target_first
-        changed = True
+        changed.append("first_name")
     if user.last_name != profile.last_name:
         user.last_name = profile.last_name
-        changed = True
-    if user.is_active != login_enabled:
+        changed.append("last_name")
+    if login_enabled is not None and user.is_active != login_enabled:
         user.is_active = login_enabled
-        changed = True
+        changed.append("is_active")
     if changed:
-        user.save()
-    return changed
+        if login_enabled is None:
+            user.save(update_fields=changed)
+        else:
+            user.save()
+    return bool(changed)
 
 
 def get_fernet():

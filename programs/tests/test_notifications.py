@@ -599,14 +599,6 @@ class NotificationTests(TestCase):
             message="Team",
             target_roles=["lead_mentor"],
         )
-        Student.objects.create(
-            organization=self.organization,
-            user=self.lead,
-            legal_first_name="Historical",
-            last_name="Student",
-            graduated=True,
-            personal_email="student@example.test",
-        )
         Adult.objects.create(
             organization=self.organization,
             user=self.lead,
@@ -614,6 +606,14 @@ class NotificationTests(TestCase):
             last_name="Adult",
             is_alumni=True,
             personal_email="adult@example.test",
+        )
+        Student.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.test",
         )
         self.assertEqual(notification_email_recipients(notice), ["adult@example.test"])
 

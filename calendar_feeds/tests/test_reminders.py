@@ -432,6 +432,12 @@ class CalendarReminderTenantIsolationTests(TestCase):
         )
         self.make_upcoming_event(feed, "Upcoming")
         user = self.make_member("alumni-mentor", organization)
+        adult = Adult.objects.get(user=user)
+        adult.is_alumni = True
+        adult.legal_first_name = "Current"
+        adult.last_name = "Adult"
+        adult.personal_email = "adult@example.test"
+        adult.save()
         Student.objects.create(
             organization=organization,
             user=user,
@@ -440,12 +446,6 @@ class CalendarReminderTenantIsolationTests(TestCase):
             graduated=True,
             personal_email="student@example.test",
         )
-        adult = Adult.objects.get(user=user)
-        adult.is_alumni = True
-        adult.legal_first_name = "Current"
-        adult.last_name = "Adult"
-        adult.personal_email = "adult@example.test"
-        adult.save()
         messages = self.run_reminders()
         self.assertEqual([message.to for message in messages], [["adult@example.test"]])
         self.assertIn("Current Adult", self.html_body(messages[0]))

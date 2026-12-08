@@ -695,6 +695,9 @@ class ActionItemEmailRecipientTests(TestCase):
         )
 
     def test_alumni_mentor_uses_adult_contact_not_historical_student_or_login(self):
+        adult = Adult.objects.get(user=self.mentor_user)
+        adult.is_alumni = True
+        adult.save()
         Student.objects.create(
             organization=self.organization,
             user=self.mentor_user,
@@ -703,9 +706,6 @@ class ActionItemEmailRecipientTests(TestCase):
             graduated=True,
             personal_email="student@example.com",
         )
-        adult = Adult.objects.get(user=self.mentor_user)
-        adult.is_alumni = True
-        adult.save()
         for role in ("mentor", "alumni"):
             with self.subTest(role=role):
                 self.assertEqual(
