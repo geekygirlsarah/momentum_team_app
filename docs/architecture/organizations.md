@@ -134,6 +134,21 @@ label, not proof of domain or permission: the role policy must be evaluated
 independently. Pending replacements must not be usable for login before a
 verified promotion. Never infer ownership from a matching profile address.
 
+`organizations.reserved_login_lookup` is an unconnected, read-only candidate
+lookup for these reservations. It selects only current addresses, including
+unverified imported reservations, in the explicit tenant or platform scope.
+It validates the address and owner scope, applies account eligibility and
+local role email requirements, and fails closed if the same key appears in the
+older identity store in that scope, even for the same owner or an inactive
+account. It does not fall back to User email, profile contacts, or allauth.
+Its result is only a candidate, not proof of verification or a login.
+The legacy collision check is not atomic against concurrent writes and does
+not fix cross-store uniqueness. Eligibility, policy, identity, and collision
+state can change after the lookup; future challenge consumption and session
+binding need coordinated atomic rechecks. This lookup is not used by the
+existing staged challenge, delivery, or session helpers and must not be
+connected to live authentication independently.
+
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
 account email identity; the plaintext code and delivery address are returned
