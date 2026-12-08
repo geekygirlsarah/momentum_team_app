@@ -48,6 +48,7 @@ class TravelReminderTests(TestCase):
             user=self.student_user,
             legal_first_name="Reminder",
             last_name="Student",
+            personal_email="student@example.test",
         )
         self.guardian = Adult.objects.create(
             organization=self.organization,
@@ -106,6 +107,21 @@ class TravelReminderTests(TestCase):
 
         self.assertEqual(second_run["sent"], 0)
         self.assertEqual(len(mail.outbox), 2)
+
+    def test_reminder_uses_student_profile_contact_not_login_address(self):
+        self.student.personal_email = " "
+        self.student.org_email = "student-contact@example.test"
+        self.student.save(update_fields=["personal_email", "org_email"])
+        now = timezone.now()
+        signup = self.make_signup()
+        TravelSignup.objects.filter(pk=signup.pk).update(
+            created_at=now - timedelta(days=3)
+        )
+        run_travel_reminder_batch(self.organization, now=now)
+        self.assertEqual(
+            {message.to[0] for message in mail.outbox},
+            {"student-contact@example.test", "guardian@example.test"},
+        )
 
     def test_seven_and_one_day_reminders_use_selected_travel_date(self):
         today = timezone.localdate()
@@ -179,8 +195,9 @@ class TravelReminderTests(TestCase):
         )
 
     def test_missing_eligible_contacts_are_recorded_without_sending_or_retrying(self):
-        self.student_user.email = ""
-        self.student_user.save(update_fields=["email"])
+        self.student.personal_email = ""
+        self.student.org_email = ""
+        self.student.save(update_fields=["personal_email", "org_email"])
         self.guardian.email_updates = False
         self.guardian.save(update_fields=["email_updates"])
         signup = self.make_signup()
@@ -287,6 +304,7 @@ class TravelReminderConcurrencyTests(TransactionTestCase):
             user=user,
             legal_first_name="Lock",
             last_name="Student",
+            personal_email="reminder-lock-student@example.test",
         )
         event = TravelEvent.objects.create(
             organization=self.organization,

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Outreach confirmations, reminders, and cancellation notices use profile contact email instead of login email and skip records with inconsistent organization ownership.
+- Travel student, mentor, and chaperone notices use profile contact email instead of login email; missing contacts are logged and skipped.
 
 ## 2026-12-07
 

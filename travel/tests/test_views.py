@@ -85,6 +85,7 @@ class TravelViewTest(TestCase):
             user=self.student_user,
             legal_first_name="Test",
             last_name="Student",
+            personal_email="student@example.com",
             school=self.school,
             graduation_year=2027,
         )
@@ -126,6 +127,107 @@ class TravelViewTest(TestCase):
 
     def tearDown(self):
         mail.outbox = []
+
+    def test_travel_contact_recipients_use_profiles_and_skip_login_only(self):
+        from travel.services import (
+            build_trip_cancellation_notice,
+            notify_approved_trip_changes,
+            notify_mentor_signup_cancelled,
+            notify_mentor_signup_created,
+            notify_parent_chaperone_signup_cancelled,
+            notify_parent_chaperone_signup_created,
+            notify_signup_approved,
+        )
+
+        self.student.personal_email = "student-contact@example.test"
+        self.student.org_email = "student-org@example.test"
+        self.student.save(update_fields=["personal_email", "org_email"])
+        self.mentor_adult.personal_email = " "
+        self.mentor_adult.org_email = "mentor-org@example.test"
+        self.mentor_adult.save(update_fields=["personal_email", "org_email"])
+        signup = TravelSignup.objects.create(
+            student=self.student, event=self.event, status=TravelSignup.APPROVED
+        )
+        mentor = TravelMentorSignup.objects.create(
+            adult=self.mentor_adult, event=self.event
+        )
+        chaperone = TravelParentChaperoneSignup.objects.create(
+            adult=self.mentor_adult, event=self.event
+        )
+        self.assertTrue(notify_signup_approved(signup))
+        for notify, item in (
+            (notify_mentor_signup_created, mentor),
+            (notify_mentor_signup_cancelled, mentor),
+            (notify_parent_chaperone_signup_created, chaperone),
+            (notify_parent_chaperone_signup_cancelled, chaperone),
+        ):
+            self.assertTrue(notify(item))
+        recipients = {message.to[0] for message in mail.outbox}
+        self.assertEqual(
+            recipients,
+            {
+                "student-contact@example.test",
+                "parent@example.com",
+                "mentor-org@example.test",
+            },
+        )
+        notice = build_trip_cancellation_notice(
+            self.event, [signup], [mentor], [chaperone]
+        )
+        self.assertEqual(set(notice["recipients"]), recipients)
+        mail.outbox.clear()
+        notify_approved_trip_changes(
+            self.event.pk,
+            self.organization.pk,
+            [
+                {
+                    "title": "Location",
+                    "detail": "Updated",
+                    "category": "event",
+                    "field": "location_name",
+                }
+            ],
+        )
+        self.assertEqual({message.to[0] for message in mail.outbox}, recipients)
+        mail.outbox.clear()
+
+        Student.objects.filter(pk=self.student.pk).update(
+            personal_email="", org_email=""
+        )
+        Adult.objects.filter(pk=self.mentor_adult.pk).update(
+            personal_email="", org_email=""
+        )
+        self.student.refresh_from_db()
+        self.mentor_adult.refresh_from_db()
+        with self.assertLogs("travel", level="WARNING") as logs:
+            self.assertTrue(notify_signup_approved(signup))
+            self.assertFalse(notify_mentor_signup_created(mentor))
+            self.assertFalse(notify_parent_chaperone_signup_created(chaperone))
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["parent@example.com"]]
+        )
+        self.assertNotIn("student@example.com", " ".join(logs.output))
+        self.assertNotIn("mentor@example.com", " ".join(logs.output))
+        notice = build_trip_cancellation_notice(
+            self.event, [signup], [mentor], [chaperone]
+        )
+        self.assertEqual(notice["recipients"], ["parent@example.com"])
+
+    def test_travel_student_without_login_receives_profile_contact(self):
+        from travel.services import notify_signup_approved
+
+        self.student.user = None
+        self.student.personal_email = "student-contact@example.test"
+        self.student.save(update_fields=["user", "personal_email"])
+        signup = TravelSignup.objects.create(
+            student=self.student, event=self.event, status=TravelSignup.APPROVED
+        )
+
+        self.assertTrue(notify_signup_approved(signup))
+        self.assertEqual(
+            {message.to[0] for message in mail.outbox},
+            {"student-contact@example.test", "parent@example.com"},
+        )
 
     def test_lead_can_edit_mentor_departure_but_not_select_another_trip_departure(self):
         mentor_signup = TravelMentorSignup.objects.create(
@@ -2217,6 +2319,7 @@ class TravelViewTest(TestCase):
             user=second_student_user,
             legal_first_name="Second",
             last_name="Student",
+            personal_email="second-student@example.com",
             school=self.school,
             graduation_year=2027,
         )
@@ -3275,6 +3378,7 @@ class TravelViewTest(TestCase):
             user=second_user,
             legal_first_name="Second",
             last_name="Student",
+            personal_email="bulk-second-student@example.com",
             school=self.school,
             graduation_year=2027,
         )

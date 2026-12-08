@@ -62,6 +62,13 @@ notices are skipped until the underlying data is corrected.
 
 Program-scoped travel management for competition trips and events (`/programs/<id>/travel/`). Gated by the `ProgramFeature` key `"travel"`.
 
+Travel notifications and scheduled reminders send student, mentor, and
+chaperone copies to profile personal email, then profile organization email,
+without falling back to login email. A missing contact is logged by profile
+and organization ID and that copy is skipped; a student need not have a linked
+login account to receive a copy. Existing guardian eligibility and personal-email
+requirements remain unchanged.
+
 Mentor access to trip details is controlled by the organization-scoped
 `RolePermission` section `travel_details`. Mentors default to read-only access;
 write access allows creating and editing trip details, including departures,

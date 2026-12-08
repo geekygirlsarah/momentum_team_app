@@ -54,6 +54,8 @@ operator can correct the contact details. Other communication paths still
 require the same review. Account-security messages continue to use login email.
 Outreach signup, reminder, and cancellation notices follow the same profile
 contact rule and refuse notifications when their ownership chain is inconsistent.
+Travel student, mentor, and chaperone notifications also use profile contacts;
+travel guardians retain their existing eligibility and personal-email rules.
 
 Fee-added and payment-recorded notices keep valid local parent delivery and
 ownership checks, but use only the owning organization's validated payment

@@ -1,7 +1,7 @@
 """Status emails for the travel feature.
 
 Every travel signup state transition emails the people it affects -- the
-student (when they have a linked account) and/or their parents -- using
+student and/or their parents -- using
 ``send_templated_notification`` exactly like the fee/payment notifications in
 ``programs/signals.py``.
 """
@@ -14,6 +14,7 @@ from django.urls import reverse
 from organizations.utils import get_organization_url
 from programs.models import AdultStudentRelationship
 from programs.utils import send_templated_notification
+from programs.utils.contact_email import profile_contact_email
 from travel.models import (
     TravelCompetitionRSVP,
     TravelEvent,
@@ -481,10 +482,14 @@ def notify_signup_choices_updated(
 
 
 def _adult_email(adult):
-    user = adult.user
-    if user and user.email:
-        return user.email
-    return adult.personal_email or ""
+    email = profile_contact_email(adult)
+    if not email:
+        logger.warning(
+            "Travel notification skipped: no profile contact adult=%s organization=%s.",
+            adult.pk,
+            adult.organization_id,
+        )
+    return email
 
 
 def _adult_context(adult, signup):
@@ -829,9 +834,7 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
                 continue
             if signup.departure_id and signup.departure.event_id != event.pk:
                 continue
-            email = (signup.adult.personal_email or "").strip() or _adult_email(
-                signup.adult
-            ).strip()
+            email = _adult_email(signup.adult)
             if email:
                 if email.casefold() not in family_recipients:
                     adult_recipients.setdefault(email.casefold(), email)

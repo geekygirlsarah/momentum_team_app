@@ -368,8 +368,8 @@ class SignedPermissionFormTests(TestCase):
         self.assertEqual(self.signup.approved_by, self.guardian_adult)
 
     def test_signed_form_upload_notifies_family_without_approving(self):
-        self.student_user.email = "signed-student@example.test"
-        self.student_user.save(update_fields=["email"])
+        self.student.personal_email = "signed-student@example.test"
+        self.student.save(update_fields=["personal_email"])
         self.guardian_adult.personal_email = "signed-guardian@example.test"
         self.guardian_adult.email_updates = True
         self.guardian_adult.save(update_fields=["personal_email", "email_updates"])
@@ -908,8 +908,8 @@ class SignedPermissionFormTests(TestCase):
         self.assertEqual(self.signup.signed_permission_forms.count(), 1)
 
     def test_staff_departure_time_change_requires_reapproval_without_new_form(self):
-        self.student_user.email = "signed-student@example.test"
-        self.student_user.save(update_fields=["email"])
+        self.student.personal_email = "signed-student@example.test"
+        self.student.save(update_fields=["personal_email"])
         self.guardian_adult.personal_email = "signed-guardian@example.test"
         self.guardian_adult.email_updates = True
         self.guardian_adult.save(update_fields=["personal_email", "email_updates"])
