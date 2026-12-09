@@ -184,6 +184,18 @@ a coordinated locking or database-enforced scheme. Outer transactions must not
 roll back failed-attempt counters. No audit changes or live routes are made by
 this primitive.
 
+The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
+verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming
+current. These event types are not emitted by the staged primitives. Future
+activation must write the applicable event in the same transaction as the
+address change and challenge consumption, explicitly fail if `log_event`
+returns `None`, and roll back the state change on audit failure. Audit data must
+identify the affected address, owner, tenant, and action without recording
+email addresses, OTPs, or challenge/session secrets. Do not treat a claimed
+account as an authenticated actor before authentication. The audit service
+mirrors entries to logging during the transaction, so an emitted log line alone
+is not proof that the database transaction committed.
+
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
 account email identity; the plaintext code and delivery address are returned
