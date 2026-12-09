@@ -251,9 +251,9 @@ class TravelDeparture(models.Model):
 
 
 class TravelCostOption(models.Model):
-    """A check-list item that makes up a trip's cost (hotel, van, flight,
-    any added fee). Lead mentors set the price; students check the options
-    that apply to them and the signup total is their sum."""
+    """An activity or fee associated with a trip. Lead Mentors set its price;
+    required options are included automatically, and optional selections make
+    up the signup total."""
 
     organization = models.ForeignKey(
         "organizations.Organization",
@@ -275,6 +275,11 @@ class TravelCostOption(models.Model):
         default=True,
         verbose_name="Required fee",
         help_text="Include this cost for every student traveling on this trip.",
+    )
+    default_selected = models.BooleanField(
+        default=False,
+        verbose_name="Selected by default",
+        help_text="Preselect this optional activity for new student signups.",
     )
     unit_label = models.CharField(
         max_length=50,
@@ -444,23 +449,12 @@ class TravelSignup(models.Model):
     def approval_snapshot(self):
         event = self.event
         departure = self.departure
-        costs = sorted(
-            (
-                option.pk,
-                option.name,
-                str(option.amount),
-                option.is_required,
-                option.unit_label,
-                option.notes,
-            )
-            for option in event.cost_options.all()
-            if option.organization_id == self.organization_id
-        )
-        selected = sorted(
+        selected_optional = sorted(
             option.pk
             for option in self.cost_items.all()
             if option.organization_id == self.organization_id
             and option.event_id == self.event_id
+            and not option.is_required
         )
         return {
             "signup": self.pk,
@@ -468,13 +462,15 @@ class TravelSignup(models.Model):
             "name": event.name,
             "start": str(event.start_date),
             "end": str(event.end_date),
+            "start_time": str(event.start_time) if event.start_time else None,
+            "end_time": str(event.end_time) if event.end_time else None,
             "location": [event.location_name, event.location_address],
-            "description": event.description,
             "form_version": str(event.permission_form_version),
             "form_present": bool(event.permission_form),
             "has_organized_travel": event.has_organized_travel,
             "needs_hotel": event.needs_hotel,
             "requires_departure": event.departure_required_for_travel,
+            "total": str(self.total_cost),
             "departure": (
                 [
                     departure.pk,
@@ -482,13 +478,11 @@ class TravelSignup(models.Model):
                     str(departure.leave_date),
                     str(departure.leave_time) if departure.leave_time else None,
                     departure.meeting_location,
-                    departure.notes,
                 ]
                 if departure
                 else None
             ),
-            "costs": [list(cost) for cost in costs],
-            "selected": selected,
+            "selected_optional": selected_optional,
         }
 
     @property

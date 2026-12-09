@@ -4,6 +4,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -19,6 +20,7 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView, V
 from audit.events import AuditEvent
 from audit.mixins import AuditedDeleteMixin
 from audit.service import log_deletion, log_event
+from organizations.models import UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 from programs.permission_views import (
     LeadMentorRequiredMixin,
@@ -82,10 +84,12 @@ from travel.services import (
     notify_signup_withdrawn,
     notify_trip_cancelled,
     trip_change_summary,
+    trip_notification_changes,
 )
 from travel.utils import signed_permission_form_prefetches
 
 logger = logging.getLogger(__name__)
+_UNSET_DEPARTURE = object()
 
 
 def _notify_signup_created_after_commit(request, signup):
@@ -127,40 +131,79 @@ def _notify_with_warning(request, notifier, *args, **kwargs):
     return sent
 
 
-def _event_travelers(event, organization, *, for_update=False):
-    active_statuses = (TravelSignup.INTERESTED, TravelSignup.APPROVED)
-    student_signups = (
-        TravelSignup.objects.for_organization(organization)
-        .filter(
-            organization=organization,
-            event=event,
-            event__organization=organization,
-            event__program__organization=organization,
-            student__organization=organization,
-            status__in=active_statuses,
+def _lead_mentor_user_ids(users, organization):
+    users_by_id = {user.pk: user for user in users if user is not None}
+    lead_mentor_ids = {
+        user_id for user_id, user in users_by_id.items() if user.is_superuser
+    }
+    remaining_user_ids = set(users_by_id) - lead_mentor_ids
+    organization_id = getattr(organization, "pk", organization)
+    if not remaining_user_ids or organization_id is None:
+        return lead_mentor_ids
+
+    membership_rows = UserOrganizationMembership.objects.filter(
+        user_id__in=remaining_user_ids
+    ).values_list("user_id", "organization_id", "role", "is_active")
+    users_with_memberships = set()
+    for user_id, row_organization_id, role, is_active in membership_rows:
+        users_with_memberships.add(user_id)
+        if (
+            row_organization_id == organization_id
+            and role == "LeadMentor"
+            and is_active
+        ):
+            lead_mentor_ids.add(user_id)
+
+    legacy_user_ids = remaining_user_ids - users_with_memberships
+    if legacy_user_ids:
+        lead_mentor_ids.update(
+            get_user_model()
+            .objects.filter(pk__in=legacy_user_ids, groups__name="LeadMentor")
+            .values_list("pk", flat=True)
         )
-        .select_related("student")
-        .order_by("student_id", "pk")
-    )
-    if for_update:
-        student_signups = student_signups.select_for_update()
-    student_signups = sorted(
-        student_signups,
-        key=lambda signup: (signup.student.display_name.casefold(), signup.student_id),
-    )
-    students = [
-        {
-            "person": signup.student,
-            "name": signup.student.display_name,
-            "role_label": "Student",
-            "room_number": signup.room_number,
-            "room_field": f"room_student_{signup.pk}",
-            "assignments": [signup],
-            "phone_number": signup.student.phone_number,
-            "guardians": [],
-        }
-        for signup in student_signups
-    ]
+    return lead_mentor_ids
+
+
+def _event_travelers(event, organization, *, for_update=False, include_students=True):
+    active_statuses = (TravelSignup.INTERESTED, TravelSignup.APPROVED)
+    if include_students:
+        student_signups = (
+            TravelSignup.objects.for_organization(organization)
+            .filter(
+                organization=organization,
+                event=event,
+                event__organization=organization,
+                event__program__organization=organization,
+                student__organization=organization,
+                status__in=active_statuses,
+            )
+            .select_related("student")
+            .order_by("student_id", "pk")
+        )
+        if for_update:
+            student_signups = student_signups.select_for_update()
+        student_signups = sorted(
+            student_signups,
+            key=lambda signup: (
+                signup.student.display_name.casefold(),
+                signup.student_id,
+            ),
+        )
+        students = [
+            {
+                "person": signup.student,
+                "name": signup.student.display_name,
+                "role_label": "Student",
+                "room_number": signup.room_number,
+                "room_field": f"room_student_{signup.pk}",
+                "assignments": [signup],
+                "phone_number": signup.student.phone_number,
+                "guardians": [],
+            }
+            for signup in student_signups
+        ]
+    else:
+        students = []
 
     adults_by_id = {}
     mentor_signups = (
@@ -172,10 +215,14 @@ def _event_travelers(event, organization, *, for_update=False):
             event__program__organization=organization,
             adult__organization=organization,
         )
-        .select_related("adult")
+        .select_related("adult", "adult__user")
     )
     if for_update:
-        mentor_signups = mentor_signups.select_for_update()
+        mentor_signups = mentor_signups.select_for_update(of=("self",))
+    mentor_signups = list(mentor_signups)
+    lead_mentor_user_ids = _lead_mentor_user_ids(
+        (signup.adult.user for signup in mentor_signups), organization
+    )
     for signup in mentor_signups:
         traveler = adults_by_id.setdefault(
             signup.adult_id,
@@ -190,7 +237,10 @@ def _event_travelers(event, organization, *, for_update=False):
                 "room_numbers": [],
             },
         )
-        traveler["roles"].append("Mentor")
+        mentor_role = (
+            "Lead Mentor" if signup.adult.user_id in lead_mentor_user_ids else "Mentor"
+        )
+        traveler["roles"].append(mentor_role)
         traveler["room_numbers"].append(signup.room_number)
         traveler["assignments"].append(signup)
 
@@ -1200,9 +1250,17 @@ class TravelInlineFormsetsMixin:
         )
         updates = []
         for signup in signups:
-            if signup.approved_total is None and signup.pk not in departure_changes:
+            if (
+                signup.approved_total is None
+                and signup.balance_amount is None
+                and signup.pk not in departure_changes
+            ):
                 continue
-            previous_total = signup.approved_total
+            previous_total = (
+                signup.balance_amount
+                if signup.balance_amount is not None
+                else signup.approved_total
+            )
             new_total = signup.total_cost
             cost_changed = (
                 previous_total != new_total
@@ -1212,10 +1270,17 @@ class TravelInlineFormsetsMixin:
             previous_departure = departure_changes.get(signup.pk)
             if not cost_changed and previous_departure is None:
                 continue
+            approval_reopened = previous_departure is not None or (
+                previous_total is not None and new_total > previous_total
+            )
 
             before = {
                 "status": signup.status,
-                "approved_total": str(previous_total),
+                "approved_total": (
+                    str(signup.approved_total)
+                    if signup.approved_total is not None
+                    else None
+                ),
                 "approved_by_id": signup.approved_by_id,
                 "approved_at": (
                     signup.approved_at.isoformat() if signup.approved_at else None
@@ -1232,22 +1297,26 @@ class TravelInlineFormsetsMixin:
                 ),
                 "departure_id": signup.departure_id,
             }
-            signup.status = TravelSignup.INTERESTED
-            signup.approved_by = None
-            signup.approved_at = None
-            signup.approved_total = None
-            update_fields = [
-                "status",
-                "approved_by",
-                "approved_at",
-                "approved_total",
-                "updated_at",
-            ]
+            update_fields = []
+            if approval_reopened:
+                signup.status = TravelSignup.INTERESTED
+                signup.approved_by = None
+                signup.approved_at = None
+                signup.approved_total = None
+                update_fields.extend(
+                    ["status", "approved_by", "approved_at", "approved_total"]
+                )
             after = {
                 "status": signup.status,
-                "approved_total": None,
-                "approved_by_id": None,
-                "approved_at": None,
+                "approved_total": (
+                    str(signup.approved_total)
+                    if signup.approved_total is not None
+                    else None
+                ),
+                "approved_by_id": signup.approved_by_id,
+                "approved_at": (
+                    signup.approved_at.isoformat() if signup.approved_at else None
+                ),
                 "balance_amount": (
                     str(signup.balance_amount)
                     if signup.balance_amount is not None
@@ -1262,7 +1331,9 @@ class TravelInlineFormsetsMixin:
                 update_fields.extend(["balance_amount", "balance_effective_date"])
                 after["balance_amount"] = str(new_total)
                 after["balance_effective_date"] = effective_date.isoformat()
-            signup.save(update_fields=update_fields)
+            if update_fields:
+                update_fields.append("updated_at")
+                signup.save(update_fields=update_fields)
 
             audit_event = (
                 AuditEvent.TRAVEL_CHARGE_UPDATED
@@ -1277,9 +1348,13 @@ class TravelInlineFormsetsMixin:
                 before=before,
                 after=after,
                 notes=(
-                    "Travel fee total changed; guardian reapproval is required."
-                    if cost_changed
-                    else "Selected departure details changed; guardian reapproval is required."
+                    "Travel fee total increased; guardian reapproval is required."
+                    if cost_changed and approval_reopened
+                    else (
+                        "Travel fee total decreased; existing guardian approval remains valid."
+                        if cost_changed
+                        else "Selected departure details changed; guardian reapproval is required."
+                    )
                 ),
             )
             update = {
@@ -1288,7 +1363,7 @@ class TravelInlineFormsetsMixin:
                 "new_total": new_total,
                 "cost_changed": cost_changed,
                 "departure_changed": previous_departure is not None,
-                "approval_reopened": True,
+                "approval_reopened": approval_reopened,
             }
             if previous_departure is not None:
                 update["previous_departure"] = previous_departure
@@ -1347,6 +1422,7 @@ class TravelInlineFormsetsMixin:
             if is_update
             else []
         )
+        notification_changes = trip_notification_changes(changes)
         changed_departure_ids = {
             inline_form.instance.pk
             for inline_form in departure_formset.forms
@@ -1422,9 +1498,9 @@ class TravelInlineFormsetsMixin:
                         "approval_reopened": False,
                     }
                 )
-            if is_update and changes:
+            if is_update and (notification_changes or signup_updates):
                 transaction.on_commit(
-                    lambda event_id=self.object.pk, organization_id=self.object.organization_id, changes=changes, signup_updates=signup_updates: _notify_with_warning(
+                    lambda event_id=self.object.pk, organization_id=self.object.organization_id, changes=notification_changes, signup_updates=signup_updates: _notify_with_warning(
                         self.request,
                         notify_approved_trip_changes,
                         event_id,
@@ -1433,13 +1509,11 @@ class TravelInlineFormsetsMixin:
                         signup_updates=signup_updates,
                     )
                 )
-        if is_update and changes:
+        if is_update and (notification_changes or signup_updates):
             messages.info(
                 self.request,
-                "Trip updated. Update emails may be sent to students with pending or "
-                "approved sign-ups and their eligible parents/guardians, as well as signed-up "
-                "mentors and parent chaperones with email updates enabled, when "
-                "email addresses are available.",
+                "Trip updated. Email updates are limited to changes affecting trip plans, "
+                "permission forms, or an individual student's choices or amount owed.",
             )
         return response
 
@@ -1985,8 +2059,10 @@ def _save_signup_choices(
     no_change_message,
     success_message,
     charge_audit_notes,
+    previous_departure=_UNSET_DEPARTURE,
 ):
-    previous_departure = signup.departure
+    if previous_departure is _UNSET_DEPARTURE:
+        previous_departure = signup.departure
     previous_costs = list(
         signup.cost_items.filter(
             organization=organization, event=signup.event
@@ -1998,9 +2074,9 @@ def _save_signup_choices(
     selected_optional_ids = {
         option.pk for option in selected_costs if not option.is_required
     }
-    if signup.departure_id == getattr(selected_departure, "pk", None) and (
-        previous_optional_ids == selected_optional_ids
-    ):
+    if getattr(previous_departure, "pk", None) == getattr(
+        selected_departure, "pk", None
+    ) and (previous_optional_ids == selected_optional_ids):
         messages.info(request, no_change_message)
         return False
 
@@ -2014,6 +2090,9 @@ def _save_signup_choices(
         previous_charge if previous_charge is not None else previous_total
     )
     was_approved = signup.status == TravelSignup.APPROVED
+    departure_changed = getattr(previous_departure, "pk", None) != getattr(
+        selected_departure, "pk", None
+    )
     before = {
         "status": signup.status,
         "approved_total": (
@@ -2032,16 +2111,31 @@ def _save_signup_choices(
     }
 
     signup.departure = selected_departure
-    update_fields = ["departure", "updated_at"]
-    if was_approved:
+    signup.save(update_fields=["departure", "updated_at"])
+    signup.cost_items.set(selected_costs)
+    new_total = signup.total_cost
+    approval_reopened = was_approved and (
+        departure_changed
+        or new_total > previous_total
+        or (
+            new_total == previous_total
+            and previous_optional_ids != selected_optional_ids
+        )
+    )
+    if approval_reopened:
         signup.status = TravelSignup.INTERESTED
         signup.approved_by = None
         signup.approved_at = None
         signup.approved_total = None
-        update_fields.extend(["status", "approved_by", "approved_at", "approved_total"])
-    signup.save(update_fields=update_fields)
-    signup.cost_items.set(selected_costs)
-    new_total = signup.total_cost
+        signup.save(
+            update_fields=[
+                "status",
+                "approved_by",
+                "approved_at",
+                "approved_total",
+                "updated_at",
+            ]
+        )
 
     charge_tracked = was_approved or signup.balance_amount is not None
     charge_changed = charge_tracked and signup.balance_amount != new_total
@@ -2076,7 +2170,35 @@ def _save_signup_choices(
                 "balance_amount": str(new_total),
                 "balance_effective_date": effective_date.isoformat(),
             },
-            notes=charge_audit_notes,
+            notes=(
+                charge_audit_notes
+                if approval_reopened
+                else "Travel total decreased; existing guardian approval remains valid."
+            ),
+        )
+    elif approval_reopened:
+        log_event(
+            event=AuditEvent.TRAVEL_APPROVAL_REOPENED,
+            resource=signup,
+            request=request,
+            organization=organization,
+            before=before,
+            after={
+                "status": signup.status,
+                "approved_total": None,
+                "approved_by_id": None,
+                "approved_at": None,
+                "balance_amount": (
+                    str(signup.balance_amount)
+                    if signup.balance_amount is not None
+                    else None
+                ),
+                "departure_id": signup.departure_id,
+            },
+            notes=(
+                "Travel choices changed without changing the amount; "
+                "guardian reapproval is required."
+            ),
         )
 
     previous_cost_labels = [option.name for option in previous_costs]
@@ -2103,9 +2225,16 @@ def _save_signup_choices(
             selected_cost_labels,
             previous_total_for_notice,
             new_total,
+            approval_reopened=approval_reopened,
         )
     )
-    messages.success(request, success_message)
+    if was_approved and not approval_reopened and new_total < previous_total:
+        messages.success(
+            request,
+            "Trip choices updated. The total decreased; existing guardian approval remains valid.",
+        )
+    else:
+        messages.success(request, success_message)
     return True
 
 
@@ -2143,6 +2272,15 @@ class TravelSignupEditView(LoginRequiredMixin, TravelProgramMixin, View):
             if signup.event.is_past:
                 messages.error(request, "This trip has already ended.")
                 return redirect("travel:event_list", program_id=self.program.id)
+            if (
+                signup.event.signup_deadline
+                and timezone.now() >= signup.event.signup_deadline
+            ):
+                messages.error(
+                    request,
+                    "The signup deadline has passed. Contact a lead mentor to change your choices.",
+                )
+                return redirect("travel:event_list", program_id=self.program.id)
             if signup.cost_items.exclude(
                 organization=organization, event=signup.event
             ).exists():
@@ -2159,6 +2297,7 @@ class TravelSignupEditView(LoginRequiredMixin, TravelProgramMixin, View):
             cost_options = TravelCostOption.objects.for_organization(
                 organization
             ).filter(event=signup.event, event__organization=organization)
+            previous_departure = signup.departure
             form = TravelSignupForm(
                 request.POST,
                 instance=signup,
@@ -2182,6 +2321,7 @@ class TravelSignupEditView(LoginRequiredMixin, TravelProgramMixin, View):
                 no_change_message="Your trip choices have not changed.",
                 success_message="Your trip choices were updated.",
                 charge_audit_notes="Student travel choices changed the current trip charge.",
+                previous_departure=previous_departure,
             )
         return redirect("travel:event_list", program_id=self.program.id)
 
@@ -2189,7 +2329,7 @@ class TravelSignupEditView(LoginRequiredMixin, TravelProgramMixin, View):
 class TravelSignupCostUpdateView(
     LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
 ):
-    """Let a Lead Mentor update active signup costs without changing departure."""
+    """Let a Lead Mentor update active signup activities without changing departure."""
 
     def post(self, request, program_id, pk):
         organization = getattr(request, "organization", None)
@@ -2220,7 +2360,7 @@ class TravelSignupCostUpdateView(
             ).filter(event=signup.event, event__organization=organization)
             form = TravelSignupCostForm(request.POST, cost_options=cost_options)
             if not form.is_valid():
-                messages.error(request, "Choose valid costs for this trip.")
+                messages.error(request, "Choose valid activities for this trip.")
                 return redirect("travel:event_list", program_id=self.program.id)
 
             _save_signup_choices(
@@ -2229,11 +2369,8 @@ class TravelSignupCostUpdateView(
                 organization,
                 signup.departure,
                 list(form.cleaned_data["cost_items"]),
-                no_change_message="The student's trip costs have not changed.",
-                success_message=(
-                    "Trip costs were updated. Guardian approval is required for the "
-                    "current costs."
-                ),
+                no_change_message="The student's activity selections have not changed.",
+                success_message="The student's activity selections were updated.",
                 charge_audit_notes="Lead Mentor changed a student's travel costs.",
             )
         return redirect("travel:event_list", program_id=self.program.id)
@@ -2242,7 +2379,7 @@ class TravelSignupCostUpdateView(
 class TravelSignupDepartureView(
     LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
 ):
-    """Let a Lead Mentor reassign a student's departure without changing approval."""
+    """Let a Lead Mentor reassign a student's departure and reopen approval."""
 
     def post(self, request, program_id, pk):
         organization = getattr(request, "organization", None)
@@ -3346,8 +3483,18 @@ class TravelEmergencyContactsView(
             raise Http404
 
         organization = getattr(request, "organization", None)
-        students, adults = _event_travelers(event, organization)
-        _attach_event_guardians(students, organization)
+        viewer_is_student = get_user_role(request.user, org=organization) == "Student"
+        students, adults = _event_travelers(
+            event, organization, include_students=not viewer_is_student
+        )
+        if viewer_is_student:
+            adults = [
+                traveler
+                for traveler in adults
+                if "Mentor" in traveler["roles"] or "Lead Mentor" in traveler["roles"]
+            ]
+        else:
+            _attach_event_guardians(students, organization)
         return render(
             request,
             "travel/emergency_contacts.html",
@@ -3356,5 +3503,6 @@ class TravelEmergencyContactsView(
                 "event": event,
                 "students": students,
                 "adult_travelers": adults,
+                "viewer_is_student": viewer_is_student,
             },
         )

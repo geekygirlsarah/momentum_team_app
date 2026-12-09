@@ -68,7 +68,7 @@ trip-details read permission; calendar feeds retain their separate access rules.
 ### Travel Models
 - **`TravelEvent`**: Destination, `start_date`, `end_date`, optional organization-local `start_time`/`end_time`, optional signup deadline, location, permission form, and independent `has_organized_travel`, `needs_hotel`, and `requires_departure` settings. Competition classification is separate from those travel settings, so a local competition can still collect attendance responses and retain normal guardian approval. When organized travel is off, departure choices are hidden and no departure is required; previously saved departures and traveler assignments are retained. Itinerary descriptions accept formatted TipTap content; page rendering sanitizes rich HTML while preserving legacy plain text, and calendar feeds convert rich descriptions to plain text. Events marked as competitions collect explicit student attendance responses; legacy events remain untimed unless times are entered.
 - **`TravelDeparture`**: Specific bus/flight departures and departure times.
-- **`TravelCostOption`**: Per-traveler fee options. Required options are included for every signup; new options default to required, while existing options are migrated as optional.
+- **`TravelCostOption`**: Activities and associated per-traveler costs. Required options are included for every signup; optional options can be preselected for new signups. Changing a default does not alter existing signup selections or charges.
 - **`TravelSignup`**: Student registration (`status`: `interested` → `approved` / `declined` / `withdrawn`). Approval posts the approved total to the student's program balance.
 - **`TravelSignedPermissionForm`**: Encrypted signed upload tied to the signup and the version of the blank form. Each upload is retained until the trip is deleted.
 - **`TravelMentorSignup`**: Mentor registrations with `is_driver` flag and departure choice.
@@ -92,6 +92,19 @@ a new self-signup; Lead Mentors may add attendees, and existing guardian approva
 and withdrawal actions remain available. A closed deadline is a cutoff, not an
 approval deadline.
 
+Students cannot edit their existing travel choices after the signup deadline;
+Lead Mentors retain the ability to make those edits. This applies to the student
+edit endpoint as well as the roster UI.
+
+Family notices are limited to changes that affect trip plans, the permission
+form, or an individual signup's choices or amount. Editorial itinerary changes
+and cost-option restructuring do not trigger notices when a student's choices
+and total are unchanged. A lower amount is reported without reopening existing
+guardian approval; an increase, same-total activity selection change, or
+departure change reopens approval for the affected signup. Decisions compare
+the current balance rather than a historical approved total, so a later
+unrelated edit does not repeat a prior decrease notice.
+
 Departure and cost-option editors and event-list rosters are scoped to the
 resolved organization, and signup POSTs accept only departures owned by that
 organization. Mentor and parent signup profiles and their adult-student
@@ -105,12 +118,14 @@ assign room numbers. The pages use tenant-scoped active student signups and
 local mentor and parent-chaperone signups, deduplicating adults who hold both
 roles. Room edits lock the trip and its current signups, reject stale or
 foreign-traveler fields and out-of-range room numbers, and write a
-`TRAVEL_ROOM_ASSIGNMENTS_UPDATED` audit event without contact details. Emergency
-contacts include active students, their linked local parents or guardians, and
-signed-up local mentors and chaperones. This trip-only directory is available
-only to its current travelers and Lead Mentors and intentionally includes the
-trip travelers' phone numbers even when student directory sharing is opted out;
-it must not be used as a program-wide directory.
+`TRAVEL_ROOM_ASSIGNMENTS_UPDATED` audit event without contact details. For
+non-student travelers and Lead Mentors, emergency contacts include active
+students, their linked local parents or guardians, and signed-up local mentors
+and chaperones. Student viewers see only signed-up mentor contacts; they do not
+see student, parent/guardian, or parent-chaperone-only contact details. Lead
+Mentors are labeled as such in traveler roles. This trip-only directory
+intentionally includes contact details even when student directory sharing is
+opted out; it must not be used as a program-wide directory.
 
 Hotel planning is independent of organized travel. Lead Mentors first save the
 number of rooms, then assign each student, mentor, or parent chaperone to one of
