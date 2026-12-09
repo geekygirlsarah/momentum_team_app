@@ -1,6 +1,8 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.db.models.query import QuerySet
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -26,6 +28,7 @@ from travel.models import (
     TravelParentChaperoneSignup,
     TravelSignup,
 )
+from travel.views import _event_travelers
 
 
 class TravelRoomingAndEmergencyContactsTests(TestCase):
@@ -418,6 +421,18 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertContains(response, "Room 3")
         self.assertContains(response, 'class="row row-cols-1 row-cols-md-3 g-3"')
         self.assertContains(response, "No travelers assigned to this room")
+
+    def test_rooming_locks_only_mentor_signup_rows(self):
+        select_for_update_calls = {}
+
+        def capture_select_for_update(queryset, *args, **kwargs):
+            select_for_update_calls[queryset.model] = kwargs
+            return queryset
+
+        with patch.object(QuerySet, "select_for_update", capture_select_for_update):
+            _event_travelers(self.event, self.organization, for_update=True)
+
+        self.assertEqual(select_for_update_calls[TravelMentorSignup], {"of": ("self",)})
 
     def test_only_lead_can_edit_rooming_and_out_of_range_room_is_rejected(self):
         self.login_as(self.student_user)

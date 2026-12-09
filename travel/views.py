@@ -218,7 +218,7 @@ def _event_travelers(event, organization, *, for_update=False, include_students=
         .select_related("adult", "adult__user")
     )
     if for_update:
-        mentor_signups = mentor_signups.select_for_update()
+        mentor_signups = mentor_signups.select_for_update(of=("self",))
     mentor_signups = list(mentor_signups)
     lead_mentor_user_ids = _lead_mentor_user_ids(
         (signup.adult.user for signup in mentor_signups), organization
