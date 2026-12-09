@@ -21,7 +21,11 @@ from travel.models import (
     TravelReminderDelivery,
     TravelSignup,
 )
-from travel.reminders import _claim_plan, run_travel_reminder_batch
+from travel.reminders import (
+    _claim_plan,
+    run_manual_travel_reminders,
+    run_travel_reminder_batch,
+)
 
 
 class TravelReminderTests(TestCase):
@@ -371,6 +375,119 @@ class TravelReminderTests(TestCase):
         for limit in (0, 1001):
             with self.subTest(limit=limit), self.assertRaises(CommandError):
                 call_command("send_travel_reminders", limit=limit)
+
+    def test_manual_reminders_are_event_scoped_and_separate_from_automatic(self):
+        signup = self.make_signup(status=TravelSignup.APPROVED)
+        other_event = TravelEvent.objects.create(
+            organization=self.organization,
+            program=self.program,
+            name="Other trip",
+            start_date=timezone.localdate() + timedelta(days=30),
+            end_date=timezone.localdate() + timedelta(days=31),
+            permission_form="travel/forms/reminder-test.pdf",
+        )
+        other_signup = self.make_signup(event=other_event)
+        self.event.start_date = timezone.localdate() + timedelta(days=2)
+        self.event.end_date = self.event.start_date + timedelta(days=1)
+        self.event.save(update_fields=["start_date", "end_date"])
+        now = timezone.now()
+
+        result = run_manual_travel_reminders(self.organization, self.event, now=now)
+        duplicate = run_manual_travel_reminders(self.organization, self.event, now=now)
+        automatic = run_travel_reminder_batch(
+            self.organization, now=now + timedelta(days=1)
+        )
+
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(duplicate["sent"], 0)
+        self.assertEqual(automatic["sent"], 1)
+        self.assertEqual(len(mail.outbox), 4)
+        self.assertSetEqual(
+            set(
+                TravelReminderDelivery.objects.for_organization(self.organization)
+                .filter(signup=signup)
+                .values_list("reminder_type", flat=True)
+            ),
+            {
+                TravelReminderDelivery.ReminderType.MANUAL,
+                TravelReminderDelivery.ReminderType.ONE_DAY,
+            },
+        )
+        self.assertFalse(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .filter(signup=other_signup)
+            .exists()
+        )
+
+    def test_manual_reminders_do_not_send_when_no_action_is_outstanding(self):
+        self.event.permission_form = ""
+        self.event.save(update_fields=["permission_form"])
+        signup = self.make_signup(status=TravelSignup.APPROVED)
+
+        summary = run_manual_travel_reminders(self.organization, self.event)
+
+        self.assertEqual(summary["sent"], 0)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .filter(signup=signup)
+            .exists()
+        )
+
+    def test_manual_reminder_excludes_inconsistent_foreign_student(self):
+        student = Student.objects.create(
+            organization=self.foreign_organization,
+            legal_first_name="Foreign",
+            last_name="Student",
+        )
+        signup = self.make_signup()
+        TravelSignup.objects.filter(pk=signup.pk).update(student=student)
+
+        result = run_manual_travel_reminders(self.organization, self.event)
+
+        self.assertEqual(result["sent"], 0)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .filter(signup=signup)
+            .exists()
+        )
+
+    def test_manual_no_recipient_attempt_is_recorded_and_not_repeated_same_day(self):
+        self.student_user.email = ""
+        self.student_user.save(update_fields=["email"])
+        self.guardian.email_updates = False
+        self.guardian.save(update_fields=["email_updates"])
+        signup = self.make_signup()
+
+        first = run_manual_travel_reminders(self.organization, self.event)
+        second = run_manual_travel_reminders(self.organization, self.event)
+
+        self.assertEqual(first["no_recipients"], 1)
+        self.assertEqual(second["no_recipients"], 0)
+        self.assertEqual(mail.outbox, [])
+        self.assertEqual(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .get(signup=signup)
+            .status,
+            TravelReminderDelivery.Status.NO_RECIPIENTS,
+        )
+
+    def test_manual_uncertain_send_is_not_repeated_same_day(self):
+        signup = self.make_signup()
+        with patch("travel.reminders._send_individually", return_value=(0, 2)) as send:
+            first = run_manual_travel_reminders(self.organization, self.event)
+            second = run_manual_travel_reminders(self.organization, self.event)
+
+        self.assertEqual(first["unknown"], 1)
+        self.assertEqual(second["unknown"], 0)
+        send.assert_called_once()
+        self.assertEqual(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .get(signup=signup)
+            .status,
+            TravelReminderDelivery.Status.UNKNOWN,
+        )
 
 
 class TravelReminderConcurrencyTests(TransactionTestCase):

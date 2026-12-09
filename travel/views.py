@@ -66,6 +66,7 @@ from travel.models import (
     TravelSignedPermissionForm,
     TravelSignup,
 )
+from travel.reminders import run_manual_travel_reminders
 from travel.services import (
     build_trip_cancellation_notice,
     notify_approved_trip_changes,
@@ -497,6 +498,47 @@ class MentorTripDetailsReadPermissionMixin:
             )
             return redirect("home")
         return super().dispatch(request, *args, **kwargs)
+
+
+class TravelSendRemindersView(
+    LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
+):
+    def get_event(self, request, pk):
+        org = getattr(request, "organization", None)
+        if org is None or not org.is_active:
+            raise Http404
+        return get_object_or_404(
+            TravelEvent.objects.for_organization(org),
+            pk=pk,
+            organization=org,
+            program=self.program,
+            program__organization=org,
+        )
+
+    def get(self, request, program_id, pk):
+        return render(
+            request,
+            "travel/send_reminders.html",
+            {"event": self.get_event(request, pk), "program": self.program},
+        )
+
+    def post(self, request, program_id, pk):
+        event = self.get_event(request, pk)
+        summary = run_manual_travel_reminders(request.organization, event)
+        message = (
+            f"Travel reminders: sent={summary['sent']}, failed={summary['failed']}, "
+            f"unknown={summary['unknown']}, no recipients={summary['no_recipients']}, "
+            f"skipped={summary['skipped']}."
+        )
+        if summary["failed"] or summary["unknown"] or summary["no_recipients"]:
+            messages.warning(
+                request,
+                message
+                + " Review the trip roster and email history before following up.",
+            )
+        else:
+            messages.success(request, message)
+        return redirect("travel:event_list", program_id=self.program.pk)
 
 
 class TravelEventListView(

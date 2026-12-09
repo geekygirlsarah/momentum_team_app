@@ -95,6 +95,10 @@
                     {% if event.travel_outstanding_signups %}<span class="badge rounded-pill bg-warning text-dark">{{ event.travel_outstanding_signups|length }} need follow-up.</span>{% endif %}
                     The payment status below includes program fees and approved travel charges. Payments are recorded at program level, not per trip.
                 </p>
+                <div class="mt-2">
+                    <a href="{% url 'travel:send_reminders' program.id event.id %}" class="btn btn-sm btn-outline-primary">Send reminder now</a>
+                    <span class="small text-muted">Automatic reminders are sent seven and one days before travel.</span>
+                </div>
                 {% endif %}
 
                 <details class="travel-event-details mt-3">

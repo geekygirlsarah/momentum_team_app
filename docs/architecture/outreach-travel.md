@@ -232,6 +232,14 @@ outcomes on the roster. The command is not scheduled automatically; operators
 must separately review tenant email settings and dry-run counts before arranging
 a daily schedule.
 
+Lead Mentors can confirm a manual reminder for one upcoming trip. It contacts
+eligible students and guardians with outstanding approval, required forms, or
+departure choices regardless of the automatic timing. A separate ledger claim
+allows at most one manual attempt per signup per organization-local day, including
+failed or uncertain attempts; check the roster and email history before following
+up. Manual reminders do not consume automatic triggers, so an automatic reminder
+may still be sent on the next day.
+
 The reapproval migration resets approved signups with a permission form, including
 past trips, and preserves their existing balance charges. It records the previous
 approval details for review; inconsistent cross-organization records are not

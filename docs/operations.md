@@ -315,6 +315,12 @@ no-recipient outcomes are not automatically retried. Leads can see missing
 eligible guardian contacts and unresolved reminder outcomes on the travel roster.
 No scheduler or deployment configuration is changed by this feature.
 
+Lead Mentors can also confirm manual reminders from an upcoming trip. These are
+tracked separately, at most once per signup per organization-local day, and do
+not suppress scheduled reminders. Failed, uncertain, and no-recipient attempts
+also count toward that day's manual limit; review the roster and email history
+before following up.
+
 ## Email History Retention
 
 Email history is retained for 30 days. The cleanup command is dry-run by

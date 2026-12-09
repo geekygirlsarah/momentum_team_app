@@ -161,7 +161,7 @@ def _recipients(signup, organization):
     return tuple(result.values())
 
 
-def _make_plan(signup, organization, now):
+def _make_plan(signup, organization, now, *, manual=False):
     if (
         not organization.is_active
         or signup.organization_id != organization.pk
@@ -192,16 +192,19 @@ def _make_plan(signup, organization, now):
         return None
 
     reminder_types = []
-    if (
-        signup.status == TravelSignup.INTERESTED
-        and signup.created_at
-        and now >= signup.created_at + SIGNUP_REMINDER_DELAY
-    ):
-        reminder_types.append(TravelReminderDelivery.ReminderType.AFTER_SIGNUP)
-    days_until_travel = (target_date - local_date).days
-    for reminder_type, days in TRAVEL_REMINDER_DAYS.items():
-        if days_until_travel == days:
-            reminder_types.append(reminder_type)
+    if manual:
+        reminder_types.append(TravelReminderDelivery.ReminderType.MANUAL)
+    else:
+        if (
+            signup.status == TravelSignup.INTERESTED
+            and signup.created_at
+            and now >= signup.created_at + SIGNUP_REMINDER_DELAY
+        ):
+            reminder_types.append(TravelReminderDelivery.ReminderType.AFTER_SIGNUP)
+        days_until_travel = (target_date - local_date).days
+        for reminder_type, days in TRAVEL_REMINDER_DAYS.items():
+            if days_until_travel == days:
+                reminder_types.append(reminder_type)
     if not reminder_types:
         return None
 
@@ -230,13 +233,15 @@ def _candidate_queryset(organization, now):
     )
 
 
-def _row_target_date(signup, reminder_type, travel_target_date):
+def _row_target_date(signup, reminder_type, travel_target_date, now):
     if reminder_type == TravelReminderDelivery.ReminderType.AFTER_SIGNUP:
         return signup.created_at.date()
+    if reminder_type == TravelReminderDelivery.ReminderType.MANUAL:
+        return _organization_local_date(signup.organization, now)
     return travel_target_date
 
 
-def _available_types(organization, signup, plan):
+def _available_types(organization, signup, plan, now):
     existing = {
         (row.reminder_type, row.target_date)
         for row in TravelReminderDelivery.objects.for_organization(organization).filter(
@@ -250,7 +255,7 @@ def _available_types(organization, signup, plan):
         for reminder_type in plan.reminder_types
         if (
             reminder_type,
-            _row_target_date(signup, reminder_type, plan.target_date),
+            _row_target_date(signup, reminder_type, plan.target_date, now),
         )
         not in existing
     )
@@ -305,20 +310,20 @@ def _locked_signup(organization, signup_id, using):
     return signup
 
 
-def _claim_plan(organization, signup_id, now):
+def _claim_plan(organization, signup_id, now, *, manual=False, event_id=None):
     using = "default"
     with transaction.atomic(using=using):
         signup = _locked_signup(organization, signup_id, using)
-        if signup is None:
+        if signup is None or (event_id is not None and signup.event_id != event_id):
             return None
-        plan = _make_plan(signup, organization, now)
+        plan = _make_plan(signup, organization, now, manual=manual)
         if plan is None:
             return None
 
         delivery_ids = []
         claimed_types = []
         for reminder_type in plan.reminder_types:
-            target_date = _row_target_date(signup, reminder_type, plan.target_date)
+            target_date = _row_target_date(signup, reminder_type, plan.target_date, now)
             delivery = (
                 TravelReminderDelivery.objects.using(using)
                 .for_organization(organization)
@@ -362,7 +367,12 @@ def _revalidate_claim(organization, claim, now):
         signup = _locked_signup(organization, claim.signup_id, using)
         if signup is None or signup.event_id != claim.event_id:
             return None, None
-        plan = _make_plan(signup, organization, now)
+        plan = _make_plan(
+            signup,
+            organization,
+            now,
+            manual=TravelReminderDelivery.ReminderType.MANUAL in claim.reminder_types,
+        )
         if (
             plan is None
             or plan.target_date != claim.target_date
@@ -467,15 +477,19 @@ def _process_claim(organization, claim, now):
     return outcome
 
 
-def _process_candidate(organization, signup_id, now, dry_run):
+def _process_candidate(organization, signup_id, now, dry_run, *, event_id=None):
     if dry_run:
         signup, plan = _read_plan(organization, signup_id, now)
         if signup is None or plan is None:
             return {"skipped": 1}
-        return {"planned": 1} if _available_types(organization, signup, plan) else {}
+        return (
+            {"planned": 1} if _available_types(organization, signup, plan, now) else {}
+        )
 
     try:
-        claim = _claim_plan(organization, signup_id, now)
+        claim = _claim_plan(
+            organization, signup_id, now, manual=event_id is not None, event_id=event_id
+        )
     except Exception as exc:
         logger.error(
             "Could not claim a travel reminder (signup_id=%s error=%s).",
@@ -511,6 +525,35 @@ def run_travel_reminder_batch(organization, *, now=None, dry_run=False, limit=20
     )
     for signup_id in signup_ids:
         outcome = _process_candidate(organization, signup_id, now, dry_run)
+        for key, count in outcome.items():
+            summary[key] += count
+    return summary
+
+
+def run_manual_travel_reminders(organization, event, *, now=None):
+    """Send at most one manual reminder per signup and organization-local day."""
+    if (
+        organization is None
+        or not organization.is_active
+        or event.organization_id != organization.pk
+        or event.program_id is None
+        or event.program.organization_id != organization.pk
+    ):
+        raise ValueError("An active organization and its event are required.")
+    now = now or timezone.now()
+    summary = dict.fromkeys(
+        ("planned", "sent", "failed", "unknown", "no_recipients", "skipped"), 0
+    )
+    signup_ids = list(
+        _signup_queryset(organization)
+        .filter(event=event)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    for signup_id in signup_ids:
+        outcome = _process_candidate(
+            organization, signup_id, now, False, event_id=event.pk
+        )
         for key, count in outcome.items():
             summary[key] += count
     return summary
