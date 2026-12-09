@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load form_tags travel_tags %}
+{% load form_tags travel_tags tz %}
 
 {% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
 
@@ -98,6 +98,11 @@
                 <div class="mt-2">
                     <a href="{% url 'travel:send_reminders' program.id event.id %}" class="btn btn-sm btn-outline-primary">Send reminder now</a>
                     <span class="small text-muted">Automatic reminders are sent seven and one days before travel.</span>
+                    <div class="small text-muted mt-1">
+                        {% if event.last_reminder_sent_at %}
+                        {% localtime off %}Last reminder sent: {{ event.last_reminder_sent_at|date:"n/j/Y" }} at {{ event.last_reminder_sent_at|time:"g:i A" }} (organization local time){% endlocaltime %}
+                        {% else %}No confirmed reminders recorded.{% endif %}
+                    </div>
                 </div>
                 {% endif %}
 

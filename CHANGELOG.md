@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-09
 
 ### Changed
+- Lead Mentors can see when a travel reminder was last sent for each trip.
 - Lead Mentors can send a confirmed manual reminder for outstanding travel requirements on an individual upcoming trip.
 - Travel reminders can run for all active organizations in one scheduled command, or for a selected organization.
 - Reorganized parent trip pages around each student's competition response, permission form, and approval, with clearer form downloads and optional chaperone signup afterward.

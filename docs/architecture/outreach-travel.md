@@ -239,6 +239,10 @@ allows at most one manual attempt per signup per organization-local day, includi
 failed or uncertain attempts; check the roster and email history before following
 up. Manual reminders do not consume automatic triggers, so an automatic reminder
 may still be sent on the next day.
+The trip page shows Lead Mentors the most recent reminder accepted for delivery,
+whether manual or automatic, in the organization's time zone. Uncertain and
+failed attempts are excluded; the timestamp does not guarantee final delivery
+or indicate that every family received a reminder.
 
 The reapproval migration resets approved signups with a permission form, including
 past trips, and preserves their existing balance charges. It records the previous
