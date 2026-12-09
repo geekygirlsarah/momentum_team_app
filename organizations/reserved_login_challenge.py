@@ -1,19 +1,36 @@
-"""Staged reserved-address challenge issuance; no delivery or verification."""
+"""Staged reserved-address challenge primitive; not connected to login."""
 
 import json
 import secrets
 import uuid
+from dataclasses import dataclass
 
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
-from django.utils.crypto import salted_hmac
+from django.utils.crypto import constant_time_compare, salted_hmac
 
-from organizations.login_challenge import CHALLENGE_TTL, IssuedChallenge, _scope
+from organizations.login_challenge import (
+    CHALLENGE_TTL,
+    MAX_ATTEMPTS,
+    IssuedChallenge,
+    _scope,
+)
 from organizations.login_rate_limit import consume_login_issue_limits
-from organizations.models import ReservedLoginChallenge
+from organizations.models import ReservedLoginChallenge, ScopedLoginAddress
 from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
+
+
+@dataclass(frozen=True)
+class ConsumedReservedChallenge:
+    """A consumed code, not an authenticated user or verified address."""
+
+    address_id: int
+    ownership_id: int
 
 
 def _digest(purpose, value):
@@ -24,10 +41,11 @@ def _digest(purpose, value):
     ).hexdigest()
 
 
-def _identity_digest(address):
+def _identity_digest(address, *, user_id):
     identity = (
         address.pk,
         address.ownership_id,
+        user_id,
         address.organization_id,
         address.kind,
         address.email,
@@ -57,7 +75,7 @@ def issue_reserved_challenge(request, email, *, client_ip):
         host=host,
         session_digest=_digest("session", session_key),
         identity_digest=(
-            _identity_digest(address)
+            _identity_digest(address, user_id=address.ownership.user_id)
             if address is not None
             else _digest("unknown", str(challenge_id))
         ),
@@ -67,3 +85,73 @@ def issue_reserved_challenge(request, email, *, client_ip):
     return IssuedChallenge(
         challenge_id, code, address.email if address is not None else None
     )
+
+
+def verify_reserved_challenge(request, challenge_id, code):
+    """Consume a matching challenge; never verify an address or log a user in.
+
+    This test-only result must not be used to authorize an address change or
+    session. A future transition must perform those actions atomically with
+    challenge consumption and audit logging.
+    """
+    try:
+        host, organization_id, organization, session_key = _scope(request)
+        challenge_id = uuid.UUID(str(challenge_id))
+    except (PermissionDenied, ValueError, TypeError, AttributeError):
+        return None
+    if (
+        not isinstance(code, str)
+        or len(code) != 6
+        or not code.isascii()
+        or not code.isdecimal()
+    ):
+        code = ""
+    eligible = ReservedLoginChallenge.objects.filter(
+        pk=challenge_id,
+        host=host,
+        organization_id_snapshot=organization_id,
+        session_digest=_digest("session", session_key),
+        expires_at__gt=timezone.now(),
+        consumed_at__isnull=True,
+    )
+    if (
+        eligible.filter(attempts__lt=MAX_ATTEMPTS).update(attempts=F("attempts") + 1)
+        != 1
+    ):
+        return None
+    with transaction.atomic():
+        challenge = eligible.select_for_update().first()
+        if challenge is None or challenge.address_id is None:
+            return None
+        if not constant_time_compare(
+            challenge.code_digest, _digest("code", f"{challenge_id}:{code}")
+        ):
+            return None
+        address = (
+            ScopedLoginAddress.objects.select_related("ownership")
+            .select_for_update()
+            .filter(pk=challenge.address_id)
+            .first()
+        )
+        if address is None or not constant_time_compare(
+            challenge.identity_digest,
+            _identity_digest(address, user_id=address.ownership.user_id),
+        ):
+            return None
+        candidate = (
+            find_organization_login_address(address.email_key, organization)
+            if organization is not None
+            else find_platform_login_address(address.email_key)
+        )
+        if candidate is None or candidate.pk != address.pk:
+            return None
+        if (
+            eligible.filter(
+                address_id=address.pk,
+                attempts__lte=MAX_ATTEMPTS,
+                expires_at__gt=timezone.now(),
+            ).update(consumed_at=timezone.now())
+            != 1
+        ):
+            return None
+        return ConsumedReservedChallenge(address.pk, address.ownership_id)

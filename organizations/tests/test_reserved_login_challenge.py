@@ -24,6 +24,7 @@ from organizations.models import (
 from organizations.reserved_login_challenge import (
     _identity_digest,
     issue_reserved_challenge,
+    verify_reserved_challenge,
 )
 
 
@@ -95,14 +96,17 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
                 algorithm="sha256",
             ).hexdigest(),
         )
-        self.assertEqual(challenge.identity_digest, _identity_digest(self.address))
+        self.assertEqual(
+            challenge.identity_digest,
+            _identity_digest(self.address, user_id=self.user.pk),
+        )
         self.assertIsNone(self.address.verified_at)
         self.assertNotIn(issued.code, repr(issued))
         self.assertNotIn(issued.recipient, repr(issued))
         self.assertEqual(len(mail.outbox), 0)
 
     def test_digest_binds_address_identity_not_verification_timestamp(self):
-        digest = _identity_digest(self.address)
+        digest = _identity_digest(self.address, user_id=self.user.pk)
         for field, value in (
             ("pk", self.address.pk + 100),
             ("ownership_id", self.owner.pk + 100),
@@ -115,10 +119,15 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
             with self.subTest(field=field):
                 original = getattr(self.address, field)
                 setattr(self.address, field, value)
-                self.assertNotEqual(digest, _identity_digest(self.address))
+                self.assertNotEqual(
+                    digest, _identity_digest(self.address, user_id=self.user.pk)
+                )
                 setattr(self.address, field, original)
         self.address.verified_at = timezone.now()
-        self.assertEqual(digest, _identity_digest(self.address))
+        self.assertEqual(digest, _identity_digest(self.address, user_id=self.user.pk))
+        self.assertNotEqual(
+            digest, _identity_digest(self.address, user_id=self.user.pk + 100)
+        )
 
     def test_challenge_expires_in_ten_minutes(self):
         now = timezone.now()
@@ -248,3 +257,163 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         with self.assertRaises(LoginRateLimitExceeded):
             self.issue()
         self.assertEqual(ReservedLoginChallenge.objects.count(), 1)
+
+    def test_correct_code_is_single_use_without_verifying_the_address(self):
+        issued = self.issue()
+        result = verify_reserved_challenge(
+            self.request(), issued.challenge_id, issued.code
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result.address_id, self.address.pk)
+        self.assertEqual(result.ownership_id, self.owner.pk)
+        self.assertNotIn(self.address.email, repr(result))
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertEqual(challenge.attempts, 1)
+        self.assertIsNotNone(challenge.consumed_at)
+        self.address.refresh_from_db()
+        self.assertIsNone(self.address.verified_at)
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+
+    def test_incorrect_codes_are_counted_and_last_attempt_may_succeed(self):
+        issued = self.issue()
+        wrong = "000000" if issued.code != "000000" else "111111"
+        for _ in range(4):
+            self.assertIsNone(
+                verify_reserved_challenge(self.request(), issued.challenge_id, wrong)
+            )
+        self.assertIsNotNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        issued = self.issue()
+        wrong = "000000" if issued.code != "000000" else "111111"
+        for _ in range(5):
+            self.assertIsNone(
+                verify_reserved_challenge(self.request(), issued.challenge_id, wrong)
+            )
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertEqual(challenge.attempts, 5)
+        self.assertIsNone(challenge.consumed_at)
+
+    def test_expired_unknown_malformed_and_wrong_scope_codes_are_denied(self):
+        issued = self.issue()
+        other_session = SessionStore()
+        other_session.create()
+        for request in (
+            self.request("reserved-challenge-beta.momentumteam.app"),
+            self.request("momentumteam.app"),
+            self.request("unknown.example.test"),
+            self.request(session=other_session),
+        ):
+            with self.subTest(host=request.get_host()):
+                self.assertIsNone(
+                    verify_reserved_challenge(request, issued.challenge_id, issued.code)
+                )
+        self.assertEqual(
+            ReservedLoginChallenge.objects.get(pk=issued.challenge_id).attempts, 0
+        )
+        for code in (None, "\uff11\uff12\uff13\uff14\uff15\uff16", "12345", "1234567"):
+            self.assertIsNone(
+                verify_reserved_challenge(self.request(), issued.challenge_id, code)
+            )
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), "bad-id", issued.code)
+        )
+        ReservedLoginChallenge.objects.filter(pk=issued.challenge_id).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        unknown = self.issue("unknown@example.test")
+        self.assertIsNone(
+            verify_reserved_challenge(
+                self.request(), unknown.challenge_id, unknown.code
+            )
+        )
+
+    @patch("organizations.login_rate_limit.EMAIL_LIMIT", 20)
+    def test_changed_identity_or_eligibility_denies_code(self):
+        changes = (
+            ("email", self.address, "email", "changed@example.test"),
+            ("key", self.address, "email_key", "changed@example.test"),
+            ("replacement", self.address, "is_replacement", True),
+            ("owner", self.owner, "organization", self.other),
+            ("account", self.user, "is_active", False),
+            ("membership", self.membership, "is_active", False),
+            ("organization", self.organization, "is_active", False),
+        )
+        for index, (label, obj, field, value) in enumerate(changes):
+            with self.subTest(change=label):
+                request = self.request()
+                issued = self.issue(request=request, client_ip=f"192.0.2.{index + 2}")
+                original = getattr(obj, field)
+                setattr(obj, field, value)
+                obj.save(update_fields=[field])
+                self.assertIsNone(
+                    verify_reserved_challenge(request, issued.challenge_id, issued.code)
+                )
+                setattr(obj, field, original)
+                obj.save(update_fields=[field])
+
+    def test_role_change_or_legacy_collision_invalidates_challenge(self):
+        issued = self.issue()
+        mentor = UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.organization, role="Mentor"
+        )
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        mentor.is_active = False
+        mentor.save(update_fields=["is_active"])
+        self.owner.login_email = self.address.email
+        self.owner.login_email_key = self.address.email_key
+        self.owner.save(update_fields=["login_email", "login_email_key"])
+        with self.assertLogs("organizations.reserved_login_lookup", level="WARNING"):
+            self.assertIsNone(
+                verify_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+            )
+
+    def test_owner_reassigned_to_another_eligible_user_invalidates_code(self):
+        issued = self.issue()
+        other_user = get_user_model().objects.create_user(username="other-owner")
+        UserOrganizationMembership.objects.create(
+            user=other_user, organization=self.organization, role="Student"
+        )
+        self.owner.user = other_user
+        self.owner.save(update_fields=["user"])
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+
+    def test_session_rotation_and_deleted_address_invalidate_code(self):
+        issued = self.issue()
+        self.session.cycle_key()
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        issued = self.issue()
+        self.address.delete()
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+
+    def test_platform_challenge_cannot_be_used_on_tenant(self):
+        user = get_user_model().objects.create_superuser(username="verify-platform")
+        owner = AccountOwnership.objects.create(user=user, organization=None)
+        address = reserve_login_address(
+            owner, kind="personal", email="person@example.test"
+        )
+        platform = self.request("momentumteam.app")
+        issued = self.issue(request=platform)
+        self.assertIsNone(
+            verify_reserved_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        result = verify_reserved_challenge(platform, issued.challenge_id, issued.code)
+        self.assertEqual(result.address_id, address.pk)

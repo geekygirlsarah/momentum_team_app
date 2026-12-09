@@ -156,10 +156,9 @@ challenge with a keyed code digest and digests binding the saved address
 identity and existing session, plus the exact host and scope. Unknown or
 ineligible addresses get a challenge without a recipient or address link.
 The new migration creates an empty challenge table; no data is backfilled.
-The primitive sends no email, does not verify a code, mark an address verified,
-promote replacements, or establish a session. The returned code and recipient
+The issuance primitive sends no email. The returned code and recipient
 are sensitive and must not be logged. Issuance is not an authorization decision:
-any future consumption must recheck the complete identity, host, session,
+production consumption must recheck the complete identity, host, session,
 scope, account activity, membership, email policy, and collision state; enforce
 attempt and expiration limits and one-time consumption atomically; and ensure
 appropriate transactional audit records before changing verification state.
@@ -168,6 +167,22 @@ uniqueness. Resolve that gap, concurrent eligibility changes, retention,
 delivery, and public endpoint protections before integrating this primitive.
 Issuance must not run inside a transaction that rolls back shared rate limits
 when validation or rate limiting fails.
+
+`verify_reserved_challenge` is an unconnected test-only code-consumption
+primitive. It reserves at most five attempts, locks and consumes the challenge
+at most once, checks expiry and the original host and session, and rechecks the
+address identity, ownership, account eligibility, role policy, and legacy-store
+collision before returning address and ownership IDs. The identity digest also
+binds the owned user; challenges issued before that user binding was added are
+invalidated. Wrong, expired, changed, or ineligible challenges do not mark an
+address verified. A successful result likewise does not verify or promote an
+address, authenticate a user, or authorize a later operation. Neither its result
+nor this function is suitable for production integration: marking an address
+verified, consuming its challenge, and writing an audit event must be one atomic
+operation, and concurrent eligibility, policy and legacy-identity writers need
+a coordinated locking or database-enforced scheme. Outer transactions must not
+roll back failed-attempt counters. No audit changes or live routes are made by
+this primitive.
 
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
