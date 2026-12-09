@@ -217,8 +217,10 @@ choices; a guardian must explicitly confirm those choices. Event cancellation
 notices are sent after the deletion commits to pending and approved families and
 signed-up mentors/chaperones, and do not contain a link to the deleted event.
 
-`python manage.py send_travel_reminders --organization <slug> --dry-run` previews
-due reminder messages without sending or claiming them. The reminder command
+`python manage.py send_travel_reminders --dry-run` previews due reminder messages
+for all active organizations without sending or claiming them. Add
+`--organization <slug>` to select one active organization; `--limit` applies
+per organization. The reminder command
 sends one combined family email for outstanding approval, signed-form, or
 departure actions three days after signup and seven days and one day before the
 selected departure (or event start when no departure is selected). Trigger dates

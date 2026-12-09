@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-09
 
 ### Changed
+- Travel reminders can run for all active organizations in one scheduled command, or for a selected organization.
 - Reorganized parent trip pages around each student's competition response, permission form, and approval, with clearer form downloads and optional chaperone signup afterward.
 - Hide empty parent chaperone sections when signup has closed.
 - Optional travel activities can be preselected for new signups without changing existing signups; students can no longer edit travel choices after the signup deadline, while Lead Mentors can.

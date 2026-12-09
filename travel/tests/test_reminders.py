@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
+from io import StringIO
 from threading import Barrier, Thread
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -7,6 +8,7 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import close_old_connections
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
@@ -264,6 +266,111 @@ class TravelReminderTests(TestCase):
             .filter(signup=signup)
             .exists()
         )
+
+    def make_organization_signup(self, organization):
+        program = Program.objects.create(organization=organization, name="Program")
+        user = User.objects.create_user(
+            username=f"reminder-{organization.slug}",
+            email=f"{organization.slug}@example.test",
+        )
+        student = Student.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Reminder",
+            last_name="Student",
+        )
+        event = TravelEvent.objects.create(
+            organization=organization,
+            program=program,
+            name="Trip",
+            start_date=timezone.localdate() + timedelta(days=30),
+            end_date=timezone.localdate() + timedelta(days=31),
+            permission_form="travel/forms/reminder-test.pdf",
+        )
+        signup = TravelSignup.objects.create(
+            organization=organization,
+            student=student,
+            event=event,
+            status=TravelSignup.INTERESTED,
+        )
+        TravelSignup.objects.filter(pk=signup.pk).update(
+            created_at=timezone.now() - timedelta(days=4)
+        )
+        return signup
+
+    def test_management_command_all_active_organizations(self):
+        first = self.make_organization_signup(self.organization)
+        second = self.make_organization_signup(self.foreign_organization)
+        inactive = Organization.objects.create(
+            name="Inactive Reminder Tests",
+            slug="inactive-reminder-tests",
+            subdomain="inactive-reminder-tests",
+            is_active=False,
+        )
+        inactive_signup = self.make_organization_signup(inactive)
+        output = StringIO()
+
+        call_command("send_travel_reminders", dry_run=True, limit=1, stdout=output)
+
+        self.assertIn("2 reminder message(s)", output.getvalue())
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(TravelReminderDelivery.objects.exists())
+
+        output = StringIO()
+        call_command("send_travel_reminders", limit=1, stdout=output)
+
+        self.assertIn("sent=2", output.getvalue())
+        self.assertSetEqual(
+            {message.to[0] for message in mail.outbox},
+            {
+                f"{self.organization.slug}@example.test",
+                f"{self.foreign_organization.slug}@example.test",
+            },
+        )
+        self.assertTrue(
+            TravelReminderDelivery.objects.for_organization(self.organization)
+            .filter(signup=first)
+            .exists()
+        )
+        self.assertTrue(
+            TravelReminderDelivery.objects.for_organization(self.foreign_organization)
+            .filter(signup=second)
+            .exists()
+        )
+        self.assertFalse(
+            TravelReminderDelivery.objects.for_organization(inactive)
+            .filter(signup=inactive_signup)
+            .exists()
+        )
+
+    def test_management_command_selected_organization_only(self):
+        self.make_organization_signup(self.organization)
+        foreign_signup = self.make_organization_signup(self.foreign_organization)
+
+        call_command(
+            "send_travel_reminders",
+            organization=f" {self.organization.slug.upper()} ",
+        )
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [f"{self.organization.slug}@example.test"])
+        self.assertFalse(
+            TravelReminderDelivery.objects.for_organization(self.foreign_organization)
+            .filter(signup=foreign_signup)
+            .exists()
+        )
+
+    def test_management_command_rejects_unknown_inactive_or_blank_organization(self):
+        self.foreign_organization.is_active = False
+        self.foreign_organization.save(update_fields=["is_active"])
+        for slug in ("missing", self.foreign_organization.slug, " "):
+            with self.subTest(slug=slug), self.assertRaises(CommandError):
+                call_command("send_travel_reminders", organization=slug)
+
+    def test_management_command_rejects_invalid_limit(self):
+        for limit in (0, 1001):
+            with self.subTest(limit=limit), self.assertRaises(CommandError):
+                call_command("send_travel_reminders", limit=limit)
 
 
 class TravelReminderConcurrencyTests(TransactionTestCase):
