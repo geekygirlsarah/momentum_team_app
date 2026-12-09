@@ -416,6 +416,7 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertContains(response, "Room 1")
         self.assertContains(response, "Room 2")
         self.assertContains(response, "Room 3")
+        self.assertContains(response, 'class="row row-cols-1 row-cols-md-3 g-3"')
         self.assertContains(response, "No travelers assigned to this room")
 
     def test_only_lead_can_edit_rooming_and_out_of_range_room_is_rejected(self):
@@ -515,6 +516,22 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertNotContains(response, self.room_assignments_url())
         self.assertNotContains(response, self.emergency_contacts_url())
 
+    def test_student_and_parent_follow_up_messages_have_high_contrast_alerts(self):
+        url = reverse("travel:event_list", args=[self.program.pk])
+        alert_class = 'class="alert alert-warning text-dark py-2 mt-2 mb-0"'
+
+        self.login_as(self.student_user)
+        student_response = self.client.get(url)
+        self.assertEqual(student_response.status_code, 200)
+        self.assertContains(student_response, alert_class)
+        self.assertContains(student_response, "Family follow-up:")
+
+        self.login_as(self.parent_user)
+        parent_response = self.client.get(url)
+        self.assertEqual(parent_response.status_code, 200)
+        self.assertContains(parent_response, alert_class)
+        self.assertContains(parent_response, "Action needed:")
+
     def test_local_competition_keeps_signup_approval_and_contact_access(self):
         self.event.is_competition = True
         self.event.requires_departure = True
@@ -552,8 +569,9 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
 
         contacts = self.client.get(self.emergency_contacts_url())
         self.assertEqual(contacts.status_code, 200)
-        self.assertContains(contacts, "412-555-0101")
-        self.assertContains(contacts, "412-555-0102")
+        self.assertNotContains(contacts, "412-555-0101")
+        self.assertNotContains(contacts, "412-555-0102")
+        self.assertContains(contacts, "412-555-0103")
         room_page = self.client.get(self.room_assignments_url())
         self.assertEqual(room_page.status_code, 302)
         self.assertEqual(room_page["Location"], reverse("home"))
@@ -608,20 +626,51 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.assertEqual(self.student_signup.room_number, 2)
         self.assertEqual(self.event.hotel_room_count, 2)
 
-    def test_trip_emergency_contacts_include_opted_out_student_guardian_mentor_and_chaperone(
-        self,
-    ):
+    def test_student_emergency_contacts_only_include_trip_mentors(self):
         self.login_as(self.student_user)
 
         response = self.client.get(self.emergency_contacts_url())
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["students"], [])
+        self.assertNotContains(response, "Student and parents or guardians")
+        self.assertNotContains(response, "412-555-0101")
+        self.assertNotContains(response, "Pat Guardian")
+        self.assertNotContains(response, "412-555-0102")
+        self.assertContains(response, "Morgan Mentor")
+        self.assertContains(response, "412-555-0103")
+        self.assertNotContains(response, "Parent chaperone")
+
+    def test_lead_mentor_is_labeled_and_staff_keep_full_contact_list(self):
+        lead_mentor = Adult.objects.create(
+            organization=self.organization,
+            user=self.lead_user,
+            legal_first_name="Lee",
+            last_name="Lead",
+            phone_number="412-555-0104",
+            is_mentor=True,
+            mentor_active=True,
+        )
+        TravelMentorSignup.objects.create(
+            organization=self.organization,
+            adult=lead_mentor,
+            event=self.event,
+        )
+        self.login_as(self.lead_user)
+
+        response = self.client.get(self.emergency_contacts_url())
+
+        self.assertEqual(response.status_code, 200)
+        roles_by_name = {
+            traveler["name"]: traveler["role_label"]
+            for traveler in response.context["adult_travelers"]
+        }
+        self.assertEqual(roles_by_name["Lee Lead"], "Lead Mentor")
+        self.assertEqual(roles_by_name["Morgan Mentor"], "Mentor")
         self.assertContains(response, "Taylor Traveler")
         self.assertContains(response, "412-555-0101")
         self.assertContains(response, "Pat Guardian")
         self.assertContains(response, "412-555-0102")
-        self.assertContains(response, "Morgan Mentor")
-        self.assertContains(response, "412-555-0103")
 
     def test_emergency_contact_students_sorted_by_display_name(self):
         preferred_zoe = Student.objects.create(

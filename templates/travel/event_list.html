@@ -59,7 +59,7 @@
                         {% endif %}
                         <a href="{% url 'travel:emergency_contacts' program.id event.id %}" class="btn btn-sm btn-warning"><i class="bi bi-telephone me-1"></i>Emergency contacts</a>
                         {% endif %}
-                        {% if event.requires_permission_form %}
+                        {% if event.requires_permission_form and user_role != 'Student' %}
                         <a href="{{ event.permission_form.url }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">
                             <i class="bi bi-file-earmark-pdf me-1"></i>Permission Form
                         </a>
@@ -81,12 +81,12 @@
                 {% endif %}
 
                 {% if event.viewer_needs_action and not is_lead %}
-                <p class="small text-warning mt-2 mb-0">
+                <div class="alert alert-warning text-dark py-2 mt-2 mb-0" role="status">
                     <i class="bi bi-exclamation-circle me-1"></i>
                     {% if viewer_is_parent %}<strong>Action needed:</strong> Review the trip details and respond below.
                     {% else %}<strong>Family follow-up:</strong> A travel requirement is still pending.
                     {% endif %}
-                </p>
+                </div>
                 {% endif %}
 
                 {% if is_lead %}
@@ -351,8 +351,8 @@
                                     {% endif %}
                                     {% if event.roster_cost_options %}
                                     <div class="border-top mt-3 pt-3">
-                                        <h3 class="h6">Current trip costs</h3>
-                                        <p class="small text-muted mb-2">Current total: <strong>${{ signup.roster_current_total|floatformat:2 }}</strong>. Required costs are included automatically. Optional selections can be changed here; cost changes require guardian approval.</p>
+                                        <h3 class="h6">Activities and associated costs</h3>
+                                        <p class="small text-muted mb-2">Current total: <strong>${{ signup.roster_current_total|floatformat:2 }}</strong>. Required activities are included automatically. An increase or same-total activity change requires guardian approval again; a decrease is notice-only.</p>
                                         <form action="{% url 'travel:signup_costs' program.id signup.id %}" method="post">
                                             {% csrf_token %}
                                             <ul class="list-unstyled small mb-2">
@@ -360,7 +360,7 @@
                                             <li class="mb-1">
                                                 {% if cost_row.option.is_required %}
                                                 <span>{{ cost_row.option.name }} (${{ cost_row.option.amount|floatformat:2 }})</span>
-                                                <span class="badge rounded-pill bg-secondary">Required · included automatically</span>
+                                                <span class="badge rounded-pill bg-secondary">Required activity · included automatically</span>
                                                 {% else %}
                                                 <div class="form-check">
                                                     <input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost_row.option.pk }}" id="staff_signup_cost_{{ signup.pk }}_{{ cost_row.option.pk }}" {% if cost_row.included %}checked{% endif %}>
@@ -370,7 +370,7 @@
                                             </li>
                                             {% endfor %}
                                             </ul>
-                                            <button type="submit" class="btn btn-sm btn-primary">Save costs</button>
+                                            <button type="submit" class="btn btn-sm btn-primary">Save activity selections</button>
                                         </form>
                                     </div>
                                     {% endif %}
@@ -413,7 +413,7 @@
                     <div class="d-flex flex-wrap gap-3">
                         {% for opt in event.ordered_cost_options %}
                         <div class="form-check form-check-inline small">
-                            <input class="form-check-input" type="checkbox" name="cost_items" value="{{ opt.id }}" id="staff_cost_{{ event.id }}_{{ opt.id }}">
+                            <input class="form-check-input" type="checkbox" name="cost_items" value="{{ opt.id }}" id="staff_cost_{{ event.id }}_{{ opt.id }}" {% if opt.is_required or opt.default_selected %}checked{% endif %}>
                             <label class="form-check-label" for="staff_cost_{{ event.id }}_{{ opt.id }}">{{ opt.name }} (${{ opt.amount|floatformat:2 }})</label>
                         </div>
                         {% endfor %}
@@ -464,6 +464,7 @@
                     {% if my_signup.status == 'approved' or my_signup.status == 'interested' %}
                     {% with signup_edit_form=signup_edit_forms|get_item:my_signup.id %}
                     {% if signup_edit_form %}
+                    {% if not event.signup_closed %}
                     <form action="{% url 'travel:signup_edit' program.id my_signup.id %}" method="post" class="mt-3 pt-3 border-top">
                         {% csrf_token %}
                         {% if event.has_multiple_departures or event.departure_required_for_travel or my_signup.departure and event.has_organized_travel %}
@@ -474,13 +475,16 @@
                         {% endif %}
                         {% if event.ordered_cost_options %}
                         <div class="mb-2">
-                            <label class="form-label small mb-0" for="{{ signup_edit_form.cost_items.id_for_label }}">Trip costs</label>
+                            <label class="form-label small mb-0" for="{{ signup_edit_form.cost_items.id_for_label }}">Activities and associated costs</label>
                             <div class="small">{{ signup_edit_form.cost_items }}</div>
                         </div>
                         {% endif %}
-                        <p class="small text-muted mb-2">Changing your choices sends the updated trip details to your family and requires parent approval.</p>
+                        <p class="small text-muted mb-2">A higher total or a same-total change to activities or departure requires parent approval again. A lower total is sent as a notice only.</p>
                         <button type="submit" class="btn btn-sm btn-outline-primary">Update trip choices</button>
                     </form>
+                    {% else %}
+                    <p class="small text-muted mt-3 pt-3 border-top">The signup deadline has passed. Contact a lead mentor to change your choices.</p>
+                    {% endif %}
                     {% endif %}
                     {% endwith %}
                     {% endif %}
@@ -509,14 +513,14 @@
                         </button>
                     </div>
                     <div class="d-flex flex-wrap gap-3 mt-2">
-                        <span class="small text-muted me-2">Trip costs (required items are included automatically):</span>
+                        <span class="small text-muted me-2">Activities and associated costs (required activities are included automatically):</span>
                         {% for opt in event.ordered_cost_options %}
                         <div class="form-check form-check-inline small">
                             {% if opt.is_required %}
                             <input class="form-check-input" type="checkbox" checked disabled id="student_cost_{{ event.id }}_{{ opt.id }}">
                             <input type="hidden" name="cost_items" value="{{ opt.id }}">
                             {% else %}
-                            <input class="form-check-input" type="checkbox" name="cost_items" value="{{ opt.id }}" id="student_cost_{{ event.id }}_{{ opt.id }}">
+                            <input class="form-check-input" type="checkbox" name="cost_items" value="{{ opt.id }}" id="student_cost_{{ event.id }}_{{ opt.id }}" {% if opt.default_selected %}checked{% endif %}>
                             {% endif %}
                             <label class="form-check-label" for="student_cost_{{ event.id }}_{{ opt.id }}">{{ opt.name }} (${{ opt.amount|floatformat:2 }}){% if opt.is_required %} <strong>Required</strong>{% endif %}</label>
                         </div>
@@ -524,7 +528,7 @@
                     </div>
                     {% if event.requires_permission_form %}
                     <p class="small text-muted mt-2 mb-0">
-                        <i class="bi bi-info-circle me-1"></i>This trip has a permission form (see the button above); your parent will be asked to acknowledge it when they approve.
+                        <i class="bi bi-info-circle me-1"></i>Your parent or guardian will be asked to review and acknowledge the permission form when they approve.
                     </p>
                     {% endif %}
                 </form>
@@ -552,7 +556,7 @@
                     </select>
                     {% endif %}
                     {% for cost in event.ordered_cost_options %}
-                    {% if not cost.is_required %}<div class="form-check small"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="student_rsvp_cost_{{ event.id }}_{{ cost.id }}"><label class="form-check-label" for="student_rsvp_cost_{{ event.id }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
+                    {% if not cost.is_required %}<div class="form-check small"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="student_rsvp_cost_{{ event.id }}_{{ cost.id }}" {% if cost.default_selected %}checked{% endif %}><label class="form-check-label" for="student_rsvp_cost_{{ event.id }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
                     {% endfor %}
                     {% endif %}
                     {% endif %}
@@ -585,7 +589,7 @@
                     </select>
                     {% endif %}
                     {% for cost in event.ordered_cost_options %}
-                    {% if not cost.is_required %}<div class="form-check border rounded bg-white p-3 mb-2"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}"><label class="form-check-label" for="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
+                    {% if not cost.is_required %}<div class="form-check border rounded bg-white p-3 mb-2"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}" {% if cost.default_selected %}checked{% endif %}><label class="form-check-label" for="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
                     {% endfor %}
                     {% elif parent_signup.status == 'interested' or parent_signup.status == 'approved' %}
                     <p class="small text-muted mb-0">To change existing travel choices, ask your student or a lead mentor to update the signup.</p>
@@ -612,7 +616,7 @@
                                 {% elif parent_signup.status == 'interested' %}<span>Current trip cost: ${{ parent_signup.total_cost|floatformat:2 }}</span>{% endif %}
                             </div>
                             {% if parent_signup.status == 'interested' %}
-                            <p class="mb-2 mt-2"><strong>Included costs:</strong>
+                            <p class="mb-2 mt-2"><strong>Included activities and associated costs:</strong>
                                 {% for cost in parent_signup.approval_costs %}{{ cost.name }} (${{ cost.amount|floatformat:2 }}){% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}
                             </p>
                             {% endif %}
@@ -631,7 +635,7 @@
                             <h6 class="fw-semibold">Signed permission form</h6>
                             {% with signed_form=parent_signup.current_signed_permission_form %}
                             {% if signed_form %}
-                            <p class="mb-2">This signed form is current. If only trip costs change, you can approve the updated amount without uploading again. You only need to upload another form if the permission form changes.</p>
+                            <p class="mb-2">This signed form is current. You can approve updated travel choices without uploading again; upload another form only if the permission form changes.</p>
                             <p class="mb-2"><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}"><i class="bi bi-download me-1"></i>Download your uploaded signed copy</a></p>
                             <p class="small mb-3">Need a fresh copy to sign? <a href="{{ event.permission_form.url }}" target="_blank" rel="noopener"><i class="bi bi-download me-1"></i>Download blank permission form</a>.</p>
                             {% elif parent_signup.has_outdated_signed_permission_form %}
@@ -656,7 +660,7 @@
                         {% if parent_signup.status == 'interested' %}
                         <div class="parent-approval-panel border rounded p-3">
                             <h6 class="fw-semibold">Review and approve</h6>
-                            <p class="small text-muted">If trip costs change after approval, the updated total is applied to your student's balance immediately. You'll need to approve the updated cost here.</p>
+                            <p class="small text-muted">A higher total or a same-total change to activities or departure needs approval again. A lower total is a notice only; your existing approval remains valid.</p>
                             <div class="d-flex flex-wrap align-items-start gap-2">
                                 <form action="{% url 'travel:signup_approve' program.id parent_signup.id %}" method="post" class="mb-0">
                                     {% csrf_token %}

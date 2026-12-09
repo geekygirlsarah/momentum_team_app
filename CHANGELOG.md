@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Reorganized parent trip pages around each student's competition response, permission form, and approval, with clearer form downloads and optional chaperone signup afterward.
 - Hide empty parent chaperone sections when signup has closed.
+- Optional travel activities can be preselected for new signups without changing existing signups; students can no longer edit travel choices after the signup deadline, while Lead Mentors can.
+- Travel emails now focus on changes that affect plans, choices, or amounts owed; decreases preserve approval, while increases and same-total choice changes require approval again.
 
 ## 2026-12-03
 

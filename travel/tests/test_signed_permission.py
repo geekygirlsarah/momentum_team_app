@@ -233,6 +233,14 @@ class SignedPermissionFormTests(TestCase):
             "I reviewed the permission form and approve my child attending this trip, including any listed costs.",
         )
 
+    def test_student_does_not_see_permission_form_link_at_top_of_trip(self):
+        self.client.force_login(self.student_user)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, self.event.permission_form.url)
+
     def test_parent_competition_actions_are_grouped_in_order_for_each_student(self):
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
@@ -345,7 +353,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertContains(response, self.event.permission_form.url)
         self.assertContains(
             response,
-            "If only trip costs change, you can approve the updated amount without uploading again.",
+            "You can approve updated travel choices without uploading again; upload another form only if the permission form changes.",
         )
 
         self.event.permission_form = "travel/forms/replacement.pdf"
@@ -959,11 +967,11 @@ class SignedPermissionFormTests(TestCase):
         response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
         self.assertContains(
             response,
-            "If trip costs change after approval, the updated total is applied to your student's balance immediately.",
+            "A higher total or a same-total change to activities or departure needs approval again.",
         )
         self.assertContains(
             response,
-            "If only trip costs change, you can approve the updated amount without uploading again.",
+            "You can approve updated travel choices without uploading again; upload another form only if the permission form changes.",
         )
         self.client.post(
             reverse("travel:signup_approve", args=[self.program.pk, self.signup.pk]),
