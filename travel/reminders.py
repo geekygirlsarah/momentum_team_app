@@ -434,7 +434,8 @@ def _process_claim(organization, claim, now):
 
     try:
         accepted_count, recipient_count = _send_individually(
-            f"Travel: Action needed for {signup.event.name}",
+            f"Action needed: {signup.student.display_name}'s travel requirements "
+            f"for {signup.event.name}",
             "travel/emails/signup_reminder.html",
             {
                 "event": signup.event,

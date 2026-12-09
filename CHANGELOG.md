@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-09
 
 ### Changed
+- Travel reminder email subjects now identify the student and trip.
 - Lead Mentors can see when a travel reminder was last sent for each trip.
 - Lead Mentors can send a confirmed manual reminder for outstanding travel requirements on an individual upcoming trip.
 - Travel reminders can run for all active organizations in one scheduled command, or for a selected organization.

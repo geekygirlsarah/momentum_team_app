@@ -87,6 +87,8 @@ class TravelReminderTests(TestCase):
 
     def test_three_day_after_signup_reminder_claims_once_for_family(self):
         now = timezone.now()
+        self.student.preferred_first_name = "Preferred"
+        self.student.save(update_fields=["preferred_first_name"])
         signup = self.make_signup()
         TravelSignup.objects.filter(pk=signup.pk).update(
             created_at=now - timedelta(days=3)
@@ -98,6 +100,13 @@ class TravelReminderTests(TestCase):
         self.assertEqual(
             {message.to[0] for message in mail.outbox},
             {"student@example.test", "guardian@example.test"},
+        )
+        self.assertEqual(
+            {message.subject for message in mail.outbox},
+            {
+                "Action needed: Preferred Student's travel requirements for "
+                "Reminder Competition"
+            },
         )
         self.assertEqual(
             list(
@@ -402,6 +411,13 @@ class TravelReminderTests(TestCase):
         self.assertEqual(duplicate["sent"], 0)
         self.assertEqual(automatic["sent"], 1)
         self.assertEqual(len(mail.outbox), 4)
+        self.assertEqual(
+            {message.subject for message in mail.outbox},
+            {
+                "Action needed: Reminder Student's travel requirements for "
+                "Reminder Competition"
+            },
+        )
         self.assertSetEqual(
             set(
                 TravelReminderDelivery.objects.for_organization(self.organization)
