@@ -8,24 +8,24 @@
     "test:js": "vitest run"
   },
   "devDependencies": {
-    "@tiptap/core": "^3.35.0",
+    "@tiptap/core": "^3.35.1",
     "@tiptap/extension-link": "^3.31.3",
     "@tiptap/extension-list-keymap": "^3.31.3",
-    "@tiptap/extension-placeholder": "^3.35.0",
-    "@tiptap/extension-table": "^3.35.0",
-    "@tiptap/extension-table-cell": "^3.35.0",
-    "@tiptap/extension-table-header": "^3.35.0",
-    "@tiptap/extension-table-row": "^3.35.0",
-    "@tiptap/extension-text-align": "^3.35.0",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/extension-table-cell": "^3.35.1",
+    "@tiptap/extension-table-header": "^3.35.1",
+    "@tiptap/extension-table-row": "^3.35.1",
+    "@tiptap/extension-text-align": "^3.35.1",
     "@tiptap/extension-underline": "^3.31.3",
-    "@tiptap/starter-kit": "^3.35.0",
+    "@tiptap/starter-kit": "^3.35.1",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
     "vite": ">=8.4.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@tiptap/extension-image": "^3.35.0",
+    "@tiptap/extension-image": "^3.35.1",
     "vite": ">=8.4.0"
   }
 }
