@@ -12,11 +12,15 @@ from organizations.models import AccountOwnership, ScopedLoginAddress
 logger = logging.getLogger(__name__)
 
 
-def _find_login_address(email, *, organization_id, platform):
+def _find_login_address(email, *, organization_id, platform, include_replacement=False):
     key = normalize_login_email(email)
     address = (
         ScopedLoginAddress.objects.select_related("ownership__user", "organization")
-        .filter(organization_id=organization_id, email_key=key, is_replacement=False)
+        .filter(
+            organization_id=organization_id,
+            email_key=key,
+            **({} if include_replacement else {"is_replacement": False}),
+        )
         .first()
     )
     if address is None:
@@ -56,13 +60,23 @@ def _find_login_address(email, *, organization_id, platform):
     return address
 
 
-def find_organization_login_address(email, organization):
+def find_organization_login_address(email, organization, *, include_replacement=False):
     """Find a current eligible reservation in a saved organization."""
     if organization is None or organization.pk is None:
         raise ValueError("A saved organization is required.")
-    return _find_login_address(email, organization_id=organization.pk, platform=False)
+    return _find_login_address(
+        email,
+        organization_id=organization.pk,
+        platform=False,
+        include_replacement=include_replacement,
+    )
 
 
-def find_platform_login_address(email):
+def find_platform_login_address(email, *, include_replacement=False):
     """Find a current eligible platform reservation."""
-    return _find_login_address(email, organization_id=None, platform=True)
+    return _find_login_address(
+        email,
+        organization_id=None,
+        platform=True,
+        include_replacement=include_replacement,
+    )

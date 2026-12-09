@@ -9,6 +9,8 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
+from audit.events import AuditEvent
+from audit.models import AuditLog
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_rate_limit import (
@@ -19,10 +21,12 @@ from organizations.models import (
     AccountOwnership,
     Organization,
     ReservedLoginChallenge,
+    ScopedLoginAddress,
     UserOrganizationMembership,
 )
 from organizations.reserved_login_challenge import (
     _identity_digest,
+    activate_reserved_challenge,
     issue_reserved_challenge,
     verify_reserved_challenge,
 )
@@ -68,9 +72,18 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         OrganizationMiddleware(lambda req: None)(request)
         return request
 
-    def issue(self, email="person@example.test", request=None, client_ip="192.0.2.1"):
+    def issue(
+        self,
+        email="person@example.test",
+        request=None,
+        client_ip="192.0.2.1",
+        replacement=False,
+    ):
         return issue_reserved_challenge(
-            request or self.request(), email, client_ip=client_ip
+            request or self.request(),
+            email,
+            client_ip=client_ip,
+            replacement=replacement,
         )
 
     def test_initial_unverified_address_receives_bound_hashed_challenge(self):
@@ -417,3 +430,84 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         )
         result = verify_reserved_challenge(platform, issued.challenge_id, issued.code)
         self.assertEqual(result.address_id, address.pk)
+
+    def test_activation_verifies_initial_address_and_audits(self):
+        issued = self.issue()
+        activated = activate_reserved_challenge(
+            self.request(), issued.challenge_id, issued.code
+        )
+        self.assertEqual(activated.pk, self.address.pk)
+        self.assertFalse(activated.is_replacement)
+        self.assertIsNotNone(activated.verified_at)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.LOGIN_ADDRESS_VERIFIED,
+                resource_id=str(self.address.pk),
+            ).exists()
+        )
+        self.assertIsNone(
+            activate_reserved_challenge(
+                self.request(), issued.challenge_id, issued.code
+            )
+        )
+
+    def test_activation_promotes_replacement_and_audits(self):
+        self.address.verified_at = timezone.now()
+        self.address.save(update_fields=["verified_at"])
+        replacement = reserve_login_address(
+            self.owner,
+            kind="personal",
+            email="new@example.test",
+            replacement=True,
+        )
+        issued = self.issue(
+            "new@example.test",
+            replacement=True,
+            client_ip="192.0.2.9",
+        )
+        activated = activate_reserved_challenge(
+            self.request(), issued.challenge_id, issued.code
+        )
+        self.assertEqual(activated.pk, replacement.pk)
+        self.assertFalse(activated.is_replacement)
+        self.assertIsNotNone(activated.verified_at)
+        self.assertFalse(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.LOGIN_ADDRESS_REPLACED,
+                resource_id=str(replacement.pk),
+            ).exists()
+        )
+
+    def test_activation_rolls_back_address_and_challenge_when_audit_fails(self):
+        issued = self.issue()
+        with patch(
+            "organizations.reserved_login_challenge.log_event", return_value=None
+        ):
+            with self.assertRaises(RuntimeError):
+                activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+        self.address.refresh_from_db()
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNone(self.address.verified_at)
+        self.assertIsNone(challenge.consumed_at)
+        self.assertEqual(challenge.attempts, 1)
+
+    def test_replacement_issuance_requires_explicit_mode(self):
+        self.address.verified_at = timezone.now()
+        self.address.save(update_fields=["verified_at"])
+        reserve_login_address(
+            self.owner,
+            kind="personal",
+            email="new@example.test",
+            replacement=True,
+        )
+        self.assertIsNone(self.issue("new@example.test").recipient)
+        self.assertIsNotNone(
+            self.issue(
+                "new@example.test",
+                replacement=True,
+                client_ip="192.0.2.8",
+            ).recipient
+        )

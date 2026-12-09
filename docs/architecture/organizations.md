@@ -176,13 +176,24 @@ collision before returning address and ownership IDs. The identity digest also
 binds the owned user; challenges issued before that user binding was added are
 invalidated. Wrong, expired, changed, or ineligible challenges do not mark an
 address verified. A successful result likewise does not verify or promote an
-address, authenticate a user, or authorize a later operation. Neither its result
-nor this function is suitable for production integration: marking an address
-verified, consuming its challenge, and writing an audit event must be one atomic
-operation, and concurrent eligibility, policy and legacy-identity writers need
-a coordinated locking or database-enforced scheme. Outer transactions must not
-roll back failed-attempt counters. No audit changes or live routes are made by
-this primitive.
+address, authenticate a user, or authorize a later operation.
+
+`activate_reserved_challenge` is a separate staged transition. It supports
+initial verification and an explicitly requested replacement challenge. It
+locks the challenge and address, marks an initial address verified, or removes
+the prior current slot and promotes the verified replacement, then consumes the
+challenge and writes `LOGIN_ADDRESS_VERIFIED` or `LOGIN_ADDRESS_REPLACED` in
+the same transaction. If the audit write fails, all address and challenge
+changes roll back; failed-attempt counters remain reserved outside that
+transaction. It does not authenticate a user or create a session, and it is
+not a public endpoint.
+
+Neither function is suitable for production integration without resolving
+concurrent eligibility, policy, and legacy-identity writers through coordinated
+locking or database-enforced uniqueness. The replacement transition currently
+removes the previous current row because the staged schema has only current and
+pending slots; production retention and address-history requirements need a
+separate reviewed design. No live routes are changed.
 
 The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
 verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming

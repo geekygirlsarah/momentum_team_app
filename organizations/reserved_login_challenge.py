@@ -11,6 +11,8 @@ from django.db.models import F
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from audit.events import AuditEvent
+from audit.service import log_event
 from organizations.login_challenge import (
     CHALLENGE_TTL,
     MAX_ATTEMPTS,
@@ -57,14 +59,16 @@ def _identity_digest(address, *, user_id):
     )
 
 
-def issue_reserved_challenge(request, email, *, client_ip):
+def issue_reserved_challenge(request, email, *, client_ip, replacement=False):
     """Issue a host/session-bound candidate challenge without sending email."""
     host, organization_id, organization, session_key = _scope(request)
     normalized = consume_login_issue_limits(email, client_ip)
     address = (
-        find_organization_login_address(normalized, organization)
+        find_organization_login_address(
+            normalized, organization, include_replacement=replacement
+        )
         if organization is not None
-        else find_platform_login_address(normalized)
+        else find_platform_login_address(normalized, include_replacement=replacement)
     )
     challenge_id = uuid.uuid4()
     code = f"{secrets.randbelow(1000000):06d}"
@@ -85,6 +89,110 @@ def issue_reserved_challenge(request, email, *, client_ip):
     return IssuedChallenge(
         challenge_id, code, address.email if address is not None else None
     )
+
+
+def activate_reserved_challenge(request, challenge_id, code):
+    """Verify and activate an address, with an atomic audit record.
+
+    This remains an internal staged primitive: it does not authenticate a user,
+    create a session, or authorize a caller.
+    """
+    try:
+        host, organization_id, organization, session_key = _scope(request)
+        challenge_id = uuid.UUID(str(challenge_id))
+    except (PermissionDenied, ValueError, TypeError, AttributeError):
+        return None
+    if (
+        not isinstance(code, str)
+        or len(code) != 6
+        or not code.isascii()
+        or not code.isdecimal()
+    ):
+        code = ""
+    eligible = ReservedLoginChallenge.objects.filter(
+        pk=challenge_id,
+        host=host,
+        organization_id_snapshot=organization_id,
+        session_digest=_digest("session", session_key),
+        expires_at__gt=timezone.now(),
+        consumed_at__isnull=True,
+    )
+    if (
+        eligible.filter(attempts__lt=MAX_ATTEMPTS).update(attempts=F("attempts") + 1)
+        != 1
+    ):
+        return None
+    with transaction.atomic():
+        challenge = eligible.select_for_update().first()
+        if challenge is None or challenge.address_id is None:
+            return None
+        if not constant_time_compare(
+            challenge.code_digest, _digest("code", f"{challenge_id}:{code}")
+        ):
+            return None
+        address = (
+            ScopedLoginAddress.objects.select_related("ownership")
+            .select_for_update()
+            .filter(pk=challenge.address_id)
+            .first()
+        )
+        if address is None or not constant_time_compare(
+            challenge.identity_digest,
+            _identity_digest(address, user_id=address.ownership.user_id),
+        ):
+            return None
+        candidate = (
+            find_organization_login_address(
+                address.email_key, organization, include_replacement=True
+            )
+            if organization is not None
+            else find_platform_login_address(
+                address.email_key, include_replacement=True
+            )
+        )
+        if candidate is None or candidate.pk != address.pk:
+            return None
+        if address.is_replacement:
+            current = (
+                ScopedLoginAddress.objects.select_for_update()
+                .filter(
+                    ownership_id=address.ownership_id,
+                    kind=address.kind,
+                    is_replacement=False,
+                )
+                .first()
+            )
+            if current is None:
+                return None
+            current_snapshot = {"address_id": current.pk, "kind": current.kind}
+            current.delete()
+            event = AuditEvent.LOGIN_ADDRESS_REPLACED
+        else:
+            current_snapshot = None
+            event = AuditEvent.LOGIN_ADDRESS_VERIFIED
+        address.is_replacement = False
+        address.verified_at = timezone.now()
+        address.save(update_fields=["is_replacement", "verified_at"])
+        if (
+            eligible.filter(
+                address_id=address.pk,
+                attempts__lte=MAX_ATTEMPTS,
+                expires_at__gt=timezone.now(),
+            ).update(consumed_at=timezone.now())
+            != 1
+        ):
+            return None
+        audit = log_event(
+            event=event,
+            resource=address,
+            request=request,
+            organization=organization,
+            before=current_snapshot,
+            after={"ownership_id": address.ownership_id, "kind": address.kind},
+        )
+        if audit is None:
+            raise RuntimeError("Login-address audit logging failed.")
+        return address
 
 
 def verify_reserved_challenge(request, challenge_id, code):
