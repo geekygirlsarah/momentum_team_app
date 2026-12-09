@@ -538,6 +538,23 @@ class ScopedLoginChallenge(models.Model):
     consumed_at = models.DateTimeField(null=True)
 
 
+class ReservedLoginChallenge(models.Model):
+    """Unconnected challenge issuance for a reserved login address."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    address = models.ForeignKey(
+        ScopedLoginAddress, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
 class LoginIssueRateLimit(models.Model):
     """Fixed-window issuance counter keyed by a secret-derived digest."""
 

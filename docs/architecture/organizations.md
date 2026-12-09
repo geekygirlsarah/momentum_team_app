@@ -149,6 +149,26 @@ binding need coordinated atomic rechecks. This lookup is not used by the
 existing staged challenge, delivery, or session helpers and must not be
 connected to live authentication independently.
 
+`organizations.reserved_login_challenge.issue_reserved_challenge` is an
+unconnected issuance-only primitive for current reserved addresses. It uses
+the candidate lookup and shared issuance limits, and stores a separate
+challenge with a keyed code digest and digests binding the saved address
+identity and existing session, plus the exact host and scope. Unknown or
+ineligible addresses get a challenge without a recipient or address link.
+The new migration creates an empty challenge table; no data is backfilled.
+The primitive sends no email, does not verify a code, mark an address verified,
+promote replacements, or establish a session. The returned code and recipient
+are sensitive and must not be logged. Issuance is not an authorization decision:
+any future consumption must recheck the complete identity, host, session,
+scope, account activity, membership, email policy, and collision state; enforce
+attempt and expiration limits and one-time consumption atomically; and ensure
+appropriate transactional audit records before changing verification state.
+The candidate lookup and older store do not provide atomic cross-store
+uniqueness. Resolve that gap, concurrent eligibility changes, retention,
+delivery, and public endpoint protections before integrating this primitive.
+Issuance must not run inside a transaction that rolls back shared rate limits
+when validation or rate limiting fails.
+
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
 account email identity; the plaintext code and delivery address are returned
