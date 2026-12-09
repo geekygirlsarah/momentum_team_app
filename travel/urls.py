@@ -21,6 +21,11 @@ urlpatterns = [
     path(
         "<int:pk>/delete/", views.TravelEventDeleteView.as_view(), name="event_delete"
     ),
+    path(
+        "events/<int:pk>/send-reminders/",
+        views.TravelSendRemindersView.as_view(),
+        name="send_reminders",
+    ),
     path("events/<int:pk>/signup/", views.TravelSignupView.as_view(), name="signup"),
     path(
         "events/<int:pk>/competition-rsvp/",

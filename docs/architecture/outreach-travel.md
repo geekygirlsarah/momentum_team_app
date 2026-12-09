@@ -217,8 +217,10 @@ choices; a guardian must explicitly confirm those choices. Event cancellation
 notices are sent after the deletion commits to pending and approved families and
 signed-up mentors/chaperones, and do not contain a link to the deleted event.
 
-`python manage.py send_travel_reminders --organization <slug> --dry-run` previews
-due reminder messages without sending or claiming them. The reminder command
+`python manage.py send_travel_reminders --dry-run` previews due reminder messages
+for all active organizations without sending or claiming them. Add
+`--organization <slug>` to select one active organization; `--limit` applies
+per organization. The reminder command
 sends one combined family email for outstanding approval, signed-form, or
 departure actions three days after signup and seven days and one day before the
 selected departure (or event start when no departure is selected). Trigger dates
@@ -229,6 +231,18 @@ retried. Leads see missing eligible guardian contact and unresolved reminder
 outcomes on the roster. The command is not scheduled automatically; operators
 must separately review tenant email settings and dry-run counts before arranging
 a daily schedule.
+
+Lead Mentors can confirm a manual reminder for one upcoming trip. It contacts
+eligible students and guardians with outstanding approval, required forms, or
+departure choices regardless of the automatic timing. A separate ledger claim
+allows at most one manual attempt per signup per organization-local day, including
+failed or uncertain attempts; check the roster and email history before following
+up. Manual reminders do not consume automatic triggers, so an automatic reminder
+may still be sent on the next day.
+The trip page shows Lead Mentors the most recent reminder accepted for delivery,
+whether manual or automatic, in the organization's time zone. Uncertain and
+failed attempts are excluded; the timestamp does not guarantee final delivery
+or indicate that every family received a reminder.
 
 The reapproval migration resets approved signups with a permission form, including
 past trips, and preserves their existing balance charges. It records the previous

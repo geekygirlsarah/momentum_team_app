@@ -823,6 +823,7 @@ class TravelReminderDelivery(models.Model):
         AFTER_SIGNUP = "after_signup", "Three days after signup"
         SEVEN_DAYS = "seven_days", "Seven days before travel"
         ONE_DAY = "one_day", "One day before travel"
+        MANUAL = "manual", "Manual reminder"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending review"

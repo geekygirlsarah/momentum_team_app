@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Send Travel Reminders - {{ event.name }}{% endblock %}
+
+{% block content %}
+<div class="container my-4">
+    <h1 class="h3">Send reminders for {{ event.name }}?</h1>
+    <p>Send an email to eligible students and guardians with outstanding approval, required permission forms, or departure choices. Completed sign-ups are not notified.</p>
+    <p>Each sign-up has at most one manual reminder attempt per organization-local day, including unsuccessful attempts. A scheduled automatic reminder may still be sent separately, including the next day.</p>
+    <p>Automatic reminders are sent seven and one days before travel.</p>
+    <form method="post">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">Send reminders</button>
+        <a href="{% url 'travel:event_list' program.id %}" class="btn btn-outline-secondary">Cancel</a>
+    </form>
+</div>
+{% endblock %}

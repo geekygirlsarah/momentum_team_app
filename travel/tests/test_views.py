@@ -1,5 +1,6 @@
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as datetime_timezone
 from decimal import Decimal
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -41,6 +42,7 @@ from travel.models import (
     TravelEvent,
     TravelMentorSignup,
     TravelParentChaperoneSignup,
+    TravelReminderDelivery,
     TravelSignup,
 )
 
@@ -126,6 +128,173 @@ class TravelViewTest(TestCase):
 
     def tearDown(self):
         mail.outbox = []
+
+    def test_last_reminder_shows_latest_confirmed_manual_or_automatic_delivery(self):
+        self.organization.settings = {"time_zone": "America/New_York"}
+        self.organization.save(update_fields=["settings"])
+        signup = TravelSignup.objects.create(
+            event=self.event, student=self.student, status=TravelSignup.INTERESTED
+        )
+        self.client.force_login(self.lead)
+        url = reverse("travel:event_list", args=[self.program.pk])
+        self.assertContains(self.client.get(url), "No confirmed reminders recorded.")
+
+        def delivery(reminder_type, completed_at, status):
+            return TravelReminderDelivery.objects.create(
+                organization=self.organization,
+                signup=signup,
+                reminder_type=reminder_type,
+                target_date=self.event.start_date,
+                status=status,
+                completed_at=completed_at,
+            )
+
+        delivery(
+            TravelReminderDelivery.ReminderType.SEVEN_DAYS,
+            datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc),
+            TravelReminderDelivery.Status.ACCEPTED,
+        )
+        manual = delivery(
+            TravelReminderDelivery.ReminderType.MANUAL,
+            datetime(2026, 12, 9, 18, 30, tzinfo=datetime_timezone.utc),
+            TravelReminderDelivery.Status.ACCEPTED,
+        )
+        delivery(
+            TravelReminderDelivery.ReminderType.ONE_DAY,
+            datetime(2026, 12, 10, 18, 30, tzinfo=datetime_timezone.utc),
+            TravelReminderDelivery.Status.UNKNOWN,
+        )
+        foreign = Organization.objects.create(
+            name="Foreign reminder",
+            slug="foreign-reminder",
+            subdomain="foreign-reminder",
+        )
+        inconsistent = delivery(
+            TravelReminderDelivery.ReminderType.AFTER_SIGNUP,
+            datetime(2026, 12, 11, 18, 30, tzinfo=datetime_timezone.utc),
+            TravelReminderDelivery.Status.ACCEPTED,
+        )
+        TravelReminderDelivery.objects.filter(pk=inconsistent.pk).update(
+            organization=foreign
+        )
+
+        with timezone.override("UTC"):
+            page = self.client.get(url)
+        self.assertContains(page, "Last reminder sent: 12/9/2026 at 1:30 PM")
+        self.assertNotContains(page, "12/10/2026 at 1:30 PM")
+        self.assertNotContains(page, "12/11/2026 at 1:30 PM")
+
+        manual.status = TravelReminderDelivery.Status.FAILED
+        manual.save(update_fields=["status"])
+        with timezone.override("UTC"):
+            page = self.client.get(url)
+        self.assertContains(page, "Last reminder sent: 12/8/2026 at 1:30 PM")
+
+        self.client.force_login(self.student_user)
+        self.assertNotContains(self.client.get(url), "Last reminder sent:")
+
+    def test_last_reminder_is_specific_to_each_trip(self):
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date + timedelta(days=1),
+            end_date=self.event.end_date + timedelta(days=1),
+        )
+        for event, when in (
+            (self.event, datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc)),
+            (other_event, datetime(2026, 12, 9, 18, 30, tzinfo=datetime_timezone.utc)),
+        ):
+            signup = TravelSignup.objects.create(
+                event=event, student=self.student, status=TravelSignup.INTERESTED
+            )
+            TravelReminderDelivery.objects.create(
+                organization=self.organization,
+                signup=signup,
+                reminder_type=TravelReminderDelivery.ReminderType.MANUAL,
+                target_date=event.start_date,
+                status=TravelReminderDelivery.Status.ACCEPTED,
+                completed_at=when,
+            )
+        self.client.force_login(self.lead)
+
+        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+
+        events = {event.pk: event for event in page.context["upcoming_events"]}
+        self.assertEqual(
+            events[self.event.pk].last_reminder_sent_at,
+            datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc),
+        )
+        self.assertEqual(
+            events[other_event.pk].last_reminder_sent_at,
+            datetime(2026, 12, 9, 18, 30, tzinfo=datetime_timezone.utc),
+        )
+
+    def test_manual_reminder_requires_confirmation_and_lead_access(self):
+        signup = TravelSignup.objects.create(
+            event=self.event, student=self.student, status=TravelSignup.INTERESTED
+        )
+        url = reverse("travel:send_reminders", args=[self.program.pk, self.event.pk])
+        self.client.force_login(self.lead)
+        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        self.assertContains(page, url)
+        self.assertContains(
+            page, "Automatic reminders are sent seven and one days before travel."
+        )
+        confirmation = self.client.get(url)
+        self.assertContains(confirmation, "Send reminders")
+        self.assertContains(
+            confirmation,
+            "Automatic reminders are sent seven and one days before travel.",
+        )
+        self.assertEqual(mail.outbox, [])
+
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertSetEqual(
+            {message.to[0] for message in mail.outbox},
+            {"student@example.com", "parent@example.com"},
+        )
+        self.assertTrue(
+            TravelReminderDelivery.objects.filter(
+                signup=signup, reminder_type=TravelReminderDelivery.ReminderType.MANUAL
+            ).exists()
+        )
+        self.client.post(url)
+        self.assertEqual(len(mail.outbox), 2)
+
+        with patch("travel.views.run_manual_travel_reminders") as send:
+            for user in (self.mentor_user, self.parent_user, self.student_user):
+                with self.subTest(user=user):
+                    self.client.force_login(user)
+                    self.client.post(url)
+                    self.assertEqual(len(mail.outbox), 2)
+            send.assert_not_called()
+
+    def test_manual_reminder_rejects_event_from_another_organization(self):
+        foreign = Organization.objects.create(
+            name="Foreign reminders",
+            slug="foreign-reminders",
+            subdomain="foreign-reminders",
+        )
+        foreign_program = Program.objects.create(organization=foreign, name="Foreign")
+        foreign_event = TravelEvent.objects.create(
+            organization=foreign,
+            program=foreign_program,
+            name="Foreign trip",
+            start_date=timezone.localdate() + timedelta(days=2),
+            end_date=timezone.localdate() + timedelta(days=3),
+        )
+        self.client.force_login(self.lead)
+        with patch("travel.views.run_manual_travel_reminders") as send:
+            response = self.client.post(
+                reverse(
+                    "travel:send_reminders", args=[self.program.pk, foreign_event.pk]
+                ),
+                HTTP_HOST="gos.localhost",
+            )
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        send.assert_not_called()
+        self.assertEqual(mail.outbox, [])
 
     def test_lead_can_edit_mentor_departure_but_not_select_another_trip_departure(self):
         mentor_signup = TravelMentorSignup.objects.create(

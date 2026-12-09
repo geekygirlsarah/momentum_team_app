@@ -9,7 +9,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, F, IntegerField, Prefetch, Q, Value, When
+from django.db.models import Case, F, IntegerField, Max, Prefetch, Q, Value, When
 from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -66,6 +66,7 @@ from travel.models import (
     TravelSignedPermissionForm,
     TravelSignup,
 )
+from travel.reminders import run_manual_travel_reminders
 from travel.services import (
     build_trip_cancellation_notice,
     notify_approved_trip_changes,
@@ -499,6 +500,47 @@ class MentorTripDetailsReadPermissionMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
+class TravelSendRemindersView(
+    LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
+):
+    def get_event(self, request, pk):
+        org = getattr(request, "organization", None)
+        if org is None or not org.is_active:
+            raise Http404
+        return get_object_or_404(
+            TravelEvent.objects.for_organization(org),
+            pk=pk,
+            organization=org,
+            program=self.program,
+            program__organization=org,
+        )
+
+    def get(self, request, program_id, pk):
+        return render(
+            request,
+            "travel/send_reminders.html",
+            {"event": self.get_event(request, pk), "program": self.program},
+        )
+
+    def post(self, request, program_id, pk):
+        event = self.get_event(request, pk)
+        summary = run_manual_travel_reminders(request.organization, event)
+        message = (
+            f"Travel reminders: sent={summary['sent']}, failed={summary['failed']}, "
+            f"unknown={summary['unknown']}, no recipients={summary['no_recipients']}, "
+            f"skipped={summary['skipped']}."
+        )
+        if summary["failed"] or summary["unknown"] or summary["no_recipients"]:
+            messages.warning(
+                request,
+                message
+                + " Review the trip roster and email history before following up.",
+            )
+        else:
+            messages.success(request, message)
+        return redirect("travel:event_list", program_id=self.program.pk)
+
+
 class TravelEventListView(
     LoginRequiredMixin,
     TravelProgramMixin,
@@ -736,12 +778,33 @@ class TravelEventListView(
 
         events = [e for e in self.get_queryset() if e.start_date is not None]
         is_lead = user_is_lead_mentor(user, org=org)
+        last_reminders = {}
         if is_lead:
             _attach_program_payment_status(
                 [signup for event in events for signup in event.signups.all()],
                 self.program,
                 org,
             )
+            last_reminders = {
+                row["signup__event_id"]: timezone.localtime(row["last_sent"])
+                for row in (
+                    TravelReminderDelivery.objects.for_organization(org)
+                    .filter(
+                        organization=org,
+                        signup__organization=org,
+                        signup__student__organization=org,
+                        signup__event__organization=org,
+                        signup__event__program=self.program,
+                        signup__event__program__organization=org,
+                        signup__event_id__in=[event.pk for event in events],
+                        status=TravelReminderDelivery.Status.ACCEPTED,
+                        completed_at__isnull=False,
+                    )
+                    .order_by()
+                    .values("signup__event_id")
+                    .annotate(last_sent=Max("completed_at"))
+                )
+            }
         signup_status_order = {
             TravelSignup.APPROVED: 0,
             TravelSignup.INTERESTED: 1,
@@ -749,6 +812,7 @@ class TravelEventListView(
             TravelSignup.WITHDRAWN: 3,
         }
         for event in events:
+            event.last_reminder_sent_at = last_reminders.get(event.pk)
             event.competition_rsvp_rows = list(event.competition_rsvps.all())
             event.viewer_needs_action = False
             event.viewer_past_trip_needs_attention = False
