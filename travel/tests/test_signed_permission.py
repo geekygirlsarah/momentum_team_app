@@ -219,11 +219,66 @@ class SignedPermissionFormTests(TestCase):
         )
         self.assertContains(
             response,
-            f'class="form-check border rounded bg-light p-3 mb-3"',
+            '<div class="border rounded bg-light p-3 mb-3">'
+            '<div class="form-check">'
+            f'<input class="form-check-input" type="checkbox" '
+            f'name="permission_acknowledged" value="1" id="ack_{self.signup.pk}" required>'
+            f'<label class="form-check-label" for="ack_{self.signup.pk}">'
+            "I reviewed the permission form and approve my child attending this trip, "
+            "including any listed costs.</label></div></div>",
+            html=True,
         )
         self.assertContains(
             response,
             "I reviewed the permission form and approve my child attending this trip, including any listed costs.",
+        )
+
+    def test_parent_competition_actions_are_grouped_in_order_for_each_student(self):
+        self.event.is_competition = True
+        self.event.save(update_fields=["is_competition"])
+        other_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Blair",
+            last_name="Traveler",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(
+            organization=self.organization,
+            student=other_student,
+            program=self.program,
+            active=True,
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.organization,
+            adult=self.guardian_adult,
+            student=other_student,
+        )
+        other_signup = TravelSignup.objects.create(
+            organization=self.organization, event=self.event, student=other_student
+        )
+        self.client.force_login(self.guardian)
+
+        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        page = response.content.decode()
+        first_attendance = page.index(
+            f'value="{self.student.pk}"', page.index("parent-competition-rsvp")
+        )
+        first_upload = page.index(f'id="signed_parent_{self.signup.pk}"')
+        first_approval = page.index(f'id="ack_{self.signup.pk}"')
+        second_attendance = page.index(f'value="{other_student.pk}"', first_approval)
+        second_upload = page.index(f'id="signed_parent_{other_signup.pk}"')
+        chaperone = page.index("parent-chaperones-title")
+        blank_form = page.index("Download blank permission form", first_attendance)
+        self.assertLess(first_attendance, blank_form)
+        self.assertLess(blank_form, first_upload)
+        self.assertLess(first_upload, first_approval)
+        self.assertLess(first_approval, second_attendance)
+        self.assertLess(second_attendance, second_upload)
+        self.assertLess(second_upload, chaperone)
+        self.assertNotContains(
+            response,
+            f'id="parent_rsvp_cost_{self.event.pk}_{self.student.pk}_{self.cost.pk}"',
         )
 
     def test_parent_approval_checkbox_covers_free_trip_without_departure(self):
@@ -273,10 +328,21 @@ class SignedPermissionFormTests(TestCase):
         self.assertContains(
             response, "A signed permission form is required for this trip."
         )
+        self.assertContains(response, "Download blank permission form")
 
         self.upload(self.guardian)
         response = self.client.get(url)
         self.assertContains(response, "This signed form is current.")
+        signed_form = self.signup.signed_permission_forms.get()
+        self.assertContains(
+            response,
+            f'<a href="{self.download_url(signed_form)}">'
+            '<i class="bi bi-download me-1"></i>Download your uploaded signed copy</a>',
+            html=True,
+        )
+        self.assertContains(response, "Need a fresh copy to sign?")
+        self.assertContains(response, "Download blank permission form")
+        self.assertContains(response, self.event.permission_form.url)
         self.assertContains(
             response,
             "If only trip costs change, you can approve the updated amount without uploading again.",
@@ -293,6 +359,7 @@ class SignedPermissionFormTests(TestCase):
             response,
             "Review the current form and upload a newly signed copy.",
         )
+        self.assertContains(response, "Download blank permission form")
 
         self.event.permission_form = ""
         self.event.save(update_fields=["permission_form"])

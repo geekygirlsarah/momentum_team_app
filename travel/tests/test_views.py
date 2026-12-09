@@ -907,6 +907,39 @@ class TravelViewTest(TestCase):
         )
         self.assertContains(response, "Bus 2")
 
+    def test_parent_competition_options_only_apply_to_new_or_withdrawn_signup(self):
+        self.event.is_competition = True
+        self.event.save(update_fields=["is_competition"])
+        TravelDeparture.objects.create(
+            event=self.event, label="Bus 2", leave_date=self.departure.leave_date
+        )
+        self.client.force_login(self.parent_user)
+        url = reverse("travel:event_list", args=[self.program.pk])
+        departure_id = f"parent_rsvp_departure_{self.event.pk}_{self.student.pk}"
+        cost_id = f"parent_rsvp_cost_{self.event.pk}_{self.student.pk}_{self.van.pk}"
+
+        response = self.client.get(url)
+        self.assertContains(response, f'id="{departure_id}"')
+        self.assertContains(response, f'id="{cost_id}"')
+
+        signup = TravelSignup.objects.create(
+            event=self.event, student=self.student, departure=self.departure
+        )
+        for status in (TravelSignup.INTERESTED, TravelSignup.APPROVED):
+            with self.subTest(status=status):
+                signup.status = status
+                signup.save(update_fields=["status"])
+                response = self.client.get(url)
+                self.assertNotContains(response, f'id="{departure_id}"')
+                self.assertNotContains(response, f'id="{cost_id}"')
+                self.assertContains(response, "ask your student or a lead mentor")
+
+        signup.status = TravelSignup.WITHDRAWN
+        signup.save(update_fields=["status"])
+        response = self.client.get(url)
+        self.assertContains(response, f'id="{departure_id}"')
+        self.assertContains(response, f'id="{cost_id}"')
+
     def test_competition_roster_shows_respondents_not_all_enrolled_students(self):
         from travel.models import TravelCompetitionRSVP
 
@@ -964,6 +997,36 @@ class TravelViewTest(TestCase):
                 adult=self.parent_adult, event=self.event
             ).exists()
         )
+
+    def test_parent_chaperone_section_hides_when_closed_and_empty(self):
+        url = reverse("travel:event_list", args=[self.program.pk])
+        self.client.force_login(self.parent_user)
+        response = self.client.get(url)
+        self.assertContains(response, "I'd like to chaperone")
+
+        self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
+        self.event.save(update_fields=["signup_deadline"])
+        response = self.client.get(url)
+        self.assertNotContains(response, 'id="parent-chaperones-title"')
+
+        self.client.force_login(self.lead)
+        response = self.client.get(url)
+        self.assertContains(response, "Add chaperone")
+
+        TravelParentChaperoneSignup.objects.create(
+            adult=self.parent_adult, event=self.event
+        )
+        self.client.force_login(self.parent_user)
+        response = self.client.get(url)
+        self.assertContains(response, 'id="parent-chaperones-title"')
+        self.assertContains(response, "I'm no longer available")
+        self.assertNotContains(response, "I'd like to chaperone")
+
+        self.event.start_date = timezone.localdate() - timedelta(days=2)
+        self.event.end_date = timezone.localdate() - timedelta(days=1)
+        self.event.save(update_fields=["start_date", "end_date"])
+        response = self.client.get(url)
+        self.assertNotContains(response, 'id="parent-chaperones-title"')
 
     def test_signup_deadline_blocks_new_student_signup(self):
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
@@ -4033,10 +4096,11 @@ class TravelViewTest(TestCase):
         resp = self.client.get(url)
         html = resp.content.decode()
         self.assertIn("I'd like to chaperone", html)
-        self.assertIn(
-            'class="btn btn-primary">\n'
-            '                            <i class="bi bi-person-plus me-1"></i>I\'d like to chaperone',
-            html,
+        self.assertContains(
+            resp,
+            '<button type="submit" class="btn btn-primary">'
+            '<i class="bi bi-person-plus me-1"></i>I\'d like to chaperone</button>',
+            html=True,
         )
 
         # After signing up, the parent sees the cancel button instead.

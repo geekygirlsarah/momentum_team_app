@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-09
+
+### Changed
+- Reorganized parent trip pages around each student's competition response, permission form, and approval, with clearer form downloads and optional chaperone signup afterward.
+- Hide empty parent chaperone sections when signup has closed.
+
 ## 2026-12-03
 
 ### Fixed

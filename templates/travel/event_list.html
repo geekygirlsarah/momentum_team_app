@@ -427,103 +427,6 @@
                 </section>
                 {% endif %}
 
-                {# ── Parent chaperones ────────────────────────────────────── #}
-                {% with cs_form=chaperone_staff_forms|get_item:event.id %}
-                {% if event.parent_chaperones.all or cs_form or can_chaperone or event.id in my_chaperone_event_ids %}
-                <section class="card shadow-sm mt-3" aria-labelledby="parent-chaperones-title">
-                    <div class="card-header bg-white">
-                        <h4 class="h6 fw-semibold mb-0" id="parent-chaperones-title">Parent Chaperones</h4>
-                    </div>
-                    <div class="card-body">
-                    {% if event.parent_chaperones.all %}
-                    <div class="table-responsive" tabindex="0" role="region" aria-label="Parent chaperones for {{ event.name }}">
-                        <table class="table table-sm align-middle mb-0">
-                            <caption class="visually-hidden">Parent chaperones for {{ event.name }}</caption>
-                            <thead class="table-light">
-                                <tr><th scope="col">Parent chaperone</th>{% if event.has_organized_travel and event.roster_departures %}<th scope="col">Departure</th>{% endif %}<th scope="col">Actions</th></tr>
-                            </thead>
-                            <tbody>
-                            {% for cs in event.parent_chaperones.all %}
-                                <tr>
-                                    <th scope="row">{{ cs.adult.display_name }}</th>
-                                    {% if event.has_organized_travel and event.roster_departures %}
-                                    <td>{% if cs.departure %}{% if cs.departure.label %}{{ cs.departure.label }}{% else %}{{ cs.departure.leave_date|date:"N j" }}{% endif %}{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
-                                    {% endif %}
-                                    <td>
-                                        {% if can_manage %}
-                                        <form action="{% url 'travel:chaperone_remove' program.id cs.id %}" method="post" class="mb-0 js-confirm" data-confirm="Remove {{ cs.adult.display_name }} from chaperoning {{ event.name }}?">
-                                            {% csrf_token %}
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
-                                        </form>
-                                        {% else %}<span class="text-muted">—</span>{% endif %}
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% elif not cs_form and not can_chaperone %}
-                    <p class="text-muted small mb-0">No parents signed up to chaperone yet.</p>
-                    {% endif %}
-
-                    {% if can_chaperone %}
-                    {% if event.id in my_chaperone_event_ids %}
-                    <form action="{% url 'travel:chaperone_cancel' program.id event.id %}" method="post" class="mb-0 mt-2">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-sm btn-outline-secondary js-confirm" data-confirm="Back out of chaperoning {{ event.name }}?">
-                            <i class="bi bi-person-dash me-1"></i>I'm no longer available
-                        </button>
-                    </form>
-                    {% else %}
-                    {% if not event.signup_closed or can_manage %}
-                    <form action="{% url 'travel:chaperone_signup' program.id event.id %}" method="post" class="parent-chaperone-signup border rounded p-3 mt-3">
-                        {% csrf_token %}
-                        <p class="mb-3">Parents of students in this program are welcome to come along:</p>
-                        {% if event.has_multiple_departures %}
-                        <div class="mb-3">
-                            <label class="form-label" for="chaperone_departure_{{ event.id }}">Departure</label>
-                            <select name="departure" class="form-select" id="chaperone_departure_{{ event.id }}">
-                                {% for d in event.ordered_departures %}
-                                <option value="{{ d.id }}">{{ d.display_label }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                        {% endif %}
-                        <button type="submit" class="btn btn-primary">
-                            <i class="bi bi-person-plus me-1"></i>I'd like to chaperone
-                        </button>
-                    </form>
-                    {% endif %}
-                    {% endif %}
-                    {% endif %}
-
-                    {% if cs_form %}
-                    <form action="{% url 'travel:chaperone_signup' program.id event.id %}" method="post" class="d-flex flex-wrap align-items-end gap-2 mt-2">
-                        {% csrf_token %}
-                        <div>
-                            <label class="form-label small mb-0">Add a parent</label>
-                            <div>{{ cs_form.adult }}</div>
-                        </div>
-                        {% if event.has_multiple_departures %}
-                        <div>
-                            <label class="form-label small mb-0">Departure</label>
-                            <div>
-                                <select name="departure" class="form-select form-select-sm">
-                                    {% for d in event.ordered_departures %}
-                                    <option value="{{ d.id }}">{{ d.display_label }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                        </div>
-                        {% endif %}
-                        <button type="submit" class="btn btn-sm btn-outline-secondary">Add chaperone</button>
-                    </form>
-                    {% endif %}
-                    </div>
-                </section>
-                {% endif %}
-                {% endwith %}
-
                 {# ── Student view ─────────────────────────────────────────── #}
                 {% if user_role == 'Student' %}
                 {% with my_signup=signup_by_event|get_item:event.id %}
@@ -665,7 +568,35 @@
                 {# ── Parent view ──────────────────────────────────────────── #}
                 {% if parent_rows %}
                 {% for parent_row in parent_rows %}
-                {% with parent_signup=parent_row.signup_by_event|get_item:event.id %}
+                {% with parent_signup=parent_row.signup_by_event|get_item:event.id parent_rsvp=parent_row.competition_rsvp_by_event|get_item:event.id %}
+                {% if viewer_is_parent and event.is_competition and parent_row.can_respond_to_competitions %}
+                <form action="{% url 'travel:competition_rsvp' program.id event.id %}" method="post" class="parent-competition-rsvp card card-body bg-light mt-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="student" value="{{ parent_row.student.pk }}">
+                    <strong class="d-block mb-3">{{ parent_row.student.display_name }} — competition attendance</strong>
+                    {% if parent_rsvp %}<p class="mb-3">Current response: <strong>{{ parent_rsvp.get_response_display }}</strong></p>{% else %}<p class="mb-3">No attendance response recorded.</p>{% endif %}
+                    {% if parent_signup.status != 'interested' and parent_signup.status != 'approved' and not event.signup_closed %}
+                    <p class="mb-2">If attending, select any travel options below before responding.</p>
+                    {% if event.has_multiple_departures or event.departure_required_for_travel %}
+                    <label class="form-label" for="parent_rsvp_departure_{{ event.id }}_{{ parent_row.student.pk }}">Departure</label>
+                    <select class="form-select mb-3" name="departure" id="parent_rsvp_departure_{{ event.id }}_{{ parent_row.student.pk }}">
+                        <option value="">{% if event.departure_required_for_travel %}Choose a departure{% else %}No specific departure{% endif %}</option>
+                        {% for departure in event.ordered_departures %}<option value="{{ departure.id }}">{{ departure.display_label }}</option>{% endfor %}
+                    </select>
+                    {% endif %}
+                    {% for cost in event.ordered_cost_options %}
+                    {% if not cost.is_required %}<div class="form-check border rounded bg-white p-3 mb-2"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}"><label class="form-check-label" for="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
+                    {% endfor %}
+                    {% elif parent_signup.status == 'interested' or parent_signup.status == 'approved' %}
+                    <p class="small text-muted mb-0">To change existing travel choices, ask your student or a lead mentor to update the signup.</p>
+                    {% endif %}
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        {% if not event.signup_closed or parent_signup.status == 'interested' or parent_signup.status == 'approved' %}<button class="btn btn-primary" type="submit" name="response" value="yes">Attending</button>{% endif %}
+                        <button class="btn btn-outline-secondary" type="submit" name="response" value="no">Not attending</button>
+                    </div>
+                    <p class="text-muted mb-0 mt-3">An attending response creates a trip signup if needed; it does not approve the trip. Not attending withdraws an active signup.</p>
+                </form>
+                {% endif %}
                 {% if parent_signup %}
                 <div class="parent-travel-signup card mt-3">
                     <div class="card-body p-3 p-md-4">
@@ -701,12 +632,15 @@
                             {% with signed_form=parent_signup.current_signed_permission_form %}
                             {% if signed_form %}
                             <p class="mb-2">This signed form is current. If only trip costs change, you can approve the updated amount without uploading again. You only need to upload another form if the permission form changes.</p>
-                            <p class="mb-3"><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download signed permission form</a></p>
+                            <p class="mb-2"><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}"><i class="bi bi-download me-1"></i>Download your uploaded signed copy</a></p>
+                            <p class="small mb-3">Need a fresh copy to sign? <a href="{{ event.permission_form.url }}" target="_blank" rel="noopener"><i class="bi bi-download me-1"></i>Download blank permission form</a>.</p>
                             {% elif parent_signup.has_outdated_signed_permission_form %}
                             <p class="mb-2">The permission form has changed since this was uploaded. Review the current form and upload a newly signed copy.</p>
-                            <p class="mb-3"><a href="{{ event.permission_form.url }}" target="_blank" rel="noopener">Review the current permission form</a></p>
                             {% else %}
                             <p class="mb-3">A signed permission form is required for this trip. Uploading it records permission to attend; it does not approve trip choices or costs.</p>
+                            {% endif %}
+                            {% if not signed_form %}
+                            <p class="mb-3"><a href="{{ event.permission_form.url }}" target="_blank" rel="noopener"><i class="bi bi-download me-1"></i>Download blank permission form</a> to review and sign.</p>
                             {% endif %}
                             {% endwith %}
                             <form action="{% url 'travel:signup_signed_form_upload' program.id parent_signup.id %}" method="post" enctype="multipart/form-data" class="mb-0">
@@ -723,17 +657,16 @@
                         <div class="parent-approval-panel border rounded p-3">
                             <h6 class="fw-semibold">Review and approve</h6>
                             <p class="small text-muted">If trip costs change after approval, the updated total is applied to your student's balance immediately. You'll need to approve the updated cost here.</p>
-                            {% if parent_signup.needs_permission_acknowledgment %}
-                            <p class="mb-3"><i class="bi bi-file-earmark-check me-1"></i>Please review the <a href="{{ event.permission_form.url }}" target="_blank" rel="noopener">permission form</a> before approving.</p>
-                            {% endif %}
                             <div class="d-flex flex-wrap align-items-start gap-2">
                                 <form action="{% url 'travel:signup_approve' program.id parent_signup.id %}" method="post" class="mb-0">
                                     {% csrf_token %}
                                     <input type="hidden" name="approval_token" value="{{ parent_signup.approval_token }}">
                                     {% if parent_signup.needs_permission_acknowledgment %}
-                                    <div class="form-check border rounded bg-light p-3 mb-3">
-                                        <input class="form-check-input" type="checkbox" name="permission_acknowledged" value="1" id="ack_{{ parent_signup.id }}" required>
-                                        <label class="form-check-label" for="ack_{{ parent_signup.id }}">I reviewed the permission form and approve my child attending this trip, including any listed costs.</label>
+                                    <div class="border rounded bg-light p-3 mb-3">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="permission_acknowledged" value="1" id="ack_{{ parent_signup.id }}" required>
+                                            <label class="form-check-label" for="ack_{{ parent_signup.id }}">I reviewed the permission form and approve my child attending this trip, including any listed costs.</label>
+                                        </div>
                                     </div>
                                     {% endif %}
                                     <button type="submit" class="btn btn-success">
@@ -763,37 +696,7 @@
                 {% endfor %}
                 {% endif %}
 
-                {% if viewer_is_parent and event.is_competition %}
-                {% for parent_row in parent_rows %}
-                {% if parent_row.can_respond_to_competitions %}
-                {% with parent_signup=parent_row.signup_by_event|get_item:event.id parent_rsvp=parent_row.competition_rsvp_by_event|get_item:event.id %}
-                <form action="{% url 'travel:competition_rsvp' program.id event.id %}" method="post" class="parent-competition-rsvp card card-body bg-light mt-3">
-                    {% csrf_token %}
-                    <input type="hidden" name="student" value="{{ parent_row.student.pk }}">
-                    <strong class="d-block mb-3">{{ parent_row.student.display_name }} — competition attendance</strong>
-                    {% if parent_rsvp %}<p class="mb-3">Current response: <strong>{{ parent_rsvp.get_response_display }}</strong></p>{% endif %}
-                    {% if not event.signup_closed or parent_signup.status == 'interested' or parent_signup.status == 'approved' %}
-                    {% if event.has_multiple_departures or event.departure_required_for_travel %}
-                    <label class="form-label" for="parent_rsvp_departure_{{ event.id }}_{{ parent_row.student.pk }}">Departure</label>
-                    <select class="form-select mb-3" name="departure" id="parent_rsvp_departure_{{ event.id }}_{{ parent_row.student.pk }}">
-                        <option value="">{% if event.departure_required_for_travel %}Choose a departure{% else %}No specific departure{% endif %}</option>
-                        {% for departure in event.ordered_departures %}<option value="{{ departure.id }}">{{ departure.display_label }}</option>{% endfor %}
-                    </select>
-                    {% endif %}
-                    {% for cost in event.ordered_cost_options %}
-                    {% if not cost.is_required %}<div class="form-check border rounded bg-white p-3 mb-2"><input class="form-check-input" type="checkbox" name="cost_items" value="{{ cost.id }}" id="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}"><label class="form-check-label" for="parent_rsvp_cost_{{ event.id }}_{{ parent_row.student.pk }}_{{ cost.id }}">{{ cost.name }} (${{ cost.amount|floatformat:2 }})</label></div>{% endif %}
-                    {% endfor %}
-                    {% endif %}
-                    <div class="d-flex flex-wrap gap-2 mt-3">
-                        {% if not event.signup_closed or parent_signup.status == 'interested' or parent_signup.status == 'approved' %}<button class="btn btn-primary" type="submit" name="response" value="yes">Attending</button>{% endif %}
-                        <button class="btn btn-outline-secondary" type="submit" name="response" value="no">Not attending</button>
-                    </div>
-                    <p class="text-muted mb-0 mt-3">The student's attendance response is separate from your travel approval decision and from chaperone signup.</p>
-                </form>
-                {% endwith %}
-                {% endif %}
-                {% endfor %}
-                {% endif %}
+                {% include "travel/_parent_chaperones.html" %}
 
                 {# ── Mentor view ──────────────────────────────────────────── #}
                 {% with mentor_form=mentor_staff_forms|get_item:event.id %}
