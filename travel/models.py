@@ -251,9 +251,9 @@ class TravelDeparture(models.Model):
 
 
 class TravelCostOption(models.Model):
-    """A check-list item that makes up a trip's cost (hotel, van, flight,
-    any added fee). Lead mentors set the price; students check the options
-    that apply to them and the signup total is their sum."""
+    """An activity or fee associated with a trip. Lead Mentors set its price;
+    required options are included automatically, and optional selections make
+    up the signup total."""
 
     organization = models.ForeignKey(
         "organizations.Organization",
@@ -276,6 +276,11 @@ class TravelCostOption(models.Model):
         verbose_name="Required fee",
         help_text="Include this cost for every student traveling on this trip.",
     )
+    default_selected = models.BooleanField(
+        default=False,
+        verbose_name="Selected by default",
+        help_text="Preselect this optional activity for new student signups.",
+    )
     unit_label = models.CharField(
         max_length=50,
         default="per person",
@@ -296,11 +301,14 @@ class TravelSignup(models.Model):
 
     Status flow:
       * ``interested`` -- student signed up (or a lead mentor added them after
-        a conversation); parents are emailed and must approve/decline.
-      * ``approved`` -- a parent approved, recorded the approved cost (a
-        snapshot so later price edits show the delta) and (when the trip has an
-        attached permission form) acknowledged it online.
-      * ``declined`` -- a parent declined.
+        a conversation); parents are emailed and their approval/decline must
+        be obtained.
+      * ``approved`` -- a parent approved, either online or through a Lead
+        Mentor recording the parent's explicit in-person decision. The
+        approved cost is snapshotted, and an attached permission form must be
+        acknowledged.
+      * ``declined`` -- a parent declined, either online or through a Lead
+        Mentor recording the parent's explicit in-person decision.
       * ``withdrawn`` -- the student (or a lead mentor on their behalf) backed
         out. Statuses are kept as history; nothing is hard-deleted.
     """
@@ -380,6 +388,15 @@ class TravelSignup(models.Model):
         related_name="approved_travel_signups",
         verbose_name="Approving parent",
     )
+    approval_recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recorded_travel_approvals",
+        verbose_name="Approval recorded by",
+        help_text="User who recorded the parent's travel approval.",
+    )
     approved_at = models.DateTimeField(null=True, blank=True)
     permission_acknowledged = models.BooleanField(default=False)
     permission_acknowledged_version = models.UUIDField(null=True, blank=True)
@@ -444,23 +461,12 @@ class TravelSignup(models.Model):
     def approval_snapshot(self):
         event = self.event
         departure = self.departure
-        costs = sorted(
-            (
-                option.pk,
-                option.name,
-                str(option.amount),
-                option.is_required,
-                option.unit_label,
-                option.notes,
-            )
-            for option in event.cost_options.all()
-            if option.organization_id == self.organization_id
-        )
-        selected = sorted(
+        selected_optional = sorted(
             option.pk
             for option in self.cost_items.all()
             if option.organization_id == self.organization_id
             and option.event_id == self.event_id
+            and not option.is_required
         )
         return {
             "signup": self.pk,
@@ -468,13 +474,15 @@ class TravelSignup(models.Model):
             "name": event.name,
             "start": str(event.start_date),
             "end": str(event.end_date),
+            "start_time": str(event.start_time) if event.start_time else None,
+            "end_time": str(event.end_time) if event.end_time else None,
             "location": [event.location_name, event.location_address],
-            "description": event.description,
             "form_version": str(event.permission_form_version),
             "form_present": bool(event.permission_form),
             "has_organized_travel": event.has_organized_travel,
             "needs_hotel": event.needs_hotel,
             "requires_departure": event.departure_required_for_travel,
+            "total": str(self.total_cost),
             "departure": (
                 [
                     departure.pk,
@@ -482,13 +490,11 @@ class TravelSignup(models.Model):
                     str(departure.leave_date),
                     str(departure.leave_time) if departure.leave_time else None,
                     departure.meeting_location,
-                    departure.notes,
                 ]
                 if departure
                 else None
             ),
-            "costs": [list(cost) for cost in costs],
-            "selected": selected,
+            "selected_optional": selected_optional,
         }
 
     @property
@@ -635,7 +641,13 @@ class TravelSignup(models.Model):
             and self.current_signed_permission_form
         )
 
-    def approve(self, adult, permission_acknowledged=False, acknowledged_by=""):
+    def approve(
+        self,
+        adult,
+        permission_acknowledged=False,
+        acknowledged_by="",
+        recorded_by=None,
+    ):
         event_requires_form = self.event.requires_permission_form
         if not self.can_be_approved:
             raise ValidationError(
@@ -652,9 +664,9 @@ class TravelSignup(models.Model):
         self.approved_total = self.total_cost
         self.balance_amount = self.approved_total
         self.balance_effective_date = timezone.localdate()
-        # Keep a parental snapshot: ensure approved_by is never empty. Approval
-        # is parent-only in views, so adult is the approving parent.
+        # Keep the approving parent separate from the user who recorded it.
         self.approved_by = adult
+        self.approval_recorded_by = recorded_by
         self.approved_at = timezone.now()
         if event_requires_form and permission_acknowledged:
             self.permission_acknowledged = True
@@ -676,6 +688,7 @@ class TravelSignup(models.Model):
             )
         self.status = self.DECLINED
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None
@@ -688,6 +701,7 @@ class TravelSignup(models.Model):
             raise ValidationError("This decision cannot be undone.")
         self.status = self.INTERESTED
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None
@@ -704,6 +718,7 @@ class TravelSignup(models.Model):
             )
         self.status = self.WITHDRAWN
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None
@@ -829,6 +844,7 @@ class TravelReminderDelivery(models.Model):
         AFTER_SIGNUP = "after_signup", "Three days after signup"
         SEVEN_DAYS = "seven_days", "Seven days before travel"
         ONE_DAY = "one_day", "One day before travel"
+        MANUAL = "manual", "Manual reminder"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending review"

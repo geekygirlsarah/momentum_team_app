@@ -1,10 +1,4 @@
-"""Status emails for the travel feature.
-
-Every travel signup state transition emails the people it affects -- the
-student and/or their parents -- using
-``send_templated_notification`` exactly like the fee/payment notifications in
-``programs/signals.py``.
-"""
+"""Action-relevant email notifications for the travel feature."""
 
 import logging
 
@@ -450,8 +444,9 @@ def notify_signup_choices_updated(
     current_costs,
     previous_total,
     current_total,
+    approval_reopened=True,
 ):
-    """Notify the family that student-edited choices are awaiting approval."""
+    """Notify the family about student-edited choices and current approval state."""
     signup, organization = _signup_for_family_notice(signup_id, organization_id)
     if signup is None:
         return False
@@ -468,6 +463,8 @@ def notify_signup_choices_updated(
         "current_costs": current_costs,
         "previous_total": previous_total,
         "current_total": current_total,
+        "approval_reopened": approval_reopened,
+        "approval_pending": signup.status == TravelSignup.INTERESTED,
         "trip_link": trip_link(signup.event),
     }
     return _delivery_succeeded(
@@ -596,8 +593,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 {
                     "title": f"{item_name} removed",
                     "detail": _format_trip_change_value(old_identity, identity_field),
-                    "category": item_name.casefold(),
-                    "field": "DELETE",
+                    "item_type": item_name.casefold(),
+                    "field_name": "DELETE",
                 }
             )
             continue
@@ -615,8 +612,12 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 {
                     "title": f"{item_name} added",
                     "detail": "; ".join(details),
-                    "category": item_name.casefold(),
-                    "field": "add",
+                    "item_type": item_name.casefold(),
+                    "field_names": [
+                        field_name
+                        for field_name in form.changed_data
+                        if field_name != "DELETE"
+                    ],
                 }
             )
             continue
@@ -633,8 +634,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                     "detail": "Changed from "
                     f"{_format_trip_change_value(old_value, field_name)} to "
                     f"{_format_trip_change_value(new_value, field_name)}",
-                    "category": item_name.casefold(),
-                    "field": field_name,
+                    "item_type": item_name.casefold(),
+                    "field_name": field_name,
                 }
             )
 
@@ -658,8 +659,8 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 {
                     "title": "Permission form",
                     "detail": detail,
-                    "category": "event",
-                    "field": field_name,
+                    "item_type": "event",
+                    "field_name": field_name,
                 }
             )
             continue
@@ -670,8 +671,8 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 "detail": "Changed from "
                 f"{_format_trip_change_value(old_value, field_name)} to "
                 f"{_format_trip_change_value(new_value, field_name)}",
-                "category": "event",
-                "field": field_name,
+                "item_type": "event",
+                "field_name": field_name,
             }
         )
 
@@ -687,48 +688,53 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
     return changes
 
 
-def notify_approved_trip_changes(event_id, organization_id, changes, signup_updates=()):
-    """Notify participants only about changes that affect their trip."""
-    material_event_fields = {
+def trip_notification_changes(changes):
+    event_fields = {
         "name",
+        "is_competition",
+        "has_organized_travel",
+        "needs_hotel",
         "start_date",
         "end_date",
         "start_time",
         "end_time",
+        "travel_fee_due_date",
+        "signup_deadline",
+        "requires_departure",
         "location_name",
         "location_address",
-        "travel_fee_due_date",
-        "has_organized_travel",
-        "requires_departure",
         "permission_form",
     }
-    material_departure_fields = {
+    departure_fields = {
         "label",
         "leave_date",
         "leave_time",
         "meeting_location",
         "return_date",
         "return_time",
-        "add",
-        "DELETE",
     }
-    material_changes = [
-        change
-        for change in changes
+    notification_changes = []
+    for change in changes:
         if (
-            change.get("category") == "event"
-            and change.get("field") in material_event_fields
-        )
-        or (
-            change.get("category") == "departure"
-            and change.get("field") in material_departure_fields
-        )
-    ]
-    material_changes.extend(
-        change
-        for change in changes
-        if change.get("title", "").casefold() == "departure"
-    )
+            change.get("item_type") == "event"
+            and change.get("field_name") in event_fields
+        ):
+            notification_changes.append(change)
+        elif change.get("item_type") == "departure":
+            changed_fields = set(change.get("field_names", ()))
+            field_name = change.get("field_name")
+            if (
+                field_name == "DELETE"
+                or field_name in departure_fields
+                or (changed_fields & departure_fields)
+            ):
+                notification_changes.append(change)
+    return notification_changes
+
+
+def notify_approved_trip_changes(event_id, organization_id, changes, signup_updates=()):
+    """Notify participants only about changes that affect their trip."""
+    material_changes = trip_notification_changes(changes)
     signup_updates_by_id = {update["signup_id"]: update for update in signup_updates}
     if not material_changes and not signup_updates_by_id:
         return True
@@ -787,6 +793,8 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
         if _trusted_notification_organization(signup, signup.student) != organization:
             continue
         update = signup_updates_by_id.get(signup.pk)
+        if not material_changes and update is None:
+            continue
         context = {
             "event": event,
             "program": event.program,
@@ -795,7 +803,8 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             "signup_update": update,
             "approval_pending": signup.status == TravelSignup.INTERESTED,
             "permission_form_changed": any(
-                change.get("field") == "permission_form" for change in material_changes
+                change.get("field_name") == "permission_form"
+                for change in material_changes
             ),
             "trip_link": trip_link(event),
         }

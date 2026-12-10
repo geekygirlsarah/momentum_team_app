@@ -84,8 +84,8 @@ trip-details read permission; calendar feeds retain their separate access rules.
 ### Travel Models
 - **`TravelEvent`**: Destination, `start_date`, `end_date`, optional organization-local `start_time`/`end_time`, optional signup deadline, location, permission form, and independent `has_organized_travel`, `needs_hotel`, and `requires_departure` settings. Competition classification is separate from those travel settings, so a local competition can still collect attendance responses and retain normal guardian approval. When organized travel is off, departure choices are hidden and no departure is required; previously saved departures and traveler assignments are retained. Itinerary descriptions accept formatted TipTap content; page rendering sanitizes rich HTML while preserving legacy plain text, and calendar feeds convert rich descriptions to plain text. Events marked as competitions collect explicit student attendance responses; legacy events remain untimed unless times are entered.
 - **`TravelDeparture`**: Specific bus/flight departures and departure times.
-- **`TravelCostOption`**: Per-traveler fee options. Required options are included for every signup; new options default to required, while existing options are migrated as optional.
-- **`TravelSignup`**: Student registration (`status`: `interested` → `approved` / `declined` / `withdrawn`). Approval posts the approved total to the student's program balance.
+- **`TravelCostOption`**: Activities and associated per-traveler costs. Required options are included for every signup; optional options can be preselected for new signups. Changing a default does not alter existing signup selections or charges.
+- **`TravelSignup`**: Student registration (`status`: `interested` → `approved` / `declined` / `withdrawn`). Approval posts the approved total to the student's program balance; the approving parent and the user who recorded the approval are stored separately.
 - **`TravelSignedPermissionForm`**: Encrypted signed upload tied to the signup and the version of the blank form. Each upload is retained until the trip is deleted.
 - **`TravelMentorSignup`**: Mentor registrations with `is_driver` flag and departure choice.
 - **`TravelParentChaperoneSignup`**: Parent chaperone roster.
@@ -108,6 +108,19 @@ a new self-signup; Lead Mentors may add attendees, and existing guardian approva
 and withdrawal actions remain available. A closed deadline is a cutoff, not an
 approval deadline.
 
+Students cannot edit their existing travel choices after the signup deadline;
+Lead Mentors retain the ability to make those edits. This applies to the student
+edit endpoint as well as the roster UI.
+
+Family notices are limited to changes that affect trip plans, the permission
+form, or an individual signup's choices or amount. Editorial itinerary changes
+and cost-option restructuring do not trigger notices when a student's choices
+and total are unchanged. A lower amount is reported without reopening existing
+guardian approval; an increase, same-total activity selection change, or
+departure change reopens approval for the affected signup. Decisions compare
+the current balance rather than a historical approved total, so a later
+unrelated edit does not repeat a prior decrease notice.
+
 Departure and cost-option editors and event-list rosters are scoped to the
 resolved organization, and signup POSTs accept only departures owned by that
 organization. Mentor and parent signup profiles and their adult-student
@@ -121,12 +134,14 @@ assign room numbers. The pages use tenant-scoped active student signups and
 local mentor and parent-chaperone signups, deduplicating adults who hold both
 roles. Room edits lock the trip and its current signups, reject stale or
 foreign-traveler fields and out-of-range room numbers, and write a
-`TRAVEL_ROOM_ASSIGNMENTS_UPDATED` audit event without contact details. Emergency
-contacts include active students, their linked local parents or guardians, and
-signed-up local mentors and chaperones. This trip-only directory is available
-only to its current travelers and Lead Mentors and intentionally includes the
-trip travelers' phone numbers even when student directory sharing is opted out;
-it must not be used as a program-wide directory.
+`TRAVEL_ROOM_ASSIGNMENTS_UPDATED` audit event without contact details. For
+non-student travelers and Lead Mentors, emergency contacts include active
+students, their linked local parents or guardians, and signed-up local mentors
+and chaperones. Student viewers see only signed-up mentor contacts; they do not
+see student, parent/guardian, or parent-chaperone-only contact details. Lead
+Mentors are labeled as such in traveler roles. This trip-only directory
+intentionally includes contact details even when student directory sharing is
+opted out; it must not be used as a program-wide directory.
 
 Hotel planning is independent of organized travel. Lead Mentors first save the
 number of rooms, then assign each student, mentor, or parent chaperone to one of
@@ -177,7 +192,9 @@ records are preserved for review rather than detached or reassigned.
 
 ### Parent Approval Workflow & Notifications
 - Students submit initial sign-ups (`interested`).
-- **Guardian Approval Invariant**: **Only a student's linked parents can approve or decline** (`_ParentSignupActionView` verifies `parent.students.filter(pk=...)`).
+- A linked parent/guardian makes the approval or decline decision. A Lead Mentor may record that parent's explicit in-person approval or decline, change an existing decision, or reopen it from the student's Edit dialog or the event roster's bulk editor; the selected adult must be a linked local parent, and every staff-recorded change requires the parent's explicit in-person confirmation. Regular mentors cannot use this staff action. Approval records distinguish the parent from the staff user who recorded it, and each changed decision sends its usual notice. Bulk edits apply trip choices or parent decisions per student, and do not combine both actions for the same student in one submission.
+- When a permission form is attached, staff must confirm that the parent reviewed it before recording an approval. Re-approving a prior decision requires this acknowledgment again. This acknowledgment does not replace the required signed permission-form upload.
+- Parent self-service approval and decline remain restricted to the student's linked parent/guardian (`_ParentSignupActionView` verifies the relationship).
 - State-transition notification functions live in `travel/services.py` (`notify_signup_created`, `notify_signup_approved`, `notify_signup_declined`). Signup and selected costs commit atomically before notices are sent. Family members are sent separate messages so one recipient failure does not prevent attempts to notify others; failures are logged without addresses or personal details, and uncertain sends are not automatically retried.
 - Direct signup and adult-notice helpers fail closed when signup, event, program, participant, or departure organization ownership is inconsistent; guardian recipients are additionally restricted to the event organization.
 - When a trip is edited, students with pending or approved sign-ups, their eligible local guardians, and signed-up local mentors and parent chaperones receive an email listing changed trip fields, departures, and costs when an address is available. Adult recipients must have login enabled and email updates opted in; inconsistent organization or departure ownership is excluded. Family messages are individual and can include only that signup's private cost and departure details.
@@ -218,8 +235,10 @@ choices; a guardian must explicitly confirm those choices. Event cancellation
 notices are sent after the deletion commits to pending and approved families and
 signed-up mentors/chaperones, and do not contain a link to the deleted event.
 
-`python manage.py send_travel_reminders --organization <slug> --dry-run` previews
-due reminder messages without sending or claiming them. The reminder command
+`python manage.py send_travel_reminders --dry-run` previews due reminder messages
+for all active organizations without sending or claiming them. Add
+`--organization <slug>` to select one active organization; `--limit` applies
+per organization. The reminder command
 sends one combined family email for outstanding approval, signed-form, or
 departure actions three days after signup and seven days and one day before the
 selected departure (or event start when no departure is selected). Trigger dates
@@ -230,6 +249,18 @@ retried. Leads see missing eligible guardian contact and unresolved reminder
 outcomes on the roster. The command is not scheduled automatically; operators
 must separately review tenant email settings and dry-run counts before arranging
 a daily schedule.
+
+Lead Mentors can confirm a manual reminder for one upcoming trip. It contacts
+eligible students and guardians with outstanding approval, required forms, or
+departure choices regardless of the automatic timing. A separate ledger claim
+allows at most one manual attempt per signup per organization-local day, including
+failed or uncertain attempts; check the roster and email history before following
+up. Manual reminders do not consume automatic triggers, so an automatic reminder
+may still be sent on the next day.
+The trip page shows Lead Mentors the most recent reminder accepted for delivery,
+whether manual or automatic, in the organization's time zone. Uncertain and
+failed attempts are excluded; the timestamp does not guarantee final delivery
+or indicate that every family received a reminder.
 
 The reapproval migration resets approved signups with a permission form, including
 past trips, and preserves their existing balance charges. It records the previous

@@ -21,6 +21,11 @@ urlpatterns = [
     path(
         "<int:pk>/delete/", views.TravelEventDeleteView.as_view(), name="event_delete"
     ),
+    path(
+        "events/<int:pk>/send-reminders/",
+        views.TravelSendRemindersView.as_view(),
+        name="send_reminders",
+    ),
     path("events/<int:pk>/signup/", views.TravelSignupView.as_view(), name="signup"),
     path(
         "events/<int:pk>/signups/costs/bulk/",
@@ -31,6 +36,11 @@ urlpatterns = [
         "events/<int:pk>/competition-rsvp/",
         views.TravelCompetitionRSVPView.as_view(),
         name="competition_rsvp",
+    ),
+    path(
+        "events/<int:pk>/students/bulk-edit/",
+        views.TravelEventSignupBulkEditView.as_view(),
+        name="event_bulk_edit",
     ),
     path(
         "signups/<int:pk>/signed-form/",
@@ -71,6 +81,11 @@ urlpatterns = [
         "signups/<int:pk>/approve/",
         views.TravelSignupApproveView.as_view(),
         name="signup_approve",
+    ),
+    path(
+        "signups/<int:pk>/staff-approve/",
+        views.TravelSignupStaffDecisionView.as_view(),
+        name="signup_staff_approve",
     ),
     path(
         "signups/<int:pk>/decline/",

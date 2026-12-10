@@ -63,8 +63,11 @@ class OrganizationRequiredTests(TestCase):
                     self.assertTrue(field.null)
                     self.assertIs(field.remote_field.on_delete, SET_NULL)
                     continue
-                if model._meta.label == "organizations.AccountOwnership":
-                    # Null explicitly denotes platform ownership, not an unassigned account.
+                if model._meta.label in {
+                    "organizations.AccountOwnership",
+                    "organizations.ScopedLoginAddress",
+                }:
+                    # Null denotes platform scope, not an unassigned tenant record.
                     self.assertTrue(field.null)
                     self.assertIs(field.remote_field.on_delete, PROTECT)
                     continue
