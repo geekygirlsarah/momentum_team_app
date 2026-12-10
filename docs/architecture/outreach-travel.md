@@ -18,16 +18,24 @@ management rejects a selected student or mentor when an existing signup for
 the same shift is owned by another organization; the conflicting row is left
 unchanged and no notification is sent.
 
-Student overlap validation compares only records whose signup, student, shift,
-and event belong to the same organization. An inconsistent foreign overlap does
-not block a local signup or reveal the other event's name. Event deletion is
-refused for review if it would cascade into a foreign-owned shift or signup; the
-refusal happens before notification or audit logging, and preserves the records.
+Student signups for overlapping shifts require explicit confirmation. The
+confirmation check compares only records whose signup, student, shift, and event
+belong to the same organization; an inconsistent foreign overlap does not prompt
+or reveal another event. Completed and pending outreach hours count the union of
+each student's actual and scheduled intervals, so overlapping shifts do not
+double-count time. Event deletion is refused for review if it would cascade into
+a foreign-owned shift or signup; the refusal happens before notification or audit
+logging, and preserves the records.
 
 Scheduled outreach reminders send only for shifts, signups, students or mentors,
 events, and optional programs with consistent organization ownership. The weekly
 mentor digest similarly scopes outreach shifts, attendance, and travel highlights
 to the mentor's organization. Mismatched rows are omitted rather than repaired.
+Outreach signup confirmations, reminders, and cancellation notices require the
+same ownership consistency before sending. They use the participant's profile
+personal email, then organization email, never the login address. Missing
+contacts and inconsistent ownership are logged using record IDs; affected
+notices are skipped until the underlying data is corrected.
 
 ### Saved Locations (`OutreachLocation`)
 - Directory of venues (`name`, `address`) managed by mentors.
@@ -44,6 +52,7 @@ to the mentor's organization. Mismatched rows are omitted rather than repaired.
 - `compute_outreach_stats` in `outreach/utils.py` tracks:
   - **Completed Hours**: Finalized signups with both `checked_in_at` and `checked_out_at` on past shifts.
   - **Pending Hours**: Upcoming signups + past signups not yet finalized.
+  - Overlapping finalized or scheduled intervals contribute only their union to completed and pending hours.
 - The student stats modal also reports **Overlap Hours**: the union of finalized outreach check-in intervals that intersect kiosk attendance sessions from any program in the same organization. The attendance hours chart shows the same career-to-date value when the viewer can read outreach. Overlap is informational, does not reduce credited hours, and an open kiosk session is counted through the current time.
 - Closed-session overlap calculations are cached per organization, program, and student using fingerprints of the signup and attendance timestamps plus signup finalization state. The interval rows are re-read in bulk to detect corrections and bulk edits; open-session results are not cached because the overlap changes with the current time.
 
@@ -52,6 +61,13 @@ to the mentor's organization. Mismatched rows are omitted rather than repaired.
 ## Competition & Team Travel (`travel/`)
 
 Program-scoped travel management for competition trips and events (`/programs/<id>/travel/`). Gated by the `ProgramFeature` key `"travel"`.
+
+Travel notifications and scheduled reminders send student, mentor, and
+chaperone copies to profile personal email, then profile organization email,
+without falling back to login email. A missing contact is logged by profile
+and organization ID and that copy is skipped; a student need not have a linked
+login account to receive a copy. Existing guardian eligibility and personal-email
+requirements remain unchanged.
 
 Mentor access to trip details is controlled by the organization-scoped
 `RolePermission` section `travel_details`. Mentors default to read-only access;

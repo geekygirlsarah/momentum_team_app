@@ -607,12 +607,29 @@ class Adult(models.Model):
                         }
                 super().save(*args, **kwargs)
 
-        # Sync Adult name + login-active state to the linked User account.
-        # Login stays enabled if they have login_enabled OR another active role
-        # (parent/alumni).
+        from .students import Student
+
+        historical_student = False
+        if self.user_id and self.organization_id:
+            historical_student = (
+                Student.objects.using(using)
+                .filter(
+                    user_id=self.user_id,
+                    organization_id=self.organization_id,
+                    graduated=True,
+                    user__adult_profile__pk=self.pk,
+                    user__adult_profile__organization_id=self.organization_id,
+                    user__adult_profile__is_alumni=True,
+                )
+                .exists()
+            )
         sync_linked_user(
             self,
-            login_enabled=self.login_enabled or self.is_parent or self.is_alumni,
+            login_enabled=(
+                None
+                if historical_student
+                else self.login_enabled or self.is_parent or self.is_alumni
+            ),
         )
 
     def has_accepted_current_agreement(self):

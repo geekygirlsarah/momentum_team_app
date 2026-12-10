@@ -41,6 +41,7 @@ from programs.forms import (
     MentorAgreementForm,
     OrganizationTimeZoneForm,
     PaymentInstructionsForm,
+    ProfileRateLimitSettingsForm,
 )
 from programs.models import (
     BackgroundCheck,
@@ -60,6 +61,13 @@ from programs.permission_views import (
     can_user_read,
     can_user_write,
     user_is_lead_mentor,
+)
+from programs.utils.profile_rate_limit import (
+    PROFILE_RATE_LIMIT_COUNT_CHOICES,
+    PROFILE_RATE_LIMIT_COUNT_SETTING,
+    PROFILE_RATE_LIMIT_WINDOW_CHOICES,
+    PROFILE_RATE_LIMIT_WINDOW_SETTING,
+    get_profile_rate_limit_settings,
 )
 
 try:
@@ -308,6 +316,23 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             else OrganizationDomain.objects.none()
         )
         active_tab = request.GET.get("tab", "teams")
+        profile_rate_limit_settings = get_profile_rate_limit_settings(org)
+        profile_rate_limit_form = ProfileRateLimitSettingsForm(
+            initial={
+                "profile_rate_limit_count": (
+                    profile_rate_limit_settings["count"]
+                    if profile_rate_limit_settings["count"]
+                    in PROFILE_RATE_LIMIT_COUNT_CHOICES
+                    else PROFILE_RATE_LIMIT_COUNT_CHOICES[-1]
+                ),
+                "profile_rate_limit_window_seconds": (
+                    profile_rate_limit_settings["window_seconds"]
+                    if profile_rate_limit_settings["window_seconds"]
+                    in PROFILE_RATE_LIMIT_WINDOW_CHOICES
+                    else PROFILE_RATE_LIMIT_WINDOW_CHOICES[0]
+                ),
+            }
+        )
 
         context = {
             "grouped_permissions": grouped_permissions,
@@ -346,6 +371,8 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             "role": "LeadMentor",  # Required for base.html to show Nav correctly
             "active_tab": active_tab,
             "sections": sections,
+            "profile_rate_limit_settings": profile_rate_limit_settings,
+            "profile_rate_limit_form": profile_rate_limit_form,
         }
         return render(request, self.template_name, context)
 
@@ -366,6 +393,44 @@ class PortalTimeZoneSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, Vi
         )
         messages.success(request, "Organization time zone updated successfully.")
         return redirect("/programs/settings/?tab=portal_address")
+
+
+class PortalProfileRateLimitSettingsView(
+    LoginRequiredMixin, LeadMentorRequiredMixin, View
+):
+    """Update the current organization's bounded profile-view limits."""
+
+    def post(self, request):
+        organization = _request_organization(request)
+        form = ProfileRateLimitSettingsForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Choose one of the available profile access limits and time windows.",
+            )
+            return redirect("/programs/settings/?tab=profile_access")
+
+        before = get_profile_rate_limit_settings(organization)
+        new_settings = {
+            PROFILE_RATE_LIMIT_COUNT_SETTING: int(
+                form.cleaned_data["profile_rate_limit_count"]
+            ),
+            PROFILE_RATE_LIMIT_WINDOW_SETTING: int(
+                form.cleaned_data["profile_rate_limit_window_seconds"]
+            ),
+        }
+        update_organization_settings(organization, new_settings)
+        after = get_profile_rate_limit_settings(organization)
+        log_event(
+            request=request,
+            event=AuditEvent.ORGANIZATION_UPDATED,
+            resource=organization,
+            before=before,
+            after=after,
+            notes="Updated organization profile access limits.",
+        )
+        messages.success(request, "Profile access limits updated successfully.")
+        return redirect("/programs/settings/?tab=profile_access")
 
 
 class PortalPaymentInstructionsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):

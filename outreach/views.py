@@ -639,12 +639,23 @@ class OutreachShiftSignupView(LoginRequiredMixin, OutreachProgramMixin, View):
             )
             return redirect("outreach:event_list", program_id=self.program.id)
 
+        has_overlap = OutreachSignup.overlapping_signups_for(student, shift).exists()
+        overlap_confirmed = request.POST.get("confirm_overlap") == "1"
+        if has_overlap and not overlap_confirmed:
+            return render(
+                request,
+                "outreach/confirm_overlap.html",
+                {"program": self.program, "shift": shift, "role": role},
+            )
+
         signup = OutreachSignup(
             organization=shift.organization,
             student=student,
             shift=shift,
             role=role,
         )
+        if has_overlap and overlap_confirmed:
+            signup._overlap_confirmed = True
         try:
             signup.clean()
             signup.save()

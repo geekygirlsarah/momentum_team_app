@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from organizations.utils import get_organization_email_settings
+from programs.utils.contact_email import profile_contact_email
 from programs.utils.notifications import send_templated_notification
 
 logger = logging.getLogger(__name__)
@@ -23,42 +24,48 @@ def student_recipient_email(student):
     """Return the primary email address to reach ``student``."""
     if not student:
         return None
-    email = (
-        student.personal_email
-        or student.org_email
-        or (student.user.email if getattr(student, "user", None) else None)
-    )
-    if email and email.strip():
-        return email.strip()
-    return None
+    email = profile_contact_email(student)
+    if not email:
+        logger.warning(
+            "Outreach notification skipped: no profile contact student=%s organization=%s.",
+            student.pk,
+            student.organization_id,
+        )
+    return email
 
 
 def adult_recipient_email(adult):
     """Return the primary email address to reach ``adult``."""
     if not adult:
         return None
-    email = (
-        adult.personal_email
-        or adult.org_email
-        or (adult.user.email if getattr(adult, "user", None) else None)
-    )
-    if email and email.strip():
-        return email.strip()
-    return None
+    email = profile_contact_email(adult)
+    if not email:
+        logger.warning(
+            "Outreach notification skipped: no profile contact adult=%s organization=%s.",
+            adult.pk,
+            adult.organization_id,
+        )
+    return email
 
 
-def _trusted_notification_organization(signup, profile):
-    shift = signup.shift
+def _trusted_notification_organization(signup, profile, shift=None):
+    shift = shift or signup.shift
     event = shift.event
     organization = getattr(event, "organization", None)
-    if organization is None or profile is None:
-        return None
     if (
-        signup.organization_id != organization.pk
+        organization is None
+        or profile is None
+        or shift.pk != signup.shift_id
+        or signup.organization_id != organization.pk
         or shift.organization_id != organization.pk
         or profile.organization_id != organization.pk
         or (event.program_id and event.program.organization_id != organization.pk)
     ):
+        logger.warning(
+            "Outreach notification skipped: inconsistent ownership signup=%s organization=%s.",
+            signup.pk,
+            signup.organization_id,
+        )
         return None
     return organization
 
@@ -306,6 +313,9 @@ def _matching_reminder_signups(signup, signups, profile_field, shifts_by_id=None
             and candidate_shift.event_id == signup_shift.event_id
             and candidate_shift.date == signup_shift.date
             and getattr(candidate, f"{profile_field}_id") == profile_id
+            and _trusted_notification_organization(
+                candidate, getattr(candidate, profile_field), candidate_shift
+            )
         ):
             matching_signups.append(candidate)
             seen_signup_ids.add(candidate.pk)
@@ -316,6 +326,9 @@ def _matching_reminder_signups(signup, signups, profile_field, shifts_by_id=None
 
 def notify_outreach_signup(signup):
     """Student signed up for an outreach shift (or was added by staff)."""
+    organization = _trusted_notification_organization(signup, signup.student)
+    if organization is None:
+        return False
     recipient = student_recipient_email(signup.student)
     if not recipient:
         return False
@@ -333,7 +346,7 @@ def notify_outreach_signup(signup):
             context=context,
             recipient_list=[recipient],
             attachments=[attachment],
-            organization=_trusted_notification_organization(signup, signup.student),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -345,6 +358,11 @@ def notify_outreach_signup(signup):
 
 def notify_mentor_outreach_signup(mentor_signup):
     """Mentor signed up to support an outreach shift (or was added by lead mentor)."""
+    organization = _trusted_notification_organization(
+        mentor_signup, mentor_signup.adult
+    )
+    if organization is None:
+        return False
     recipient = adult_recipient_email(mentor_signup.adult)
     if not recipient:
         return False
@@ -361,9 +379,7 @@ def notify_mentor_outreach_signup(mentor_signup):
             context=context,
             recipient_list=[recipient],
             attachments=[attachment],
-            organization=_trusted_notification_organization(
-                mentor_signup, mentor_signup.adult
-            ),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -376,6 +392,11 @@ def notify_mentor_outreach_signup(mentor_signup):
 
 def notify_outreach_reminder(signup, signups=None, shifts_by_id=None):
     """Send an outreach shift reminder email to a student."""
+    organization = _trusted_notification_organization(
+        signup, signup.student, _reminder_shift(signup, shifts_by_id)
+    )
+    if organization is None:
+        return False
     recipient = student_recipient_email(signup.student)
     if not recipient:
         return False
@@ -405,7 +426,7 @@ def notify_outreach_reminder(signup, signups=None, shifts_by_id=None):
             context=context,
             recipient_list=[recipient],
             attachments=attachments,
-            organization=_trusted_notification_organization(signup, signup.student),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -415,6 +436,11 @@ def notify_outreach_reminder(signup, signups=None, shifts_by_id=None):
 
 def notify_mentor_outreach_reminder(mentor_signup, signups=None, shifts_by_id=None):
     """Send an outreach shift reminder email to a mentor."""
+    organization = _trusted_notification_organization(
+        mentor_signup, mentor_signup.adult, _reminder_shift(mentor_signup, shifts_by_id)
+    )
+    if organization is None:
+        return False
     recipient = adult_recipient_email(mentor_signup.adult)
     if not recipient:
         return False
@@ -444,9 +470,7 @@ def notify_mentor_outreach_reminder(mentor_signup, signups=None, shifts_by_id=No
             context=context,
             recipient_list=[recipient],
             attachments=attachments,
-            organization=_trusted_notification_organization(
-                mentor_signup, mentor_signup.adult
-            ),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -458,6 +482,9 @@ def notify_mentor_outreach_reminder(mentor_signup, signups=None, shifts_by_id=No
 
 def notify_student_event_deleted(signup):
     """Send outreach event cancellation email to a student (champion or helper)."""
+    organization = _trusted_notification_organization(signup, signup.student)
+    if organization is None:
+        return False
     recipient = student_recipient_email(signup.student)
     if not recipient:
         return False
@@ -472,7 +499,7 @@ def notify_student_event_deleted(signup):
             template_name="outreach/emails/event_cancelled.html",
             context=context,
             recipient_list=[recipient],
-            organization=_trusted_notification_organization(signup, signup.student),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -484,6 +511,11 @@ def notify_student_event_deleted(signup):
 
 def notify_mentor_event_deleted(mentor_signup):
     """Send outreach event cancellation email to a mentor."""
+    organization = _trusted_notification_organization(
+        mentor_signup, mentor_signup.adult
+    )
+    if organization is None:
+        return False
     recipient = adult_recipient_email(mentor_signup.adult)
     if not recipient:
         return False
@@ -498,9 +530,7 @@ def notify_mentor_event_deleted(mentor_signup):
             template_name="outreach/emails/mentor_event_cancelled.html",
             context=context,
             recipient_list=[recipient],
-            organization=_trusted_notification_organization(
-                mentor_signup, mentor_signup.adult
-            ),
+            organization=organization,
         )
         return True
     except Exception as exc:
@@ -517,10 +547,9 @@ def notify_outreach_event_deleted(event):
         return 0
 
     shifts = list(
-        event.shifts.all().prefetch_related(
-            "signups__student__user",
-            "mentor_signups__adult__user",
-        )
+        event.shifts.select_related(
+            "event__organization", "event__program"
+        ).prefetch_related("signups__student", "mentor_signups__adult")
     )
     sent_count = 0
     notified_students = set()

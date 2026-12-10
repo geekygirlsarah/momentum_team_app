@@ -9,6 +9,7 @@ from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.core.management import call_command
 from django.db.models.signals import post_init
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.utils import timezone
 
@@ -164,6 +165,36 @@ class WeeklyDigestServiceTests(TestCase):
             max_helpers=3,
         )
 
+    def test_digest_recipients_use_profile_email_not_login_email(self):
+        for role, profile in (
+            ("student", self.student),
+            ("parent", self.parent),
+            ("mentor", self.mentor),
+        ):
+            with self.subTest(role=role):
+                profile.personal_email = ""
+                profile.org_email = "contact@example.com"
+                profile.save(update_fields=["personal_email", "org_email"])
+                recipients = get_weekly_digest_recipients(role=role)
+                self.assertIn(
+                    (profile.pk, "contact@example.com"),
+                    [(r["recipient_obj"].pk, r["email"]) for r in recipients],
+                )
+                profile.personal_email = "   "
+                profile.save(update_fields=["personal_email"])
+                recipients = get_weekly_digest_recipients(role=role)
+                self.assertIn(
+                    (profile.pk, "contact@example.com"),
+                    [(r["recipient_obj"].pk, r["email"]) for r in recipients],
+                )
+                profile.org_email = ""
+                profile.save(update_fields=["org_email"])
+                with self.assertLogs("programs.services.digest", level="WARNING"):
+                    recipients = get_weekly_digest_recipients(role=role)
+                self.assertNotIn(
+                    profile.pk, [r["recipient_obj"].pk for r in recipients]
+                )
+
     def test_student_digest_data_collection(self):
         # Sign up student for shift1 as Champion
         OutreachSignup.objects.create(
@@ -218,6 +249,20 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(len(student_data["confirmed_shifts"]), 1)
         self.assertEqual(student_data["confirmed_shifts"][0]["role_display"], "Helper")
 
+    def test_parent_digest_omits_empty_student_progress_card(self):
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift1, role=OutreachSignup.HELPER
+        )
+
+        data = collect_parent_digest_data(
+            self.parent, days_ahead=7, reference_date=self.today
+        )
+        rendered = render_to_string("programs/emails/weekly_digest_parent.html", data)
+
+        self.assertIn("Community STEM Fair", rendered)
+        self.assertIn("For Jane Doe", rendered)
+        self.assertNotIn("background-color: #f8f9fa", rendered)
+
     def test_mentor_digest_data_collection(self):
         # Mentor signs up for shift1
         OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
@@ -234,6 +279,68 @@ class WeeklyDigestServiceTests(TestCase):
 
         # shift2 needs a mentor (0 signed up)
         self.assertGreaterEqual(len(data["needs_support_shifts"]), 1)
+
+    def test_mentor_digest_shows_remaining_outreach_support_counts(self):
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
+        data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        shift2_support = next(
+            shift
+            for shift in data["needs_support_shifts"]
+            if shift["date"] == self.shift2.date
+            and shift["start_time"] == self.shift2.start_time
+        )
+
+        self.assertEqual(shift2_support["open_champion_slots"], 1)
+        self.assertEqual(shift2_support["open_helper_slots"], 3)
+        self.assertTrue(shift2_support["needs_mentors"])
+
+        rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **data,
+                "org_email_settings": get_organization_email_settings(
+                    self.mentor.organization
+                ),
+            },
+        )
+        self.assertIn("Needs at least one mentor", rendered)
+        self.assertIn("Need 1 champion", rendered)
+        self.assertIn("Need 3 helpers", rendered)
+
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift2, role=OutreachSignup.CHAMPION
+        )
+        OutreachSignup.objects.create(
+            student=self.student2, shift=self.shift2, role=OutreachSignup.HELPER
+        )
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift2)
+
+        partially_staffed_data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        partially_staffed_shift = next(
+            shift
+            for shift in partially_staffed_data["needs_support_shifts"]
+            if shift["date"] == self.shift2.date
+            and shift["start_time"] == self.shift2.start_time
+        )
+        self.assertEqual(partially_staffed_shift["open_champion_slots"], 0)
+        self.assertEqual(partially_staffed_shift["open_helper_slots"], 2)
+        self.assertFalse(partially_staffed_shift["needs_mentors"])
+
+        partially_rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **partially_staffed_data,
+                "org_email_settings": get_organization_email_settings(
+                    self.mentor.organization
+                ),
+            },
+        )
+        self.assertIn("Need 2 helpers", partially_rendered)
+        self.assertNotIn("Needs at least one mentor", partially_rendered)
 
     def test_mentor_digest_travel_highlights_respect_trip_details_permission(self):
         event = TravelEvent.objects.create(
@@ -422,6 +529,49 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(stats["recent_days"], 2)
         self.assertEqual(stats["recent_hours"], 5.0)
 
+    def test_mentor_digest_hides_total_hours_but_keeps_recent_metrics(self):
+        check_in = timezone.now() - datetime.timedelta(days=1, hours=3)
+        AttendanceSession.objects.create(
+            program=self.program,
+            student=self.student,
+            check_in=check_in,
+            check_out=check_in + datetime.timedelta(hours=3),
+            duration_minutes=180,
+        )
+        AttendanceSession.objects.create(
+            program=self.program,
+            adult=self.mentor,
+            check_in=check_in,
+            check_out=check_in + datetime.timedelta(hours=2),
+            duration_minutes=120,
+        )
+
+        email_settings = get_organization_email_settings(self.program.organization)
+        student_email = render_to_string(
+            "programs/emails/weekly_digest_student.html",
+            {
+                **collect_student_digest_data(
+                    self.student, days_ahead=7, reference_date=self.today
+                ),
+                "org_email_settings": email_settings,
+            },
+        )
+        mentor_email = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **collect_mentor_digest_data(
+                    self.mentor, days_ahead=7, reference_date=self.today
+                ),
+                "org_email_settings": email_settings,
+            },
+        )
+
+        self.assertIn("Total Logged Hours:", student_email)
+        self.assertNotIn("Total Hours:", mentor_email)
+        self.assertIn("Average Hours / Week:", mentor_email)
+        self.assertIn("Past 7 Days:", mentor_email)
+        self.assertIn("1 day logged (2.0 hrs)", mentor_email)
+
     def test_student_digest_outreach_summary(self):
         # Create past finalized shift
         past_event = OutreachEvent.objects.create(
@@ -453,6 +603,166 @@ class WeeklyDigestServiceTests(TestCase):
         self.assertEqual(outreach_summary.get("total_hours"), 3.0)
         self.assertEqual(outreach_summary.get("completed_events"), 1)
         self.assertEqual(outreach_summary.get("championed_count"), 1)
+
+    def test_digest_templates_group_week_ahead_events(self):
+        OutreachSignup.objects.create(
+            student=self.student, shift=self.shift1, role=OutreachSignup.CHAMPION
+        )
+        OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
+        past_event = OutreachEvent.objects.create(
+            program=self.program,
+            name="Past Workshop",
+            location_name="High School",
+        )
+        past_shift = OutreachShift.objects.create(
+            event=past_event,
+            date=self.today - datetime.timedelta(days=5),
+            start_time=datetime.time(10, 0),
+            end_time=datetime.time(13, 0),
+            max_champions=1,
+            max_helpers=3,
+        )
+        OutreachSignup.objects.create(
+            student=self.student,
+            shift=past_shift,
+            role=OutreachSignup.CHAMPION,
+            checked_in_at=timezone.now() - datetime.timedelta(days=5, hours=3),
+            checked_out_at=timezone.now() - datetime.timedelta(days=5),
+        )
+        AttendanceSession.objects.create(
+            program=self.program,
+            student=self.student,
+            check_in=timezone.now() - datetime.timedelta(days=1, hours=3),
+            check_out=timezone.now() - datetime.timedelta(days=1),
+            duration_minutes=180,
+        )
+        finances, _ = ProgramFeature.objects.get_or_create(
+            key="finances", defaults={"name": "Finances"}
+        )
+        self.program.features.add(finances)
+        Fee.objects.create(program=self.program, name="Season Registration", amount=50)
+        trip = TravelEvent.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Weekly Digest Trip",
+            start_date=self.today + datetime.timedelta(days=4),
+            end_date=self.today + datetime.timedelta(days=5),
+        )
+        TravelSignup.objects.create(
+            organization=self.program.organization,
+            student=self.student,
+            event=trip,
+        )
+        TravelMentorSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.mentor,
+            event=trip,
+        )
+        TravelParentChaperoneSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.parent,
+            event=trip,
+        )
+        later_trip = TravelEvent.objects.create(
+            organization=self.program.organization,
+            program=self.program,
+            name="Beyond This Week Trip",
+            start_date=self.today + datetime.timedelta(days=10),
+            end_date=self.today + datetime.timedelta(days=11),
+        )
+        TravelSignup.objects.create(
+            organization=self.program.organization,
+            student=self.student,
+            event=later_trip,
+        )
+        TravelMentorSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.mentor,
+            event=later_trip,
+        )
+        TravelParentChaperoneSignup.objects.create(
+            organization=self.program.organization,
+            adult=self.parent,
+            event=later_trip,
+        )
+        feed = CalendarFeed.objects.create(
+            organization=self.program.organization,
+            name="Weekly Digest Calendar",
+            slug="weekly-digest-calendar",
+            visibility=CalendarFeed.VISIBILITY_ANONYMOUS,
+            is_active=True,
+        )
+        event_start = timezone.now() + datetime.timedelta(days=3)
+        CalendarEvent.objects.create(
+            organization=self.program.organization,
+            feed=feed,
+            title="Weekly Digest Team Event",
+            start_datetime=event_start,
+            end_datetime=event_start + datetime.timedelta(hours=1),
+        )
+
+        email_settings = get_organization_email_settings(self.program.organization)
+        rendered_emails = (
+            render_to_string(
+                "programs/emails/weekly_digest_student.html",
+                {
+                    **collect_student_digest_data(
+                        self.student, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+            render_to_string(
+                "programs/emails/weekly_digest_parent.html",
+                {
+                    **collect_parent_digest_data(
+                        self.parent, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+            render_to_string(
+                "programs/emails/weekly_digest_mentor.html",
+                {
+                    **collect_mentor_digest_data(
+                        self.mentor, days_ahead=7, reference_date=self.today
+                    ),
+                    "org_email_settings": email_settings,
+                },
+            ),
+        )
+
+        for rendered in rendered_emails:
+            with self.subTest(rendered=rendered[:80]):
+                self.assertEqual(rendered.count("Coming up this week"), 1)
+                self.assertIn("Community STEM Fair", rendered)
+                self.assertIn("Weekly Digest Trip", rendered)
+                self.assertIn("Weekly Digest Team Event", rendered)
+                self.assertNotIn("Beyond This Week Trip", rendered)
+
+        student_email, parent_email, mentor_email = rendered_emails
+        for rendered in rendered_emails:
+            self.assertLess(
+                rendered.index("Weekly Digest Trip"),
+                rendered.index("Weekly Digest Team Event"),
+            )
+        for rendered in (student_email, parent_email):
+            self.assertLess(
+                rendered.index("Action Items & Reminders"),
+                rendered.index("Coming up this week"),
+            )
+            self.assertLess(
+                rendered.index("Coming up this week"),
+                rendered.index("Attendance Snapshot"),
+            )
+            self.assertLess(
+                rendered.index("Coming up this week"),
+                rendered.index("Outreach Progress"),
+            )
+        self.assertLess(
+            mentor_email.index("Coming up this week"),
+            mentor_email.index("Weekly Digest Team Event"),
+        )
 
     def test_calendar_events_included_in_digest(self):
         feed = CalendarFeed.objects.create(
@@ -1398,6 +1708,18 @@ class SendWeeklyDigestCommandTests(TestCase):
         self.assertIn("Would send student weekly digest.", logs)
         self.assertNotIn("student@example.com", logs)
         self.assertNotIn("student@example.com", output)
+
+    def test_command_does_not_send_to_login_email_without_contact_address(self):
+        self.student.personal_email = ""
+        self.student.org_email = ""
+        self.student.save(update_fields=["personal_email", "org_email"])
+        mail.outbox.clear()
+        with self.assertLogs("programs.services.digest", level="WARNING") as logs:
+            call_command(
+                "send_weekly_digest", role="student", force=True, stdout=self.out
+            )
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertNotIn("student@example.com", "\n".join(logs.output))
 
     def test_command_sends_emails_to_active_users(self):
         mail.outbox.clear()

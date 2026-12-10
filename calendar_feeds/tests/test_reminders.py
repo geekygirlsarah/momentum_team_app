@@ -2,11 +2,14 @@
 
 from datetime import timedelta
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarEvent, CalendarFeed, CalendarFeedACL
@@ -22,6 +25,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from programs.models import Adult, Student
 
 
 class SendCalendarRemindersCommandTests(TestCase):
@@ -38,9 +42,18 @@ class SendCalendarRemindersCommandTests(TestCase):
         lead = make_lead_mentor_user()
         lead.email = "lead@example.com"
         lead.save(update_fields=["email"])
-        user, _ = make_student_user()
+        user, student = make_student_user()
         user.email = "student@example.com"
         user.save(update_fields=["email"])
+        Adult.objects.create(
+            organization=feed.organization,
+            user=lead,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="lead@example.com",
+        )
+        student.personal_email = "student@example.com"
+        student.save(update_fields=["personal_email"])
         UserOrganizationMembership.objects.get_or_create(
             user=user,
             organization=feed.organization,
@@ -90,9 +103,11 @@ class SendCalendarRemindersCommandTests(TestCase):
     def test_dry_run_does_not_send(self):
         mail.outbox.clear()
         feed = make_feed(visibility=CalendarFeed.VISIBILITY_ANONYMOUS)
-        user, _ = make_student_user()
+        user, student = make_student_user()
         user.email = "student_dry@example.com"
         user.save(update_fields=["email"])
+        student.personal_email = "student_dry@example.com"
+        student.save(update_fields=["personal_email"])
         UserOrganizationMembership.objects.get_or_create(
             user=user,
             organization=feed.organization,
@@ -142,6 +157,13 @@ class CalendarReminderTenantIsolationTests(TestCase):
             organization=organization,
             role=role,
             is_active=active,
+        )
+        Adult.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Test",
+            last_name="Member",
+            personal_email=f"{username}@example.test",
         )
         return user
 
@@ -245,7 +267,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertEqual(messages[0].to, [user.email])
         self.assertIn("Allowed event", self.html_body(messages[0]))
 
-    def test_multi_organization_member_gets_separate_branded_canonical_emails(self):
+    def test_multi_organization_members_use_only_local_branded_contacts(self):
         alpha = self.make_organization(
             "calendar-reminder-alpha", "Alpha Team", subdomain="alpha"
         )
@@ -276,6 +298,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
             role="Mentor",
             is_active=True,
         )
+        beta_user = self.make_member("beta-member", beta)
         alpha_feed = self.make_feed(
             alpha,
             visibility=CalendarFeed.VISIBILITY_ANONYMOUS,
@@ -304,12 +327,194 @@ class CalendarReminderTenantIsolationTests(TestCase):
         )
         alpha_html = self.html_body(alpha_message)
         beta_html = self.html_body(beta_message)
+        self.assertEqual(alpha_message.to, [user.email])
+        self.assertEqual(beta_message.to, [beta_user.email])
         self.assertIn("Alpha Branding", alpha_html)
         self.assertIn("https://alpha.example.org/calendar/", alpha_html)
         self.assertNotIn("Beta-only event", alpha_html)
         self.assertIn("Beta Branding", beta_html)
         self.assertIn("https://beta.momentumteam.app/calendar/", beta_html)
         self.assertNotIn("Alpha-only event", beta_html)
+
+    def test_profile_contacts_take_precedence_and_work_without_login_email(self):
+        organization = self.make_organization("calendar-contacts", "Contacts")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_upcoming_event(feed, "Upcoming")
+        adult_user = self.make_member("contact-adult", organization)
+        adult_user.email = ""
+        adult_user.save(update_fields=["email"])
+        Adult.objects.filter(user=adult_user).update(
+            personal_email=" personal@example.test ", org_email="unused@example.test"
+        )
+        student_user = User.objects.create_user(
+            username="contact-student", email="login@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            user=student_user, organization=organization, role="Student"
+        )
+        Student.objects.create(
+            organization=organization,
+            user=student_user,
+            legal_first_name="Test",
+            last_name="Student",
+            personal_email=" ",
+            org_email=" student-org@example.test ",
+        )
+        messages = self.run_reminders()
+        self.assertEqual(
+            {message.to[0] for message in messages},
+            {"personal@example.test", "student-org@example.test"},
+        )
+
+    def test_shared_user_with_profiles_in_different_tenants_uses_each_local_profile(
+        self,
+    ):
+        alpha = self.make_organization("calendar-local-alpha", "Alpha")
+        beta = self.make_organization("calendar-local-beta", "Beta")
+        user = self.make_member("shared-contact", alpha)
+        Adult.objects.filter(user=user).update(
+            legal_first_name="Alpha",
+            last_name="Person",
+            personal_email="alpha-contact@example.test",
+        )
+        Student.objects.create(
+            organization=beta,
+            user=user,
+            legal_first_name="Beta",
+            last_name="Person",
+            personal_email="beta-contact@example.test",
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=user, organization=beta, role="Student"
+        )
+        for org, title in ((alpha, "Alpha event"), (beta, "Beta event")):
+            feed = self.make_feed(org, visibility=CalendarFeed.VISIBILITY_ANONYMOUS)
+            self.make_upcoming_event(feed, title)
+        messages = self.run_reminders()
+        self.assertEqual(len(messages), 2)
+        alpha_message = next(
+            message
+            for message in messages
+            if message.to == ["alpha-contact@example.test"]
+        )
+        beta_message = next(
+            message
+            for message in messages
+            if message.to == ["beta-contact@example.test"]
+        )
+        self.assertIn("Alpha Person", self.html_body(alpha_message))
+        self.assertNotIn("Beta Person", self.html_body(alpha_message))
+        self.assertIn("Beta Person", self.html_body(beta_message))
+        self.assertNotIn("Alpha Person", self.html_body(beta_message))
+        self.assertNotIn("Beta event", self.html_body(alpha_message))
+        self.assertNotIn("Alpha event", self.html_body(beta_message))
+
+    def test_multiple_local_roles_send_one_reminder(self):
+        organization = self.make_organization("calendar-many-roles", "Roles")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_upcoming_event(feed, "Upcoming")
+        user = self.make_member("multiple-roles", organization)
+        UserOrganizationMembership.objects.create(
+            user=user, organization=organization, role="Parent"
+        )
+        self.assertEqual(
+            [message.to for message in self.run_reminders()], [[user.email]]
+        )
+
+    def test_alumni_reminder_uses_adult_contact_and_name(self):
+        organization = self.make_organization("calendar-alumni", "Alumni")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_upcoming_event(feed, "Upcoming")
+        user = self.make_member("alumni-mentor", organization)
+        adult = Adult.objects.get(user=user)
+        adult.is_alumni = True
+        adult.legal_first_name = "Current"
+        adult.last_name = "Adult"
+        adult.personal_email = "adult@example.test"
+        adult.save()
+        Student.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.test",
+        )
+        messages = self.run_reminders()
+        self.assertEqual([message.to for message in messages], [["adult@example.test"]])
+        self.assertIn("Current Adult", self.html_body(messages[0]))
+        self.assertNotIn("Historical Student", self.html_body(messages[0]))
+
+    def test_profile_selection_does_not_add_queries_per_member(self):
+        organization = self.make_organization("calendar-query-count", "Queries")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_member("query-one", organization)
+        events = {
+            feed: [
+                {
+                    "all_day": True,
+                    "date": timezone.localdate(),
+                    "title": "Upcoming",
+                    "location": "",
+                }
+            ]
+        }
+        with (
+            patch(
+                "calendar_feeds.management.commands.send_calendar_reminders.Command._collect_events",
+                return_value=events,
+            ),
+            patch(
+                "calendar_feeds.management.commands.send_calendar_reminders.Command._send",
+                return_value=True,
+            ),
+        ):
+            with CaptureQueriesContext(connection) as first:
+                call_command("send_calendar_reminders", stdout=StringIO())
+            self.make_member("query-two", organization)
+            with CaptureQueriesContext(connection) as second:
+                call_command("send_calendar_reminders", stdout=StringIO())
+        self.assertEqual(len(first), len(second))
+
+    def test_login_only_unlinked_and_ambiguous_profiles_are_skipped(self):
+        organization = self.make_organization("calendar-missing", "Missing")
+        feed = self.make_feed(
+            organization, visibility=CalendarFeed.VISIBILITY_ANONYMOUS
+        )
+        self.make_upcoming_event(feed, "Upcoming")
+        missing = self.make_member("missing", organization)
+        Adult.objects.filter(user=missing).update(personal_email="", org_email="")
+        incomplete = self.make_member("incomplete", organization)
+        Adult.objects.filter(user=incomplete).update(
+            user=None, is_incomplete_application_profile=True
+        )
+        ambiguous = self.make_member("ambiguous", organization)
+        Student.objects.create(
+            organization=organization,
+            user=ambiguous,
+            legal_first_name="Test",
+            last_name="Student",
+            personal_email="second@example.test",
+        )
+        with self.assertLogs(
+            "calendar_feeds.management.commands.send_calendar_reminders",
+            level="WARNING",
+        ) as logs:
+            messages = self.run_reminders()
+        self.assertEqual(messages, [])
+        output = " ".join(logs.output)
+        for user in (missing, incomplete, ambiguous):
+            self.assertIn(f"user={user.pk}", output)
+            self.assertNotIn(user.email, output)
+        self.assertNotIn("second@example.test", output)
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="")
     def test_reminder_omits_calendar_link_when_no_canonical_host_exists(self):

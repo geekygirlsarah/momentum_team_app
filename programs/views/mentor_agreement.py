@@ -28,6 +28,32 @@ from programs.models import (
 from programs.permission_views import user_is_lead_mentor
 
 
+def mentor_data_access_policy_view(request):
+    """Display the current organization's active data access policy."""
+    organization = getattr(request, "organization", None)
+    if organization is None:
+        raise Http404
+
+    adult = getattr(request.user, "adult_profile", None)
+    if adult is not None and adult.organization_id != organization.pk:
+        return HttpResponseForbidden("Forbidden")
+
+    policy = MentorAgreement.get_active(
+        slug="data-access-policy", organization=organization
+    )
+    if policy is None:
+        raise Http404
+
+    content_html = (
+        md.markdown(policy.content, extensions=["extra"]) if policy.content else None
+    )
+    return render(
+        request,
+        "mentor_data_access_policy.html",
+        {"policy": policy, "content_html": content_html},
+    )
+
+
 def mentor_agreement_view(request):
     """Display all pending mentor agreements for the current user.
 

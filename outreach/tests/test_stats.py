@@ -97,6 +97,61 @@ class OutreachAttendanceOverlapCalculationTests(TestCase):
         self.assertEqual(overlap_hours, 0.0)
 
 
+class OutreachSignupHoursOverlapTests(TestCase):
+    def at(self, hour):
+        return timezone.make_aware(datetime(2026, 8, 1, hour))
+
+    def signup(self, start_hour, end_hour, *, finalized, is_past=True):
+        shift = SimpleNamespace(
+            event_id=start_hour,
+            is_past=is_past,
+            date=date(2026, 8, 1),
+            start_time=time(start_hour),
+            end_time=time(end_hour),
+            duration_hours=end_hour - start_hour,
+        )
+        return SimpleNamespace(
+            role=OutreachSignup.HELPER,
+            shift=shift,
+            is_finalized=finalized,
+            checked_in_at=self.at(start_hour) if finalized else None,
+            checked_out_at=self.at(end_hour) if finalized else None,
+            attended_hours=end_hour - start_hour if finalized else None,
+        )
+
+    def test_completed_hours_do_not_double_count_overlapping_signups(self):
+        stats = outreach_utils.compute_outreach_stats(
+            [
+                self.signup(10, 12, finalized=True),
+                self.signup(11, 13, finalized=True),
+            ]
+        )
+
+        self.assertEqual(stats["total_outreach_hours"], 3.0)
+
+    def test_pending_hours_do_not_double_count_overlapping_signups(self):
+        stats = outreach_utils.compute_outreach_stats(
+            [
+                self.signup(10, 12, finalized=False),
+                self.signup(11, 13, finalized=False),
+            ]
+        )
+
+        self.assertEqual(stats["pending_outreach_hours"], 3.0)
+        self.assertEqual(stats["unconfirmed_count"], 2)
+
+    def test_pending_hours_exclude_overlap_with_completed_hours(self):
+        stats = outreach_utils.compute_outreach_stats(
+            [
+                self.signup(10, 12, finalized=True),
+                self.signup(11, 13, finalized=False),
+            ]
+        )
+
+        self.assertEqual(stats["total_outreach_hours"], 2.0)
+        self.assertEqual(stats["pending_outreach_hours"], 1.0)
+
+
 class OutreachStatsTest(TestCase):
     def setUp(self):
         self.school = School.objects.create(name="Test School")

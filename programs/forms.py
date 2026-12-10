@@ -23,6 +23,10 @@ from programs.utils import (
     get_academic_year_ending,
 )
 from programs.utils.email_coordination import claim_profile_instance_emails
+from programs.utils.profile_rate_limit import (
+    PROFILE_RATE_LIMIT_COUNT_CHOICES,
+    PROFILE_RATE_LIMIT_WINDOW_CHOICES,
+)
 
 from .models import (
     Adult,
@@ -1733,3 +1737,19 @@ class OrganizationTimeZoneForm(forms.Form):
 
     def clean_time_zone(self):
         return validate_iana_timezone(self.cleaned_data.get("time_zone"))
+
+
+class ProfileRateLimitSettingsForm(forms.Form):
+    profile_rate_limit_count = forms.ChoiceField(
+        choices=[
+            (str(value), str(value)) for value in PROFILE_RATE_LIMIT_COUNT_CHOICES
+        ],
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    profile_rate_limit_window_seconds = forms.ChoiceField(
+        choices=[
+            (str(value), f"{value} seconds")
+            for value in PROFILE_RATE_LIMIT_WINDOW_CHOICES
+        ],
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )

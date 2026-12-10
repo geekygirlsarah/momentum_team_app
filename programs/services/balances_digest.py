@@ -13,6 +13,7 @@ from programs.utils.balances import (
     InconsistentBalanceStatementError,
     TenantBalanceStatementCalculator,
 )
+from programs.utils.contact_email import profile_contact_email
 
 logger = logging.getLogger(__name__)
 
@@ -185,9 +186,15 @@ def _get_student_parent_emails(
 
     parent_emails = []
     for p in opted_in:
-        email = p.personal_email or p.andrew_email or (p.user.email if p.user else None)
-        if email and email.strip():
-            parent_emails.append((p, email.strip()))
+        email = profile_contact_email(p)
+        if email:
+            parent_emails.append((p, email))
+        else:
+            logger.warning(
+                "Monthly balance email skipped: adult profile %s in organization %s has no contact email.",
+                p.pk,
+                p.organization_id,
+            )
 
     return parent_emails
 

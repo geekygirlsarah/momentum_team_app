@@ -419,6 +419,158 @@ def organization_user_display_name(user, organization_id):
     return user.get_full_name() or user.email or user.username
 
 
+class AccountOwnership(models.Model):
+    """Explicit account owner; a null organization denotes the platform."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="account_ownership",
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="owned_accounts",
+    )
+    login_email = models.EmailField(null=True, blank=True)
+    login_email_key = models.CharField(max_length=254, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(login_email__isnull=True, login_email_key__isnull=True)
+                    | (
+                        ~models.Q(login_email="")
+                        & models.Q(login_email__isnull=False)
+                        & models.Q(login_email_key__isnull=False)
+                        & ~models.Q(login_email_key="")
+                        & models.Q(login_email_key=Lower(Trim("login_email_key")))
+                    )
+                ),
+                name="account_login_email_canonical",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "login_email_key"),
+                condition=models.Q(
+                    organization__isnull=False, login_email_key__isnull=False
+                ),
+                name="account_org_login_email_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("login_email_key",),
+                condition=models.Q(
+                    organization__isnull=True, login_email_key__isnull=False
+                ),
+                name="account_platform_login_email_unique",
+            ),
+        ]
+
+
+class ScopedLoginAddress(models.Model):
+    """Unconnected reservation for a future scoped login identity."""
+
+    PERSONAL = "personal"
+    ORGANIZATION = "organization"
+    KIND_CHOICES = [(PERSONAL, "Personal"), (ORGANIZATION, "Organization")]
+
+    ownership = models.ForeignKey(
+        AccountOwnership, on_delete=models.CASCADE, related_name="login_addresses"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, null=True, blank=True
+    )
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    email = models.EmailField()
+    email_key = models.CharField(max_length=254)
+    is_replacement = models.BooleanField(default=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(email="")
+                    & ~models.Q(email_key="")
+                    & models.Q(email_key=Lower(Trim("email_key")))
+                    & models.Q(kind__in=["personal", "organization"])
+                    & (
+                        models.Q(is_replacement=False)
+                        | models.Q(verified_at__isnull=True)
+                    )
+                ),
+                name="scoped_address_valid_fields",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "email_key"),
+                condition=models.Q(organization__isnull=False),
+                name="scoped_address_org_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("email_key",),
+                condition=models.Q(organization__isnull=True),
+                name="scoped_address_platform_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("ownership", "kind", "is_replacement"),
+                name="scoped_address_slot_unique",
+            ),
+        ]
+
+
+class ScopedLoginChallenge(models.Model):
+    """Staged login-code state; never stores a plaintext code or session key."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ownership = models.ForeignKey(
+        AccountOwnership, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
+class ReservedLoginChallenge(models.Model):
+    """Unconnected challenge issuance for a reserved login address."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    address = models.ForeignKey(
+        ScopedLoginAddress, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
+class LoginIssueRateLimit(models.Model):
+    """Fixed-window issuance counter keyed by a secret-derived digest."""
+
+    key_digest = models.CharField(max_length=64)
+    window_start = models.PositiveBigIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("key_digest", "window_start"), name="login_issue_window_unique"
+            )
+        ]
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 

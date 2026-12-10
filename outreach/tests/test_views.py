@@ -163,6 +163,53 @@ class OutreachViewTest(TestCase):
             ).exists()
         )
 
+    def test_overlapping_signup_requires_confirmation(self):
+        overlapping_event = create_outreach_event(
+            program=self.program,
+            name="Overlapping Event",
+            location_name="Test Location",
+            location_address="123 Test St",
+            start_date=self.shift.date,
+            start_time="11:00:00",
+            end_time="13:00:00",
+        )
+        overlapping_shift = overlapping_event.shifts.first()
+        OutreachSignup.objects.create(
+            shift=self.shift,
+            student=self.student_profile,
+            role=OutreachSignup.HELPER,
+        )
+        self.client.login(username="student", password="password")  # nosec B106
+        url = reverse(
+            "outreach:shift_signup", args=[self.program.id, overlapping_shift.pk]
+        )
+
+        response = self.client.post(url, {"role": OutreachSignup.HELPER})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "outreach/confirm_overlap.html")
+        self.assertContains(response, "overlapping shift")
+        self.assertEqual(
+            OutreachSignup.objects.filter(student=self.student_profile).count(), 1
+        )
+
+        response = self.client.post(
+            url,
+            {"role": OutreachSignup.HELPER, "confirm_overlap": "1"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            OutreachSignup.objects.filter(
+                shift=overlapping_shift,
+                student=self.student_profile,
+                role=OutreachSignup.HELPER,
+            ).exists()
+        )
+        self.assertEqual(
+            OutreachSignup.objects.filter(student=self.student_profile).count(), 2
+        )
+
     def test_signup_cancel(self):
         OutreachSignup.objects.create(
             shift=self.shift, student=self.student_profile, role=OutreachSignup.HELPER

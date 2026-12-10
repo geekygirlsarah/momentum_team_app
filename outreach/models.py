@@ -298,6 +298,34 @@ class OutreachSignup(models.Model):
             and self.shift.is_past
         )
 
+    @classmethod
+    def overlapping_signups_for(cls, student, shift, organization_id=None):
+        organization = (
+            shift.organization if organization_id is None else organization_id
+        )
+        organization_id = getattr(organization, "pk", organization)
+        if (
+            not organization_id
+            or not shift.date
+            or not shift.start_time
+            or not shift.end_time
+        ):
+            return cls.objects.none()
+        return (
+            cls.objects.for_organization(organization)
+            .filter(
+                organization_id=organization_id,
+                student_id=student.pk,
+                student__organization_id=organization_id,
+                shift__organization_id=organization_id,
+                shift__event__organization_id=organization_id,
+                shift__date=shift.date,
+                shift__start_time__lt=shift.end_time,
+                shift__end_time__gt=shift.start_time,
+            )
+            .exclude(shift_id=shift.pk)
+        )
+
     def clean(self):
         if self.shift and self.shift.is_past:
             raise ValidationError("Cannot sign up for a shift that has already ended.")
@@ -315,30 +343,21 @@ class OutreachSignup(models.Model):
                     f"This shift already has the maximum number of helpers ({self.shift.max_helpers})."
                 )
 
-        if self.student_id and self.shift_id:
-            shift = self.shift
-            if shift.date and shift.start_time and shift.end_time:
-                overlapping = (
-                    OutreachSignup.objects.filter(
-                        organization_id=self.organization_id,
-                        student_id=self.student_id,
-                        student__organization_id=self.organization_id,
-                        shift__organization_id=self.organization_id,
-                        shift__event__organization_id=self.organization_id,
-                        shift__date=shift.date,
-                        shift__start_time__lt=shift.end_time,
-                        shift__end_time__gt=shift.start_time,
-                    )
-                    .exclude(pk=self.pk)
-                    .exclude(shift_id=self.shift_id)
+        if (
+            self.student_id
+            and self.shift_id
+            and not getattr(self, "_overlap_confirmed", False)
+        ):
+            overlapping = self.overlapping_signups_for(
+                self.student, self.shift, organization_id=self.organization_id
+            )
+            if overlapping.exists():
+                conflict_event = (
+                    overlapping.select_related("shift__event").first().shift.event
                 )
-                if overlapping.exists():
-                    conflict_event = (
-                        overlapping.select_related("shift__event").first().shift.event
-                    )
-                    raise ValidationError(
-                        f"Student is already signed up for an overlapping shift on this date ({conflict_event.name})."
-                    )
+                raise ValidationError(
+                    f"Student is already signed up for an overlapping shift on this date ({conflict_event.name})."
+                )
 
 
 class OutreachMentorSignup(models.Model):

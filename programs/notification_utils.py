@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -6,6 +8,12 @@ from django.utils import timezone
 
 from organizations.models import UserOrganizationMembership
 from programs.models import Notification, UserNotificationStatus
+from programs.utils.contact_email import (
+    profile_contact_email,
+    unambiguous_local_profile,
+)
+
+logger = logging.getLogger(__name__)
 
 MEMBERSHIP_NOTIFICATION_ROLES = {
     "LeadMentor": "lead_mentor",
@@ -128,10 +136,9 @@ def notification_email_recipients(notification):
     """Return the distinct, validated email addresses for ``notification``'s audience.
 
     Mirrors ``action_item_email_recipients``: resolves ``notification.target_roles``
-    (or every active member when unset) to active, role-matching account email
-    addresses, scoped to ``notification.organization`` for a tenant notice, or
-    across the platform (superusers plus every active membership) for a
-    platform-wide notice.
+    (or every active member when unset) to active, role-matching users. Tenant
+    notices use an unambiguous local profile contact; platform notices retain
+    their existing account-email routing.
     """
     User = get_user_model()
     target_roles = notification.target_roles or []
@@ -167,11 +174,21 @@ def notification_email_recipients(notification):
         )
         users = User.objects.filter(
             id__in=membership_qs.values_list("user_id", flat=True)
-        )
+        ).select_related("adult_profile", "student_profile")
 
     addresses = set()
     for user in users:
-        address = _valid_email(user.email)
+        if notification.organization_id is None:
+            address = _valid_email(user.email)
+        else:
+            profile = unambiguous_local_profile(user, notification.organization_id)
+            address = _valid_email(profile_contact_email(profile)) if profile else None
+            if not address:
+                logger.warning(
+                    "Announcement email skipped: missing, ambiguous, or invalid local profile contact user=%s organization=%s.",
+                    user.pk,
+                    notification.organization_id,
+                )
         if address:
             addresses.add(address)
     return sorted(addresses)

@@ -28,11 +28,16 @@
 </div>
 {% endif %}
 
+{% if confirmed_shifts or travel_highlights or needs_support_shifts or calendar_events %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Coming up this week
+    </h3>
 {% if confirmed_shifts %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #198754; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #198754;">
         Your Upcoming Mentoring Shifts
-    </h3>
+    </h4>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
             {% for s in confirmed_shifts %}
@@ -54,9 +59,9 @@
 
 {% if travel_highlights %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #6f42c1; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #6f42c1;">
         Your Travel & Trip Commitments
-    </h3>
+    </h4>
     <ul style="margin: 4px 0; padding-left: 20px; font-size: 14px; color: #495057;">
         {% for t in travel_highlights %}
         <li>
@@ -70,9 +75,9 @@
 
 {% if needs_support_shifts %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #dc3545; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #dc3545;">
         Events Needing Support
-    </h3>
+    </h4>
     <p style="margin-bottom: 8px; color: #495057; font-size: 14px;">The following upcoming outreach shifts are still seeking mentors or student leads:</p>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
@@ -83,10 +88,9 @@
                     <span style="color: #495057;">{{ s.date|date:"l, F j, Y" }} &bull; {{ s.start_time|time:"g:i A" }} &ndash; {{ s.end_time|time:"g:i A" }}</span><br>
                     <span style="color: #6c757d; font-size: 14px;">Location: {{ s.location_name }}{% if s.location_address %} ({{ s.location_address }}){% endif %}</span><br>
                     <span style="font-size: 13px; color: #dc3545;">
-                        {% if s.needs_mentors %}<strong>Needs Mentor (0 signed up)</strong>{% endif %}
-                        {% if s.needs_mentors and s.needs_champions %} &bull; {% endif %}
-                        {% if s.needs_champions %}Needs Champion{% endif %}
-                        {% if s.needs_helpers and not s.needs_champions %} &bull; Needs Helpers{% endif %}
+                        {% if s.needs_mentors %}<strong>Needs at least one mentor</strong>{% endif %}
+                        {% if s.needs_champions %}{% if s.needs_mentors %} &bull; {% endif %}Need {{ s.open_champion_slots }} champion{{ s.open_champion_slots|pluralize }}{% endif %}
+                        {% if s.needs_helpers %}{% if s.needs_mentors or s.needs_champions %} &bull; {% endif %}Need {{ s.open_helper_slots }} helper{{ s.open_helper_slots|pluralize }}{% endif %}
                     </span>
                 </td>
             </tr>
@@ -96,35 +100,11 @@
 </div>
 {% endif %}
 
-{% if attendance_stats.total_hours or attendance_stats.recent_hours %}
-<div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #495057; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
-        Mentoring Hours Logged
-    </h3>
-    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
-        <tbody>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Total Hours:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;"><strong>{{ attendance_stats.total_hours }} hrs</strong></td>
-            </tr>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Average Hours / Week:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.avg_hours_per_week }} hrs/wk</td>
-            </tr>
-            <tr>
-                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Past {{ days_ahead }} Days:</strong></td>
-                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.recent_days }} day{{ attendance_stats.recent_days|pluralize }} logged ({{ attendance_stats.recent_hours }} hrs)</td>
-            </tr>
-        </tbody>
-    </table>
-</div>
-{% endif %}
-
 {% if calendar_events %}
 <div style="margin-top: 20px; margin-bottom: 24px;">
-    <h3 style="font-size: 18px; margin-bottom: 8px; color: #0d6efd; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+    <h4 style="font-size: 16px; margin-bottom: 8px; color: #0d6efd;">
         Upcoming Team & Calendar Events
-    </h3>
+    </h4>
     <p style="margin: 0 0 8px; color: #6c757d; font-size: 13px;">Times shown in {{ calendar_time_zone }}.</p>
     <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
         <tbody>
@@ -142,6 +122,28 @@
                 </td>
             </tr>
             {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+</div>
+{% endif %}
+
+{% if attendance_stats.total_hours or attendance_stats.recent_hours %}
+<div style="margin-top: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-bottom: 8px; color: #495057; border-bottom: 1px solid #dee2e6; padding-bottom: 4px;">
+        Mentoring Hours Logged
+    </h3>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
+        <tbody>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Average Hours / Week:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.avg_hours_per_week }} hrs/wk</td>
+            </tr>
+            <tr>
+                <td style="padding: 6px 0; font-size: 14px; color: #495057;"><strong>Past {{ days_ahead }} Days:</strong></td>
+                <td style="padding: 6px 0; font-size: 14px; color: #212529; text-align: right;">{{ attendance_stats.recent_days }} day{{ attendance_stats.recent_days|pluralize }} logged ({{ attendance_stats.recent_hours }} hrs)</td>
+            </tr>
         </tbody>
     </table>
 </div>

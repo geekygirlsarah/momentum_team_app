@@ -125,6 +125,13 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
             role="LeadMentor",
             defaults={"is_active": True},
         )
+        Adult.objects.create(
+            organization=self.alpha,
+            user=self.lead_user,
+            legal_first_name="Alpha",
+            last_name="Lead",
+            personal_email="alpha-contact@example.test",
+        )
         Enrollment.objects.create(
             organization=self.alpha,
             student=self.student,
@@ -374,6 +381,25 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        for user, org, email in (
+            (another_local_lead, self.alpha, "second-contact@example.test"),
+            (duplicate_address_lead, self.alpha, "ALPHA-CONTACT@example.test"),
+            (foreign_lead, self.beta, "beta-contact@example.test"),
+            (inactive_member, self.alpha, "inactive-member-contact@example.test"),
+            (inactive_user, self.alpha, "inactive-user-contact@example.test"),
+            (not_a_lead, self.alpha, "mentor-contact@example.test"),
+            (no_email_lead, self.alpha, ""),
+            (invalid_email_lead, self.alpha, "not-an-email"),
+        ):
+            Adult.objects.create(
+                organization=org,
+                user=user,
+                legal_first_name="Test",
+                last_name="Lead",
+                personal_email=email,
+            )
+        inactive_user.is_active = False
+        inactive_user.save(update_fields=["is_active"])
         mail.outbox = []
 
         SlidingScale.objects.create(
@@ -392,8 +418,8 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         self.assertEqual(
             {tuple(message.to) for message in reviewer_messages},
             {
-                ("alpha-lead@example.test",),
-                ("second-alpha-lead@example.test",),
+                ("alpha-contact@example.test",),
+                ("second-contact@example.test",),
             },
         )
         for message in reviewer_messages:

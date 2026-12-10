@@ -46,12 +46,26 @@ Monthly balance emails are sent separately for each eligible program, with filte
 
 Weekly student and parent digests select recipients and children only through ownership-consistent active enrollments and parent relationships. Outreach signups, shifts, events, travel signups, and required-document submissions are included only when their related ownership chain is local; open outreach capacity counts only valid local signups. The digest uses the tenant-safe balance calculator, and an inconsistent statement is shown as unavailable rather than as a zero or partial balance.
 
+Weekly student, parent, and mentor digests and monthly balance statements use
+profile personal email, then profile organization email. They never substitute
+the account login address when both profile addresses are blank; the recipient
+is skipped and a warning identifies the profile and organization by ID so an
+operator can correct the contact details. Other communication paths still
+require the same review. Account-security messages continue to use login email.
+Outreach signup, reminder, and cancellation notices follow the same profile
+contact rule and refuse notifications when their ownership chain is inconsistent.
+Travel student, mentor, and chaperone notifications also use profile contacts;
+travel guardians retain their existing eligibility and personal-email rules.
+Calendar reminders use a linked local profile's contact address and display
+name; missing or ambiguous profiles are skipped. A complete alumni Adult takes
+precedence over the same user's complete graduated Student in that organization.
+
 Fee-added and payment-recorded notices keep valid local parent delivery and
 ownership checks, but use only the owning organization's validated payment
 instructions and optional HTTP(S) destination; blank instructions use the
 neutral contact-the-lead-mentors message. Their branding uses saved local
 settings or a neutral Momentum fallback. Sliding-scale reviewer emails are
-sent only to active local Lead Mentors with usable account email addresses and
+sent only to active local Lead Mentors with usable profile contact addresses and
 contain a generic review notice, not student identity or household financial
 details. Parent submission and decision notices retain their local content
 and tenant branding.
@@ -73,11 +87,24 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
 (`send_messages_in_background()`), and stamps the passed-in record's
 `email_sent_at` only when at least one address was actually notified.
 
-- `programs/notification_utils.py::notification_email_recipients()` and
-  `programs/action_item_utils.py::action_item_email_recipients()` resolve the
-  validated, organization-scoped recipient addresses for each feature
-  (role-matched active memberships for Announcements; role, Team/Group, and
-  opted-in linked parents for Action Items).
+- Tenant Announcements use validated profile contacts from role-matched active
+  memberships. Each user must have an unambiguous complete local Adult or
+  Student profile. When both are linked locally, an alumni Adult takes
+  precedence only if the Student is graduated. Missing, ambiguous, or invalid
+  contacts are skipped and logged by ID. Platform-wide Announcements still
+  use account addresses and need a separate contact-routing review.
+- Action Item emails use validated profile contacts, never login addresses.
+  Mentor, Lead Mentor, and alumni memberships use the same local profile
+  selection as tenant Announcements. Student and
+  parent notices use the matched local profiles directly, including unlinked
+  profiles; parent recipients must have email updates and login enabled.
+  Targeted enrollments and parent relationships must have a consistent local
+  ownership chain, and a targeted group must belong to the enrollment's
+  program. Missing, ambiguous, or invalid contacts are skipped with ID-only
+  warnings. Personal email takes precedence; an invalid nonblank personal
+  address does not fall back to organization email. The same targeted
+  enrollment ownership checks apply to in-portal action-item visibility,
+  completion, and management rosters.
 - Announcements only email when the publisher checks the opt-in "send an
   email notice" checkbox on `NotificationForm`; existing Announcements are
   unaffected since the field defaults unchecked.
@@ -135,7 +162,17 @@ The provider contract was checked against the official [send API](https://tosend
 
 After signature verification, the handler matches both provider message ID and exact recipient fingerprint against one unambiguous mapping. Only then is an `EmailDeliveryEvent` stored as verified with that mapping. A message accepted by the provider but whose webhook arrives before the send mapping commits is first quarantined and reconciled after the mapping is persisted. Replays produce one verified event. A later-discovered provider-ID collision makes the mapping ambiguous and hides its events from tenant queries without deleting their history.
 
-Profile and application resolution is limited to unique, ownership-consistent records in the verified organization; shared email addresses do not select a first match. Verified critical alerts go only to active local Lead Mentors with valid account email addresses and contain a generic notice, not recipient, profile, or provider diagnostic data. Audit records likewise omit addresses, payloads, and raw provider reasons.
+Profile and application resolution is limited to unique, ownership-consistent records in the verified organization; shared email addresses do not select a first match. Verified critical alerts go only to active local Lead Mentors with valid profile contact addresses and contain a generic notice, not recipient, profile, or provider diagnostic data. Audit records likewise omit addresses, payloads, and raw provider reasons.
+
+Sliding-scale reviewer notices and critical delivery alerts require a complete,
+same-organization Adult profile for each active Lead Mentor. They use personal
+email first, then organization email, and never fall back to a login address.
+An invalid nonblank personal address is skipped rather than falling back.
+Missing or invalid contacts are skipped with an ID-only warning; if no local
+Lead Mentor has a usable contact, no notice is sent. Check Lead Mentor profiles
+before deployment with the read-only `report_lead_contact_readiness` command
+described in `docs/operations.md`; missed critical alerts require manual review
+of delivery events.
 
 Existing delivery events default to unverified and remain unchanged; they are hidden from tenant issue lists, profile badges, counts, resolution actions, and audit summaries until separately reviewed. New unmatched, ambiguous, malformed, or early events are retained in an encrypted quarantine available only to platform superusers on the root domain. Review is read-only. `cleanup_email_delivery_quarantine` is dry-run by default; `--execute` deletes only records received at least 30 days earlier. A separately approved scheduled execution is a release prerequisite; this implementation does not configure a scheduler, and retention is not operationally guaranteed until one is configured.
 

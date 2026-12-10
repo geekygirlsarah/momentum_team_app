@@ -66,6 +66,16 @@ ACL editing is limited to rows owned by the feed organization, and newly saved r
 
 Sends separate personalized digests per organization to active users with an active membership in that organization. Private feed ACLs still apply; public visibility alone does not enroll users from other organizations in reminders. Each email uses the organization's branding and canonical calendar address; the calendar link is omitted when no safe address is available.
 
+For each user and organization, reminders require an unambiguous linked,
+complete local Adult or Student profile. If both are linked locally, an alumni
+Adult takes precedence only when the Student is graduated. Reminders use the
+selected profile's personal email, then organization email, and greet the
+recipient by its display name. Login email and profiles owned by other
+organizations are never substituted. Missing contacts, missing local profiles,
+and other multiple local profiles are skipped and logged by user and
+organization ID for correction. Existing calendar access rules remain
+unchanged; the command does not add a new email opt-in policy.
+
 Reminders skip private feeds containing ACL rows owned by another organization and log the inconsistency; the shared feed permission checks now also fail closed for those inconsistent private-feed ACLs.
 
 ```bash

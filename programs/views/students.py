@@ -405,7 +405,7 @@ class StudentDetailView(
         ):
             try:
                 allowed, retry_after = check_profile_rate_limit(
-                    request.user.pk, organization.pk
+                    request.user.pk, organization.pk, organization=organization
                 )
             except RateLimitCacheUnavailable:
                 logging.getLogger(__name__).exception(
@@ -433,6 +433,7 @@ class StudentDetailView(
                     retry_after,
                     return_url=reverse("student_list"),
                     return_label="Back to the student directory",
+                    profile_access_limit=True,
                 )
 
         return super().get(request, *args, **kwargs)

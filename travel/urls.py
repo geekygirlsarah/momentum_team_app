@@ -28,6 +28,11 @@ urlpatterns = [
     ),
     path("events/<int:pk>/signup/", views.TravelSignupView.as_view(), name="signup"),
     path(
+        "events/<int:pk>/signups/costs/bulk/",
+        views.TravelSignupCostBulkUpdateView.as_view(),
+        name="signup_costs_bulk",
+    ),
+    path(
         "events/<int:pk>/competition-rsvp/",
         views.TravelCompetitionRSVPView.as_view(),
         name="competition_rsvp",

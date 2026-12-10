@@ -36,12 +36,69 @@ means the User email differs from both populated profile email fields, not that
 either value is incorrect. Shared addresses are compared case-insensitively
 across User and allauth EmailAddress records, including unverified aliases.
 
+`AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
+to both a complete Adult and Student profile in the same organization. They
+report user, organization, and profile IDs, including inactive accounts and
+memberships. `ALUMNI_LOCAL_PROFILES` means the Adult is marked alumni and the
+Student graduated: tenant announcements, mentor/Lead Mentor/alumni action-item
+emails, and calendar reminders choose that Adult's contact. Other pairs remain
+ambiguous and are skipped for those messages. Actual delivery also depends on
+role, activity, eligibility, and a usable contact. Different-organization
+profiles are not counted as a local pair. Review findings without assuming
+identity or unlinking either profile automatically. Student and parent
+action-item recipients use their matched profiles directly. No report finding
+marks a Student graduated or alters an account.
+
 The report prints no addresses or names and performs no writes. Its IDs and
 results are still sensitive operational data: restrict report access. Findings
 are not identity verification, and the command does not create, split, merge,
 or assign accounts. Review each finding and the eventual migration procedure
 before any production change. A clean report does not establish that the current
 authentication flows are tenant-isolated.
+
+After migration `organizations.0014_accountownership`, the staged command
+`python manage.py assign_account_ownership --user-id <id> --organization-id <id> --actor-id <superuser-id>`
+previews a single assignment without writes. The user must not be a superuser,
+all their active and inactive membership rows must belong to that organization,
+and any linked Adult and Student profiles must also belong to it. An account
+without a membership, a cross-organization account, or an account with a
+conflicting existing owner is rejected; no email matching is used. Already
+matching ownership is left unchanged.
+
+The command is not part of an authentication rollout and must not be used in
+production until that rollout is implemented and approved. Once approved,
+execution additionally requires `--execute --confirm-quiescent`: stop all
+account, profile, and membership writers first, including background jobs and
+other operators. The flag is an operator assertion, not a lock on every
+possible writer. Each assignment is transactional, records the specified
+active superuser as its audit actor, and rolls back if audit logging fails.
+Production execution requires the normal separate operational approval. The
+command does not assign platform accounts or split combined platform/team
+accounts.
+
+### Lead Mentor notification contacts
+
+Before deploying the profile-contact change for sliding-scale reviewer notices
+and critical delivery alerts, run the read-only
+`python manage.py report_lead_contact_readiness --organization <slug>` from
+the release code in an approved environment with access to the data being
+checked. The command is not available in older deployed code; it may be
+deployed separately ahead of the behavior change or run using release tooling
+before the cutover. A staging copy can help rehearse but may be stale.
+Omit `--organization` to report every organization, including inactive ones.
+The report uses the same contact selection and validation as those notices:
+active Lead Mentor memberships and active users need a complete, same-tenant
+Adult profile with a valid personal email, or an organization email when the
+personal email is blank. An invalid personal email does not fall back.
+
+Findings identify users and organizations by ID, never by name or email.
+`NO_LOCAL_PROFILE`, `NO_CONTACT`, and `INVALID_CONTACT` identify recipients
+that would be skipped; `NO_USABLE_CONTACT` means no Lead Mentor in that
+organization would receive these notices, including when there are no active
+Lead Mentors. IDs are still sensitive operational data; restrict report access.
+The report reads only and sends no email. It does not verify mailbox control,
+provider delivery, or alert monitoring; correct profiles through the normal
+authorized workflow and rerun it before release.
 
 ### Reviewing historical application answers
 

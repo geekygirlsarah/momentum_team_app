@@ -949,6 +949,14 @@ class TravelEventListView(
             event_signups = list(event.signups.all())
             event.roster_departures = list(event.ordered_departures)
             event.roster_cost_options = list(event.ordered_cost_options)
+            event.roster_optional_cost_options = [
+                option
+                for option in event.roster_cost_options
+                if option.organization_id == org.pk and not option.is_required
+            ]
+            optional_cost_ids = {
+                option.pk for option in event.roster_optional_cost_options
+            }
             departure_order = {
                 departure.pk: index
                 for index, departure in enumerate(event.roster_departures)
@@ -993,6 +1001,9 @@ class TravelEventListView(
                     for option in event.roster_cost_options
                     if option.organization_id == signup.organization_id
                 ]
+                signup.roster_optional_cost_ids = {
+                    cost.pk for cost in included_costs if cost.pk in optional_cost_ids
+                }
                 signup.travel_readiness_requirements = signup.readiness_requirements
                 signup.readiness_action_labels = signup.outstanding_readiness_labels
                 signup.roster_missing_requirements = [
@@ -1065,6 +1076,23 @@ class TravelEventListView(
                 signup.reminder_delivery_problems = getattr(
                     signup, "travel_reminder_delivery_problems", []
                 )
+            event.roster_active_signups = sorted(
+                (
+                    signup
+                    for signup in active_signups
+                    if signup.organization_id == org.pk
+                    and signup.student.organization_id == org.pk
+                ),
+                key=lambda signup: (
+                    (
+                        signup.student.preferred_first_name
+                        or signup.student.legal_first_name
+                        or ""
+                    ).casefold(),
+                    (signup.student.last_name or "").casefold(),
+                    signup.student_id,
+                ),
+            )
             event.bulk_edit_rows = sorted(
                 bulk_edit_rows,
                 key=lambda row: (
@@ -1694,6 +1722,7 @@ class TravelInlineFormsetsMixin:
                 self._pending_signup_totals() if is_update and changes else {}
             )
             departure_changes = {}
+            pending_departure_changes = {}
             if is_update and changed_departure_ids:
                 affected_signups = (
                     TravelSignup.objects.for_organization(self.object.organization)
@@ -1704,7 +1733,10 @@ class TravelInlineFormsetsMixin:
                         event__program__organization=self.object.organization,
                         student__organization=self.object.organization,
                         departure_id__in=changed_departure_ids,
-                        status=TravelSignup.APPROVED,
+                        status__in=(
+                            TravelSignup.APPROVED,
+                            TravelSignup.INTERESTED,
+                        ),
                     )
                     .filter(
                         departure__organization=self.object.organization,
@@ -1714,10 +1746,12 @@ class TravelInlineFormsetsMixin:
                     .select_related("departure")
                     .order_by("pk")
                 )
-                departure_changes = {
-                    signup.pk: signup.departure.display_label
-                    for signup in affected_signups
-                }
+                for signup in affected_signups:
+                    previous_label = signup.departure.display_label
+                    if signup.status == TravelSignup.APPROVED:
+                        departure_changes[signup.pk] = previous_label
+                    else:
+                        pending_departure_changes[signup.pk] = previous_label
             for formset in (departure_formset, cost_formset):
                 formset.instance = self.object
                 for inline_form in formset.forms:
@@ -1733,6 +1767,36 @@ class TravelInlineFormsetsMixin:
                 if is_update and changes
                 else []
             )
+            if pending_departure_changes:
+                pending_departure_signups = (
+                    TravelSignup.objects.for_organization(self.object.organization)
+                    .filter(
+                        organization=self.object.organization,
+                        event=self.object,
+                        event__organization=self.object.organization,
+                        event__program__organization=self.object.organization,
+                        student__organization=self.object.organization,
+                        pk__in=pending_departure_changes,
+                        status=TravelSignup.INTERESTED,
+                    )
+                    .select_related("departure")
+                    .order_by("pk")
+                )
+                signup_updates.extend(
+                    {
+                        "signup_id": signup.pk,
+                        "previous_departure": pending_departure_changes[signup.pk],
+                        "current_departure": (
+                            signup.departure.display_label
+                            if signup.departure
+                            else "No specific departure"
+                        ),
+                        "cost_changed": False,
+                        "departure_changed": True,
+                        "approval_reopened": False,
+                    }
+                    for signup in pending_departure_signups
+                )
             updated_signup_ids = {update["signup_id"] for update in signup_updates}
             pending_totals_after = (
                 self._pending_signup_totals() if pending_totals_before else {}
@@ -2314,6 +2378,7 @@ def _save_signup_choices(
     no_change_message,
     success_message,
     charge_audit_notes,
+    show_messages=True,
     previous_departure=_UNSET_DEPARTURE,
 ):
     if previous_departure is _UNSET_DEPARTURE:
@@ -2332,7 +2397,8 @@ def _save_signup_choices(
     if getattr(previous_departure, "pk", None) == getattr(
         selected_departure, "pk", None
     ) and (previous_optional_ids == selected_optional_ids):
-        messages.info(request, no_change_message)
+        if show_messages:
+            messages.info(request, no_change_message)
         return False
 
     previous_total = signup.total_cost
@@ -2412,13 +2478,9 @@ def _save_signup_choices(
             after={
                 "status": signup.status,
                 "approved_total": (
-                    None
-                    if was_approved
-                    else (
-                        str(signup.approved_total)
-                        if signup.approved_total is not None
-                        else None
-                    )
+                    str(signup.approved_total)
+                    if signup.approved_total is not None
+                    else None
                 ),
                 "approved_by_id": signup.approved_by_id,
                 "approved_at": (
@@ -2485,13 +2547,14 @@ def _save_signup_choices(
             approval_reopened=approval_reopened,
         )
     )
-    if was_approved and not approval_reopened and new_total < previous_total:
-        messages.success(
-            request,
-            "Trip choices updated. The total decreased; existing guardian approval remains valid.",
-        )
-    else:
-        messages.success(request, success_message)
+    if show_messages:
+        if was_approved and not approval_reopened and new_total < previous_total:
+            messages.success(
+                request,
+                "Trip choices updated. The total decreased; existing guardian approval remains valid.",
+            )
+        else:
+            messages.success(request, success_message)
     return True
 
 
@@ -2630,6 +2693,103 @@ class TravelSignupCostUpdateView(
                 success_message="The student's activity selections were updated.",
                 charge_audit_notes="Lead Mentor changed a student's travel costs.",
             )
+        return redirect("travel:event_list", program_id=self.program.id)
+
+
+class TravelSignupCostBulkUpdateView(
+    LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
+):
+    """Let a Lead Mentor update optional activities for one trip roster."""
+
+    def post(self, request, program_id, pk):
+        organization = getattr(request, "organization", None)
+        signup_ids = request.POST.getlist("signup_ids")
+        if not signup_ids or len(signup_ids) != len(set(signup_ids)):
+            messages.error(request, "Select valid student signups to update.")
+            return redirect("travel:event_list", program_id=self.program.id)
+
+        updated_count = 0
+        with transaction.atomic():
+            event = get_object_or_404(
+                TravelEvent.objects.for_organization(organization)
+                .select_for_update()
+                .filter(program=self.program, program__organization=organization),
+                pk=pk,
+                organization=organization,
+            )
+            if event.is_past:
+                messages.error(request, "This trip has already ended.")
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            signups = list(
+                _local_travel_signups(organization, self.program)
+                .filter(
+                    event=event,
+                    pk__in=signup_ids,
+                    status__in=(TravelSignup.INTERESTED, TravelSignup.APPROVED),
+                )
+                .select_for_update(of=("self",))
+                .select_related("event", "event__program", "departure")
+                .order_by("pk")
+            )
+            if len(signups) != len(signup_ids):
+                messages.error(request, "Select valid student signups for this trip.")
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            if any(
+                signup.cost_items.exclude(
+                    organization=organization, event=event
+                ).exists()
+                for signup in signups
+            ):
+                messages.error(
+                    request,
+                    "A signup has cost records that require organization review.",
+                )
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            cost_options = TravelCostOption.objects.for_organization(
+                organization
+            ).filter(event=event, event__organization=organization)
+            forms = [
+                (
+                    signup,
+                    TravelSignupCostForm(
+                        request.POST,
+                        prefix=f"signup-{signup.pk}",
+                        cost_options=cost_options,
+                    ),
+                )
+                for signup in signups
+            ]
+            if not all(form.is_valid() for _, form in forms):
+                messages.error(request, "Choose valid activities for each student.")
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            for signup, form in forms:
+                updated_count += _save_signup_choices(
+                    request,
+                    signup,
+                    organization,
+                    signup.departure,
+                    list(form.cleaned_data["cost_items"]),
+                    no_change_message="",
+                    success_message="",
+                    charge_audit_notes=(
+                        "Lead Mentor changed a student's travel activities in bulk."
+                    ),
+                    show_messages=False,
+                )
+
+        if updated_count:
+            messages.success(
+                request,
+                f"Updated activities for {updated_count} student signup(s). "
+                "Increases and same-total activity changes require guardian approval "
+                "again; decreases are notice-only.",
+            )
+        else:
+            messages.info(request, "No student activity selections were changed.")
         return redirect("travel:event_list", program_id=self.program.id)
 
 
