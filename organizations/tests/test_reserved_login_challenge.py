@@ -6,7 +6,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, connection, transaction
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -32,13 +32,14 @@ from organizations.reserved_login_challenge import (
     verify_reserved_challenge,
 )
 from organizations.reserved_login_lookup import find_organization_login_address
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "unknown.example.test"],
 )
-class ReservedLoginChallengeIssuanceTests(TestCase):
+class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Alpha",
@@ -209,6 +210,7 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         self.address.save(update_fields=["verified_at"])
         self.assertEqual(self.issue().recipient, "Person@example.test")
 
+    @historical_identity_schema
     def test_legacy_identity_collision_does_not_issue_to_reserved_address(self):
         self.owner.login_email = "person@example.test"
         self.owner.login_email_key = "person@example.test"
@@ -375,6 +377,7 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
                 setattr(obj, field, original)
                 obj.save(update_fields=[field])
 
+    @historical_identity_schema
     def test_role_change_or_legacy_collision_invalidates_challenge(self):
         issued = self.issue()
         mentor = UserOrganizationMembership.objects.create(
@@ -554,6 +557,7 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         self.assertEqual(reused.ownership_id, other_owner.pk)
         self.assertIsNone(reused.verified_at)
 
+    @historical_identity_schema
     def test_replacement_does_not_reactivate_overlapping_legacy_identity(self):
         self.owner.login_email = self.address.email
         self.owner.login_email_key = self.address.email_key
@@ -599,6 +603,7 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         self.assertEqual(activated.pk, replacement.pk)
         self.assertFalse(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
 
+    @historical_identity_schema
     def test_inactive_other_owner_legacy_identity_blocks_replacement(self):
         other_user = get_user_model().objects.create_user(
             username="inactive-legacy", is_active=False

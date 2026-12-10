@@ -5,7 +5,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
@@ -20,13 +20,14 @@ from organizations.scoped_auth_session import (
     ScopedSessionGuardMiddleware,
     bind_authenticated_session,
 )
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "custom.example.test", "unknown.example.test"],
 )
-class ScopedAuthSessionTests(TestCase):
+class ScopedAuthSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
@@ -135,6 +136,7 @@ class ScopedAuthSessionTests(TestCase):
         self.owner.save(update_fields=["login_email", "login_email_key"])
         self.assertEqual(self.response(self.request()).status_code, 403)
 
+    @historical_identity_schema
     def test_reserved_identity_collision_denies_binding_and_existing_session(self):
         self.owner.login_email = "first@example.test"
         self.owner.login_email_key = "first@example.test"

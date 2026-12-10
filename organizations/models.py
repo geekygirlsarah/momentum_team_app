@@ -436,6 +436,20 @@ class AccountOwnership(models.Model):
     )
     login_email = models.EmailField(null=True, blank=True)
     login_email_key = models.CharField(max_length=254, null=True, blank=True)
+    organization_claim = models.ForeignKey(
+        "OrganizationLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    platform_claim = models.ForeignKey(
+        "PlatformLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
 
     class Meta:
         constraints = [
@@ -488,6 +502,20 @@ class ScopedLoginAddress(models.Model):
     is_replacement = models.BooleanField(default=False)
     verified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    organization_claim = models.ForeignKey(
+        "OrganizationLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    platform_claim = models.ForeignKey(
+        "PlatformLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
 
     class Meta:
         constraints = [
@@ -517,6 +545,60 @@ class ScopedLoginAddress(models.Model):
             models.UniqueConstraint(
                 fields=("ownership", "kind", "is_replacement"),
                 name="scoped_address_slot_unique",
+            ),
+        ]
+
+
+class OrganizationLoginIdentityClaim(models.Model):
+    """Database-maintained uniqueness claim for a tenant login identity."""
+
+    source = models.CharField(
+        max_length=8, choices=[("legacy", "Legacy"), ("reserved", "Reserved")]
+    )
+    source_id = models.PositiveBigIntegerField()
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    email_key = models.CharField(max_length=254)
+
+    objects = OrganizationManager()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(source__in=["legacy", "reserved"]),
+                name="org_login_claim_valid_source",
+            ),
+            models.UniqueConstraint(
+                fields=("source", "source_id"), name="org_login_claim_source_unique"
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "email_key"),
+                name="org_login_claim_key_unique",
+            ),
+        ]
+
+
+class PlatformLoginIdentityClaim(models.Model):
+    """Database-maintained uniqueness claim for a platform login identity."""
+
+    source = models.CharField(
+        max_length=8, choices=[("legacy", "Legacy"), ("reserved", "Reserved")]
+    )
+    source_id = models.PositiveBigIntegerField()
+    email_key = models.CharField(max_length=254)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(source__in=["legacy", "reserved"]),
+                name="platform_login_claim_valid_source",
+            ),
+            models.UniqueConstraint(
+                fields=("source", "source_id"), name="platform_claim_source_unique"
+            ),
+            models.UniqueConstraint(
+                fields=("email_key",), name="platform_login_claim_key_unique"
             ),
         ]
 

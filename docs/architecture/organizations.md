@@ -90,8 +90,7 @@ existing active account, ownership, and membership rules; it never falls back
 to User email or allauth aliases. It denies a same-scope collision with any
 current or pending reserved address, including one owned by the same user or an
 inactive account. The older staged challenge rechecks this before consumption,
-and the staged session binding and guard also deny such collisions. These
-checks do not serialize concurrent writes across the two stores.
+and the staged session binding and guard also deny such collisions.
 
 An address stored here is not evidence that the account holder controls it.
 There is no enrollment, address-change, or verification flow for this field
@@ -125,14 +124,25 @@ or email changes. Future verification must atomically validate a challenge and
 account eligibility before marking an initial address verified or promoting a
 replacement, and must preserve disabled accounts and audit changes.
 
-The database enforces slot and within-table scope uniqueness, not uniqueness
-against the older `AccountOwnership.login_email_key` store. It also cannot
-enforce that an address's organization matches its owner, or that its key
-matches its validated email. The reservation service derives these values
-from the locked owner and validated address, and rejects pre-existing owner
-scope inconsistencies; direct writes and ownership changes can bypass those
-checks. A future lookup must reject inconsistencies, and a coordinated cutover
-must eliminate the cross-store uniqueness gap and address ownership changes
+The database enforces slot uniqueness and, after migration `0021`, cross-store
+scope uniqueness through `OrganizationLoginIdentityClaim` and
+`PlatformLoginIdentityClaim`. Both legacy and reserved identities claim keys
+in the appropriate table. The backfill stops on any same-scope overlap without
+inferring identity or changing either source.
+Database triggers maintain a claim for every legacy key and every current or
+pending reserved address, including direct queryset and bulk writes; unique
+constraints serialize competing claims. Source rows reference their claims
+with deferred foreign keys so claims cannot be removed while in use. The
+triggers repair stale source claim references on writes. Source model instances
+created or changed in memory must be refreshed before reading their claim
+reference. Claim keys duplicate the existing normalized login keys and must be
+treated as sensitive; they are not audit history.
+
+The database still cannot enforce that an address's organization matches its
+owner, or that its key matches its validated email. The reservation service
+derives these values from the locked owner and validated address, and rejects
+pre-existing owner scope inconsistencies; direct writes and ownership changes
+can bypass those checks. A coordinated cutover must address ownership changes
 before either store is used for production authentication. `kind` is a slot
 label, not proof of domain or permission: the role policy must be evaluated
 independently. Pending replacements must not be usable for login before a
@@ -146,8 +156,8 @@ local role email requirements, and fails closed if the same key appears in the
 older identity store in that scope, even for the same owner or an inactive
 account. It does not fall back to User email, profile contacts, or allauth.
 Its result is only a candidate, not proof of verification or a login.
-The legacy collision check is not atomic against concurrent writes and does
-not fix cross-store uniqueness. Eligibility, policy, identity, and collision
+The per-scope claim constraints prevent new cross-store collisions after migration;
+the lookup check remains defense in depth. Eligibility, policy, and identity
 state can change after the lookup; future challenge consumption and session
 binding need coordinated atomic rechecks. This lookup is not used by the
 existing staged challenge, delivery, or session helpers and must not be
@@ -166,9 +176,9 @@ production consumption must recheck the complete identity, host, session,
 scope, account activity, membership, email policy, and collision state; enforce
 attempt and expiration limits and one-time consumption atomically; and ensure
 appropriate transactional audit records before changing verification state.
-The candidate lookup and older store do not provide atomic cross-store
-uniqueness. Resolve that gap, concurrent eligibility changes, retention,
-delivery, and public endpoint protections before integrating this primitive.
+The claim tables enforce cross-store uniqueness, but concurrent eligibility
+changes, retention, delivery, and public endpoint protections still need review
+before integrating this primitive.
 Issuance must not run inside a transaction that rolls back shared rate limits
 when validation or rate limiting fails.
 
@@ -205,11 +215,11 @@ database foreign key. Concurrent account, role, and organization-policy writes
 therefore commit before the recheck or after activation; competing lock orders
 can still cause a transaction to abort. SQLite does not provide equivalent
 row-level locking. These locks do not cover the separate test-only verification
-primitive or enforce uniqueness against concurrent writes to the legacy store.
+primitive or bind a verified address to a session.
 
 Neither function is suitable for production integration without resolving
-legacy-identity writers, session establishment, and the remaining eligibility
-paths through coordinated locking or database-enforced uniqueness. The
+session establishment and the remaining eligibility paths through coordinated
+locking or database-enforced uniqueness. The
 replacement transition removes the previous current row because the staged
 schema has only current and pending slots. In the absence of a legacy
 collision, this immediately releases the old address for a new unverified
@@ -218,8 +228,8 @@ the former address but does not reserve it. Until the stores are consolidated,
 replacement fails closed if the old address is also present in the legacy store
 in the same scope, even for the same account. Otherwise removing the reserved
 row could reactivate that legacy identity. This is a temporary transition
-constraint, not an administrator-approval requirement. The collision check is
-not atomic against concurrent legacy writes. No live routes are changed.
+constraint, not an administrator-approval requirement. Migration `0021` rejects
+existing overlaps and prevents new ones. No live routes are changed.
 
 The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
 verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming

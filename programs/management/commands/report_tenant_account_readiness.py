@@ -5,6 +5,7 @@ from collections import defaultdict
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
+from django.db import connection
 
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Student
@@ -129,4 +130,20 @@ class Command(BaseCommand):
             {tuple(sorted(ids)) for ids in login_addresses.values() if len(ids) > 1}
         ):
             emit("SHARED_LOGIN_ADDRESS users=" + ",".join(map(str, user_ids)))
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT o.id, a.id, o.organization_id
+                FROM organizations_accountownership o
+                JOIN organizations_scopedloginaddress a
+                    ON o.login_email_key = a.email_key
+                    AND (o.organization_id = a.organization_id OR
+                        (o.organization_id IS NULL AND a.organization_id IS NULL))
+                ORDER BY o.id, a.id
+                """)
+            for owner_id, address_id, organization_id in cursor:
+                scope = organization_id if organization_id is not None else "platform"
+                emit(
+                    "STAGED_LOGIN_IDENTITY_COLLISION "
+                    f"ownership={owner_id} address={address_id} organization={scope}"
+                )
         self.stdout.write(f"Findings: {findings}")

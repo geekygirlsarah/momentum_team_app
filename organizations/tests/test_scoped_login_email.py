@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TransactionTestCase
 
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_identity import (
@@ -14,9 +14,10 @@ from organizations.models import (
     Organization,
     UserOrganizationMembership,
 )
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
-class ScopedLoginEmailTests(TestCase):
+class ScopedLoginEmailTests(TransactionTestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(name="Alpha", slug="login-email-alpha")
         self.beta = Organization.objects.create(name="Beta", slug="login-email-beta")
@@ -129,6 +130,7 @@ class ScopedLoginEmailTests(TestCase):
                 target.is_active = True
                 target.save(update_fields=["is_active"])
 
+    @historical_identity_schema
     def test_reserved_identity_collisions_deny_legacy_lookup_in_same_scope(self):
         owner = self.ownership("alpha-login", self.alpha, "shared@example.test")
         UserOrganizationMembership.objects.create(
@@ -160,6 +162,7 @@ class ScopedLoginEmailTests(TestCase):
             find_organization_identity("shared@example.test", self.alpha), owner.user
         )
 
+    @historical_identity_schema
     def test_platform_legacy_lookup_denies_platform_reservation(self):
         owner = self.ownership("platform-login", None, "shared@example.test")
         owner.user.is_superuser = True

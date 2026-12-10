@@ -6,7 +6,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
@@ -18,13 +18,14 @@ from organizations.models import (
 )
 from organizations.scoped_auth_session import ScopedSessionGuardMiddleware
 from organizations.scoped_login_session import complete_scoped_login
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
 )
-class ScopedLoginSessionTests(TestCase):
+class ScopedLoginSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
@@ -169,6 +170,7 @@ class ScopedLoginSessionTests(TestCase):
         self.assertFalse(request.user.is_authenticated)
         self.assertNotIn("_auth_user_id", request.session)
 
+    @historical_identity_schema
     def test_collision_between_verification_and_binding_denies_login(self):
         request = self.request()
         issued = self.issue(request)

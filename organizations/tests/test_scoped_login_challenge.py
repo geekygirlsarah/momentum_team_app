@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
@@ -16,13 +16,14 @@ from organizations.models import (
     ScopedLoginChallenge,
     UserOrganizationMembership,
 )
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "unknown.example.test"],
 )
-class ScopedLoginChallengeTests(TestCase):
+class ScopedLoginChallengeTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
@@ -171,6 +172,7 @@ class ScopedLoginChallengeTests(TestCase):
             verify_challenge(self.request(), issued.challenge_id, issued.code)
         )
 
+    @historical_identity_schema
     def test_collision_after_issuance_denies_verification_and_further_delivery(self):
         issued = self.issue()
         reserve_login_address(self.owner, kind="personal", email="person@example.test")
@@ -194,6 +196,7 @@ class ScopedLoginChallengeTests(TestCase):
             self.user,
         )
 
+    @historical_identity_schema
     def test_platform_collision_after_issuance_denies_verification(self):
         user = get_user_model().objects.create_superuser(username="challenge-admin")
         owner = AccountOwnership.objects.create(

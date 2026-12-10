@@ -36,6 +36,30 @@ means the User email differs from both populated profile email fields, not that
 either value is incorrect. Shared addresses are compared case-insensitively
 across User and allauth EmailAddress records, including unverified aliases.
 
+After migration `organizations.0019`, the report also identifies
+`STAGED_LOGIN_IDENTITY_COLLISION` between the legacy login-key and reserved
+address stores in the same organization or platform scope. It includes
+inactive accounts and pending replacements and prints IDs, not addresses.
+The same address in different scopes is not a collision. A match does not
+establish that accounts belong to the same person.
+
+Before deploying migration `organizations.0021_backfill_login_identity_claims`,
+review a backup and rollback plan, run the report using release code, and
+reconcile every collision through a separately approved identity review. Do
+not infer ownership from an email match. Stop identity writers during the
+preflight and migration; the report itself does not lock them. Migration
+`0021` locks the source and claim tables on PostgreSQL, backfills claims, and
+installs database triggers. It aborts without changing source identities if a
+collision exists. Migration `0020` may already have completed if `0021` fails.
+The backfill can hold write locks for its duration; rehearse on a copy first.
+It does not enable the staged login flow or make a second tenant safe.
+
+An approved rollback of `0021` removes the triggers and derived claims but
+preserves source identities; quiesce writers and coordinate application code
+and schema versions. After rollback, cross-store uniqueness is no longer
+database-enforced. Restoring an older application or database still requires
+the normal reviewed operational procedure.
+
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They
 report user, organization, and profile IDs, including inactive accounts and

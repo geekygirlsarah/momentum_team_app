@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TransactionTestCase
 from django.utils import timezone
 
 from organizations.login_address_reservation import reserve_login_address
@@ -14,9 +14,10 @@ from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
+from organizations.tests.identity_migration_helpers import historical_identity_schema
 
 
-class ReservedLoginLookupTests(TestCase):
+class ReservedLoginLookupTests(TransactionTestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Alpha",
@@ -173,6 +174,7 @@ class ReservedLoginLookupTests(TestCase):
                     )
                 self.assertNotIn(email.strip().lower(), " ".join(logs.output).lower())
 
+    @historical_identity_schema
     def test_legacy_identity_collision_is_denied_even_for_same_owner(self):
         self.owner.login_email = "person@example.test"
         self.owner.login_email_key = "person@example.test"
@@ -185,6 +187,7 @@ class ReservedLoginLookupTests(TestCase):
             )
         self.assertNotIn("person@example.test", " ".join(logs.output).lower())
 
+    @historical_identity_schema
     def test_inactive_different_owner_legacy_collision_is_denied(self):
         other = self.make_owner("legacy-owner", self.alpha)
         other.user.is_active = False
@@ -197,6 +200,7 @@ class ReservedLoginLookupTests(TestCase):
                 find_organization_login_address("person@example.test", self.alpha)
             )
 
+    @historical_identity_schema
     def test_platform_legacy_collision_does_not_affect_tenant(self):
         platform = self.make_owner("platform-legacy", None, superuser=True)
         platform.login_email = "person@example.test"

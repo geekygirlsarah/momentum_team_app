@@ -85,3 +85,44 @@ class LoginAddressConcurrencyTests(TransactionTestCase):
         self.assertEqual(ScopedLoginAddress.objects.count(), 1)
         if connection.vendor == "postgresql":
             self.assertEqual(results.count("duplicate"), 1, results)
+
+    def test_legacy_and_reserved_writers_cannot_claim_same_address(self):
+        barrier = Barrier(2)
+
+        def claim(index):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                if index:
+                    reserve_login_address(
+                        self.owners[1], kind="personal", email="shared@example.test"
+                    )
+                else:
+                    AccountOwnership.objects.filter(pk=self.owners[0].pk).update(
+                        login_email="shared@example.test",
+                        login_email_key="shared@example.test",
+                    )
+                return "claimed"
+            except IntegrityError:
+                return "duplicate"
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                    raise
+                return "locked"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(claim, range(2)))
+        self.assertLessEqual(results.count("claimed"), 1, results)
+        if connection.vendor == "postgresql":
+            self.assertCountEqual(results, ["claimed", "duplicate"])
+        total = (
+            AccountOwnership.objects.filter(
+                organization=self.organization, login_email_key="shared@example.test"
+            ).count()
+            + ScopedLoginAddress.objects.filter(
+                organization=self.organization, email_key="shared@example.test"
+            ).count()
+        )
+        self.assertEqual(total, results.count("claimed"))
