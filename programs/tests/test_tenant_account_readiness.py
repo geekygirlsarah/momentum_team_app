@@ -7,7 +7,12 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
-from organizations.models import Organization, UserOrganizationMembership
+from organizations.models import (
+    AccountOwnership,
+    Organization,
+    ScopedLoginAddress,
+    UserOrganizationMembership,
+)
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -237,3 +242,150 @@ class TenantAccountReadinessTests(TestCase):
             output,
         )
         self.assertNotIn(f"AMBIGUOUS_LOCAL_PROFILES user={user.pk}", output)
+
+    def test_reports_invalid_staged_addresses_without_disclosing_them(self):
+        user = User.objects.create_user(username="legacy-staged")
+        owner = AccountOwnership.objects.create(
+            user=user,
+            organization=self.alpha,
+            login_email="legacy@example.test",
+            login_email_key="different@example.test",
+        )
+        address = ScopedLoginAddress.objects.create(
+            ownership=owner,
+            organization=self.alpha,
+            kind="personal",
+            email="not-an-address",
+            email_key="reserved@example.test",
+        )
+        replacement = ScopedLoginAddress.objects.create(
+            ownership=owner,
+            organization=self.alpha,
+            kind="personal",
+            is_replacement=True,
+            email=" replacement@example.test ",
+            email_key="replacement@example.test",
+        )
+        valid = ScopedLoginAddress.objects.create(
+            ownership=owner,
+            organization=self.alpha,
+            kind="organization",
+            email="Valid@Example.test",
+            email_key="valid@example.test",
+        )
+        valid_user = User.objects.create_user(username="valid-legacy")
+        valid_owner = AccountOwnership.objects.create(
+            user=valid_user,
+            organization=None,
+            login_email="Person@Example.test",
+            login_email_key="person@example.test",
+        )
+        empty_user = User.objects.create_user(username="empty-legacy")
+        empty_owner = AccountOwnership.objects.create(
+            user=empty_user, organization=None
+        )
+        invalid_user = User.objects.create_user(
+            username="invalid-legacy", is_active=False
+        )
+        invalid_owner = AccountOwnership.objects.create(
+            user=invalid_user,
+            organization=None,
+            login_email="invalid-address",
+            login_email_key="invalid-address",
+        )
+        before = list(
+            ScopedLoginAddress.objects.order_by("pk").values_list(
+                "pk", "email", "email_key", "organization_id"
+            )
+        )
+        with CaptureQueriesContext(connection) as queries:
+            output = self.run_report()
+        self.assertIn(
+            f"STAGED_LEGACY_LOGIN_INVALID ownership={owner.pk} organization={self.alpha.pk}",
+            output,
+        )
+        self.assertIn(
+            f"STAGED_LEGACY_LOGIN_INVALID ownership={invalid_owner.pk} organization=platform",
+            output,
+        )
+        for item in (valid_owner, empty_owner):
+            self.assertNotIn(
+                f"STAGED_LEGACY_LOGIN_INVALID ownership={item.pk} ", output
+            )
+        for item in (address, replacement):
+            self.assertIn(
+                f"STAGED_RESERVED_LOGIN_INVALID address={item.pk} "
+                f"ownership={owner.pk} organization={self.alpha.pk}",
+                output,
+            )
+        self.assertNotIn(f"STAGED_RESERVED_LOGIN_INVALID address={valid.pk} ", output)
+        self.assertNotIn("example.test", output)
+        self.assertNotIn("not-an-address", output)
+        self.assertTrue(
+            all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries)
+        )
+        self.assertEqual(
+            before,
+            list(
+                ScopedLoginAddress.objects.order_by("pk").values_list(
+                    "pk", "email", "email_key", "organization_id"
+                )
+            ),
+        )
+
+    def test_staged_identity_checks_do_not_query_per_record(self):
+        def add_address(index):
+            user = User.objects.create_user(username=f"query-{index}")
+            owner = AccountOwnership.objects.create(user=user, organization=self.alpha)
+            ScopedLoginAddress.objects.create(
+                ownership=owner,
+                organization=self.alpha,
+                kind="personal",
+                email=f"query-{index}@example.test",
+                email_key=f"query-{index}@example.test",
+            )
+
+        add_address(0)
+        with CaptureQueriesContext(connection) as initial:
+            self.run_report()
+        for index in range(1, 10):
+            add_address(index)
+        with CaptureQueriesContext(connection) as expanded:
+            self.run_report()
+        self.assertEqual(len(initial), len(expanded))
+
+    def test_reports_reserved_scope_mismatches_including_platform(self):
+        for index, (owner_org, address_org) in enumerate(
+            (
+                (self.alpha, self.beta),
+                (self.alpha, None),
+                (None, self.alpha),
+                (self.alpha, self.alpha),
+                (None, None),
+            )
+        ):
+            user = User.objects.create_user(username=f"scope-{index}", is_active=False)
+            owner = AccountOwnership.objects.create(user=user, organization=owner_org)
+            address = ScopedLoginAddress.objects.create(
+                ownership=owner,
+                organization=address_org,
+                kind="personal",
+                email=f"scope-{index}@example.test",
+                email_key=f"scope-{index}@example.test",
+            )
+            with self.subTest(owner_org=owner_org, address_org=address_org):
+                output = self.run_report()
+                address_scope = address_org.pk if address_org else "platform"
+                owner_scope = owner_org.pk if owner_org else "platform"
+                finding = (
+                    f"STAGED_RESERVED_SCOPE_MISMATCH address={address.pk} "
+                    f"ownership={owner.pk} address_organization={address_scope} "
+                    f"owner_organization={owner_scope}"
+                )
+                if owner_org != address_org:
+                    self.assertIn(finding, output)
+                else:
+                    self.assertNotIn(
+                        f"STAGED_RESERVED_SCOPE_MISMATCH address={address.pk} ", output
+                    )
+                self.assertNotIn("example.test", output)

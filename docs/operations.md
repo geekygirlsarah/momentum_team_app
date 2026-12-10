@@ -43,6 +43,15 @@ inactive accounts and pending replacements and prints IDs, not addresses.
 The same address in different scopes is not a collision. A match does not
 establish that accounts belong to the same person.
 
+The report also identifies `STAGED_LEGACY_LOGIN_INVALID` and
+`STAGED_RESERVED_LOGIN_INVALID` when a stored staged login address is malformed,
+has surrounding whitespace, exceeds the delivery-address limit, or does not
+match its normalized key. `STAGED_RESERVED_SCOPE_MISMATCH` identifies reserved
+addresses whose organization differs from their owner's, including platform
+scope. It checks inactive accounts and pending replacements and prints IDs
+only. These findings require individual review; the report does not verify
+mailbox control, correct records, or prevent their use by other code.
+
 Before deploying migration `organizations.0021_backfill_login_identity_claims`,
 review a backup and rollback plan, run the report using release code, and
 reconcile every collision through a separately approved identity review. Do
@@ -53,6 +62,14 @@ installs database triggers. It aborts without changing source identities if a
 collision exists. Migration `0020` may already have completed if `0021` fails.
 The backfill can hold write locks for its duration; rehearse on a copy first.
 It does not enable the staged login flow or make a second tenant safe.
+
+Identity writers include ownership assignment, staged address reservation or
+activation, account deletion (which can cascade), and any jobs, scripts, admin
+actions, or direct database edits affecting either staged identity table. For a
+consistent full readiness report, also pause account, profile, membership, and
+allauth-address changes. Ordinary allauth login does not itself write the staged
+identity tables. Use maintenance mode if all writers cannot otherwise be
+identified and stopped.
 
 An approved rollback of `0021` removes the triggers and derived claims but
 preserves source identities; quiesce writers and coordinate application code

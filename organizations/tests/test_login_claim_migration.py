@@ -199,6 +199,31 @@ class LoginClaimMigrationTests(TransactionTestCase):
         )
         self.assertNotIn("platform@example.test", output.getvalue())
 
+    def test_preflight_runs_before_claim_schema_is_installed(self):
+        before_claims = ("organizations", "0019_reservedloginchallenge")
+        executor = MigrationExecutor(connection)
+        executor.migrate([before_claims])
+        try:
+            user = get_user_model().objects.create_user(username="preflight-before")
+            self.user_ids.append(user.pk)
+            historical_owner = executor.loader.project_state(
+                [before_claims]
+            ).apps.get_model("organizations", "AccountOwnership")
+            owner = historical_owner.objects.create(
+                user_id=user.pk,
+                login_email="actual@example.test",
+                login_email_key="different@example.test",
+            )
+            output = StringIO()
+            call_command("report_tenant_account_readiness", stdout=output)
+            self.assertIn(
+                f"STAGED_LEGACY_LOGIN_INVALID ownership={owner.pk} organization=platform",
+                output.getvalue(),
+            )
+            self.assertNotIn("example.test", output.getvalue())
+        finally:
+            MigrationExecutor(connection).migrate([self.before])
+
     def test_reverse_preserves_original_identities(self):
         organization = Organization.objects.create(name="Alpha", slug="claim-reverse")
         legacy = self.owner("reverse-legacy", organization, "legacy@example.test")

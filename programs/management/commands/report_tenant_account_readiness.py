@@ -4,12 +4,31 @@ from collections import defaultdict
 
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand
 from django.db import connection
 
-from organizations.models import UserOrganizationMembership
+from organizations.login_identity import normalize_login_email
+from organizations.models import (
+    AccountOwnership,
+    ScopedLoginAddress,
+    UserOrganizationMembership,
+)
 from programs.models import Adult, Student
 from programs.utils.contact_email import is_historical_alumni_pair
+
+
+def _consistent_login_address(email, email_key):
+    if not isinstance(email, str) or email != email.strip() or len(email) > 254:
+        return False
+    try:
+        return normalize_login_email(email) == email_key
+    except ValidationError:
+        return False
+
+
+def _scope(organization_id):
+    return organization_id if organization_id is not None else "platform"
 
 
 class Command(BaseCommand):
@@ -130,6 +149,44 @@ class Command(BaseCommand):
             {tuple(sorted(ids)) for ids in login_addresses.values() if len(ids) > 1}
         ):
             emit("SHARED_LOGIN_ADDRESS users=" + ",".join(map(str, user_ids)))
+        owners = AccountOwnership.objects.order_by("pk").values_list(
+            "pk", "organization_id", "login_email", "login_email_key"
+        )
+        for owner_id, organization_id, email, email_key in owners:
+            if email is None and email_key is None:
+                continue
+            if not _consistent_login_address(email, email_key):
+                emit(
+                    f"STAGED_LEGACY_LOGIN_INVALID ownership={owner_id} "
+                    f"organization={_scope(organization_id)}"
+                )
+        addresses = ScopedLoginAddress.objects.order_by("pk").values_list(
+            "pk",
+            "ownership_id",
+            "organization_id",
+            "ownership__organization_id",
+            "email",
+            "email_key",
+        )
+        for (
+            address_id,
+            owner_id,
+            address_org,
+            owner_org,
+            email,
+            email_key,
+        ) in addresses:
+            if address_org != owner_org:
+                emit(
+                    f"STAGED_RESERVED_SCOPE_MISMATCH address={address_id} "
+                    f"ownership={owner_id} address_organization={_scope(address_org)} "
+                    f"owner_organization={_scope(owner_org)}"
+                )
+            if not _consistent_login_address(email, email_key):
+                emit(
+                    f"STAGED_RESERVED_LOGIN_INVALID address={address_id} "
+                    f"ownership={owner_id} organization={_scope(address_org)}"
+                )
         with connection.cursor() as cursor:
             cursor.execute("""
                 SELECT o.id, a.id, o.organization_id
@@ -141,9 +198,9 @@ class Command(BaseCommand):
                 ORDER BY o.id, a.id
                 """)
             for owner_id, address_id, organization_id in cursor:
-                scope = organization_id if organization_id is not None else "platform"
                 emit(
                     "STAGED_LOGIN_IDENTITY_COLLISION "
-                    f"ownership={owner_id} address={address_id} organization={scope}"
+                    f"ownership={owner_id} address={address_id} "
+                    f"organization={_scope(organization_id)}"
                 )
         self.stdout.write(f"Findings: {findings}")
