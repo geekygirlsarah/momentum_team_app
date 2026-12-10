@@ -301,11 +301,14 @@ class TravelSignup(models.Model):
 
     Status flow:
       * ``interested`` -- student signed up (or a lead mentor added them after
-        a conversation); parents are emailed and must approve/decline.
-      * ``approved`` -- a parent approved, recorded the approved cost (a
-        snapshot so later price edits show the delta) and (when the trip has an
-        attached permission form) acknowledged it online.
-      * ``declined`` -- a parent declined.
+        a conversation); parents are emailed and their approval/decline must
+        be obtained.
+      * ``approved`` -- a parent approved, either online or through a Lead
+        Mentor recording the parent's explicit in-person decision. The
+        approved cost is snapshotted, and an attached permission form must be
+        acknowledged.
+      * ``declined`` -- a parent declined, either online or through a Lead
+        Mentor recording the parent's explicit in-person decision.
       * ``withdrawn`` -- the student (or a lead mentor on their behalf) backed
         out. Statuses are kept as history; nothing is hard-deleted.
     """
@@ -384,6 +387,15 @@ class TravelSignup(models.Model):
         blank=True,
         related_name="approved_travel_signups",
         verbose_name="Approving parent",
+    )
+    approval_recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recorded_travel_approvals",
+        verbose_name="Approval recorded by",
+        help_text="User who recorded the parent's travel approval.",
     )
     approved_at = models.DateTimeField(null=True, blank=True)
     permission_acknowledged = models.BooleanField(default=False)
@@ -629,7 +641,13 @@ class TravelSignup(models.Model):
             and self.current_signed_permission_form
         )
 
-    def approve(self, adult, permission_acknowledged=False, acknowledged_by=""):
+    def approve(
+        self,
+        adult,
+        permission_acknowledged=False,
+        acknowledged_by="",
+        recorded_by=None,
+    ):
         event_requires_form = self.event.requires_permission_form
         if not self.can_be_approved:
             raise ValidationError(
@@ -646,9 +664,9 @@ class TravelSignup(models.Model):
         self.approved_total = self.total_cost
         self.balance_amount = self.approved_total
         self.balance_effective_date = timezone.localdate()
-        # Keep a parental snapshot: ensure approved_by is never empty. Approval
-        # is parent-only in views, so adult is the approving parent.
+        # Keep the approving parent separate from the user who recorded it.
         self.approved_by = adult
+        self.approval_recorded_by = recorded_by
         self.approved_at = timezone.now()
         if event_requires_form and permission_acknowledged:
             self.permission_acknowledged = True
@@ -670,6 +688,7 @@ class TravelSignup(models.Model):
             )
         self.status = self.DECLINED
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None
@@ -682,6 +701,7 @@ class TravelSignup(models.Model):
             raise ValidationError("This decision cannot be undone.")
         self.status = self.INTERESTED
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None
@@ -698,6 +718,7 @@ class TravelSignup(models.Model):
             )
         self.status = self.WITHDRAWN
         self.approved_by = None
+        self.approval_recorded_by = None
         self.approved_at = None
         self.approved_total = None
         self.balance_amount = None

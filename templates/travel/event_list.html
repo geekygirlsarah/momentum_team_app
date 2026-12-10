@@ -164,10 +164,93 @@
                 {% if can_view_student_signups %}
                 {# ── Student roster; management remains Lead-Mentor-only ─── #}
                 <section class="card shadow-sm mt-3" aria-labelledby="student-signups-title">
-                    <div class="card-header bg-white">
+                    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <h4 class="h6 fw-semibold mb-0" id="student-signups-title">Student Sign-ups</h4>
+                        {% if can_manage and not event.is_past and event.bulk_edit_rows %}
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#student-bulk-edit-modal-{{ event.pk }}">Bulk edit students</button>
+                        {% endif %}
                     </div>
                     <div class="card-body">
+                {% if can_manage and not event.is_past and event.bulk_edit_rows %}
+                <div class="modal fade" id="student-bulk-edit-modal-{{ event.pk }}" tabindex="-1" aria-labelledby="student-bulk-edit-modal-title-{{ event.pk }}" aria-hidden="true">
+                    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h2 class="modal-title h5" id="student-bulk-edit-modal-title-{{ event.pk }}">Bulk edit students — {{ event.name }}</h2>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <form action="{% url 'travel:event_bulk_edit' program.id event.id %}" method="post">
+                                {% csrf_token %}
+                                <div class="modal-body">
+                                    <p class="small text-muted">Choose trip-choice updates or parent-decision changes for each student. Choices are not changed unless selected; parent decisions require the linked parent's explicit in-person confirmation.</p>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm align-middle">
+                                            <thead>
+                                                <tr>
+                                                    <th scope="col">Student</th>
+                                                    <th scope="col">Trip costs and departure</th>
+                                                    <th scope="col">Parent decision</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for row in event.bulk_edit_rows %}
+                                                <tr>
+                                                    <th scope="row">{{ row.signup.student.display_name }}</th>
+                                                    <td>
+                                                        {% if row.form.update_choices %}
+                                                        <div class="form-check mb-2">
+                                                            {{ row.form.update_choices }}
+                                                            <label class="form-check-label small" for="{{ row.form.update_choices.id_for_label }}">Update these trip choices</label>
+                                                        </div>
+                                                        {% if row.form.departure %}
+                                                        <label class="form-label small mb-1" for="{{ row.form.departure.id_for_label }}">Departure / van</label>
+                                                        {{ row.form.departure }}
+                                                        {% endif %}
+                                                        {% if row.form.cost_items %}
+                                                        <div class="small mt-2">Activities and costs</div>
+                                                        {{ row.form.cost_items }}
+                                                        {% endif %}
+                                                        {% else %}<span class="small text-muted">Not editable for this signup status</span>{% endif %}
+                                                    </td>
+                                                    <td>
+                                                        {% if row.form.record_decision %}
+                                                        <div class="form-check mb-2">
+                                                            {{ row.form.record_decision }}
+                                                            <label class="form-check-label small" for="{{ row.form.record_decision.id_for_label }}">Record/change this parent's decision</label>
+                                                        </div>
+                                                        <label class="form-label small mb-1" for="{{ row.form.decision.id_for_label }}">{{ row.form.decision.label }}</label>
+                                                        {{ row.form.decision }}
+                                                        <label class="form-label small mt-2 mb-1" for="{{ row.form.approving_parent.id_for_label }}">Parent/guardian who confirmed in person</label>
+                                                        {{ row.form.approving_parent }}
+                                                        <div class="form-check mt-2">
+                                                            {{ row.form.in_person_confirmation }}
+                                                            <label class="form-check-label small" for="{{ row.form.in_person_confirmation.id_for_label }}">I confirm the parent explicitly requested this decision in person</label>
+                                                        </div>
+                                                        {% if row.form.requires_permission_acknowledgment %}
+                                                        <div class="form-check mt-2">
+                                                            {{ row.form.permission_acknowledged }}
+                                                            <label class="form-check-label small" for="{{ row.form.permission_acknowledged.id_for_label }}">The parent confirmed reviewing the attached permission form</label>
+                                                        </div>
+                                                        {% endif %}
+                                                        {% elif row.signup.staff_decision_eligible and not row.signup.staff_decision_parents %}
+                                                        <span class="small text-warning">No linked parent/guardian is available to record for this student.</span>
+                                                        {% else %}<span class="small text-muted">No parent-decision change available</span>{% endif %}
+                                                    </td>
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-sm btn-primary">Save bulk edits</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
                 {% if can_manage %}
                 {% if event.is_competition %}
                 <div class="border rounded p-2 mb-3">
@@ -232,7 +315,12 @@
                             <tbody class="student-signup-departure-group" data-departure="{% if departure_group.departure %}{{ departure_group.departure.id }}{% else %}none{% endif %}">
                     {% for signup in departure_group.list %}
                         <tr id="travel-signup-{{ signup.pk }}">
-                            <th scope="row">{{ signup.student.display_name }}</th>
+                            <th scope="row">
+                                {{ signup.student.display_name }}
+                                {% if can_manage and signup.status == 'approved' and signup.approval_recorded_by %}
+                                <div class="small text-muted">Approval recorded by {{ signup.approval_recorded_by }}</div>
+                                {% endif %}
+                            </th>
                             {% if can_manage %}
                             <td>
                                 {% if signup.status == 'approved' or signup.status == 'interested' %}
@@ -306,10 +394,13 @@
                                         {% csrf_token %}
                                         <button type="submit" class="btn btn-sm btn-outline-danger js-confirm" data-confirm="Withdraw {{ signup.student.display_name }} from {{ event.name }}?">Withdraw</button>
                                     </form>
-                                    {% if event.requires_permission_form or event.has_multiple_departures or event.departure_required_for_travel or event.roster_cost_options %}
+                                    {% if event.requires_permission_form or event.has_multiple_departures or event.departure_required_for_travel or event.roster_cost_options or signup.can_be_approved or signup.staff_decision_eligible %}
                                     <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#signup-edit-modal-{{ signup.pk }}" aria-label="Edit trip details for {{ signup.student.display_name }}">Edit</button>
                                     {% endif %}
                                 </div>
+                                {% endif %}
+                                {% if can_manage and is_lead and signup.staff_decision_eligible and not signup.can_be_withdrawn %}
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#signup-edit-modal-{{ signup.pk }}" aria-label="Edit trip details for {{ signup.student.display_name }}">Edit</button>
                                 {% endif %}
                             </td>
                         </tr>
@@ -321,16 +412,16 @@
                     {% if can_manage %}
                     {% for departure_group in status_group.departure_groups %}
                     {% for signup in departure_group.list %}
-                    {% if signup.can_be_withdrawn %}
-                    {% if event.requires_permission_form or event.has_multiple_departures or event.departure_required_for_travel or event.roster_cost_options %}
+                    {% if signup.can_be_withdrawn or signup.staff_decision_eligible %}
                     <div class="modal fade" id="signup-edit-modal-{{ signup.pk }}" tabindex="-1" aria-labelledby="signup-edit-modal-title-{{ signup.pk }}" aria-hidden="true">
                         <div class="modal-dialog modal-dialog-centered">
                             <div class="modal-content">
                                 <div class="modal-header">
-                                    <h2 class="modal-title h5" id="signup-edit-modal-title-{{ signup.pk }}">Edit {{ signup.student.display_name }}</h2>
+                                    <h2 class="modal-title h5" id="signup-edit-modal-title-{{ signup.pk }}">Edit {{ signup.student.display_name }} — {{ event.name }}</h2>
                                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                 </div>
                                 <div class="modal-body">
+                                    {% if signup.can_be_withdrawn %}
                                     {% if event.requires_permission_form %}
                                     {% if signup.status == 'approved' and signup.permission_acknowledged and signup.permission_acknowledged_version == event.permission_form_version %}
                                     <p class="small text-muted"><i class="bi bi-check2-circle text-success me-1"></i>Permission form acknowledged</p>
@@ -383,11 +474,45 @@
                                         </form>
                                     </div>
                                     {% endif %}
+                                    {% endif %}
+                                    {% if is_lead and signup.staff_decision_eligible %}
+                                    <div class="border-top mt-3 pt-3">
+                                        <h3 class="h6">Record or change parent decision</h3>
+                                        <p class="small text-muted">Use only after a linked parent/guardian explicitly confirms their decision or request in person. A required signed permission form remains separate.</p>
+                                        {% if signup.staff_decision_parents %}
+                                        {% with decision_form=signup.staff_decision_form %}
+                                        <form action="{% url 'travel:signup_staff_approve' program.id signup.id %}" method="post">
+                                            {% csrf_token %}
+                                            <div class="mb-2">
+                                                <label class="form-label small" for="{{ decision_form.decision.id_for_label }}">{{ decision_form.decision.label }}</label>
+                                                {{ decision_form.decision }}
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="form-label small" for="{{ decision_form.approving_parent.id_for_label }}">{{ decision_form.approving_parent.label }}</label>
+                                                {{ decision_form.approving_parent }}
+                                            </div>
+                                            <div class="form-check mb-2">
+                                                {{ decision_form.in_person_confirmation }}
+                                                <label class="form-check-label small" for="{{ decision_form.in_person_confirmation.id_for_label }}">{{ decision_form.in_person_confirmation.label }}</label>
+                                            </div>
+                                            {% if decision_form.requires_form %}
+                                            <div class="form-check mb-2">
+                                                {{ decision_form.permission_acknowledged }}
+                                                <label class="form-check-label small" for="{{ decision_form.permission_acknowledged.id_for_label }}">{{ decision_form.permission_acknowledged.label }}</label>
+                                            </div>
+                                            {% endif %}
+                                            <button type="submit" class="btn btn-sm btn-primary">Save parent decision</button>
+                                        </form>
+                                        {% endwith %}
+                                        {% else %}
+                                        <p class="small text-warning mb-0">No linked parent/guardian is available to record for this student.</p>
+                                        {% endif %}
+                                    </div>
+                                    {% endif %}
                                 </div>
                             </div>
                         </div>
                     </div>
-                    {% endif %}
                     {% endif %}
                     {% endfor %}
                     {% endfor %}
