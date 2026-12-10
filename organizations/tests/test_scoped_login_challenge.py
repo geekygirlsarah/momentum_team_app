@@ -7,6 +7,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
+from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge, verify_challenge
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -169,6 +170,44 @@ class ScopedLoginChallengeTests(TestCase):
         self.assertIsNone(
             verify_challenge(self.request(), issued.challenge_id, issued.code)
         )
+
+    def test_collision_after_issuance_denies_verification_and_further_delivery(self):
+        issued = self.issue()
+        reserve_login_address(self.owner, kind="personal", email="person@example.test")
+        self.assertIsNone(
+            verify_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        challenge = ScopedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNone(challenge.consumed_at)
+        with self.assertLogs("organizations.login_identity", level="WARNING"):
+            self.assertIsNone(self.issue().recipient)
+
+    def test_foreign_reservation_does_not_invalidate_code(self):
+        issued = self.issue()
+        other_user = get_user_model().objects.create_user(username="foreign-owner")
+        other_owner = AccountOwnership.objects.create(
+            user=other_user, organization=self.beta
+        )
+        reserve_login_address(other_owner, kind="personal", email="person@example.test")
+        self.assertEqual(
+            verify_challenge(self.request(), issued.challenge_id, issued.code),
+            self.user,
+        )
+
+    def test_platform_collision_after_issuance_denies_verification(self):
+        user = get_user_model().objects.create_superuser(username="challenge-admin")
+        owner = AccountOwnership.objects.create(
+            user=user,
+            organization=None,
+            login_email="Person@example.test",
+            login_email_key="person@example.test",
+        )
+        platform = self.request("momentumteam.app")
+        issued = self.issue(request=platform)
+        reserve_login_address(owner, kind="personal", email="person@example.test")
+        self.assertIsNone(verify_challenge(platform, issued.challenge_id, issued.code))
+        challenge = ScopedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNone(challenge.consumed_at)
 
     def test_platform_identity_is_bound_to_platform_host(self):
         user = get_user_model().objects.create_superuser(username="challenge-admin")

@@ -9,6 +9,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
+from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -133,6 +134,16 @@ class ScopedAuthSessionTests(TestCase):
         self.owner.login_email_key = "second@example.test"
         self.owner.save(update_fields=["login_email", "login_email_key"])
         self.assertEqual(self.response(self.request()).status_code, 403)
+
+    def test_reserved_identity_collision_denies_binding_and_existing_session(self):
+        self.owner.login_email = "first@example.test"
+        self.owner.login_email_key = "first@example.test"
+        self.owner.save(update_fields=["login_email", "login_email_key"])
+        bind_authenticated_session(self.request())
+        reserve_login_address(self.owner, kind="personal", email="first@example.test")
+        self.assertEqual(self.response(self.request()).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            bind_authenticated_session(self.request())
 
     def test_real_django_login_and_reloaded_session_can_be_bound(self):
         request = self.request(user=AnonymousUser())

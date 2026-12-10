@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.core.exceptions import PermissionDenied
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -524,6 +524,104 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         self.assertEqual(challenge.attempts, 1)
         self.assertFalse(
             AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_REPLACED).exists()
+        )
+
+    def test_verified_replacement_releases_old_address_without_admin_action(self):
+        reserve_login_address(
+            self.owner,
+            kind="personal",
+            email="new@example.test",
+            replacement=True,
+        )
+        issued = self.issue("new@example.test", replacement=True)
+        other_user = get_user_model().objects.create_user(username="next-owner")
+        other_owner = AccountOwnership.objects.create(
+            user=other_user, organization=self.organization
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            reserve_login_address(
+                other_owner, kind="personal", email=self.address.email
+            )
+
+        self.assertIsNotNone(
+            activate_reserved_challenge(
+                self.request(), issued.challenge_id, issued.code
+            )
+        )
+        reused = reserve_login_address(
+            other_owner, kind="personal", email=self.address.email
+        )
+        self.assertEqual(reused.ownership_id, other_owner.pk)
+        self.assertIsNone(reused.verified_at)
+
+    def test_replacement_does_not_reactivate_overlapping_legacy_identity(self):
+        self.owner.login_email = self.address.email
+        self.owner.login_email_key = self.address.email_key
+        self.owner.save(update_fields=["login_email", "login_email_key"])
+        replacement = reserve_login_address(
+            self.owner, kind="personal", email="new@example.test", replacement=True
+        )
+        issued = self.issue("new@example.test", replacement=True)
+        with self.assertLogs(
+            "organizations.reserved_login_challenge", level="WARNING"
+        ) as logs:
+            self.assertIsNone(
+                activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+            )
+        self.assertNotIn(self.address.email.lower(), " ".join(logs.output).lower())
+        self.assertTrue(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+        replacement.refresh_from_db()
+        self.assertTrue(replacement.is_replacement)
+        self.assertIsNone(replacement.verified_at)
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNone(challenge.consumed_at)
+        self.assertFalse(
+            AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_REPLACED).exists()
+        )
+
+    def test_foreign_legacy_identity_does_not_block_replacement(self):
+        other_user = get_user_model().objects.create_user(username="foreign-legacy")
+        AccountOwnership.objects.create(
+            user=other_user,
+            organization=self.other,
+            login_email=self.address.email,
+            login_email_key=self.address.email_key,
+        )
+        replacement = reserve_login_address(
+            self.owner, kind="personal", email="new@example.test", replacement=True
+        )
+        issued = self.issue("new@example.test", replacement=True)
+        activated = activate_reserved_challenge(
+            self.request(), issued.challenge_id, issued.code
+        )
+        self.assertEqual(activated.pk, replacement.pk)
+        self.assertFalse(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+
+    def test_inactive_other_owner_legacy_identity_blocks_replacement(self):
+        other_user = get_user_model().objects.create_user(
+            username="inactive-legacy", is_active=False
+        )
+        AccountOwnership.objects.create(
+            user=other_user,
+            organization=self.organization,
+            login_email=self.address.email,
+            login_email_key=self.address.email_key,
+        )
+        reserve_login_address(
+            self.owner, kind="personal", email="new@example.test", replacement=True
+        )
+        issued = self.issue("new@example.test", replacement=True)
+        with self.assertLogs("organizations.reserved_login_challenge", level="WARNING"):
+            self.assertIsNone(
+                activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+            )
+        self.assertTrue(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+        self.assertIsNone(
+            ReservedLoginChallenge.objects.get(pk=issued.challenge_id).consumed_at
         )
 
     def test_activation_rolls_back_address_and_challenge_when_audit_fails(self):

@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from organizations.account_lookup import _eligible_login_accounts
+from organizations.models import ScopedLoginAddress
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,12 @@ def normalize_login_email(email):
     return normalized
 
 
+def reserved_identity_collisions(*, organization_id, email_key):
+    return ScopedLoginAddress.objects.filter(
+        organization_id=organization_id, email_key=email_key
+    )
+
+
 def _find_identity(email, *, organization_id, platform):
     normalized = normalize_login_email(email)
     matches = list(
@@ -31,6 +38,14 @@ def _find_identity(email, *, organization_id, platform):
         logger.warning(
             "Ambiguous scoped login identity; authentication must be denied."
         )
+        return None
+    if (
+        matches
+        and reserved_identity_collisions(
+            organization_id=organization_id, email_key=normalized
+        ).exists()
+    ):
+        logger.warning("Legacy and reserved login identities overlap; lookup denied.")
         return None
     return matches[0] if matches else None
 

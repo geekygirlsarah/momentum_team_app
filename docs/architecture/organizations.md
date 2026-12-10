@@ -87,7 +87,11 @@ the database does not verify that the key corresponds to the address or enforce
 full Unicode casefolding, particularly on SQLite. Direct database writes
 bypass those application invariants. The lookup uses only the key and the
 existing active account, ownership, and membership rules; it never falls back
-to User email or allauth aliases.
+to User email or allauth aliases. It denies a same-scope collision with any
+current or pending reserved address, including one owned by the same user or an
+inactive account. The older staged challenge rechecks this before consumption,
+and the staged session binding and guard also deny such collisions. These
+checks do not serialize concurrent writes across the two stores.
 
 An address stored here is not evidence that the account holder controls it.
 There is no enrollment, address-change, or verification flow for this field
@@ -198,9 +202,15 @@ Neither function is suitable for production integration without resolving
 concurrent eligibility, policy, and legacy-identity writers through coordinated
 locking or database-enforced uniqueness. The replacement transition currently
 removes the previous current row because the staged schema has only current and
-pending slots. Encrypted audit history records the former address but does not
-reserve it; a reviewed address-reuse policy is required before production.
-No live routes are changed.
+pending slots. In the absence of a legacy collision, this immediately releases
+the old address for a new unverified reservation without administrator
+approval; encrypted audit history records the former address but does not
+reserve it. Until the stores are consolidated, replacement fails closed if the
+old address is also present in the legacy store in the same scope, even for
+the same account. Otherwise removing the reserved row could reactivate that
+legacy identity. This is a temporary transition constraint, not an
+administrator-approval requirement, and the collision check is not atomic
+against concurrent legacy writes. No live routes are changed.
 
 The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
 verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming

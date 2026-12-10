@@ -6,10 +6,12 @@ import logging
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
+from django.db.models import Exists, OuterRef
 from django.http import HttpResponseForbidden
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 from organizations.account_lookup import _eligible_login_accounts
+from organizations.login_identity import reserved_identity_collisions
 
 logger = logging.getLogger(__name__)
 SESSION_BINDING_KEY = "scoped_account_binding"
@@ -38,6 +40,14 @@ def _eligible_ownership(user, organization_id, platform):
     return (
         _eligible_login_accounts(organization_id=organization_id, platform=platform)
         .filter(pk=user.pk)
+        .filter(
+            ~Exists(
+                reserved_identity_collisions(
+                    organization_id=organization_id,
+                    email_key=OuterRef("account_ownership__login_email_key"),
+                )
+            )
+        )
         .values_list(
             "account_ownership__pk",
             "account_ownership__login_email",

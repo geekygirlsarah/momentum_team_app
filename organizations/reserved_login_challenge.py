@@ -1,6 +1,7 @@
 """Staged reserved-address challenge primitive; not connected to login."""
 
 import json
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -21,11 +22,17 @@ from organizations.login_challenge import (
     _scope,
 )
 from organizations.login_rate_limit import consume_login_issue_limits
-from organizations.models import ReservedLoginChallenge, ScopedLoginAddress
+from organizations.models import (
+    AccountOwnership,
+    ReservedLoginChallenge,
+    ScopedLoginAddress,
+)
 from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -164,6 +171,14 @@ def activate_reserved_challenge(request, challenge_id, code):
                 .first()
             )
             if current is None:
+                return None
+            if AccountOwnership.objects.filter(
+                organization_id=address.organization_id,
+                login_email_key=current.email_key,
+            ).exists():
+                logger.warning(
+                    "Legacy and current login identities overlap; replacement denied."
+                )
                 return None
             current_snapshot = {"address_id": current.pk, "kind": current.kind}
             event = AuditEvent.LOGIN_ADDRESS_REPLACED

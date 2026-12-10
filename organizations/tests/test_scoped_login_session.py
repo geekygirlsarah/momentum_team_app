@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
+from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
 from organizations.models import (
     AccountOwnership,
@@ -162,6 +163,26 @@ class ScopedLoginSessionTests(TestCase):
         with patch(
             "organizations.scoped_login_session.bind_authenticated_session",
             side_effect=change_identity_then_bind,
+        ):
+            with self.assertRaises(PermissionDenied):
+                complete_scoped_login(request, issued.challenge_id, issued.code)
+        self.assertFalse(request.user.is_authenticated)
+        self.assertNotIn("_auth_user_id", request.session)
+
+    def test_collision_between_verification_and_binding_denies_login(self):
+        request = self.request()
+        issued = self.issue(request)
+        from organizations.scoped_auth_session import bind_authenticated_session
+
+        def reserve_then_bind(request, **kwargs):
+            reserve_login_address(
+                self.owner, kind="personal", email="user@example.test"
+            )
+            return bind_authenticated_session(request, **kwargs)
+
+        with patch(
+            "organizations.scoped_login_session.bind_authenticated_session",
+            side_effect=reserve_then_bind,
         ):
             with self.assertRaises(PermissionDenied):
                 complete_scoped_login(request, issued.challenge_id, issued.code)

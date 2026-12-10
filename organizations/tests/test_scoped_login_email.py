@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
+from organizations.login_address_reservation import reserve_login_address
 from organizations.login_identity import (
     find_organization_identity,
     find_platform_identity,
@@ -127,6 +128,45 @@ class ScopedLoginEmailTests(TestCase):
                 )
                 target.is_active = True
                 target.save(update_fields=["is_active"])
+
+    def test_reserved_identity_collisions_deny_legacy_lookup_in_same_scope(self):
+        owner = self.ownership("alpha-login", self.alpha, "shared@example.test")
+        UserOrganizationMembership.objects.create(
+            user=owner.user, organization=self.alpha, role="Mentor"
+        )
+        other = self.ownership("inactive-owner", self.alpha, None)
+        other.user.is_active = False
+        other.user.save(update_fields=["is_active"])
+        reserve_login_address(other, kind="personal", email="old@example.test")
+        reserve_login_address(
+            other, kind="personal", email="shared@example.test", replacement=True
+        )
+        with self.assertLogs("organizations.login_identity", level="WARNING") as logs:
+            self.assertIsNone(
+                find_organization_identity("SHARED@example.test", self.alpha)
+            )
+        self.assertNotIn("shared@example.test", " ".join(logs.output).lower())
+
+    def test_reserved_identity_in_other_scope_does_not_block_legacy_lookup(self):
+        owner = self.ownership("alpha-login", self.alpha, "shared@example.test")
+        UserOrganizationMembership.objects.create(
+            user=owner.user, organization=self.alpha, role="Mentor"
+        )
+        foreign = self.ownership("beta-owner", self.beta, None)
+        platform = self.ownership("platform-owner", None, None)
+        for other in (foreign, platform):
+            reserve_login_address(other, kind="personal", email="shared@example.test")
+        self.assertEqual(
+            find_organization_identity("shared@example.test", self.alpha), owner.user
+        )
+
+    def test_platform_legacy_lookup_denies_platform_reservation(self):
+        owner = self.ownership("platform-login", None, "shared@example.test")
+        owner.user.is_superuser = True
+        owner.user.save(update_fields=["is_superuser"])
+        reserve_login_address(owner, kind="personal", email="shared@example.test")
+        with self.assertLogs("organizations.login_identity", level="WARNING"):
+            self.assertIsNone(find_platform_identity("shared@example.test"))
 
     def test_lookup_never_selects_unassigned_or_wrong_scope_user(self):
         user = get_user_model().objects.create_superuser(

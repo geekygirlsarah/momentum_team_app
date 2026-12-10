@@ -16,6 +16,7 @@ from organizations.login_identity import (
     find_organization_identity,
     find_platform_identity,
     normalize_login_email,
+    reserved_identity_collisions,
 )
 from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import ScopedLoginChallenge, UserOrganizationMembership
@@ -143,6 +144,13 @@ def _verify_challenge(request, challenge_id, code):
         ownership__user__is_active=True,
         ownership__login_email=owner.login_email,
         ownership__login_email_key=owner.login_email_key,
+    ).filter(
+        ~Exists(
+            reserved_identity_collisions(
+                organization_id=organization_id,
+                email_key=OuterRef("ownership__login_email_key"),
+            )
+        )
     )
     if organization_id is None:
         selected = selected.filter(ownership__user__is_superuser=True)
