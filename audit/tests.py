@@ -906,7 +906,7 @@ class ConfirmDialogCoverageTests(TestCase):
         self.assertIn("Withdraw the sliding-scale application", html)
 
     def test_travel_chaperone_remove_has_confirm(self):
-        html = self._template("travel/event_list.html")
+        html = self._template("travel/_parent_chaperones.html")
         self.assertIn("js-confirm", html)
         self.assertIn("Remove {{ cs.adult.display_name }} from chaperoning", html)
 

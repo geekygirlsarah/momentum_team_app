@@ -81,14 +81,20 @@
             <section class="mt-4" aria-labelledby="rooms-list-title">
                 <h2 class="h5" id="rooms-list-title">Room chart</h2>
                 {% for room in room_groups %}
-                <section class="border rounded p-3 mb-3" aria-labelledby="room-{{ room.room_number }}-title">
-                    <h3 class="h6 fw-semibold" id="room-{{ room.room_number }}-title">Room {{ room.room_number }}{% if room.hotel_room_label %} <span class="text-muted">— Hotel room {{ room.hotel_room_label }}</span>{% endif %}</h3>
-                    {% for traveler in room.travelers %}
-                    <div>{{ traveler.name }} <span class="text-muted">— {{ traveler.role_label }}</span></div>
-                    {% empty %}
-                    <p class="small text-muted mb-0">No travelers assigned to this room</p>
-                    {% endfor %}
-                </section>
+                {% if forloop.first %}<div class="row row-cols-1 row-cols-md-3 g-3">{% endif %}
+                    <div class="col">
+                        <section class="card h-100" aria-labelledby="room-{{ room.room_number }}-title">
+                            <div class="card-body p-3">
+                                <h3 class="h6 fw-semibold" id="room-{{ room.room_number }}-title">Room {{ room.room_number }}{% if room.hotel_room_label %} <span class="text-muted">— Hotel room {{ room.hotel_room_label }}</span>{% endif %}</h3>
+                                {% for traveler in room.travelers %}
+                                <div>{{ traveler.name }} <span class="text-muted">— {{ traveler.role_label }}</span></div>
+                                {% empty %}
+                                <p class="small text-muted mb-0">No travelers assigned to this room</p>
+                                {% endfor %}
+                            </div>
+                        </section>
+                    </div>
+                {% if forloop.last %}</div>{% endif %}
                 {% empty %}
                 <p class="text-muted">No hotel rooms have been set up yet.</p>
                 {% endfor %}

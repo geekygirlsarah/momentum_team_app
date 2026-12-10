@@ -3,17 +3,22 @@
 {% block header %}Trip Update: {{ event.name }}{% endblock %}
 {% block content %}
 <p>Hello,</p>
-<p>Details for <strong>{{ event.name }}</strong>{% if program %}, part of the {{ program.name }} program{% endif %}, have changed:</p>
+{% if changes %}
+<p>Travel details for <strong>{{ event.name }}</strong>{% if program %}, part of the {{ program.name }} program{% endif %}, have changed:</p>
 <ul>
     {% for change in changes %}
     <li><strong>{{ change.title }}</strong>{% if change.detail %}: {{ change.detail }}{% endif %}</li>
     {% endfor %}
 </ul>
+{% endif %}
 {% if signup_update.cost_changed %}
-<p>The student's total changed from <strong>${{ signup_update.previous_total|floatformat:2 }}</strong> to <strong>${{ signup_update.new_total|floatformat:2 }}</strong>. {% if signup_update.approval_reopened %}Parent or guardian approval is needed again{% else %}Parent or guardian approval remains outstanding for the updated choices{% endif %}; the existing signed permission form remains valid.</p>
+<p>The student's total changed from <strong>${{ signup_update.previous_total|floatformat:2 }}</strong> to <strong>${{ signup_update.new_total|floatformat:2 }}</strong>. {% if signup_update.approval_reopened %}Parent or guardian approval is needed again{% elif approval_pending %}Parent or guardian approval remains outstanding for the updated choices{% else %}The existing parent or guardian approval remains valid; approval is not needed again{% endif %}. The signed permission form remains valid.</p>
 {% endif %}
 {% if signup_update.departure_changed %}
-<p>The student's selected departure changed from <strong>{{ signup_update.previous_departure }}</strong> to <strong>{{ signup_update.current_departure }}</strong>. Parent or guardian approval is needed again for the current travel choices; the existing signed permission form remains valid.</p>
+<p>The student's selected departure changed from <strong>{{ signup_update.previous_departure }}</strong> to <strong>{{ signup_update.current_departure }}</strong>. {% if signup_update.approval_reopened %}Parent or guardian approval is needed again{% elif approval_pending %}Parent or guardian approval remains outstanding{% else %}The existing parent or guardian approval remains valid{% endif %} for the current travel choices. The signed permission form remains valid.</p>
+{% endif %}
+{% if not changes and not signup_update.cost_changed and not signup_update.departure_changed %}
+<p>There is an update to this student's travel signup.</p>
 {% endif %}
 {% if approval_pending and not signup_update.cost_changed and not signup_update.departure_changed %}
 <p>This student's signup is waiting for parent or guardian approval of the current choices.</p>

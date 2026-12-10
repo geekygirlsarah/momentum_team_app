@@ -6,10 +6,16 @@
 <p><strong>{{ student.display_name }}</strong> updated their trip choices for <strong>{{ event.name }}</strong>.</p>
 <p>Previous departure: <strong>{{ previous_departure }}</strong><br>
 Current departure: <strong>{{ current_departure }}</strong></p>
-<p>Previous costs: <strong>{% if previous_costs %}{{ previous_costs|join:", " }}{% else %}No optional costs selected{% endif %}</strong><br>
-Current costs: <strong>{% if current_costs %}{{ current_costs|join:", " }}{% else %}No optional costs selected{% endif %}</strong></p>
+<p>Previous optional activities: <strong>{% if previous_costs %}{{ previous_costs|join:", " }}{% else %}None selected{% endif %}</strong><br>
+Current optional activities: <strong>{% if current_costs %}{{ current_costs|join:", " }}{% else %}None selected{% endif %}</strong></p>
 <p>Previous total: <strong>${{ previous_total|floatformat:2 }}</strong><br>
 Current total: <strong>${{ current_total|floatformat:2 }}</strong></p>
+{% if approval_reopened %}
 <p>The updated choices are pending parent or guardian approval. Please review and approve the trip again in the portal.</p>
+{% elif approval_pending %}
+<p>Parent or guardian approval is still needed for the current signup. Please review the updated choices in the portal.</p>
+{% else %}
+<p>The total decreased. The existing parent or guardian approval remains valid; approval is not needed again.</p>
+{% endif %}
 <p><a href="{{ trip_link }}">Review the trip details</a></p>
 {% endblock %}
