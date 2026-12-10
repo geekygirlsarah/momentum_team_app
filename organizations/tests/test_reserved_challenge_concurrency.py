@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
-from django.db import OperationalError, close_old_connections, connection
+from django.db import OperationalError, close_old_connections, connection, transaction
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from audit.events import AuditEvent
@@ -18,8 +20,25 @@ from organizations.models import (
 from organizations.reserved_login_challenge import (
     activate_reserved_challenge,
     issue_reserved_challenge,
+    log_event,
     verify_reserved_challenge,
 )
+from organizations.reserved_login_lookup import find_organization_login_address
+
+
+def waits_for_postgres_lock(pid, finished):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", [pid]
+            )
+            result = cursor.fetchone()
+        if result and result[0] == "Lock":
+            return True
+        if finished.wait(timeout=0.05):
+            return False
+    return False
 
 
 @override_settings(ALLOWED_HOSTS=[".momentumteam.app"])
@@ -28,12 +47,12 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Race", slug="reserved-race"
         )
-        user = get_user_model().objects.create_user(username="reserved-race")
+        self.user = get_user_model().objects.create_user(username="reserved-race")
         owner = AccountOwnership.objects.create(
-            user=user, organization=self.organization
+            user=self.user, organization=self.organization
         )
-        UserOrganizationMembership.objects.create(
-            user=user, organization=self.organization, role="Student"
+        self.membership = UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.organization, role="Student"
         )
         self.address = reserve_login_address(
             owner, kind="personal", email="race@example.test"
@@ -82,6 +101,197 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
         if connection.vendor == "postgresql":
             self.assertEqual(results.count("accepted"), 1, results)
             self.assertEqual(results.count("denied"), 7, results)
+
+    def assert_eligibility_write_waits_for_activation(self, change):
+        issued = issue_reserved_challenge(
+            self.request(), "race@example.test", client_ip="192.0.2.1"
+        )
+        audit_started = Event()
+        writer_started = Event()
+        writer_finished = Event()
+        writer_pid = []
+        lock_observed = []
+
+        def delayed_audit(*args, **kwargs):
+            audit_started.set()
+            if not writer_started.wait(timeout=10):
+                raise AssertionError("Eligibility writer did not start.")
+            if connection.vendor == "postgresql":
+                lock_observed.append(
+                    waits_for_postgres_lock(writer_pid[0], writer_finished)
+                )
+            return log_event(*args, **kwargs)
+
+        def activate():
+            close_old_connections()
+            try:
+                return activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+            finally:
+                close_old_connections()
+
+        def write():
+            close_old_connections()
+            try:
+                if not audit_started.wait(timeout=10):
+                    raise AssertionError("Activation did not reach audit.")
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_backend_pid()")
+                        writer_pid.append(cursor.fetchone()[0])
+                writer_started.set()
+                try:
+                    change()
+                except OperationalError as exc:
+                    if (
+                        connection.vendor != "sqlite"
+                        or "locked" not in str(exc).lower()
+                    ):
+                        raise
+                    return "locked"
+                return "updated"
+            finally:
+                writer_finished.set()
+                close_old_connections()
+
+        with patch(
+            "organizations.reserved_login_challenge.log_event",
+            side_effect=delayed_audit,
+        ):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                activation = executor.submit(activate)
+                writer = executor.submit(write)
+                result = activation.result(timeout=20)
+                outcome = writer.result(timeout=20)
+        self.assertIsNotNone(result)
+        if connection.vendor == "postgresql":
+            self.assertEqual(lock_observed, [True])
+            self.assertEqual(outcome, "updated")
+        else:
+            self.assertIn(outcome, ("updated", "locked"))
+        return outcome
+
+    def test_account_deactivation_waits_for_activation(self):
+        self.assert_eligibility_write_waits_for_activation(
+            lambda: get_user_model()
+            .objects.filter(pk=self.user.pk)
+            .update(is_active=False)
+        )
+
+    def test_membership_revocation_waits_for_activation(self):
+        self.assert_eligibility_write_waits_for_activation(
+            lambda: UserOrganizationMembership.objects.filter(
+                pk=self.membership.pk
+            ).update(is_active=False)
+        )
+
+    def test_policy_change_waits_for_activation(self):
+        self.assert_eligibility_write_waits_for_activation(
+            lambda: Organization.objects.filter(pk=self.organization.pk).update(
+                settings={"force_student_org_email": True}
+            )
+        )
+
+    def test_new_restrictive_membership_waits_for_activation(self):
+        self.organization.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.organization.save(update_fields=["settings"])
+        outcome = self.assert_eligibility_write_waits_for_activation(
+            lambda: UserOrganizationMembership.objects.create(
+                user_id=self.user.pk,
+                organization_id=self.organization.pk,
+                role="Mentor",
+            )
+        )
+        if outcome == "updated":
+            self.assertIsNone(
+                find_organization_login_address("race@example.test", self.organization)
+            )
+
+    def assert_pending_eligibility_change_denies_activation(self, change):
+        issued = issue_reserved_challenge(
+            self.request(), "race@example.test", client_ip="192.0.2.1"
+        )
+        writer_ready = Event()
+        release_writer = Event()
+        activation_started = Event()
+        activation_finished = Event()
+        activation_pid = []
+
+        def write():
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    change()
+                    writer_ready.set()
+                    if not release_writer.wait(timeout=10):
+                        raise AssertionError("Eligibility writer was not released.")
+            finally:
+                close_old_connections()
+
+        def activate():
+            close_old_connections()
+            try:
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_backend_pid()")
+                        activation_pid.append(cursor.fetchone()[0])
+                activation_started.set()
+                try:
+                    return activate_reserved_challenge(
+                        self.request(), issued.challenge_id, issued.code
+                    )
+                except OperationalError as exc:
+                    if (
+                        connection.vendor != "sqlite"
+                        or "locked" not in str(exc).lower()
+                    ):
+                        raise
+                    return "locked"
+            finally:
+                activation_finished.set()
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            writer = executor.submit(write)
+            self.assertTrue(writer_ready.wait(timeout=10))
+            activation = executor.submit(activate)
+            self.assertTrue(activation_started.wait(timeout=10))
+            if connection.vendor == "postgresql":
+                lock_observed = waits_for_postgres_lock(
+                    activation_pid[0], activation_finished
+                )
+            release_writer.set()
+            writer.result(timeout=20)
+            result = activation.result(timeout=20)
+        if connection.vendor == "postgresql":
+            self.assertTrue(lock_observed)
+            self.assertIsNone(result)
+        else:
+            self.assertIn(result, (None, "locked"))
+        self.assertIsNone(
+            ReservedLoginChallenge.objects.get(pk=issued.challenge_id).consumed_at
+        )
+        self.address.refresh_from_db()
+        self.assertIsNone(self.address.verified_at)
+
+    def test_account_revoked_before_lock_is_denied(self):
+        self.assert_pending_eligibility_change_denies_activation(
+            lambda: get_user_model()
+            .objects.filter(pk=self.user.pk)
+            .update(is_active=False)
+        )
+
+    def test_membership_revoked_before_lock_is_denied(self):
+        self.assert_pending_eligibility_change_denies_activation(
+            lambda: UserOrganizationMembership.objects.filter(
+                pk=self.membership.pk
+            ).update(is_active=False)
+        )
 
     def test_competing_wrong_codes_never_exceed_attempt_limit(self):
         issued = issue_reserved_challenge(

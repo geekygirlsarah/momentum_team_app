@@ -6,6 +6,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import F
@@ -24,8 +25,10 @@ from organizations.login_challenge import (
 from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import (
     AccountOwnership,
+    Organization,
     ReservedLoginChallenge,
     ScopedLoginAddress,
+    UserOrganizationMembership,
 )
 from organizations.reserved_login_lookup import (
     find_organization_login_address,
@@ -65,6 +68,21 @@ def _identity_digest(address, *, user_id):
     return _digest(
         "identity", json.dumps(identity, ensure_ascii=True, separators=(",", ":"))
     )
+
+
+def _lock_eligibility(address):
+    get_user_model().objects.select_for_update().get(pk=address.ownership.user_id)
+    if address.organization_id is not None:
+        Organization.objects.select_for_update().get(pk=address.organization_id)
+        list(
+            UserOrganizationMembership.objects.select_for_update()
+            .filter(
+                user_id=address.ownership.user_id,
+                organization_id=address.organization_id,
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
 
 
 def issue_reserved_challenge(request, email, *, client_ip, replacement=False):
@@ -149,6 +167,9 @@ def activate_reserved_challenge(request, challenge_id, code):
             _identity_digest(address, user_id=address.ownership.user_id),
         ):
             return None
+        if address.organization_id != organization_id:
+            return None
+        _lock_eligibility(address)
         candidate = (
             find_organization_login_address(
                 address.email_key, organization, include_replacement=True

@@ -198,19 +198,28 @@ visible in the platform-superuser audit admin; this does not automatically
 restore an old address. It does not authenticate a user or create a session,
 and it is not a public endpoint.
 
+For activation, PostgreSQL row locks cover the address and owner, the user,
+the organization, and existing local membership rows before eligibility is
+rechecked. Membership inserts also wait on the locked user through the
+database foreign key. Concurrent account, role, and organization-policy writes
+therefore commit before the recheck or after activation; competing lock orders
+can still cause a transaction to abort. SQLite does not provide equivalent
+row-level locking. These locks do not cover the separate test-only verification
+primitive or enforce uniqueness against concurrent writes to the legacy store.
+
 Neither function is suitable for production integration without resolving
-concurrent eligibility, policy, and legacy-identity writers through coordinated
-locking or database-enforced uniqueness. The replacement transition currently
-removes the previous current row because the staged schema has only current and
-pending slots. In the absence of a legacy collision, this immediately releases
-the old address for a new unverified reservation without administrator
-approval; encrypted audit history records the former address but does not
-reserve it. Until the stores are consolidated, replacement fails closed if the
-old address is also present in the legacy store in the same scope, even for
-the same account. Otherwise removing the reserved row could reactivate that
-legacy identity. This is a temporary transition constraint, not an
-administrator-approval requirement, and the collision check is not atomic
-against concurrent legacy writes. No live routes are changed.
+legacy-identity writers, session establishment, and the remaining eligibility
+paths through coordinated locking or database-enforced uniqueness. The
+replacement transition removes the previous current row because the staged
+schema has only current and pending slots. In the absence of a legacy
+collision, this immediately releases the old address for a new unverified
+reservation without administrator approval; encrypted audit history records
+the former address but does not reserve it. Until the stores are consolidated,
+replacement fails closed if the old address is also present in the legacy store
+in the same scope, even for the same account. Otherwise removing the reserved
+row could reactivate that legacy identity. This is a temporary transition
+constraint, not an administrator-approval requirement. The collision check is
+not atomic against concurrent legacy writes. No live routes are changed.
 
 The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
 verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming
