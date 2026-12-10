@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-09
+
+### Changed
+- Travel reminder email subjects now identify the student and trip.
+- Lead Mentors can see when a travel reminder was last sent for each trip.
+- Lead Mentors can send a confirmed manual reminder for outstanding travel requirements on an individual upcoming trip.
+- Travel reminders can run for all active organizations in one scheduled command, or for a selected organization.
+- Reorganized parent trip pages around each student's competition response, permission form, and approval, with clearer form downloads and optional chaperone signup afterward.
+- Hide empty parent chaperone sections when signup has closed.
+- Optional travel activities can be preselected for new signups without changing existing signups; students can no longer edit travel choices after the signup deadline, while Lead Mentors can.
+- Travel emails now focus on changes that affect plans, choices, or amounts owed; decreases preserve approval, while increases and same-total choice changes require approval again.
+
 ## 2026-12-03
 
 ### Fixed

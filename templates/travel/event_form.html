@@ -174,9 +174,9 @@
                 </button>
 
                 <h2 class="h5 fw-semibold mt-4 mb-2">
-                    <i class="bi bi-cash-coin me-1 text-success"></i>Costs
+                    <i class="bi bi-cash-coin me-1 text-success"></i>Activities and associated costs
                 </h2>
-                <p class="text-muted small mb-2">Add costs such as hotels, vans, or flights. Leave this blank for a free trip. New costs are required for every traveler by default; mark a cost optional only when families may decline it. Required costs are included automatically. Sort order: lower numbers appear first.</p>
+                <p class="text-muted small mb-2">Add activities and their associated costs, such as a required hotel stay or an optional entertainment activity. Required activities are included automatically. Optional activities can be preselected for new signups. Sort order: lower numbers appear first.</p>
                 <div class="mb-3">
                     <label class="form-label" for="{{ form.travel_fee_due_date.id_for_label }}">{{ form.travel_fee_due_date.label }}</label>
                     {{ form.travel_fee_due_date }}
@@ -204,14 +204,20 @@
                                 <label class="form-label small mb-0" for="{{ form.unit_label.id_for_label }}">{{ form.unit_label.label }}</label>
                                 {{ form.unit_label }}
                             </div>
-                            <div class="col-md-2">
+                            <div class="col-md-1">
                                 <label class="form-label small mb-0" for="{{ form.sort_order.id_for_label }}">{{ form.sort_order.label }}</label>
                                 {{ form.sort_order }}
                             </div>
-                            <div class="col-md-3">
+                            <div class="col-md-2">
                                 <div class="form-check pt-3">
                                     {{ form.is_required }}
-                                    <label class="form-check-label small" for="{{ form.is_required.id_for_label }}">Required for every student</label>
+                                    <label class="form-check-label small" for="{{ form.is_required.id_for_label }}">Required</label>
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="form-check pt-3">
+                                    {{ form.default_selected }}
+                                    <label class="form-check-label small" for="{{ form.default_selected.id_for_label }}">Selected by default</label>
                                 </div>
                             </div>
                             <div class="col-md-12">
@@ -232,7 +238,7 @@
                     {% endfor %}
                 </div>
                 <button type="button" id="add-cost" class="btn btn-outline-secondary btn-sm mb-3">
-                    <i class="bi bi-plus-lg me-1"></i>Add Another Cost
+                    <i class="bi bi-plus-lg me-1"></i>Add Another Activity
                 </button>
 
                 <div class="d-flex gap-2 mt-4">
@@ -290,14 +296,20 @@
                 <label class="form-label small mb-0" for="{{ cost_formset.empty_form.unit_label.id_for_label }}">{{ cost_formset.empty_form.unit_label.label }}</label>
                 {{ cost_formset.empty_form.unit_label }}
             </div>
-            <div class="col-md-2">
+            <div class="col-md-1">
                 <label class="form-label small mb-0" for="{{ cost_formset.empty_form.sort_order.id_for_label }}">{{ cost_formset.empty_form.sort_order.label }}</label>
                 {{ cost_formset.empty_form.sort_order }}
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <div class="form-check pt-3">
                     {{ cost_formset.empty_form.is_required }}
-                    <label class="form-check-label small" for="{{ cost_formset.empty_form.is_required.id_for_label }}">Required for every student</label>
+                    <label class="form-check-label small" for="{{ cost_formset.empty_form.is_required.id_for_label }}">Required</label>
+                </div>
+            </div>
+            <div class="col-md-2">
+                <div class="form-check pt-3">
+                    {{ cost_formset.empty_form.default_selected }}
+                    <label class="form-check-label small" for="{{ cost_formset.empty_form.default_selected.id_for_label }}">Selected by default</label>
                 </div>
             </div>
             <div class="col-md-12">

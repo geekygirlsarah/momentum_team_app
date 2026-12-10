@@ -1,0 +1,96 @@
+{% load form_tags %}
+{% with cs_form=chaperone_staff_forms|get_item:event.id %}
+{% if event.parent_chaperones.all or cs_form or can_chaperone and not event.signup_closed or can_chaperone and can_manage %}
+<section class="card shadow-sm mt-3" aria-labelledby="parent-chaperones-title">
+    <div class="card-header bg-white">
+        <h4 class="h6 fw-semibold mb-0" id="parent-chaperones-title">Parent Chaperones{% if viewer_is_parent and not can_manage %} (optional){% endif %}</h4>
+    </div>
+    <div class="card-body">
+    {% if event.parent_chaperones.all %}
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Parent chaperones for {{ event.name }}">
+        <table class="table table-sm align-middle mb-0">
+            <caption class="visually-hidden">Parent chaperones for {{ event.name }}</caption>
+            <thead class="table-light">
+                <tr><th scope="col">Parent chaperone</th>{% if event.has_organized_travel and event.roster_departures %}<th scope="col">Departure</th>{% endif %}<th scope="col">Actions</th></tr>
+            </thead>
+            <tbody>
+            {% for cs in event.parent_chaperones.all %}
+                <tr>
+                    <th scope="row">{{ cs.adult.display_name }}</th>
+                    {% if event.has_organized_travel and event.roster_departures %}
+                    <td>{% if cs.departure %}{% if cs.departure.label %}{{ cs.departure.label }}{% else %}{{ cs.departure.leave_date|date:"N j" }}{% endif %}{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+                    {% endif %}
+                    <td>
+                        {% if can_manage %}
+                        <form action="{% url 'travel:chaperone_remove' program.id cs.id %}" method="post" class="mb-0 js-confirm" data-confirm="Remove {{ cs.adult.display_name }} from chaperoning {{ event.name }}?">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                        </form>
+                        {% else %}<span class="text-muted">—</span>{% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif not cs_form and not can_chaperone %}
+    <p class="text-muted small mb-0">No parents signed up to chaperone yet.</p>
+    {% endif %}
+
+    {% if can_chaperone %}
+    {% if event.id in my_chaperone_event_ids %}
+    <form action="{% url 'travel:chaperone_cancel' program.id event.id %}" method="post" class="mb-0 mt-2">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-outline-secondary js-confirm" data-confirm="Back out of chaperoning {{ event.name }}?">
+            <i class="bi bi-person-dash me-1"></i>I'm no longer available
+        </button>
+    </form>
+    {% else %}
+    {% if not event.signup_closed or can_manage %}
+    <form action="{% url 'travel:chaperone_signup' program.id event.id %}" method="post" class="parent-chaperone-signup border rounded p-3 mt-3">
+        {% csrf_token %}
+        <p class="mb-3">Parents of students in this program are welcome to come along:</p>
+        {% if event.has_multiple_departures %}
+        <div class="mb-3">
+            <label class="form-label" for="chaperone_departure_{{ event.id }}">Departure</label>
+            <select name="departure" class="form-select" id="chaperone_departure_{{ event.id }}">
+                {% for d in event.ordered_departures %}
+                <option value="{{ d.id }}">{{ d.display_label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-person-plus me-1"></i>I'd like to chaperone
+        </button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+
+    {% if cs_form %}
+    <form action="{% url 'travel:chaperone_signup' program.id event.id %}" method="post" class="d-flex flex-wrap align-items-end gap-2 mt-2">
+        {% csrf_token %}
+        <div>
+            <label class="form-label small mb-0">Add a parent</label>
+            <div>{{ cs_form.adult }}</div>
+        </div>
+        {% if event.has_multiple_departures %}
+        <div>
+            <label class="form-label small mb-0">Departure</label>
+            <div>
+                <select name="departure" class="form-select form-select-sm">
+                    {% for d in event.ordered_departures %}
+                    <option value="{{ d.id }}">{{ d.display_label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        {% endif %}
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Add chaperone</button>
+    </form>
+    {% endif %}
+    </div>
+</section>
+{% endif %}
+{% endwith %}
