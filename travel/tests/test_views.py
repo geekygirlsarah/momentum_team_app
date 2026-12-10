@@ -3991,6 +3991,8 @@ class TravelViewTest(TestCase):
         self.assertContains(page, f'id="signup-edit-modal-{signup.pk}"')
         self.assertNotContains(page, f'id="staff-decision-modal-{signup.pk}"')
         self.assertContains(page, "Parent/guardian decision")
+        self.assertContains(page, 'class="travel-bulk-students"')
+        self.assertNotContains(page, f'name="signup-{signup.pk}-record_decision"')
 
     def test_bulk_editor_updates_choices_and_records_each_students_parent_decision(
         self,
@@ -4017,7 +4019,6 @@ class TravelViewTest(TestCase):
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
             {
-                f"signup-{choice_signup.pk}-record_decision": "on",
                 f"signup-{choice_signup.pk}-decision": "approve",
                 f"signup-{choice_signup.pk}-approving_parent": str(
                     self.parent_adult.pk
@@ -4088,7 +4089,6 @@ class TravelViewTest(TestCase):
             {
                 f"signup-{signup.pk}-update_choices": "on",
                 f"signup-{signup.pk}-cost_items": str(self.van.pk),
-                f"signup-{signup.pk}-record_decision": "on",
                 f"signup-{signup.pk}-decision": "approve",
                 f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
                 f"signup-{signup.pk}-in_person_confirmation": "on",
@@ -4109,7 +4109,6 @@ class TravelViewTest(TestCase):
         self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
             {
-                f"signup-{signup.pk}-record_decision": "on",
                 f"signup-{signup.pk}-decision": "approve",
                 f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
             },
@@ -4129,7 +4128,6 @@ class TravelViewTest(TestCase):
         self.client.force_login(self.lead)
         url = reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk])
         decision_data = {
-            f"signup-{signup.pk}-record_decision": "on",
             f"signup-{signup.pk}-decision": "approve",
             f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
             f"signup-{signup.pk}-in_person_confirmation": "on",
@@ -4166,7 +4164,6 @@ class TravelViewTest(TestCase):
         self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
             {
-                f"signup-{signup.pk}-record_decision": "on",
                 f"signup-{signup.pk}-decision": "approve",
                 f"signup-{signup.pk}-approving_parent": str(foreign_parent.pk),
                 f"signup-{signup.pk}-in_person_confirmation": "on",
@@ -4199,7 +4196,6 @@ class TravelViewTest(TestCase):
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
             {
-                f"signup-{signup.pk}-record_decision": "on",
                 f"signup-{signup.pk}-decision": "approve",
                 f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
                 f"signup-{signup.pk}-in_person_confirmation": "on",

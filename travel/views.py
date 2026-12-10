@@ -3183,7 +3183,7 @@ class TravelEventSignupBulkEditView(
                     (signup, form)
                     for signup, form in signup_forms
                     if form.cleaned_data.get("update_choices")
-                    or form.cleaned_data.get("record_decision")
+                    or form.cleaned_data.get("decision")
                 ]
                 if not selected_forms:
                     messages.info(request, "No bulk changes were selected.")
@@ -3209,7 +3209,7 @@ class TravelEventSignupBulkEditView(
                             ),
                         ):
                             changed_count += 1
-                    elif form.cleaned_data.get("record_decision"):
+                    elif form.cleaned_data.get("decision"):
                         notification, _message = _record_staff_parent_decision(
                             signup,
                             form.cleaned_data["decision"],

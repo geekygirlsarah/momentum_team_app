@@ -1,6 +1,7 @@
 from django import forms
 from django.db.models import Value
 from django.db.models.functions import Coalesce, Lower, NullIf
+from django.utils.html import format_html
 from PIL import Image, UnidentifiedImageError
 
 from programs.models import Adult, Student
@@ -23,7 +24,7 @@ def _apply_bootstrap_classes(form):
         if isinstance(widget, forms.Select):
             css_class = "form-select"
         elif isinstance(widget, forms.CheckboxSelectMultiple):
-            css_class = "d-flex flex-wrap gap-2"
+            css_class = "d-grid gap-2 travel-cost-option-list"
         elif isinstance(widget, forms.CheckboxInput):
             css_class = "form-check-input"
         else:
@@ -317,7 +318,6 @@ class TravelSignupBulkEditForm(forms.Form):
         widget=forms.CheckboxSelectMultiple,
     )
     departure = forms.ChoiceField(required=False)
-    record_decision = forms.BooleanField(required=False)
     decision = forms.ChoiceField(required=False)
     approving_parent = forms.ChoiceField(required=False)
     in_person_confirmation = forms.BooleanField(required=False)
@@ -348,7 +348,14 @@ class TravelSignupBulkEditForm(forms.Form):
         super().__init__(*args, **kwargs)
 
         self.fields["cost_items"].choices = [
-            (pk, str(option))
+            (
+                pk,
+                format_html(
+                    '{}<span class="ms-auto fw-semibold text-nowrap">${}</span>',
+                    option.name,
+                    f"{option.amount:.2f}",
+                ),
+            )
             for pk, option in self.cost_options.items()
             if not option.is_required
         ]
@@ -375,7 +382,6 @@ class TravelSignupBulkEditForm(forms.Form):
             self.fields.pop("departure")
         if not decisions or not self.parents:
             for field_name in (
-                "record_decision",
                 "decision",
                 "approving_parent",
                 "in_person_confirmation",
@@ -430,7 +436,7 @@ class TravelSignupBulkEditForm(forms.Form):
     def clean(self):
         cleaned_data = super().clean()
         update_choices = cleaned_data.get("update_choices", False)
-        record_decision = cleaned_data.get("record_decision", False)
+        decision_selected = bool(cleaned_data.get("decision"))
         if update_choices and not self.choices_editable:
             self.add_error("update_choices", "These trip choices cannot be changed.")
         if (
@@ -439,14 +445,12 @@ class TravelSignupBulkEditForm(forms.Form):
             and not cleaned_data.get("departure")
         ):
             self.add_error("departure", "Choose a departure for this trip.")
-        if update_choices and record_decision:
+        if update_choices and decision_selected:
             self.add_error(
-                "record_decision",
+                "decision",
                 "Update trip choices and parent decisions separately for this student.",
             )
-        if record_decision:
-            if not cleaned_data.get("decision"):
-                self.add_error("decision", "Choose a parent/guardian decision.")
+        if decision_selected:
             if not cleaned_data.get("approving_parent"):
                 self.add_error("approving_parent", "Choose the confirming parent.")
             if not cleaned_data.get("in_person_confirmation"):
@@ -700,7 +704,10 @@ class TravelStaffDecisionForm(forms.Form):
         }
         self.requires_form = requires_form
         super().__init__(*args, **kwargs)
-        self.fields["decision"].choices = decisions
+        self.fields["decision"].choices = [
+            ("", "-- Choose a parent/guardian decision --"),
+            *decisions,
+        ]
         self.fields["approving_parent"].choices = [
             ("", "-- Choose a parent/guardian --"),
             *((pk, str(parent)) for pk, parent in self.parents.items()),
