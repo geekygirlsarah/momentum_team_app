@@ -1,10 +1,4 @@
-"""Status emails for the travel feature.
-
-Every travel signup state transition emails the people it affects -- the
-student (when they have a linked account) and/or their parents -- using
-``send_templated_notification`` exactly like the fee/payment notifications in
-``programs/signals.py``.
-"""
+"""Action-relevant email notifications for the travel feature."""
 
 import logging
 
@@ -449,8 +443,9 @@ def notify_signup_choices_updated(
     current_costs,
     previous_total,
     current_total,
+    approval_reopened=True,
 ):
-    """Notify the family that student-edited choices are awaiting approval."""
+    """Notify the family about student-edited choices and current approval state."""
     signup, organization = _signup_for_family_notice(signup_id, organization_id)
     if signup is None:
         return False
@@ -467,6 +462,8 @@ def notify_signup_choices_updated(
         "current_costs": current_costs,
         "previous_total": previous_total,
         "current_total": current_total,
+        "approval_reopened": approval_reopened,
+        "approval_pending": signup.status == TravelSignup.INTERESTED,
         "trip_link": trip_link(signup.event),
     }
     return _delivery_succeeded(
@@ -591,6 +588,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 {
                     "title": f"{item_name} removed",
                     "detail": _format_trip_change_value(old_identity, identity_field),
+                    "item_type": item_name.casefold(),
+                    "field_name": "DELETE",
                 }
             )
             continue
@@ -605,7 +604,16 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                 and field_name != "DELETE"
             ]
             changes.append(
-                {"title": f"{item_name} added", "detail": "; ".join(details)}
+                {
+                    "title": f"{item_name} added",
+                    "detail": "; ".join(details),
+                    "item_type": item_name.casefold(),
+                    "field_names": [
+                        field_name
+                        for field_name in form.changed_data
+                        if field_name != "DELETE"
+                    ],
+                }
             )
             continue
 
@@ -621,6 +629,8 @@ def _append_inline_changes(changes, formset, item_name, identity_field):
                     "detail": "Changed from "
                     f"{_format_trip_change_value(old_value, field_name)} to "
                     f"{_format_trip_change_value(new_value, field_name)}",
+                    "item_type": item_name.casefold(),
+                    "field_name": field_name,
                 }
             )
 
@@ -640,7 +650,14 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 detail = "Removed"
             else:
                 detail = "Updated"
-            changes.append({"title": "Permission form", "detail": detail})
+            changes.append(
+                {
+                    "title": "Permission form",
+                    "detail": detail,
+                    "item_type": "event",
+                    "field_name": field_name,
+                }
+            )
             continue
 
         changes.append(
@@ -649,6 +666,8 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
                 "detail": "Changed from "
                 f"{_format_trip_change_value(old_value, field_name)} to "
                 f"{_format_trip_change_value(new_value, field_name)}",
+                "item_type": "event",
+                "field_name": field_name,
             }
         )
 
@@ -664,9 +683,46 @@ def trip_change_summary(event_form, departure_formset, cost_formset):
     return changes
 
 
+def trip_notification_changes(changes):
+    event_fields = {
+        "name",
+        "is_competition",
+        "has_organized_travel",
+        "needs_hotel",
+        "start_date",
+        "end_date",
+        "start_time",
+        "end_time",
+        "travel_fee_due_date",
+        "signup_deadline",
+        "requires_departure",
+        "location_name",
+        "location_address",
+        "permission_form",
+    }
+    departure_fields = {"label", "leave_date", "leave_time", "meeting_location"}
+    notification_changes = []
+    for change in changes:
+        if (
+            change.get("item_type") == "event"
+            and change.get("field_name") in event_fields
+        ):
+            notification_changes.append(change)
+        elif change.get("item_type") == "departure":
+            changed_fields = set(change.get("field_names", ()))
+            field_name = change.get("field_name")
+            if (
+                field_name == "DELETE"
+                or field_name in departure_fields
+                or (changed_fields & departure_fields)
+            ):
+                notification_changes.append(change)
+    return notification_changes
+
+
 def notify_approved_trip_changes(event_id, organization_id, changes, signup_updates=()):
     """Notify active families and signed-up adults about event edits."""
-    if not changes:
+    if not changes and not signup_updates:
         return
 
     event = (
@@ -722,6 +778,8 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
         if _trusted_notification_organization(signup, signup.student) != organization:
             continue
         update = signup_updates_by_id.get(signup.pk)
+        if not changes and update is None:
+            continue
         context = {
             "event": event,
             "program": event.program,
@@ -748,7 +806,7 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             )
 
     adult_recipients = {}
-    for model in (TravelMentorSignup, TravelParentChaperoneSignup):
+    for model in (TravelMentorSignup, TravelParentChaperoneSignup) if changes else ():
         adult_signups = (
             model.objects.for_organization(organization)
             .filter(

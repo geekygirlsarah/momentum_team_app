@@ -142,6 +142,7 @@ class TravelCostOptionForm(forms.ModelForm):
             "name",
             "amount",
             "is_required",
+            "default_selected",
             "unit_label",
             "notes",
             "sort_order",
@@ -155,6 +156,15 @@ class TravelCostOptionForm(forms.ModelForm):
         self.fields["unit_label"].required = False
         self.fields["sort_order"].required = False
         _apply_bootstrap_classes(self)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("is_required") and cleaned_data.get("default_selected"):
+            self.add_error(
+                "default_selected",
+                "Only optional activities can be selected by default.",
+            )
+        return cleaned_data
 
     def has_changed(self):
         if self.instance.pk or not super().has_changed():
@@ -198,7 +208,7 @@ TravelCostOptionFormSet = forms.inlineformset_factory(
 
 
 class TravelSignupForm(forms.ModelForm):
-    """Student signs up for a trip: optional departure pick + cost check-list.
+    """Student signs up for a trip: optional departure pick + activities.
 
     The view hides optional departure selectors when only one departure exists;
     required choices remain visible and all choice querysets are scoped.
@@ -233,11 +243,18 @@ class TravelSignupForm(forms.ModelForm):
         self.fields["cost_items"].choices = [
             (option.pk, str(option)) for option in available_cost_options
         ]
-        if self.instance.pk and not self.is_bound:
-            selected_ids = {option.pk for option in self.instance.cost_items.all()}
+        if not self.is_bound:
             required_ids = {
                 option.pk for option in available_cost_options if option.is_required
             }
+            if self.instance.pk:
+                selected_ids = {option.pk for option in self.instance.cost_items.all()}
+            else:
+                selected_ids = {
+                    option.pk
+                    for option in available_cost_options
+                    if option.default_selected
+                }
             self.initial["cost_items"] = selected_ids | required_ids
         self.fields["departure"].required = requires_departure
         self.fields["departure"].empty_label = (
