@@ -1832,6 +1832,16 @@ class TravelViewTest(TestCase):
                 roster_start = html.index('aria-labelledby="student-signups-title"')
                 roster_end = html.index("</section>", roster_start)
                 roster_html = html[roster_start:roster_end]
+                for status_group in status_groups:
+                    signup_row_positions = [
+                        roster_html.index(f'id="travel-signup-{signup.pk}"')
+                        for signup in status_group["list"]
+                    ]
+                    self.assertEqual(
+                        signup_row_positions,
+                        sorted(signup_row_positions),
+                        msg=username,
+                    )
                 self.assertIn(f'data-departure="{self.departure.pk}"', roster_html)
                 self.assertIn(f'data-departure="{duplicate_departure.pk}"', roster_html)
                 self.assertIn('data-departure="none"', roster_html)

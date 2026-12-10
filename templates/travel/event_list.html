@@ -338,10 +338,9 @@
                                     <th scope="col">Actions</th>
                                 </tr>
                             </thead>
-                    {% for departure_group in status_group.departure_groups %}
-                            <tbody class="student-signup-departure-group" data-departure="{% if departure_group.departure %}{{ departure_group.departure.id }}{% else %}none{% endif %}">
-                    {% for signup in departure_group.list %}
-                        <tr id="travel-signup-{{ signup.pk }}">
+                            <tbody class="student-signup-list">
+                    {% for signup in status_group.list %}
+                        <tr id="travel-signup-{{ signup.pk }}" data-departure="{% if signup.departure %}{{ signup.departure.id }}{% else %}none{% endif %}">
                             <th scope="row">
                                 {{ signup.student.display_name }}
                                 {% if can_manage and signup.status == 'approved' and signup.approval_recorded_by %}
@@ -433,12 +432,10 @@
                         </tr>
                     {% endfor %}
                             </tbody>
-                    {% endfor %}
                         </table>
                     </div>
                     {% if can_manage %}
-                    {% for departure_group in status_group.departure_groups %}
-                    {% for signup in departure_group.list %}
+                    {% for signup in status_group.list %}
                     {% if signup.can_be_withdrawn or signup.staff_decision_eligible %}
                     <div class="modal fade" id="signup-edit-modal-{{ signup.pk }}" tabindex="-1" aria-labelledby="signup-edit-modal-title-{{ signup.pk }}" aria-hidden="true">
                         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -548,7 +545,6 @@
                         </div>
                     </div>
                     {% endif %}
-                    {% endfor %}
                     {% endfor %}
                     {% endif %}
                     {% endfor %}
