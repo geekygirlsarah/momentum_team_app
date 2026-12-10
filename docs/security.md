@@ -224,6 +224,11 @@ application users and services from updating or deleting audit rows directly.
 - **`AuditLog` model:** Records event type (`AuditEvent`), acting user,
   timestamp, target-object representation, and sanitized before/after JSON
   snapshots.
+- **`LoginAddressAuditDetail`:** Stores old and new login addresses encrypted
+  separately from the logged audit payload. Platform superusers can inspect
+  them in the audit admin; each access is audited before display and denied if
+  that audit write fails. The details are retained indefinitely for now and are
+  not copied into application logs.
 - **Service helpers:** `log_event()` and `log_deletion()`.
 - **`AuditedDeleteMixin`:** Appears before `DeleteView` in the MRO. It captures
   `audit_snapshot(obj)` before deletion and logs `RECORD_DELETED`.

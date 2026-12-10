@@ -6,6 +6,8 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.db import OperationalError, close_old_connections, connection
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
+from audit.events import AuditEvent
+from audit.models import AuditLog, LoginAddressAuditDetail
 from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
@@ -14,6 +16,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.reserved_login_challenge import (
+    activate_reserved_challenge,
     issue_reserved_challenge,
     verify_reserved_challenge,
 )
@@ -114,3 +117,42 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
                     self.request(), issued.challenge_id, issued.code
                 )
             )
+
+    def test_competing_activations_write_at_most_one_audit_history(self):
+        issued = issue_reserved_challenge(
+            self.request(), "race@example.test", client_ip="192.0.2.1"
+        )
+        barrier = Barrier(8)
+
+        def activate(_):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                result = activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+                return "accepted" if result else "denied"
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                    raise
+                return "locked"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(activate, range(8)))
+
+        self.assertLessEqual(results.count("accepted"), 1, results)
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.address.refresh_from_db()
+        accepted = "accepted" in results
+        self.assertEqual(challenge.consumed_at is not None, accepted)
+        self.assertEqual(self.address.verified_at is not None, accepted)
+        events = AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_VERIFIED)
+        self.assertEqual(events.count(), int(accepted))
+        self.assertEqual(
+            LoginAddressAuditDetail.objects.filter(audit_log__in=events).count(),
+            int(accepted),
+        )
+        if connection.vendor == "postgresql":
+            self.assertEqual(results.count("accepted"), 1, results)

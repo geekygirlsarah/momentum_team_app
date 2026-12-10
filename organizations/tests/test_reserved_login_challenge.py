@@ -5,12 +5,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
 from audit.events import AuditEvent
-from audit.models import AuditLog
+from audit.models import AuditLog, LoginAddressAuditDetail
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_rate_limit import (
@@ -30,6 +31,7 @@ from organizations.reserved_login_challenge import (
     issue_reserved_challenge,
     verify_reserved_challenge,
 )
+from organizations.reserved_login_lookup import find_organization_login_address
 
 
 @override_settings(
@@ -465,9 +467,10 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
             replacement=True,
             client_ip="192.0.2.9",
         )
-        activated = activate_reserved_challenge(
-            self.request(), issued.challenge_id, issued.code
-        )
+        with self.assertLogs("audit", level="INFO") as logs:
+            activated = activate_reserved_challenge(
+                self.request(), issued.challenge_id, issued.code
+            )
         self.assertEqual(activated.pk, replacement.pk)
         self.assertFalse(activated.is_replacement)
         self.assertIsNotNone(activated.verified_at)
@@ -477,6 +480,50 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
                 event=AuditEvent.LOGIN_ADDRESS_REPLACED,
                 resource_id=str(replacement.pk),
             ).exists()
+        )
+        audit = AuditLog.objects.get(
+            event=AuditEvent.LOGIN_ADDRESS_REPLACED, resource_id=str(replacement.pk)
+        )
+        detail = LoginAddressAuditDetail.objects.get(audit_log=audit)
+        self.assertEqual(detail.old_address, "Person@example.test")
+        self.assertEqual(detail.new_address, "new@example.test")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT old_address, new_address FROM audit_loginaddressauditdetail "
+                "WHERE id = %s",
+                [detail.pk],
+            )
+            stored_old, stored_new = cursor.fetchone()
+        self.assertNotIn("Person@example.test", stored_old)
+        self.assertNotIn("new@example.test", stored_new)
+        self.assertNotIn("Person@example.test", " ".join(logs.output))
+        self.assertNotIn("new@example.test", " ".join(logs.output))
+
+    def test_replacement_rolls_back_when_encrypted_history_write_fails(self):
+        replacement = reserve_login_address(
+            self.owner,
+            kind="personal",
+            email="new@example.test",
+            replacement=True,
+        )
+        issued = self.issue("new@example.test", replacement=True)
+        with patch(
+            "organizations.reserved_login_challenge.LoginAddressAuditDetail.objects.create",
+            side_effect=RuntimeError("history unavailable"),
+        ):
+            with self.assertRaisesMessage(RuntimeError, "history unavailable"):
+                activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+        self.assertTrue(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+        replacement.refresh_from_db()
+        self.assertTrue(replacement.is_replacement)
+        self.assertIsNone(replacement.verified_at)
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNone(challenge.consumed_at)
+        self.assertEqual(challenge.attempts, 1)
+        self.assertFalse(
+            AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_REPLACED).exists()
         )
 
     def test_activation_rolls_back_address_and_challenge_when_audit_fails(self):
@@ -493,6 +540,43 @@ class ReservedLoginChallengeIssuanceTests(TestCase):
         self.assertIsNone(self.address.verified_at)
         self.assertIsNone(challenge.consumed_at)
         self.assertEqual(challenge.attempts, 1)
+
+    def test_expiry_during_replacement_does_not_change_addresses_or_audit(self):
+        replacement = reserve_login_address(
+            self.owner,
+            kind="personal",
+            email="new@example.test",
+            replacement=True,
+        )
+        issued = self.issue("new@example.test", replacement=True)
+
+        def expire_after_lookup(*args, **kwargs):
+            candidate = find_organization_login_address(*args, **kwargs)
+            ReservedLoginChallenge.objects.filter(pk=issued.challenge_id).update(
+                expires_at=timezone.now()
+            )
+            return candidate
+
+        with patch(
+            "organizations.reserved_login_challenge.find_organization_login_address",
+            side_effect=expire_after_lookup,
+        ):
+            self.assertIsNone(
+                activate_reserved_challenge(
+                    self.request(), issued.challenge_id, issued.code
+                )
+            )
+
+        self.assertTrue(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
+        replacement.refresh_from_db()
+        self.assertTrue(replacement.is_replacement)
+        self.assertIsNone(replacement.verified_at)
+        challenge = ReservedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertEqual(challenge.attempts, 1)
+        self.assertIsNone(challenge.consumed_at)
+        self.assertFalse(
+            AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_REPLACED).exists()
+        )
 
     def test_replacement_issuance_requires_explicit_mode(self):
         self.address.verified_at = timezone.now()

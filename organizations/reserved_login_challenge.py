@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 from audit.events import AuditEvent
+from audit.models import LoginAddressAuditDetail
 from audit.service import log_event
 from organizations.login_challenge import (
     CHALLENGE_TTL,
@@ -165,14 +166,11 @@ def activate_reserved_challenge(request, challenge_id, code):
             if current is None:
                 return None
             current_snapshot = {"address_id": current.pk, "kind": current.kind}
-            current.delete()
             event = AuditEvent.LOGIN_ADDRESS_REPLACED
         else:
+            current = None
             current_snapshot = None
             event = AuditEvent.LOGIN_ADDRESS_VERIFIED
-        address.is_replacement = False
-        address.verified_at = timezone.now()
-        address.save(update_fields=["is_replacement", "verified_at"])
         if (
             eligible.filter(
                 address_id=address.pk,
@@ -182,6 +180,11 @@ def activate_reserved_challenge(request, challenge_id, code):
             != 1
         ):
             return None
+        if current is not None:
+            current.delete()
+        address.is_replacement = False
+        address.verified_at = timezone.now()
+        address.save(update_fields=["is_replacement", "verified_at"])
         audit = log_event(
             event=event,
             resource=address,
@@ -192,6 +195,11 @@ def activate_reserved_challenge(request, challenge_id, code):
         )
         if audit is None:
             raise RuntimeError("Login-address audit logging failed.")
+        LoginAddressAuditDetail.objects.create(
+            audit_log=audit,
+            old_address=current.email if current is not None else None,
+            new_address=address.email,
+        )
         return address
 
 

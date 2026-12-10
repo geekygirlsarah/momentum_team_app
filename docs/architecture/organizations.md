@@ -180,32 +180,38 @@ address, authenticate a user, or authorize a later operation.
 
 `activate_reserved_challenge` is a separate staged transition. It supports
 initial verification and an explicitly requested replacement challenge. It
-locks the challenge and address, marks an initial address verified, or removes
-the prior current slot and promotes the verified replacement, then consumes the
-challenge and writes `LOGIN_ADDRESS_VERIFIED` or `LOGIN_ADDRESS_REPLACED` in
-the same transaction. If the audit write fails, all address and challenge
+locks the challenge and address, consumes the challenge, marks an initial
+address verified or promotes the replacement, and writes
+`LOGIN_ADDRESS_VERIFIED` or `LOGIN_ADDRESS_REPLACED` in the same transaction.
+If the audit write fails, all address and challenge
 changes roll back; failed-attempt counters remain reserved outside that
-transaction. It does not authenticate a user or create a session, and it is
-not a public endpoint.
+transaction. The challenge is consumed before any address mutation, so expiry
+during activation cannot commit an unaudited address change. The event's
+encrypted detail preserves the previous and new addresses, without putting
+them in the ordinary audit payload or application logs. An initial verification
+has no previous address. Details are retained indefinitely for now and are
+visible in the platform-superuser audit admin; this does not automatically
+restore an old address. It does not authenticate a user or create a session,
+and it is not a public endpoint.
 
 Neither function is suitable for production integration without resolving
 concurrent eligibility, policy, and legacy-identity writers through coordinated
 locking or database-enforced uniqueness. The replacement transition currently
 removes the previous current row because the staged schema has only current and
-pending slots; production retention and address-history requirements need a
-separate reviewed design. No live routes are changed.
+pending slots. Encrypted audit history records the former address but does not
+reserve it; a reviewed address-reuse policy is required before production.
+No live routes are changed.
 
 The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
 verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming
-current. These event types are not emitted by the staged primitives. Future
-activation must write the applicable event in the same transaction as the
-address change and challenge consumption, explicitly fail if `log_event`
-returns `None`, and roll back the state change on audit failure. Audit data must
-identify the affected address, owner, tenant, and action without recording
-email addresses, OTPs, or challenge/session secrets. Do not treat a claimed
-account as an authenticated actor before authentication. The audit service
-mirrors entries to logging during the transaction, so an emitted log line alone
-is not proof that the database transaction committed.
+current. The activation primitive writes the event and encrypted address detail
+in the transaction containing the address change and challenge consumption.
+It explicitly fails if `log_event` returns `None`; failures to write either
+record roll back the state change. Ordinary audit payloads must not include
+addresses, OTPs, or challenge/session secrets. Do not treat a claimed account
+as an authenticated actor before authentication. The audit service mirrors
+entries to logging during the transaction, so an emitted log line alone is
+not proof that the database transaction committed.
 
 `organizations.login_challenge` is an unconnected challenge primitive for the
 replacement login flow. It stores a keyed digest of the code, session key, and
