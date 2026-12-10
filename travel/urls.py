@@ -33,6 +33,11 @@ urlpatterns = [
         name="competition_rsvp",
     ),
     path(
+        "events/<int:pk>/students/bulk-edit/",
+        views.TravelEventSignupBulkEditView.as_view(),
+        name="event_bulk_edit",
+    ),
+    path(
         "signups/<int:pk>/signed-form/",
         views.TravelSignedPermissionUploadView.as_view(),
         name="signup_signed_form_upload",
@@ -71,6 +76,11 @@ urlpatterns = [
         "signups/<int:pk>/approve/",
         views.TravelSignupApproveView.as_view(),
         name="signup_approve",
+    ),
+    path(
+        "signups/<int:pk>/staff-approve/",
+        views.TravelSignupStaffDecisionView.as_view(),
+        name="signup_staff_approve",
     ),
     path(
         "signups/<int:pk>/decline/",

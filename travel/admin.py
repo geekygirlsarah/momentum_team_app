@@ -59,9 +59,14 @@ class TravelSignupInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
         "departure",
         "approved_total",
         "approved_by",
+        "approval_recorded_by",
+    )
+    readonly_fields = (
+        "approved_total",
+        "approved_by",
+        "approval_recorded_by",
         "permission_acknowledged",
     )
-    readonly_fields = ("approved_total", "approved_by", "permission_acknowledged")
     autocomplete_fields = ["student"]
 
 
@@ -138,8 +143,15 @@ class TravelSignupAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
         "departure",
         "approved_total",
         "approved_by",
+        "approval_recorded_by",
     )
-    list_select_related = ("student", "event", "departure", "approved_by")
+    list_select_related = (
+        "student",
+        "event",
+        "departure",
+        "approved_by",
+        "approval_recorded_by",
+    )
     list_filter = ("status", "event__program")
     search_fields = ("student__legal_first_name", "student__last_name", "event__name")
     autocomplete_fields = ["student", "event"]

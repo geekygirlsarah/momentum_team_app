@@ -49,9 +49,11 @@ from travel.forms import (
     TravelParentChaperoneStaffForm,
     TravelRoomAssignmentsForm,
     TravelSignedPermissionFormUpload,
+    TravelSignupBulkEditForm,
     TravelSignupCostForm,
     TravelSignupDepartureForm,
     TravelSignupForm,
+    TravelStaffDecisionForm,
     TravelStaffSignupForm,
 )
 from travel.models import (
@@ -479,6 +481,127 @@ def _locked_local_travel_signup(organization, program, pk):
     )
 
 
+def _local_linked_parents(organization, student):
+    parent_ids = (
+        AdultStudentRelationship.objects.for_organization(organization)
+        .filter(
+            organization=organization,
+            adult__organization=organization,
+            adult__is_parent=True,
+            adult__is_incomplete_application_profile=False,
+            student=student,
+            student__organization=organization,
+            student__is_incomplete_application_profile=False,
+        )
+        .values_list("adult_id", flat=True)
+    )
+    return list(
+        Adult.objects.for_organization(organization)
+        .filter(
+            pk__in=parent_ids,
+            organization=organization,
+            is_parent=True,
+        )
+        .order_by("legal_first_name", "last_name", "pk")
+    )
+
+
+def _local_linked_parents_by_student(organization, student_ids):
+    relationships = (
+        AdultStudentRelationship.objects.for_organization(organization)
+        .filter(
+            organization=organization,
+            adult__organization=organization,
+            adult__is_parent=True,
+            adult__is_incomplete_application_profile=False,
+            student_id__in=student_ids,
+            student__organization=organization,
+            student__is_incomplete_application_profile=False,
+        )
+        .select_related("adult")
+        .order_by(
+            "student_id",
+            "adult__legal_first_name",
+            "adult__last_name",
+            "adult_id",
+        )
+    )
+    parents_by_student = {}
+    for relationship in relationships:
+        parents_by_student.setdefault(relationship.student_id, []).append(
+            relationship.adult
+        )
+    return parents_by_student
+
+
+def _staff_decision_choices(signup):
+    if signup.status == TravelSignup.INTERESTED:
+        return [
+            ("approve", "Approve parent decision"),
+            ("decline", "Decline parent decision"),
+        ]
+    if signup.status == TravelSignup.APPROVED:
+        return [
+            ("decline", "Change decision to declined"),
+            ("reopen", "Reopen for parent decision"),
+        ]
+    if signup.status == TravelSignup.DECLINED:
+        return [
+            ("approve", "Change decision to approved"),
+            ("reopen", "Reopen for parent decision"),
+        ]
+    return []
+
+
+def _staff_decision_requires_permission_acknowledgment(signup, decisions):
+    return (
+        "approve" in {value for value, _label in decisions}
+        and signup.event.requires_permission_form
+        and (
+            signup.status != TravelSignup.INTERESTED
+            or signup.needs_permission_acknowledgment
+        )
+    )
+
+
+def _record_staff_parent_decision(
+    signup, decision, parent, recorded_by, permission_acknowledged=False
+):
+    if decision == "approve":
+        if signup.status == TravelSignup.DECLINED:
+            signup.undo_decision()
+        signup.approve(
+            parent,
+            permission_acknowledged=permission_acknowledged,
+            acknowledged_by=parent.display_name,
+            recorded_by=recorded_by,
+        )
+        notification = notify_signup_approved
+        decision_message = (
+            f"Recorded {parent}'s in-person approval for {signup.student} "
+            f"for {signup.event.name} at ${signup.approved_total}."
+        )
+    elif decision == "decline":
+        if signup.status == TravelSignup.APPROVED:
+            signup.undo_decision()
+        signup.decline()
+        notification = notify_signup_declined
+        decision_message = (
+            f"Recorded {parent}'s in-person decision to decline "
+            f"{signup.student} for {signup.event.name}."
+        )
+    else:
+        signup.undo_decision()
+        notification = notify_signup_decision_undone
+        decision_message = (
+            f"Recorded {parent}'s request to reopen the decision for "
+            f"{signup.student} / {signup.event.name}; it is awaiting "
+            "approval again."
+        )
+    signup.save()
+    return notification, decision_message
+
+
 def _current_signed_forms(organization):
     return signed_permission_form_prefetches(organization)[0]
 
@@ -566,7 +689,14 @@ class TravelEventListView(
                 Q(departure__isnull=True)
                 | Q(departure__organization=org, departure__event_id=F("event_id"))
             )
-            .select_related("student", "departure", "approved_by", "event")
+            .select_related(
+                "student",
+                "departure",
+                "approved_by",
+                "approved_by__user",
+                "approval_recorded_by",
+                "event",
+            )
             .prefetch_related(
                 "cost_items",
                 _current_signed_forms(org),
@@ -848,6 +978,7 @@ class TravelEventListView(
                     TravelCompetitionRSVPForm(students=active_program_students)
                 )
             active_signups = []
+            bulk_edit_rows = []
             for signup in event_signups:
                 signup.event = event
                 included_costs = signup.approval_costs
@@ -877,9 +1008,55 @@ class TravelEventListView(
                 signup.travel_ready = signup.is_ready_for_travel
                 if signup.status in (TravelSignup.INTERESTED, TravelSignup.APPROVED):
                     active_signups.append(signup)
+                linked_parents = signup.student.all_parents
+                signup.staff_decision_parents = []
+                if is_lead and org is not None:
+                    signup.staff_decision_parents = [
+                        adult
+                        for adult in linked_parents
+                        if adult.is_parent and adult.organization_id == org.pk
+                    ]
+                    decisions = _staff_decision_choices(signup)
+                    signup.staff_decision_eligible = bool(decisions)
+                    needs_permission_acknowledgment = (
+                        _staff_decision_requires_permission_acknowledgment(
+                            signup, decisions
+                        )
+                    )
+                    if decisions:
+                        signup.staff_decision_form = TravelStaffDecisionForm(
+                            parents=signup.staff_decision_parents,
+                            decisions=decisions,
+                            requires_form=needs_permission_acknowledgment,
+                        )
+                    choices_editable = signup.status in (
+                        TravelSignup.INTERESTED,
+                        TravelSignup.APPROVED,
+                    )
+                    if (
+                        (choices_editable and event.roster_cost_options)
+                        or (choices_editable and event.has_organized_travel)
+                        or (decisions and signup.staff_decision_parents)
+                    ):
+                        signup.bulk_edit_form = TravelSignupBulkEditForm(
+                            signup=signup,
+                            cost_options=event.roster_cost_options,
+                            departures=event.roster_departures,
+                            parents=signup.staff_decision_parents,
+                            decisions=decisions,
+                            choices_editable=choices_editable,
+                            departure_enabled=event.has_organized_travel,
+                            requires_departure=event.departure_required_for_travel,
+                            requires_permission_acknowledgment=(
+                                needs_permission_acknowledgment
+                            ),
+                        )
+                        bulk_edit_rows.append(
+                            {"signup": signup, "form": signup.bulk_edit_form}
+                        )
                 eligible_guardians = [
                     adult
-                    for adult in signup.student.all_parents
+                    for adult in linked_parents
                     if adult.login_enabled
                     and adult.email_updates
                     and (adult.personal_email or "").strip()
@@ -888,6 +1065,13 @@ class TravelEventListView(
                 signup.reminder_delivery_problems = getattr(
                     signup, "travel_reminder_delivery_problems", []
                 )
+            event.bulk_edit_rows = sorted(
+                bulk_edit_rows,
+                key=lambda row: (
+                    row["signup"].student.display_name.casefold(),
+                    row["signup"].student_id,
+                ),
+            )
             event.signup_status_groups = []
             ordered_signups = sorted(
                 event_signups,
@@ -1365,10 +1549,17 @@ class TravelInlineFormsetsMixin:
             if approval_reopened:
                 signup.status = TravelSignup.INTERESTED
                 signup.approved_by = None
+                signup.approval_recorded_by = None
                 signup.approved_at = None
                 signup.approved_total = None
                 update_fields.extend(
-                    ["status", "approved_by", "approved_at", "approved_total"]
+                    [
+                        "status",
+                        "approved_by",
+                        "approval_recorded_by",
+                        "approved_at",
+                        "approved_total",
+                    ]
                 )
             after = {
                 "status": signup.status,
@@ -2189,12 +2380,14 @@ def _save_signup_choices(
     if approval_reopened:
         signup.status = TravelSignup.INTERESTED
         signup.approved_by = None
+        signup.approval_recorded_by = None
         signup.approved_at = None
         signup.approved_total = None
         signup.save(
             update_fields=[
                 "status",
                 "approved_by",
+                "approval_recorded_by",
                 "approved_at",
                 "approved_total",
                 "updated_at",
@@ -2500,10 +2693,17 @@ class TravelSignupDepartureView(
             if signup.status == TravelSignup.APPROVED:
                 signup.status = TravelSignup.INTERESTED
                 signup.approved_by = None
+                signup.approval_recorded_by = None
                 signup.approved_at = None
                 signup.approved_total = None
                 update_fields.extend(
-                    ["status", "approved_by", "approved_at", "approved_total"]
+                    [
+                        "status",
+                        "approved_by",
+                        "approval_recorded_by",
+                        "approved_at",
+                        "approved_total",
+                    ]
                 )
             signup.save(update_fields=update_fields)
             transaction.on_commit(
@@ -2814,6 +3014,7 @@ class TravelSignupApproveView(_ParentSignupActionView):
                         "permission_acknowledged", False
                     ),
                     acknowledged_by=parent.display_name,
+                    recorded_by=request.user,
                 )
                 signup.save()
             except ValidationError as exc:
@@ -2826,6 +3027,212 @@ class TravelSignupApproveView(_ParentSignupActionView):
             f"Approved {signup.student} for {signup.event.name} at "
             f"${signup.approved_total}.",
         )
+        return redirect("travel:event_list", program_id=self.program.id)
+
+
+class TravelSignupStaffDecisionView(
+    LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
+):
+    def post(self, request, program_id, pk):
+        organization = getattr(request, "organization", None)
+        notification = None
+        decision_message = ""
+        with transaction.atomic():
+            signup = _locked_local_travel_signup(organization, self.program, pk)
+            decisions = _staff_decision_choices(signup)
+            if not decisions:
+                messages.error(request, "This parent decision can't be changed now.")
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            form = TravelStaffDecisionForm(
+                request.POST,
+                parents=_local_linked_parents(organization, signup.student),
+                decisions=decisions,
+                requires_form=_staff_decision_requires_permission_acknowledgment(
+                    signup, decisions
+                ),
+            )
+            if not form.is_valid():
+                messages.error(request, form.errors.as_text().strip())
+                return redirect("travel:event_list", program_id=self.program.id)
+
+            decision = form.cleaned_data["decision"]
+            parent = form.cleaned_data["approving_parent"]
+            try:
+                notification, decision_message = _record_staff_parent_decision(
+                    signup,
+                    decision,
+                    parent,
+                    request.user,
+                    form.cleaned_data.get("permission_acknowledged", False),
+                )
+            except ValidationError as exc:
+                messages.error(request, f"Could not record the decision: {exc}")
+                return redirect("travel:event_list", program_id=self.program.id)
+
+        _notify_with_warning(request, notification, signup)
+        if decision == "approve":
+            messages.success(request, decision_message)
+        else:
+            messages.info(request, decision_message)
+        return redirect("travel:event_list", program_id=self.program.id)
+
+
+class TravelEventSignupBulkEditView(
+    LoginRequiredMixin, TravelProgramMixin, LeadMentorRequiredMixin, View
+):
+    def post(self, request, program_id, pk):
+        organization = getattr(request, "organization", None)
+        decision_notifications = []
+        changed_count = 0
+        try:
+            with transaction.atomic():
+                event = get_object_or_404(
+                    TravelEvent.objects.for_organization(
+                        organization
+                    ).select_for_update(),
+                    pk=pk,
+                    organization=organization,
+                    program=self.program,
+                    program__organization=organization,
+                )
+                if event.is_past:
+                    messages.error(request, "This trip has already ended.")
+                    return redirect("travel:event_list", program_id=self.program.id)
+
+                signups = list(
+                    _local_travel_signups(organization, self.program)
+                    .filter(
+                        event=event,
+                        status__in=(
+                            TravelSignup.INTERESTED,
+                            TravelSignup.APPROVED,
+                            TravelSignup.DECLINED,
+                        ),
+                    )
+                    .select_for_update(of=("self",))
+                    .select_related("student", "event", "departure")
+                )
+                if not signups:
+                    messages.error(request, "There are no editable student sign-ups.")
+                    return redirect("travel:event_list", program_id=self.program.id)
+
+                cost_options = list(
+                    TravelCostOption.objects.for_organization(organization)
+                    .filter(
+                        organization=organization,
+                        event=event,
+                        event__organization=organization,
+                    )
+                    .order_by("sort_order", "pk")
+                )
+                departures = list(
+                    TravelDeparture.objects.for_organization(organization)
+                    .filter(
+                        organization=organization,
+                        event=event,
+                        event__organization=organization,
+                    )
+                    .order_by("leave_date", "leave_time", "pk")
+                )
+                parents_by_student = _local_linked_parents_by_student(
+                    organization, [signup.student_id for signup in signups]
+                )
+                signup_forms = []
+                for signup in signups:
+                    decisions = _staff_decision_choices(signup)
+                    signup_forms.append(
+                        (
+                            signup,
+                            TravelSignupBulkEditForm(
+                                request.POST,
+                                signup=signup,
+                                cost_options=cost_options,
+                                departures=departures,
+                                parents=parents_by_student.get(signup.student_id, []),
+                                decisions=decisions,
+                                choices_editable=signup.status
+                                in (TravelSignup.INTERESTED, TravelSignup.APPROVED),
+                                departure_enabled=event.has_organized_travel,
+                                requires_departure=(
+                                    event.departure_required_for_travel
+                                ),
+                                requires_permission_acknowledgment=(
+                                    _staff_decision_requires_permission_acknowledgment(
+                                        signup, decisions
+                                    )
+                                ),
+                                prefix=f"signup-{signup.pk}",
+                            ),
+                        )
+                    )
+
+                forms_valid = True
+                for _signup, form in signup_forms:
+                    if not form.is_valid():
+                        forms_valid = False
+                if not forms_valid:
+                    messages.error(
+                        request,
+                        "No bulk changes were saved. Review the trip choices and "
+                        "parent confirmations for each student.",
+                    )
+                    return redirect("travel:event_list", program_id=self.program.id)
+
+                selected_forms = [
+                    (signup, form)
+                    for signup, form in signup_forms
+                    if form.cleaned_data.get("update_choices")
+                    or form.cleaned_data.get("decision")
+                ]
+                if not selected_forms:
+                    messages.info(request, "No bulk changes were selected.")
+                    return redirect("travel:event_list", program_id=self.program.id)
+
+                for signup, form in selected_forms:
+                    if form.cleaned_data.get("update_choices"):
+                        if _save_signup_choices(
+                            request,
+                            signup,
+                            organization,
+                            form.cleaned_data.get("departure", signup.departure),
+                            form.cleaned_data["cost_items"],
+                            no_change_message=(
+                                f"{signup.student}'s trip choices have not changed."
+                            ),
+                            success_message=(
+                                f"Updated {signup.student}'s trip choices."
+                            ),
+                            charge_audit_notes=(
+                                "Lead Mentor changed a student's travel costs "
+                                "through the roster bulk editor."
+                            ),
+                        ):
+                            changed_count += 1
+                    elif form.cleaned_data.get("decision"):
+                        notification, _message = _record_staff_parent_decision(
+                            signup,
+                            form.cleaned_data["decision"],
+                            form.cleaned_data["approving_parent"],
+                            request.user,
+                            form.cleaned_data.get("permission_acknowledged", False),
+                        )
+                        decision_notifications.append((notification, signup))
+                        changed_count += 1
+        except ValidationError as exc:
+            messages.error(request, f"Bulk changes were not saved: {exc}")
+            return redirect("travel:event_list", program_id=self.program.id)
+
+        for notification, signup in decision_notifications:
+            _notify_with_warning(request, notification, signup)
+        if changed_count:
+            messages.success(
+                request,
+                f"Bulk edits saved for {changed_count} student"
+                f"{'s' if changed_count != 1 else ''}.",
+            )
+        else:
+            messages.info(request, "No trip choices changed.")
         return redirect("travel:event_list", program_id=self.program.id)
 
 

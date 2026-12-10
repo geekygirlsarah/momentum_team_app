@@ -1,6 +1,7 @@
 from django import forms
 from django.db.models import Value
 from django.db.models.functions import Coalesce, Lower, NullIf
+from django.utils.html import format_html
 from PIL import Image, UnidentifiedImageError
 
 from programs.models import Adult, Student
@@ -22,6 +23,8 @@ def _apply_bootstrap_classes(form):
         widget = field.widget
         if isinstance(widget, forms.Select):
             css_class = "form-select"
+        elif isinstance(widget, forms.CheckboxSelectMultiple):
+            css_class = "d-grid gap-2 travel-cost-option-list"
         elif isinstance(widget, forms.CheckboxInput):
             css_class = "form-check-input"
         else:
@@ -308,6 +311,165 @@ class TravelSignupCostForm(forms.Form):
         return required + selected
 
 
+class TravelSignupBulkEditForm(forms.Form):
+    update_choices = forms.BooleanField(required=False)
+    cost_items = forms.MultipleChoiceField(
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+    departure = forms.ChoiceField(required=False)
+    decision = forms.ChoiceField(required=False)
+    approving_parent = forms.ChoiceField(required=False)
+    in_person_confirmation = forms.BooleanField(required=False)
+    permission_acknowledged = forms.BooleanField(required=False)
+
+    def __init__(
+        self,
+        *args,
+        signup,
+        cost_options,
+        departures,
+        parents,
+        decisions,
+        choices_editable=True,
+        departure_enabled=True,
+        requires_departure=False,
+        requires_permission_acknowledgment=False,
+        **kwargs,
+    ):
+        self.parents = {
+            str(parent.pk): parent for parent in parents if parent.is_parent
+        }
+        self.cost_options = {str(option.pk): option for option in cost_options}
+        self.departures = {str(departure.pk): departure for departure in departures}
+        self.choices_editable = choices_editable
+        self.requires_departure = requires_departure
+        self.requires_permission_acknowledgment = requires_permission_acknowledgment
+        super().__init__(*args, **kwargs)
+
+        self.fields["cost_items"].choices = [
+            (
+                pk,
+                format_html(
+                    '{}<span class="ms-auto fw-semibold text-nowrap">${}</span>',
+                    option.name,
+                    f"{option.amount:.2f}",
+                ),
+            )
+            for pk, option in self.cost_options.items()
+            if not option.is_required
+        ]
+        self.fields["departure"].choices = [
+            (
+                "",
+                "Choose a departure" if requires_departure else "No specific departure",
+            ),
+            *((pk, str(departure)) for pk, departure in self.departures.items()),
+        ]
+        self.fields["departure"].required = False
+        self.fields["decision"].choices = [
+            ("", "-- Leave parent decision unchanged --"),
+            *decisions,
+        ]
+        self.fields["approving_parent"].choices = [
+            ("", "-- Choose a parent/guardian --"),
+            *((pk, str(parent)) for pk, parent in self.parents.items()),
+        ]
+        if not choices_editable:
+            for field_name in ("update_choices", "cost_items", "departure"):
+                self.fields.pop(field_name)
+        elif not departure_enabled:
+            self.fields.pop("departure")
+        if not decisions or not self.parents:
+            for field_name in (
+                "decision",
+                "approving_parent",
+                "in_person_confirmation",
+                "permission_acknowledged",
+            ):
+                self.fields.pop(field_name)
+
+        initial = kwargs.get("initial") or {}
+        if not self.is_bound:
+            initial.setdefault(
+                "cost_items",
+                [
+                    str(option.pk)
+                    for option in signup.roster_included_costs
+                    if not option.is_required
+                ],
+            )
+            initial.setdefault("departure", str(signup.departure_id or ""))
+            self.initial.update(initial)
+        _apply_bootstrap_classes(self)
+
+    def clean_cost_items(self):
+        selected = self.cleaned_data["cost_items"]
+        invalid = [pk for pk in selected if pk not in self.cost_options]
+        if invalid:
+            raise forms.ValidationError("Choose valid trip cost options.")
+        selected_ids = set(selected)
+        return [
+            option
+            for pk, option in self.cost_options.items()
+            if option.is_required or pk in selected_ids
+        ]
+
+    def clean_departure(self):
+        departure_id = self.cleaned_data["departure"]
+        if not departure_id:
+            return None
+        try:
+            return self.departures[departure_id]
+        except KeyError as exc:
+            raise forms.ValidationError("Choose a valid departure.") from exc
+
+    def clean_approving_parent(self):
+        parent_id = self.cleaned_data["approving_parent"]
+        if not parent_id:
+            return None
+        try:
+            return self.parents[parent_id]
+        except KeyError as exc:
+            raise forms.ValidationError("Choose a linked parent or guardian.") from exc
+
+    def clean(self):
+        cleaned_data = super().clean()
+        update_choices = cleaned_data.get("update_choices", False)
+        decision_selected = bool(cleaned_data.get("decision"))
+        if update_choices and not self.choices_editable:
+            self.add_error("update_choices", "These trip choices cannot be changed.")
+        if (
+            update_choices
+            and self.requires_departure
+            and not cleaned_data.get("departure")
+        ):
+            self.add_error("departure", "Choose a departure for this trip.")
+        if update_choices and decision_selected:
+            self.add_error(
+                "decision",
+                "Update trip choices and parent decisions separately for this student.",
+            )
+        if decision_selected:
+            if not cleaned_data.get("approving_parent"):
+                self.add_error("approving_parent", "Choose the confirming parent.")
+            if not cleaned_data.get("in_person_confirmation"):
+                self.add_error(
+                    "in_person_confirmation",
+                    "Confirm the parent's explicit in-person request.",
+                )
+            if (
+                cleaned_data.get("decision") == "approve"
+                and self.requires_permission_acknowledgment
+                and not cleaned_data.get("permission_acknowledged")
+            ):
+                self.add_error(
+                    "permission_acknowledged",
+                    "The parent must confirm reviewing the attached permission form.",
+                )
+        return cleaned_data
+
+
 class TravelStaffSignupForm(TravelSignupForm):
     """Lead mentors adding a student after a conversation. The student must be
     an active student of the program; the signup lands in 'interested' and the
@@ -515,6 +677,63 @@ class TravelApprovalForm(forms.Form):
             self.add_error(
                 "permission_acknowledged",
                 "This trip has a permission form that must be acknowledged before approving.",
+            )
+        return cleaned_data
+
+
+class TravelStaffDecisionForm(forms.Form):
+    decision = forms.ChoiceField(
+        label="Parent/guardian decision",
+        choices=(),
+    )
+    approving_parent = forms.ChoiceField(
+        label="Parent/guardian who confirmed in person",
+        choices=(),
+    )
+    in_person_confirmation = forms.BooleanField(
+        label="I confirm this parent/guardian explicitly requested this decision in person",
+    )
+    permission_acknowledged = forms.BooleanField(
+        required=False,
+        label="The parent/guardian confirmed they reviewed the attached permission form",
+    )
+
+    def __init__(self, *args, parents, decisions, requires_form=False, **kwargs):
+        self.parents = {
+            str(parent.pk): parent for parent in parents if parent.is_parent
+        }
+        self.requires_form = requires_form
+        super().__init__(*args, **kwargs)
+        self.fields["decision"].choices = [
+            ("", "-- Choose a parent/guardian decision --"),
+            *decisions,
+        ]
+        self.fields["approving_parent"].choices = [
+            ("", "-- Choose a parent/guardian --"),
+            *((pk, str(parent)) for pk, parent in self.parents.items()),
+        ]
+        if requires_form:
+            self.fields["permission_acknowledged"].label = (
+                "The parent/guardian confirmed they reviewed the attached permission form"
+            )
+        else:
+            self.fields.pop("permission_acknowledged")
+        _apply_bootstrap_classes(self)
+
+    def clean_approving_parent(self):
+        parent_id = self.cleaned_data["approving_parent"]
+        return self.parents[parent_id]
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if (
+            cleaned_data.get("decision") == "approve"
+            and self.requires_form
+            and not cleaned_data.get("permission_acknowledged")
+        ):
+            self.add_error(
+                "permission_acknowledged",
+                "The parent must confirm reviewing the attached permission form.",
             )
         return cleaned_data
 

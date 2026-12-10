@@ -3930,6 +3930,7 @@ class TravelViewTest(TestCase):
         signup.refresh_from_db()
         self.assertEqual(signup.status, TravelSignup.APPROVED)
         self.assertEqual(signup.approved_total, 350)
+        self.assertEqual(signup.approval_recorded_by, self.parent_adult.user)
 
     def test_parent_cannot_approve_other_parents_student(self):
         other_parent_user = User.objects.create_user(
@@ -3957,6 +3958,539 @@ class TravelViewTest(TestCase):
         self.client.post(url, {"approval_token": signup.approval_token})
         signup.refresh_from_db()
         self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+    def test_lead_can_record_parent_approval_in_person(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+        url = reverse("travel:signup_staff_approve", args=[self.program.id, signup.id])
+
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        self.assertContains(page, "Record or change parent decision")
+        response = self.client.post(
+            url,
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertEqual(signup.approved_by, self.parent_adult)
+        self.assertEqual(signup.approval_recorded_by, self.lead)
+
+    def test_staff_parent_decision_is_in_edit_modal_and_bulk_editor_is_available(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+
+        self.assertContains(page, "Bulk edit students")
+        self.assertContains(page, f'id="signup-edit-modal-{signup.pk}"')
+        self.assertNotContains(page, f'id="staff-decision-modal-{signup.pk}"')
+        self.assertContains(page, "Parent/guardian decision")
+        self.assertContains(page, 'class="travel-bulk-students"')
+        self.assertNotContains(page, f'name="signup-{signup.pk}-record_decision"')
+
+    def test_bulk_editor_updates_choices_and_records_each_students_parent_decision(
+        self,
+    ):
+        self.event.has_organized_travel = True
+        self.event.save(update_fields=["has_organized_travel"])
+        choice_signup = TravelSignup.objects.create(
+            student=self.student, event=self.event
+        )
+        other_student = Student.objects.create(
+            legal_first_name="Other",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(
+            student=other_student, program=self.program, active=True
+        )
+        costs_signup = TravelSignup.objects.create(
+            student=other_student, event=self.event
+        )
+        self.client.force_login(self.lead)
+
+        response = self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{choice_signup.pk}-decision": "approve",
+                f"signup-{choice_signup.pk}-approving_parent": str(
+                    self.parent_adult.pk
+                ),
+                f"signup-{choice_signup.pk}-in_person_confirmation": "on",
+                f"signup-{costs_signup.pk}-update_choices": "on",
+                f"signup-{costs_signup.pk}-cost_items": str(self.van.pk),
+                f"signup-{costs_signup.pk}-departure": str(self.departure.pk),
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        choice_signup.refresh_from_db()
+        costs_signup.refresh_from_db()
+        self.assertEqual(choice_signup.status, TravelSignup.APPROVED)
+        self.assertEqual(choice_signup.approved_by, self.parent_adult)
+        self.assertEqual(choice_signup.approval_recorded_by, self.lead)
+        self.assertEqual(costs_signup.departure, self.departure)
+        self.assertEqual(
+            set(costs_signup.cost_items.values_list("pk", flat=True)),
+            {self.hotel.pk, self.van.pk},
+        )
+
+    def test_bulk_edit_does_not_require_departure_for_an_unmodified_student(self):
+        self.event.has_organized_travel = True
+        self.event.requires_departure = True
+        self.event.save(update_fields=["has_organized_travel", "requires_departure"])
+        unmodified_signup = TravelSignup.objects.create(
+            student=self.student, event=self.event
+        )
+        other_student = Student.objects.create(
+            legal_first_name="Other",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(
+            student=other_student, program=self.program, active=True
+        )
+        edited_signup = TravelSignup.objects.create(
+            student=other_student, event=self.event
+        )
+        self.client.force_login(self.lead)
+
+        response = self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{edited_signup.pk}-update_choices": "on",
+                f"signup-{edited_signup.pk}-cost_items": str(self.van.pk),
+                f"signup-{edited_signup.pk}-departure": str(self.departure.pk),
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        edited_signup.refresh_from_db()
+        unmodified_signup.refresh_from_db()
+        self.assertEqual(edited_signup.departure, self.departure)
+        self.assertEqual(unmodified_signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(unmodified_signup.departure)
+
+    def test_bulk_edit_rejects_cost_and_parent_decision_changes_for_same_student(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        initial_cost_ids = set(signup.cost_items.values_list("pk", flat=True))
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{signup.pk}-update_choices": "on",
+                f"signup-{signup.pk}-cost_items": str(self.van.pk),
+                f"signup-{signup.pk}-decision": "approve",
+                f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
+                f"signup-{signup.pk}-in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approval_recorded_by)
+        self.assertEqual(
+            set(signup.cost_items.values_list("pk", flat=True)), initial_cost_ids
+        )
+
+    def test_bulk_parent_decision_requires_in_person_confirmation(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{signup.pk}-decision": "approve",
+                f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_bulk_approval_requires_permission_form_acknowledgment(self):
+        self.event.permission_form = SimpleUploadedFile(
+            "permission.pdf", b"%PDF-1.4 fake", content_type="application/pdf"
+        )
+        self.event.save(update_fields=["permission_form"])
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+        url = reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk])
+        decision_data = {
+            f"signup-{signup.pk}-decision": "approve",
+            f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
+            f"signup-{signup.pk}-in_person_confirmation": "on",
+        }
+
+        self.client.post(url, decision_data)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertFalse(signup.permission_acknowledged)
+
+        self.client.post(
+            url,
+            {**decision_data, f"signup-{signup.pk}-permission_acknowledged": "on"},
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertTrue(signup.permission_acknowledged)
+
+    def test_bulk_parent_decision_rejects_an_unlinked_foreign_parent(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Bulk Organization",
+            slug="foreign-bulk-organization",
+            subdomain="foreign-bulk-organization",
+        )
+        foreign_parent = Adult.objects.create(
+            organization=foreign_org,
+            is_parent=True,
+            legal_first_name="Foreign",
+            last_name="Parent",
+        )
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{signup.pk}-decision": "approve",
+                f"signup-{signup.pk}-approving_parent": str(foreign_parent.pk),
+                f"signup-{signup.pk}-in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_declined_signup_parent_decision_is_inside_edit_dialog(self):
+        signup = TravelSignup.objects.create(
+            student=self.student,
+            event=self.event,
+            status=TravelSignup.DECLINED,
+        )
+        self.client.force_login(self.lead)
+
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+
+        self.assertContains(page, f'id="signup-edit-modal-{signup.pk}"')
+        self.assertContains(page, "Record or change parent decision")
+        self.assertNotContains(page, f'id="staff-decision-modal-{signup.pk}"')
+
+    def test_non_lead_cannot_use_bulk_student_editor(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.mentor_user)
+
+        response = self.client.post(
+            reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
+            {
+                f"signup-{signup.pk}-decision": "approve",
+                f"signup-{signup.pk}-approving_parent": str(self.parent_adult.pk),
+                f"signup-{signup.pk}-in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_staff_approval_rejects_an_unlinked_foreign_parent(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Travel Organization",
+            slug="foreign-travel-approval",
+            subdomain="foreign-travel-approval",
+        )
+        foreign_parent = Adult.objects.create(
+            organization=foreign_org,
+            is_parent=True,
+            legal_first_name="Foreign",
+            last_name="Parent",
+        )
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "approve",
+                "approving_parent": foreign_parent.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_lead_cannot_record_approval_for_a_foreign_signup(self):
+        from programs.permission_views import user_is_lead_mentor
+
+        foreign_org = Organization.objects.create(
+            name="Foreign Signup Organization",
+            slug="foreign-travel-signup",
+            subdomain="foreign-travel-signup",
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org,
+            name="Foreign Travel Program",
+        )
+        foreign_program.features.add(self.feature)
+        foreign_student = Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Foreign",
+            last_name="Student",
+            school=self.school,
+            graduation_year=2027,
+        )
+        foreign_event = TravelEvent.objects.create(
+            organization=foreign_org,
+            program=foreign_program,
+            name="Foreign Trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        foreign_signup = TravelSignup.objects.create(
+            organization=foreign_org,
+            student=foreign_student,
+            event=foreign_event,
+        )
+        self.assertEqual(foreign_signup.organization_id, foreign_org.pk)
+        self.assertEqual(foreign_signup.event.organization_id, foreign_org.pk)
+        self.assertEqual(foreign_signup.student.organization_id, foreign_org.pk)
+        self.assertNotEqual(foreign_org, self.organization)
+        self.assertTrue(user_is_lead_mentor(self.lead, org=self.organization))
+        self.client.force_login(self.lead)
+
+        response = self.client.post(
+            reverse(
+                "travel:signup_staff_approve", args=[self.program.id, foreign_signup.id]
+            ),
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        self.assertEqual(response.wsgi_request.organization, self.organization)
+        self.assertEqual(response.wsgi_request.user, self.lead)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("home"))
+        foreign_signup.refresh_from_db()
+        self.assertEqual(foreign_signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(foreign_signup.approval_recorded_by)
+
+    def test_non_lead_cannot_record_in_person_parent_approval(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.mentor_user)
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        self.assertNotContains(page, "Record or change parent decision")
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_lead_can_record_parent_decline_in_person(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "decline",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.DECLINED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_lead_can_change_parent_approval_to_decline(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        signup.approve(self.parent_adult, recorded_by=self.parent_adult.user)
+        signup.save()
+        self.client.force_login(self.lead)
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "decline",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.DECLINED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+        self.assertIsNone(signup.approved_total)
+        self.assertIsNone(signup.balance_amount)
+
+    def test_lead_can_change_parent_decline_to_approval(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        signup.decline()
+        signup.save()
+        self.client.force_login(self.lead)
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        self.assertContains(page, "Change decision to approved")
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertEqual(signup.approved_by, self.parent_adult)
+        self.assertEqual(signup.approval_recorded_by, self.lead)
+
+    def test_lead_can_reopen_parent_decision(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        signup.decline()
+        signup.save()
+        self.client.force_login(self.lead)
+        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        self.assertContains(page, "Reopen for parent decision")
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "reopen",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approval_recorded_by)
+
+    def test_non_lead_cannot_change_existing_parent_decision(self):
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        signup.approve(self.parent_adult, recorded_by=self.parent_adult.user)
+        signup.save()
+        self.client.force_login(self.mentor_user)
+
+        self.client.post(
+            reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
+            {
+                "decision": "decline",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertEqual(signup.approved_by, self.parent_adult)
+        self.assertEqual(signup.approval_recorded_by, self.parent_adult.user)
+
+    def test_staff_approval_requires_in_person_and_permission_form_confirmation(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.event.permission_form = SimpleUploadedFile(
+            "permission.pdf", b"%PDF-1.4 fake", content_type="application/pdf"
+        )
+        self.event.save()
+        signup = TravelSignup.objects.create(student=self.student, event=self.event)
+        self.client.force_login(self.lead)
+        url = reverse("travel:signup_staff_approve", args=[self.program.id, signup.id])
+        base_data = {
+            "decision": "approve",
+            "approving_parent": self.parent_adult.pk,
+        }
+
+        self.client.post(url, base_data)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+        self.client.post(url, {**base_data, "in_person_confirmation": "on"})
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+        self.client.post(
+            url,
+            {
+                **base_data,
+                "in_person_confirmation": "on",
+                "permission_acknowledged": "on",
+            },
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertTrue(signup.permission_acknowledged)
+        self.assertEqual(
+            signup.permission_acknowledged_by, self.parent_adult.display_name
+        )
+        self.assertEqual(signup.approval_recorded_by, self.lead)
+
+        self.client.post(
+            url,
+            {
+                "decision": "reopen",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertFalse(signup.permission_acknowledged)
+
+        self.client.post(
+            url,
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+            },
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+        self.client.post(
+            url,
+            {
+                "decision": "approve",
+                "approving_parent": self.parent_adult.pk,
+                "in_person_confirmation": "on",
+                "permission_acknowledged": "on",
+            },
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.APPROVED)
+        self.assertTrue(signup.permission_acknowledged)
 
     def test_approval_requires_permission_acknowledgement_when_form_attached(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
