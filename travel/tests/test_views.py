@@ -1829,6 +1829,16 @@ class TravelViewTest(TestCase):
                     )
                 )
                 html = response.content.decode()
+                sort_script_nonce = re.search(
+                    r'<script src="/static/js/travel_roster_sort\.js" nonce="([^"]+)"></script>',
+                    html,
+                )
+                self.assertIsNotNone(sort_script_nonce, msg=username)
+                self.assertIn(
+                    f"'nonce-{sort_script_nonce.group(1)}'",
+                    response.headers["Content-Security-Policy"],
+                    msg=username,
+                )
                 roster_start = html.index('aria-labelledby="student-signups-title"')
                 roster_end = html.index("</section>", roster_start)
                 roster_html = html[roster_start:roster_end]
@@ -1842,6 +1852,15 @@ class TravelViewTest(TestCase):
                         sorted(signup_row_positions),
                         msg=username,
                     )
+                self.assertIn('aria-label="Sort student sign-ups"', roster_html)
+                self.assertIn('option value="name"', roster_html)
+                self.assertIn('option value="departure"', roster_html)
+                if username == "lead":
+                    self.assertIn('option value="payment"', roster_html)
+                    self.assertIn("data-payment-rank=", roster_html)
+                else:
+                    self.assertNotIn('option value="payment"', roster_html)
+                    self.assertNotIn("data-payment-rank=", roster_html)
                 self.assertIn(f'data-departure="{self.departure.pk}"', roster_html)
                 self.assertIn(f'data-departure="{duplicate_departure.pk}"', roster_html)
                 self.assertIn('data-departure="none"', roster_html)

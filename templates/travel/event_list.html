@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load form_tags travel_tags tz %}
+{% load form_tags travel_tags tz static %}
 
 {% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
 
@@ -166,9 +166,19 @@
                 <section class="card shadow-sm mt-3" aria-labelledby="student-signups-title">
                     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <h4 class="h6 fw-semibold mb-0" id="student-signups-title">Student Sign-ups</h4>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                        {% if event.signup_status_groups %}
+                            <label class="small text-muted mb-0" for="student-signup-sort-{{ event.pk }}">Sort by</label>
+                            <select class="form-select form-select-sm w-auto" id="student-signup-sort-{{ event.pk }}" aria-label="Sort student sign-ups" data-student-signup-sort>
+                                <option value="name" selected>Name (A–Z)</option>
+                                {% if event.has_organized_travel and event.roster_departures %}<option value="departure">Departure (earliest first)</option>{% endif %}
+                                {% if can_manage %}<option value="payment">Payment status (balance due first)</option>{% endif %}
+                            </select>
+                        {% endif %}
                         {% if can_manage and not event.is_past and event.bulk_edit_rows %}
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#student-bulk-edit-modal-{{ event.pk }}">Bulk edit students</button>
                         {% endif %}
+                        </div>
                     </div>
                     <div class="card-body">
                 {% if can_manage and not event.is_past and event.bulk_edit_rows %}
@@ -340,7 +350,17 @@
                             </thead>
                             <tbody class="student-signup-list">
                     {% for signup in status_group.list %}
-                        <tr id="travel-signup-{{ signup.pk }}" data-departure="{% if signup.departure %}{{ signup.departure.id }}{% else %}none{% endif %}">
+                        <tr
+                            id="travel-signup-{{ signup.pk }}"
+                            data-departure="{% if signup.departure %}{{ signup.departure.id }}{% else %}none{% endif %}"
+                            data-sort-name="{{ signup.student.display_name }}"
+                            data-sort-departure-date="{% if signup.departure %}{{ signup.departure.leave_date|date:'Y-m-d' }}{% endif %}"
+                            data-sort-departure-time="{% if signup.departure and signup.departure.leave_time %}{{ signup.departure.leave_time|time:'H:i' }}{% endif %}"
+                            data-sort-departure-label="{% if signup.departure %}{{ signup.departure.label }}{% endif %}"
+                            {% if can_manage %}
+                            data-payment-rank="{% if signup.payment_status_available %}{% if signup.program_balance > 0 %}0{% else %}1{% endif %}{% else %}2{% endif %}"
+                            data-payment-balance="{% if signup.payment_status_available %}{{ signup.program_balance }}{% else %}0{% endif %}"
+                            {% endif %}>
                             <th scope="row">
                                 {{ signup.student.display_name }}
                                 {% if can_manage and signup.status == 'approved' and signup.approval_recorded_by %}
@@ -1201,4 +1221,10 @@
     </section>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if can_view_student_signups %}
+<script src="{% static 'js/travel_roster_sort.js' %}" nonce="{{ csp_nonce }}"></script>
+{% endif %}
 {% endblock %}
