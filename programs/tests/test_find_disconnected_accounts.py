@@ -8,6 +8,7 @@ confirm one specific account/profile pair.
 """
 
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -18,7 +19,11 @@ from django.test import TestCase
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from GoSAdminPortal.test_runner import _assign_default_test_org
-from organizations.models import Organization, UserOrganizationMembership
+from organizations.models import (
+    AccountOwnership,
+    Organization,
+    UserOrganizationMembership,
+)
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -62,6 +67,7 @@ class FindDisconnectedAccountsTests(TestCase):
             "profile_id": profile.pk,
             "user_id": user.pk,
             "confirm_link": True,
+            "confirm_quiescent": True,
         }
 
     def test_reports_match_read_only_and_does_not_link(self):
@@ -125,6 +131,110 @@ class FindDisconnectedAccountsTests(TestCase):
 
         student.refresh_from_db()
         self.assertIsNone(student.user_id)
+
+    def test_fix_requires_quiescent_writers(self):
+        student = Student.objects.create(
+            organization=self.alpha, legal_first_name="Alex", last_name="Morgan"
+        )
+        user = User.objects.create_user(username="quiescent")
+        options = self._confirmed_options("student", student, user)
+        options.pop("confirm_quiescent")
+
+        with self.assertRaisesMessage(CommandError, "quiescent"):
+            self._run(fix=True, **options)
+
+        student.refresh_from_db()
+        self.assertIsNone(student.user_id)
+
+    def test_fix_rejects_foreign_or_platform_ownership(self):
+        for owner_org in (self.beta, None):
+            with self.subTest(owner_org=owner_org):
+                student = Student.objects.create(
+                    organization=self.alpha, legal_first_name="Alex", last_name="Morgan"
+                )
+                user = User.objects.create_user(username=f"owner-{student.pk}")
+                AccountOwnership.objects.create(user=user, organization=owner_org)
+
+                with self.assertRaisesMessage(CommandError, "ownership"):
+                    self._run(
+                        fix=True, **self._confirmed_options("student", student, user)
+                    )
+
+                student.refresh_from_db()
+                self.assertIsNone(student.user_id)
+
+    def test_fix_rejects_foreign_memberships_including_inactive(self):
+        for active in (True, False):
+            with self.subTest(active=active):
+                adult = Adult.objects.create(
+                    organization=self.alpha, legal_first_name="Pat", last_name="Morgan"
+                )
+                user = User.objects.create_user(username=f"member-{adult.pk}")
+                AccountOwnership.objects.create(user=user, organization=self.alpha)
+                UserOrganizationMembership.objects.create(
+                    user=user, organization=self.beta, role="Mentor", is_active=active
+                )
+
+                with self.assertRaisesMessage(CommandError, "membership"):
+                    self._run(fix=True, **self._confirmed_options("adult", adult, user))
+
+                adult.refresh_from_db()
+                self.assertIsNone(adult.user_id)
+
+    def test_fix_allows_matching_ownership_and_local_membership(self):
+        adult = Adult.objects.create(
+            organization=self.alpha, legal_first_name="Pat", last_name="Morgan"
+        )
+        user = User.objects.create_user(username="local-owner")
+        AccountOwnership.objects.create(user=user, organization=self.alpha)
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.alpha, role="LeadMentor"
+        )
+
+        self._run(fix=True, **self._confirmed_options("adult", adult, user))
+
+        adult.refresh_from_db()
+        self.assertEqual(adult.user_id, user.pk)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                resource_type="Adult",
+                resource_id=str(adult.pk),
+                organization=self.alpha,
+                before={"user_id": None},
+                after={"user_id": user.pk},
+                notes="Operator-confirmed disconnected account recovery.",
+            ).exists()
+        )
+
+    def test_fix_rolls_back_link_and_side_effects_when_required_audit_fails(self):
+        student = Student.objects.create(
+            organization=self.alpha, legal_first_name="Alex", last_name="Morgan"
+        )
+        user = User.objects.create_user(
+            username="audit-failure", first_name="Original", is_active=False
+        )
+        with patch(
+            "programs.management.commands.find_disconnected_accounts.log_event",
+            return_value=None,
+        ):
+            with self.assertRaisesMessage(CommandError, "Audit"):
+                self._run(fix=True, **self._confirmed_options("student", student, user))
+
+        student.refresh_from_db()
+        user.refresh_from_db()
+        self.assertIsNone(student.user_id)
+        self.assertEqual(user.first_name, "Original")
+        self.assertFalse(user.is_active)
+        self.assertFalse(UserOrganizationMembership.objects.filter(user=user).exists())
+        self.assertFalse(user.groups.exists())
+        self.assertFalse(
+            AuditLog.objects.filter(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                resource_type="Student",
+                resource_id=str(student.pk),
+            ).exists()
+        )
 
     def test_fix_links_explicit_student_pair_and_retains_audit_and_membership(self):
         student = Student.objects.create(

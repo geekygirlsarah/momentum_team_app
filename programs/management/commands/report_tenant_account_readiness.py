@@ -150,9 +150,26 @@ class Command(BaseCommand):
         ):
             emit("SHARED_LOGIN_ADDRESS users=" + ",".join(map(str, user_ids)))
         owners = AccountOwnership.objects.order_by("pk").values_list(
-            "pk", "organization_id", "login_email", "login_email_key"
+            "pk", "user_id", "organization_id", "login_email", "login_email_key"
         )
-        for owner_id, organization_id, email, email_key in owners:
+        for owner_id, user_id, organization_id, email, email_key in owners:
+            user = users[user_id]
+            identity = (
+                f"ownership={owner_id} user={user_id} "
+                f"organization={_scope(organization_id)}"
+            )
+            if user["superuser"] != (organization_id is None):
+                emit(f"STAGED_OWNER_ROLE_MISMATCH {identity}")
+            if (
+                organization_id is not None
+                and (user_id, organization_id) not in memberships
+            ):
+                emit(f"STAGED_OWNER_MISSING_MEMBERSHIP {identity}")
+            for associated_org in sorted(user["organizations"] - {organization_id}):
+                emit(
+                    f"STAGED_OWNER_ASSOCIATION_MISMATCH {identity} "
+                    f"associated_organization={associated_org}"
+                )
             if email is None and email_key is None:
                 continue
             if not _consistent_login_address(email, email_key):

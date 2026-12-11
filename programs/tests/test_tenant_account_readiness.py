@@ -337,6 +337,15 @@ class TenantAccountReadinessTests(TestCase):
         def add_address(index):
             user = User.objects.create_user(username=f"query-{index}")
             owner = AccountOwnership.objects.create(user=user, organization=self.alpha)
+            UserOrganizationMembership.objects.create(
+                user=user, organization=self.alpha, role="Mentor"
+            )
+            Adult.objects.create(
+                user=user,
+                organization=self.alpha,
+                legal_first_name="Query",
+                last_name="Person",
+            )
             ScopedLoginAddress.objects.create(
                 ownership=owner,
                 organization=self.alpha,
@@ -353,6 +362,154 @@ class TenantAccountReadinessTests(TestCase):
         with CaptureQueriesContext(connection) as expanded:
             self.run_report()
         self.assertEqual(len(initial), len(expanded))
+
+    def test_reports_staged_ownership_conflicts_without_changing_records(self):
+        foreign_member = User.objects.create_user(
+            username="foreign-member", email="private@example.test", is_active=False
+        )
+        foreign_owner = AccountOwnership.objects.create(
+            user=foreign_member, organization=self.alpha
+        )
+        UserOrganizationMembership.objects.create(
+            user=foreign_member,
+            organization=self.beta,
+            role="Mentor",
+            is_active=False,
+        )
+        foreign_profile_user = User.objects.create_user(username="foreign-profile")
+        profile_owner = AccountOwnership.objects.create(
+            user=foreign_profile_user, organization=self.alpha
+        )
+        Adult.objects.create(
+            user=foreign_profile_user,
+            organization=self.beta,
+            legal_first_name="Private",
+            last_name="Person",
+        )
+        foreign_student_user = User.objects.create_user(username="foreign-student")
+        student_owner = AccountOwnership.objects.create(
+            user=foreign_student_user, organization=self.alpha
+        )
+        Student.all_objects.create(
+            user=foreign_student_user,
+            organization=self.beta,
+            legal_first_name="Private",
+            last_name="Student",
+        )
+        platform_user = User.objects.create_superuser(username="platform-owned")
+        platform_owner = AccountOwnership.objects.create(user=platform_user)
+        UserOrganizationMembership.objects.create(
+            user=platform_user, organization=self.beta, role="Mentor"
+        )
+        before = list(
+            AccountOwnership.objects.order_by("pk").values_list(
+                "pk", "user_id", "organization_id"
+            )
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            output = self.run_report()
+
+        for owner in (foreign_owner, profile_owner, student_owner, platform_owner):
+            scope = owner.organization_id or "platform"
+            self.assertIn(
+                f"STAGED_OWNER_ASSOCIATION_MISMATCH ownership={owner.pk} "
+                f"user={owner.user_id} organization={scope} "
+                f"associated_organization={self.beta.pk}",
+                output,
+            )
+        for owner in (foreign_owner, profile_owner, student_owner):
+            self.assertIn(
+                f"STAGED_OWNER_MISSING_MEMBERSHIP ownership={owner.pk} "
+                f"user={owner.user_id} organization={self.alpha.pk}",
+                output,
+            )
+        self.assertNotIn(
+            f"STAGED_OWNER_MISSING_MEMBERSHIP ownership={platform_owner.pk} ", output
+        )
+        self.assertNotIn("private@example.test", output)
+        self.assertNotIn("Private", output)
+        self.assertTrue(
+            all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries)
+        )
+        self.assertEqual(
+            before,
+            list(
+                AccountOwnership.objects.order_by("pk").values_list(
+                    "pk", "user_id", "organization_id"
+                )
+            ),
+        )
+
+    def test_foreign_profile_and_membership_are_reported_once_per_organization(self):
+        user = User.objects.create_user(username="multiple-associations")
+        owner = AccountOwnership.objects.create(user=user, organization=self.alpha)
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.alpha, role="Mentor"
+        )
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.beta, role="Mentor", is_active=False
+        )
+        Adult.objects.create(
+            user=user,
+            organization=self.beta,
+            legal_first_name="Foreign",
+            last_name="Person",
+        )
+
+        output = self.run_report()
+
+        self.assertEqual(
+            output.count(
+                f"STAGED_OWNER_ASSOCIATION_MISMATCH ownership={owner.pk} "
+                f"user={user.pk} organization={self.alpha.pk} "
+                f"associated_organization={self.beta.pk}"
+            ),
+            1,
+        )
+        self.assertNotIn(
+            f"STAGED_OWNER_MISSING_MEMBERSHIP ownership={owner.pk}", output
+        )
+
+    def test_reports_wrong_staged_owner_roles_but_accepts_consistent_scopes(self):
+        tenant_admin = User.objects.create_superuser(username="tenant-superuser")
+        tenant_admin_owner = AccountOwnership.objects.create(
+            user=tenant_admin, organization=self.alpha
+        )
+        UserOrganizationMembership.objects.create(
+            user=tenant_admin, organization=self.alpha, role="LeadMentor"
+        )
+        platform_member = User.objects.create_user(username="platform-nonadmin")
+        platform_member_owner = AccountOwnership.objects.create(user=platform_member)
+        local_user = User.objects.create_user(username="valid-local")
+        local_owner = AccountOwnership.objects.create(
+            user=local_user, organization=self.alpha
+        )
+        UserOrganizationMembership.objects.create(
+            user=local_user,
+            organization=self.alpha,
+            role="Mentor",
+            is_active=False,
+        )
+        platform_admin = User.objects.create_superuser(username="valid-platform")
+        platform_owner = AccountOwnership.objects.create(user=platform_admin)
+
+        output = self.run_report()
+
+        for owner in (tenant_admin_owner, platform_member_owner):
+            scope = owner.organization_id or "platform"
+            self.assertIn(
+                f"STAGED_OWNER_ROLE_MISMATCH ownership={owner.pk} "
+                f"user={owner.user_id} organization={scope}",
+                output,
+            )
+        for owner in (local_owner, platform_owner):
+            for finding in (
+                "STAGED_OWNER_ROLE_MISMATCH",
+                "STAGED_OWNER_MISSING_MEMBERSHIP",
+                "STAGED_OWNER_ASSOCIATION_MISMATCH",
+            ):
+                self.assertNotIn(f"{finding} ownership={owner.pk} ", output)
 
     def test_reports_reserved_scope_mismatches_including_platform(self):
         for index, (owner_org, address_org) in enumerate(

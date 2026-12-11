@@ -52,6 +52,16 @@ scope. It checks inactive accounts and pending replacements and prints IDs
 only. These findings require individual review; the report does not verify
 mailbox control, correct records, or prevent their use by other code.
 
+`STAGED_OWNER_ROLE_MISMATCH` identifies platform-owned non-superusers and
+tenant-owned superusers. `STAGED_OWNER_MISSING_MEMBERSHIP` identifies a
+tenant-owned account with no membership in its owning organization, while
+`STAGED_OWNER_ASSOCIATION_MISMATCH` identifies each other organization
+associated with an owned account through a membership or linked profile. The
+latter includes any organization associated with a platform-owned account.
+Inactive memberships and incomplete profiles count as associations; an inactive
+local membership also counts as present, though it does not permit staged login.
+These ID-only findings require individual review, not automatic reassignment.
+
 Before deploying migration `organizations.0021_backfill_login_identity_claims`,
 review a backup and rollback plan, run the report using release code, and
 reconcile every collision through a separately approved identity review. Do
@@ -140,6 +150,15 @@ Lead Mentors. IDs are still sensitive operational data; restrict report access.
 The report reads only and sends no email. It does not verify mailbox control,
 provider delivery, or alert monitoring; correct profiles through the normal
 authorized workflow and rerun it before release.
+
+For `NO_LOCAL_PROFILE`, review the identified account and its Lead Mentor
+membership: the account may have no Adult profile or may be linked to one in
+another organization. Confirm the person's identity and the intended account
+and organization independently; a matching email alone is not proof. Do not
+attach a tenant profile to a platform account, move a foreign profile, or
+remove a membership merely to clear the finding. Review `NO_USABLE_CONTACT`
+against the organization's intended status and staffing; an unused or inactive
+organization is included in the unfiltered report too.
 
 ### Reviewing historical application answers
 
@@ -497,7 +516,7 @@ their read-only or `--dry-run` form first whenever available.
 python manage.py find_disconnected_accounts
 python manage.py find_disconnected_accounts --fix --organization-id <org-id> \
   --profile-type <student|adult> --profile-id <profile-id> --user-id <user-id> \
-  --confirm-link
+  --confirm-link --confirm-quiescent
 ```
 
 The default report is read-only. Email and name matches are suggestions only;
@@ -505,14 +524,26 @@ they do not verify identity. Before linking, independently verify that the
 specific account belongs to the specific person using trusted records. A single
 `--fix` invocation can link only the selected account/profile pair and requires
 the owning organization, profile type, both record IDs, and `--confirm-link`.
+Stop account, profile, ownership, and membership writers first, then confirm this
+with `--confirm-quiescent`. This is an operator assertion, not an automatic
+maintenance lock; writers must remain stopped throughout the operation.
 Missing, stale, already-linked, staff/superuser, or organization-mismatched
-selections are refused; the command never applies the report's matches in bulk.
+selections are refused. The command also refuses platform or foreign staged
+ownership and memberships in another organization, including inactive ones.
+An account without staged ownership is not necessarily a platform account:
+review its intended ownership independently. The command never assigns
+ownership or applies the report's matches in bulk.
 
 Saving the profile runs the normal audit and membership signals. It can create
-organization memberships, but does not reactivate an existing inactive
-membership. Treat the report and command output as sensitive because they may
-include names and account identifiers. Do not run this command against
-production data without the required operational review and approval.
+or deactivate memberships and add groups, but does not reactivate an existing
+inactive membership. It can also change the linked account's name and active
+status. A separate, organization-attributed recovery audit entry is required;
+the link and database side effects roll back if that entry fails. The standard
+profile-save signal may also produce an audit entry. The recovery entry records
+the system as actor, so retain the operator's identity in the operational
+record. Treat command output as sensitive: it can include names and account
+identifiers. Do not run this command against production data without the
+required operational review and approval.
 
 ### Find Duplicate Parents
 

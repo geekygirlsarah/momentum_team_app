@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-11
+
+### Changed
+- Disconnected-account recovery now rejects conflicting tenant ownership and memberships, requires writers to be stopped, and rolls back if recovery audit logging fails.
+
 ## 2026-12-10
 
 ### Changed
