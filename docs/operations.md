@@ -119,8 +119,8 @@ accounts.
 
 ### Lead Mentor notification contacts
 
-Before deploying the profile-contact change for sliding-scale reviewer notices
-and critical delivery alerts, run the read-only
+Before deploying the profile-contact change for sliding-scale reviewer notices,
+critical delivery alerts, or application-submission notices, run the read-only
 `python manage.py report_lead_contact_readiness --organization <slug>` from
 the release code in an approved environment with access to the data being
 checked. The command is not available in older deployed code; it may be

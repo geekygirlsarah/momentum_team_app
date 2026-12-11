@@ -26,6 +26,7 @@ from programs.models import (
     ProgramDocument,
     Student,
 )
+from programs.utils.notifications import get_local_lead_mentor_notification_emails
 
 from .models import (
     Application,
@@ -1669,22 +1670,9 @@ def send_lead_notification_email(application: Application, request=None) -> None
     """Notify lead mentors that a new application was submitted."""
     if not application.organization_id:
         return
-    from organizations.models import UserOrganizationMembership
 
     recipients = sorted(
-        {
-            email.strip()
-            for email in UserOrganizationMembership.objects.filter(
-                organization=application.organization,
-                role="LeadMentor",
-                is_active=True,
-                user__is_active=True,
-            )
-            .exclude(user__email__isnull=True)
-            .exclude(user__email="")
-            .values_list("user__email", flat=True)
-            if email and email.strip()
-        }
+        get_local_lead_mentor_notification_emails(application.organization)
     )
     if not recipients:
         return

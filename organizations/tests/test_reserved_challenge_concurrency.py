@@ -5,7 +5,13 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
-from django.db import OperationalError, close_old_connections, connection, transaction
+from django.db import (
+    IntegrityError,
+    OperationalError,
+    close_old_connections,
+    connection,
+    transaction,
+)
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from audit.events import AuditEvent
@@ -15,6 +21,7 @@ from organizations.models import (
     AccountOwnership,
     Organization,
     ReservedLoginChallenge,
+    ScopedLoginAddress,
     UserOrganizationMembership,
 )
 from organizations.reserved_login_challenge import (
@@ -101,6 +108,198 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
         if connection.vendor == "postgresql":
             self.assertEqual(results.count("accepted"), 1, results)
             self.assertEqual(results.count("denied"), 7, results)
+
+    def assert_cross_store_claim_serializes(self, first_kind, commit):
+        user = get_user_model().objects.create_user(username="legacy-race")
+        legacy = AccountOwnership.objects.create(
+            user=user, organization=self.organization
+        )
+        reserved_owner_id = self.address.ownership_id
+        key = "claim-race@example.test"
+        writer_ready = Event()
+        release_writer = Event()
+        competitor_started = Event()
+        competitor_finished = Event()
+        competitor_pid = []
+
+        def claim(kind):
+            if kind == "legacy":
+                AccountOwnership.objects.filter(pk=legacy.pk).update(
+                    login_email=key, login_email_key=key
+                )
+            else:
+                ScopedLoginAddress.objects.create(
+                    ownership_id=reserved_owner_id,
+                    organization_id=self.organization.pk,
+                    kind="organization",
+                    email=key,
+                    email_key=key,
+                )
+
+        def first_writer():
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    claim(first_kind)
+                    writer_ready.set()
+                    if not release_writer.wait(timeout=10):
+                        raise AssertionError("First claim was not released.")
+                    if not commit:
+                        transaction.set_rollback(True)
+            finally:
+                close_old_connections()
+
+        def competitor():
+            close_old_connections()
+            try:
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_backend_pid()")
+                        competitor_pid.append(cursor.fetchone()[0])
+                competitor_started.set()
+                try:
+                    claim("reserved" if first_kind == "legacy" else "legacy")
+                except IntegrityError:
+                    return "duplicate"
+                except OperationalError as exc:
+                    if (
+                        connection.vendor != "sqlite"
+                        or "locked" not in str(exc).lower()
+                    ):
+                        raise
+                    return "locked"
+                return "claimed"
+            finally:
+                competitor_finished.set()
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            writer = executor.submit(first_writer)
+            try:
+                self.assertTrue(writer_ready.wait(timeout=10))
+                competing = executor.submit(competitor)
+                self.assertTrue(competitor_started.wait(timeout=10))
+                if connection.vendor == "postgresql":
+                    lock_observed = waits_for_postgres_lock(
+                        competitor_pid[0], competitor_finished
+                    )
+            finally:
+                release_writer.set()
+            writer.result(timeout=20)
+            outcome = competing.result(timeout=20)
+
+        if connection.vendor == "postgresql":
+            self.assertTrue(lock_observed)
+            self.assertEqual(outcome, "duplicate" if commit else "claimed")
+        else:
+            expected = ("duplicate", "locked") if commit else ("claimed", "locked")
+            self.assertIn(outcome, expected)
+
+        legacy_exists = AccountOwnership.objects.filter(
+            pk=legacy.pk, login_email_key=key
+        ).exists()
+        reserved_exists = ScopedLoginAddress.objects.filter(
+            ownership_id=reserved_owner_id, email_key=key
+        ).exists()
+        self.assertEqual(
+            legacy_exists,
+            (commit and first_kind == "legacy")
+            or (outcome == "claimed" and first_kind == "reserved"),
+        )
+        self.assertEqual(
+            reserved_exists,
+            (commit and first_kind == "reserved")
+            or (outcome == "claimed" and first_kind == "legacy"),
+        )
+        self.assertLessEqual(int(legacy_exists) + int(reserved_exists), 1)
+
+    def test_legacy_claim_commit_serializes_reserved_writer(self):
+        self.assert_cross_store_claim_serializes("legacy", commit=True)
+
+    def test_legacy_claim_rollback_releases_reserved_writer(self):
+        self.assert_cross_store_claim_serializes("legacy", commit=False)
+
+    def test_reserved_claim_commit_serializes_legacy_writer(self):
+        self.assert_cross_store_claim_serializes("reserved", commit=True)
+
+    def test_reserved_claim_rollback_releases_legacy_writer(self):
+        self.assert_cross_store_claim_serializes("reserved", commit=False)
+
+    def test_same_address_in_other_tenant_does_not_wait_for_claim(self):
+        other_org = Organization.objects.create(name="Other", slug="other-claim-race")
+        other_user = get_user_model().objects.create_user(username="other-claim-race")
+        other_owner = AccountOwnership.objects.create(
+            user=other_user, organization=other_org
+        )
+        key = "separate-scopes@example.test"
+        writer_ready = Event()
+        release_writer = Event()
+        competitor_finished = Event()
+
+        def first_writer():
+            close_old_connections()
+            try:
+                with transaction.atomic():
+                    AccountOwnership.objects.filter(
+                        pk=self.address.ownership_id
+                    ).update(login_email=key, login_email_key=key)
+                    writer_ready.set()
+                    if not release_writer.wait(timeout=10):
+                        raise AssertionError("First claim was not released.")
+            finally:
+                close_old_connections()
+
+        def competitor():
+            close_old_connections()
+            try:
+                try:
+                    ScopedLoginAddress.objects.create(
+                        ownership_id=other_owner.pk,
+                        organization_id=other_org.pk,
+                        kind="personal",
+                        email=key,
+                        email_key=key,
+                    )
+                except OperationalError as exc:
+                    if (
+                        connection.vendor != "sqlite"
+                        or "locked" not in str(exc).lower()
+                    ):
+                        raise
+                    return "locked"
+                return "claimed"
+            finally:
+                competitor_finished.set()
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            writer = executor.submit(first_writer)
+            try:
+                self.assertTrue(writer_ready.wait(timeout=10))
+                competing = executor.submit(competitor)
+                if connection.vendor == "postgresql":
+                    finished_without_wait = competitor_finished.wait(timeout=5)
+            finally:
+                release_writer.set()
+            writer.result(timeout=20)
+            outcome = competing.result(timeout=20)
+
+        if connection.vendor == "postgresql":
+            self.assertTrue(finished_without_wait)
+            self.assertEqual(outcome, "claimed")
+        else:
+            self.assertIn(outcome, ("claimed", "locked"))
+        self.assertTrue(
+            AccountOwnership.objects.filter(
+                pk=self.address.ownership_id, login_email_key=key
+            ).exists()
+        )
+        self.assertEqual(
+            ScopedLoginAddress.objects.filter(
+                ownership_id=other_owner.pk, email_key=key
+            ).exists(),
+            outcome == "claimed",
+        )
 
     def assert_eligibility_write_waits_for_activation(self, change):
         issued = issue_reserved_challenge(

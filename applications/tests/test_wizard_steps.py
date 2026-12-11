@@ -773,6 +773,13 @@ class Step9ConfirmTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        Adult.objects.create(
+            user=lead,
+            organization=app.organization,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="step9-contact@example.test",
+        )
         response = self.client.post(
             reverse("apply_step9", kwargs={"app_id": app.application_id}),
             {"confirm": "on"},
@@ -789,8 +796,11 @@ class Step9ConfirmTests(TestCase):
         recipients = {addr for m in mail.outbox for addr in m.to}
         self.assertIn(app.email, recipients)
         self.assertIn("parent@example.com", recipients)
-        self.assertTrue(any("step9-lead@example.test" in addr for addr in recipients))
-        confirm_msgs = [m for m in mail.outbox if "step9-lead@example.test" not in m.to]
+        self.assertIn("step9-contact@example.test", recipients)
+        self.assertNotIn("step9-lead@example.test", recipients)
+        confirm_msgs = [
+            m for m in mail.outbox if "step9-contact@example.test" not in m.to
+        ]
         self.assertEqual(len(confirm_msgs), 1)
         confirm = confirm_msgs[0]
         self.assertIn(app.email, confirm.to)

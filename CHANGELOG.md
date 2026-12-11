@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-10
+
+### Changed
+- Application-submission notices use Lead Mentors' local profile contacts instead of login addresses; missing or invalid contacts are skipped.
+
 ## 2026-12-09
 
 ### Changed

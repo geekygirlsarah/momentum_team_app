@@ -174,6 +174,11 @@ before deployment with the read-only `report_lead_contact_readiness` command
 described in `docs/operations.md`; missed critical alerts require manual review
 of delivery events.
 
+New-application notices to Lead Mentors use the same validated local Adult
+profile contact policy. They still include applicant details, so missing,
+foreign, or invalid contacts are skipped rather than using login addresses.
+The Lead Mentor contact readiness report also applies to these notices.
+
 Existing delivery events default to unverified and remain unchanged; they are hidden from tenant issue lists, profile badges, counts, resolution actions, and audit summaries until separately reviewed. New unmatched, ambiguous, malformed, or early events are retained in an encrypted quarantine available only to platform superusers on the root domain. Review is read-only. `cleanup_email_delivery_quarantine` is dry-run by default; `--execute` deletes only records received at least 30 days earlier. A separately approved scheduled execution is a release prerequisite; this implementation does not configure a scheduler, and retention is not operationally guaranteed until one is configured.
 
 ---

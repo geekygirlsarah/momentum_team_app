@@ -12,8 +12,10 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -1982,12 +1984,186 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=False,
         )
+        for user, organization, contact in (
+            (alpha_lead, self.alpha, "alpha-contact@example.test"),
+            (beta_lead, self.beta, "beta-contact@example.test"),
+            (inactive_alpha_lead, self.alpha, "inactive-contact@example.test"),
+        ):
+            Adult.objects.create(
+                user=user,
+                organization=organization,
+                legal_first_name="Lead",
+                last_name="Mentor",
+                personal_email=contact,
+            )
         mail.outbox = []
 
         send_lead_notification_email(application)
 
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, ["alpha-lead@example.test"])
+        self.assertEqual(mail.outbox[0].to, ["alpha-contact@example.test"])
+
+    def make_application_notice_lead(
+        self,
+        name,
+        *,
+        membership_org=None,
+        profile_org=None,
+        personal="",
+        org_email="",
+        role="LeadMentor",
+        membership_active=True,
+        user_active=True,
+        login_email=None,
+    ):
+        user = get_user_model().objects.create_user(
+            username=name,
+            email=f"{name}@login.example.test" if login_email is None else login_email,
+        )
+        if profile_org is not None:
+            Adult.objects.create(
+                user=user,
+                organization=profile_org,
+                legal_first_name="Lead",
+                last_name="Mentor",
+                personal_email=personal,
+                org_email=org_email,
+            )
+        if not user_active:
+            type(user).objects.filter(pk=user.pk).update(is_active=False)
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=membership_org or self.alpha,
+            role=role,
+            is_active=membership_active,
+        )
+        return user
+
+    @override_settings(
+        MAILERS={
+            "default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}
+        }
+    )
+    def test_lead_notice_uses_valid_local_profile_contacts_only(self):
+        application = self.make_application(status=Application.Status.SUBMITTED)
+        self.make_application_notice_lead(
+            "personal-lead",
+            profile_org=self.alpha,
+            personal="Personal@example.test",
+            org_email="unused@example.test",
+        )
+        self.make_application_notice_lead(
+            "duplicate-lead",
+            profile_org=self.alpha,
+            personal="personal@EXAMPLE.test",
+        )
+        self.make_application_notice_lead(
+            "organization-lead",
+            profile_org=self.alpha,
+            org_email="organization@example.test",
+        )
+        self.make_application_notice_lead(
+            "no-login-email",
+            profile_org=self.alpha,
+            personal="contact-only@example.test",
+            login_email="",
+        )
+        missing = self.make_application_notice_lead("missing-lead")
+        foreign = self.make_application_notice_lead(
+            "foreign-profile", profile_org=self.beta, personal="foreign@example.test"
+        )
+        blank = self.make_application_notice_lead("blank-lead", profile_org=self.alpha)
+        invalid = self.make_application_notice_lead(
+            "invalid-lead",
+            profile_org=self.alpha,
+            personal="invalid-address",
+            org_email="not-a-fallback@example.test",
+        )
+        self.make_application_notice_lead(
+            "inactive-user",
+            profile_org=self.alpha,
+            personal="inactive-user@example.test",
+            user_active=False,
+        )
+        self.make_application_notice_lead(
+            "inactive-role",
+            profile_org=self.alpha,
+            personal="inactive-role@example.test",
+            membership_active=False,
+        )
+        self.make_application_notice_lead(
+            "nonlead",
+            profile_org=self.alpha,
+            personal="nonlead@example.test",
+            role="Mentor",
+        )
+        self.make_application_notice_lead(
+            "foreign-membership",
+            membership_org=self.beta,
+            profile_org=self.beta,
+            personal="foreign-member@example.test",
+        )
+        mail.outbox = []
+
+        with self.assertLogs("programs.utils.notifications", level="WARNING") as logs:
+            send_lead_notification_email(application)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [
+                "Personal@example.test",
+                "contact-only@example.test",
+                "organization@example.test",
+            ],
+        )
+        output = " ".join(logs.output)
+        for user in (missing, foreign):
+            self.assertIn(f"user {user.pk} in organization {self.alpha.pk}", output)
+        for user in (blank, invalid):
+            profile_id = Adult.all_objects.get(user=user).pk
+            self.assertIn(
+                f"adult profile {profile_id} in organization {self.alpha.pk}", output
+            )
+        self.assertNotIn("example.test", output)
+        self.assertNotIn("invalid-address", output)
+
+    @override_settings(
+        MAILERS={
+            "default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}
+        }
+    )
+    def test_lead_notice_is_not_sent_to_login_only_accounts(self):
+        application = self.make_application(status=Application.Status.SUBMITTED)
+        self.make_application_notice_lead("login-only")
+        mail.outbox = []
+        with self.assertLogs("programs.utils.notifications", level="WARNING"):
+            send_lead_notification_email(application)
+        self.assertEqual(mail.outbox, [])
+
+    def test_lead_notice_does_not_query_per_recipient(self):
+        application = self.make_application(status=Application.Status.SUBMITTED)
+        self.make_application_notice_lead(
+            "query-lead-0",
+            profile_org=self.alpha,
+            personal="query-0@example.test",
+        )
+        with (
+            patch("applications.services._send_html_email"),
+            patch("applications.services.render_to_string", return_value="message"),
+        ):
+            send_lead_notification_email(application)
+            with CaptureQueriesContext(connection) as initial:
+                send_lead_notification_email(application)
+            for index in range(1, 8):
+                self.make_application_notice_lead(
+                    f"query-lead-{index}",
+                    profile_org=self.alpha,
+                    personal=f"query-{index}@example.test",
+                )
+            with CaptureQueriesContext(connection) as expanded:
+                send_lead_notification_email(application)
+        self.assertEqual(len(initial), len(expanded))
 
     @override_settings(
         MAILERS={
