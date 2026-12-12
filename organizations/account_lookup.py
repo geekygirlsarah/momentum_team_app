@@ -1,14 +1,9 @@
 """Staged, ownership-scoped account lookup for future authentication flows."""
 
-import logging
-
-from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef
 
 from organizations.models import UserOrganizationMembership
-
-logger = logging.getLogger(__name__)
 
 
 def _eligible_login_accounts(*, organization_id, platform):
@@ -32,24 +27,9 @@ def _eligible_login_accounts(*, organization_id, platform):
 def _find_login_account(email, *, organization_id, platform):
     if not isinstance(email, str) or not email.strip():
         raise ValueError("A login email is required.")
-    email = email.strip()
-    verified_aliases = EmailAddress.objects.filter(
-        user_id=OuterRef("pk"), email__iexact=email, verified=True
-    )
-    users = (
-        _eligible_login_accounts(organization_id=organization_id, platform=platform)
-        .annotate(has_verified_login_alias=Exists(verified_aliases))
-        .filter(Q(email__iexact=email) | Q(has_verified_login_alias=True))
-    )
+    from organizations.login_identity import _find_identity
 
-    matches = list(users.order_by("pk")[:2])
-    if len(matches) > 1:
-        logger.warning(
-            "Ambiguous login account in %s scope; authentication must be denied.",
-            "platform" if platform else "organization",
-        )
-        return None
-    return matches[0] if matches else None
+    return _find_identity(email, organization_id=organization_id, platform=platform)
 
 
 def find_organization_login_account(email, organization):

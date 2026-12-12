@@ -42,7 +42,12 @@ class TenantLoginFormsTests(TestCase):
         self.platform = User.objects.create_superuser(
             username="platform-user", email="shared@example.test"
         )
-        AccountOwnership.objects.create(user=self.platform, organization=None)
+        AccountOwnership.objects.create(
+            user=self.platform,
+            organization=None,
+            login_email="shared@example.test",
+            login_email_key="shared@example.test",
+        )
         now = timezone.now()
         OrganizationDomain.objects.create(
             organization=self.alpha,
@@ -53,9 +58,14 @@ class TenantLoginFormsTests(TestCase):
             activated_by=self.platform,
         )
 
-    def create_user(self, username, organization):
+    def create_user(self, username, organization, login_email="shared@example.test"):
         user = User.objects.create_user(username=username, email="shared@example.test")
-        AccountOwnership.objects.create(user=user, organization=organization)
+        AccountOwnership.objects.create(
+            user=user,
+            organization=organization,
+            login_email=login_email,
+            login_email_key=login_email.casefold(),
+        )
         UserOrganizationMembership.objects.create(
             user=user, organization=organization, role="Mentor"
         )
@@ -117,7 +127,9 @@ class TenantLoginFormsTests(TestCase):
         self.assertIsNone(self.evaluate("tenant-alpha.momentumteam.app"))
 
     @patch("organizations.tenant_login_forms.ratelimit.consume", return_value=True)
-    def test_inactive_and_ambiguous_accounts_are_not_selected(self, _consume):
+    def test_inactive_accounts_are_denied_and_profile_email_is_not_identity(
+        self, _consume
+    ):
         self.first.is_active = False
         self.first.save(update_fields=["is_active"])
         self.assertIsNone(self.evaluate("tenant-alpha.momentumteam.app"))
@@ -128,9 +140,10 @@ class TenantLoginFormsTests(TestCase):
         self.assertIsNone(self.evaluate("tenant-alpha.momentumteam.app"))
         self.alpha.is_active = True
         self.alpha.save(update_fields=["is_active"])
-        self.create_user("duplicate-alpha", self.alpha)
-        with self.assertLogs("organizations.account_lookup", level="WARNING"):
-            self.assertIsNone(self.evaluate("tenant-alpha.momentumteam.app"))
+        self.create_user(
+            "duplicate-alpha", self.alpha, login_email="different@example.test"
+        )
+        self.assertEqual(self.evaluate("tenant-alpha.momentumteam.app"), self.first)
 
     @patch("organizations.tenant_login_forms.ratelimit.consume", return_value=True)
     def test_missing_host_context_never_selects_an_account(self, _consume):

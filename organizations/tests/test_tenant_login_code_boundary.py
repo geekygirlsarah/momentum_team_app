@@ -43,7 +43,12 @@ class TenantLoginCodeBoundaryTests(TestCase):
         self.user = User.objects.create_user(
             username="code-user", email="a@example.test"
         )
-        AccountOwnership.objects.create(user=self.user, organization=self.alpha)
+        self.owner = AccountOwnership.objects.create(
+            user=self.user,
+            organization=self.alpha,
+            login_email="a@example.test",
+            login_email_key="a@example.test",
+        )
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user, organization=self.alpha, role="Mentor"
         )
@@ -136,31 +141,43 @@ class TenantLoginCodeBoundaryTests(TestCase):
         user = User.objects.create_user(
             username="new-code-user", email="new@example.test"
         )
-        AccountOwnership.objects.create(user=user, organization=self.alpha)
+        AccountOwnership.objects.create(
+            user=user,
+            organization=self.alpha,
+            login_email="new@example.test",
+            login_email_key="new@example.test",
+        )
         UserOrganizationMembership.objects.create(
             user=user, organization=self.alpha, role="Mentor"
         )
         self.assertEqual(self.confirm("code-alpha.momentumteam.app").status_code, 302)
 
-    def test_changed_login_address_and_duplicate_account_abort_pending_code(self):
+    def test_pending_code_tracks_scoped_identity_not_user_email(self):
         self.initiate("main")
-        self.user.email = "changed@example.test"
+        self.user.email = "changed-profile@example.test"
         self.user.save(update_fields=["email"])
+        self.assertEqual(self.confirm("code-alpha.momentumteam.app").status_code, 200)
+        self.owner.login_email = "changed@example.test"
+        self.owner.login_email_key = "changed@example.test"
+        self.owner.save(update_fields=["login_email", "login_email_key"])
         self.assertEqual(self.confirm("code-alpha.momentumteam.app").status_code, 302)
-        self.user.email = "a@example.test"
-        self.user.save(update_fields=["email"])
+        self.owner.login_email = "a@example.test"
+        self.owner.login_email_key = "a@example.test"
+        self.owner.save(update_fields=["login_email", "login_email_key"])
         self.initiate("main")
         duplicate = User.objects.create_user(
             username="duplicate", email="a@example.test"
         )
-        AccountOwnership.objects.create(user=duplicate, organization=self.alpha)
+        AccountOwnership.objects.create(
+            user=duplicate,
+            organization=self.alpha,
+            login_email="other@example.test",
+            login_email_key="other@example.test",
+        )
         UserOrganizationMembership.objects.create(
             user=duplicate, organization=self.alpha, role="Mentor"
         )
-        with self.assertLogs("organizations.account_lookup", level="WARNING"):
-            self.assertEqual(
-                self.confirm("code-alpha.momentumteam.app").status_code, 302
-            )
+        self.assertEqual(self.confirm("code-alpha.momentumteam.app").status_code, 200)
 
     def test_mismatched_pending_user_is_denied(self):
         self.initiate("main")
@@ -203,7 +220,12 @@ class TenantLoginCodeBoundaryTests(TestCase):
         admin = User.objects.create_superuser(
             username="platform-code-user", email="admin@example.test"
         )
-        AccountOwnership.objects.create(user=admin, organization=None)
+        AccountOwnership.objects.create(
+            user=admin,
+            organization=None,
+            login_email="admin@example.test",
+            login_email_key="admin@example.test",
+        )
         self.initiate("main", email="admin@example.test", host="momentumteam.app")
         self.assertEqual(self.confirm("momentumteam.app").status_code, 200)
         self.assertEqual(self.confirm("code-alpha.momentumteam.app").status_code, 302)

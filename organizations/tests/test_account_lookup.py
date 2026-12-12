@@ -22,13 +22,27 @@ class AccountLookupTests(TestCase):
         self.first = self.create_tenant_user("first", self.alpha)
         self.second = self.create_tenant_user("second", self.beta)
         self.platform = User.objects.create_superuser(
-            username="platform", email="shared@example.test"
+            username="platform", email="platform-profile@example.test"
         )
-        AccountOwnership.objects.create(user=self.platform, organization=None)
+        AccountOwnership.objects.create(
+            user=self.platform,
+            organization=None,
+            login_email="shared@example.test",
+            login_email_key="shared@example.test",
+        )
 
-    def create_tenant_user(self, username, organization):
-        user = User.objects.create_user(username=username, email="shared@example.test")
-        AccountOwnership.objects.create(user=user, organization=organization)
+    def create_tenant_user(
+        self, username, organization, login_email="shared@example.test"
+    ):
+        user = User.objects.create_user(
+            username=username, email=f"{username}-profile@example.test"
+        )
+        AccountOwnership.objects.create(
+            user=user,
+            organization=organization,
+            login_email=login_email,
+            login_email_key=login_email.casefold(),
+        )
         UserOrganizationMembership.objects.create(
             user=user, organization=organization, role="Mentor"
         )
@@ -55,16 +69,18 @@ class AccountLookupTests(TestCase):
                 "shared@example.test", Organization(name="Unsaved")
             )
 
-    def test_verified_alias_is_scoped_and_unverified_alias_is_not_used(self):
+    def test_user_and_allauth_emails_are_not_login_fallbacks(self):
         EmailAddress.objects.create(
             user=self.first, email="alias@example.test", verified=True
         )
         EmailAddress.objects.create(
             user=self.second, email="unverified@example.test", verified=False
         )
-        self.assertEqual(
-            find_organization_login_account("ALIAS@example.test", self.alpha),
-            self.first,
+        self.assertIsNone(
+            find_organization_login_account("first-profile@example.test", self.alpha)
+        )
+        self.assertIsNone(
+            find_organization_login_account("ALIAS@example.test", self.alpha)
         )
         self.assertIsNone(
             find_organization_login_account("alias@example.test", self.beta)
@@ -73,16 +89,23 @@ class AccountLookupTests(TestCase):
             find_organization_login_account("unverified@example.test", self.beta)
         )
 
-    def test_duplicate_matches_fail_closed_even_with_a_verified_alias(self):
-        other = self.create_tenant_user("duplicate", self.alpha)
-        EmailAddress.objects.create(
-            user=other, email="shared@example.test", verified=True
+    def test_user_email_and_verified_alias_do_not_create_duplicate_login_matches(
+        self,
+    ):
+        other = self.create_tenant_user(
+            "duplicate", self.alpha, login_email="other-login@example.test"
         )
-        with self.assertLogs("organizations.account_lookup", level="WARNING") as logs:
-            self.assertIsNone(
-                find_organization_login_account("shared@example.test", self.alpha)
-            )
-        self.assertNotIn("shared@example.test", " ".join(logs.output))
+        EmailAddress.objects.create(
+            user=other, email="first-profile@example.test", verified=True
+        )
+        self.assertEqual(
+            find_organization_login_account("shared@example.test", self.alpha),
+            self.first,
+        )
+        self.assertEqual(
+            find_organization_login_account("other-login@example.test", self.alpha),
+            other,
+        )
 
     def test_unassigned_inactive_or_nonmember_accounts_are_not_selected(self):
         User.objects.create_user(username="unassigned", email="missing@example.test")
