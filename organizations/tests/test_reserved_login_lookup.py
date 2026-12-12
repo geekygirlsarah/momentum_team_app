@@ -14,7 +14,7 @@ from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 class ReservedLoginLookupTests(TransactionTestCase):
@@ -174,7 +174,7 @@ class ReservedLoginLookupTests(TransactionTestCase):
                     )
                 self.assertNotIn(email.strip().lower(), " ".join(logs.output).lower())
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_legacy_identity_collision_is_denied_even_for_same_owner(self):
         self.owner.login_email = "person@example.test"
         self.owner.login_email_key = "person@example.test"
@@ -187,7 +187,7 @@ class ReservedLoginLookupTests(TransactionTestCase):
             )
         self.assertNotIn("person@example.test", " ".join(logs.output).lower())
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_inactive_different_owner_legacy_collision_is_denied(self):
         other = self.make_owner("legacy-owner", self.alpha)
         other.user.is_active = False
@@ -200,7 +200,7 @@ class ReservedLoginLookupTests(TransactionTestCase):
                 find_organization_login_address("person@example.test", self.alpha)
             )
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_platform_legacy_collision_does_not_affect_tenant(self):
         platform = self.make_owner("platform-legacy", None, superuser=True)
         platform.login_email = "person@example.test"

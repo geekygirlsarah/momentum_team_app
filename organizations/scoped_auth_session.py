@@ -40,6 +40,7 @@ def _eligible_ownership(user, organization_id, platform):
     return (
         _eligible_login_accounts(organization_id=organization_id, platform=platform)
         .filter(pk=user.pk)
+        .filter(account_ownership__login_email_verified_at__isnull=False)
         .filter(
             ~Exists(
                 reserved_identity_collisions(

@@ -14,7 +14,7 @@ from organizations.models import (
     Organization,
     UserOrganizationMembership,
 )
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 class ScopedLoginEmailTests(TransactionTestCase):
@@ -130,7 +130,7 @@ class ScopedLoginEmailTests(TransactionTestCase):
                 target.is_active = True
                 target.save(update_fields=["is_active"])
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_reserved_identity_collisions_deny_legacy_lookup_in_same_scope(self):
         owner = self.ownership("alpha-login", self.alpha, "shared@example.test")
         UserOrganizationMembership.objects.create(
@@ -162,7 +162,7 @@ class ScopedLoginEmailTests(TransactionTestCase):
             find_organization_identity("shared@example.test", self.alpha), owner.user
         )
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_platform_legacy_lookup_denies_platform_reservation(self):
         owner = self.ownership("platform-login", None, "shared@example.test")
         owner.user.is_superuser = True

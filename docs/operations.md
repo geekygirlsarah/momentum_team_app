@@ -61,6 +61,10 @@ latter includes any organization associated with a platform-owned account.
 Inactive memberships and incomplete profiles count as associations; an inactive
 local membership also counts as present, though it does not permit staged login.
 These ID-only findings require individual review, not automatic reassignment.
+`STAGED_OWNER_LOGIN_UNSET` and `STAGED_OWNER_LOGIN_UNVERIFIED` identify accounts
+without an initial scoped login address or whose initial address still needs a
+successful code verification, respectively. Neither User nor profile email is
+used as a fallback.
 
 Before deploying migration `organizations.0021_backfill_login_identity_claims`,
 review a backup and rollback plan, run the report using release code, and
@@ -86,6 +90,16 @@ preserves source identities; quiesce writers and coordinate application code
 and schema versions. After rollback, cross-store uniqueness is no longer
 database-enforced. Restoring an older application or database still requires
 the normal reviewed operational procedure.
+
+Migration `organizations.0022_accountownership_login_email_verified` adds an
+initial scoped-login verification timestamp and enforces that a verified
+identity has both its address and normalized key. An ownership assignment may
+set the reviewed initial login address as pending verification; it must not
+copy an address from `User.email` or a profile. The first successful scoped
+login code marks that address verified and records an audit event. Session
+binding rejects unverified identities. Migration `0022` does not replace the
+live allauth routes or enable scoped authentication; do not treat it as a
+completed authentication cutover.
 
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They
@@ -115,6 +129,12 @@ and any linked Adult and Student profiles must also belong to it. An account
 without a membership, a cross-organization account, or an account with a
 conflicting existing owner is rejected; no email matching is used. Already
 matching ownership is left unchanged.
+After independently confirming the person's identity and intended login address,
+`--login-email` may assign that address as the initial scoped identity. The
+address is never inferred from User or profile email, is omitted from command
+output and audit details, and remains pending until verified by login code.
+The address must not already be claimed by an account or reservation in that
+organization; the same address may be used in a different organization.
 
 The command is not part of an authentication rollout and must not be used in
 production until that rollout is implemented and approved. Once approved,

@@ -32,7 +32,7 @@ from organizations.reserved_login_challenge import (
     verify_reserved_challenge,
 )
 from organizations.reserved_login_lookup import find_organization_login_address
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 @override_settings(
@@ -210,7 +210,7 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
         self.address.save(update_fields=["verified_at"])
         self.assertEqual(self.issue().recipient, "Person@example.test")
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_legacy_identity_collision_does_not_issue_to_reserved_address(self):
         self.owner.login_email = "person@example.test"
         self.owner.login_email_key = "person@example.test"
@@ -377,7 +377,7 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
                 setattr(obj, field, original)
                 obj.save(update_fields=[field])
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_role_change_or_legacy_collision_invalidates_challenge(self):
         issued = self.issue()
         mentor = UserOrganizationMembership.objects.create(
@@ -557,7 +557,7 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
         self.assertEqual(reused.ownership_id, other_owner.pk)
         self.assertIsNone(reused.verified_at)
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_replacement_does_not_reactivate_overlapping_legacy_identity(self):
         self.owner.login_email = self.address.email
         self.owner.login_email_key = self.address.email_key
@@ -603,7 +603,7 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
         self.assertEqual(activated.pk, replacement.pk)
         self.assertFalse(ScopedLoginAddress.objects.filter(pk=self.address.pk).exists())
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_inactive_other_owner_legacy_identity_blocks_replacement(self):
         other_user = get_user_model().objects.create_user(
             username="inactive-legacy", is_active=False

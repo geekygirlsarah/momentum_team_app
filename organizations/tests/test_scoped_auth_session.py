@@ -4,6 +4,7 @@ from django.contrib.auth.middleware import AuthenticationMiddleware
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError
 from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -20,7 +21,7 @@ from organizations.scoped_auth_session import (
     ScopedSessionGuardMiddleware,
     bind_authenticated_session,
 )
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 @override_settings(
@@ -39,13 +40,23 @@ class ScopedAuthSessionTests(TransactionTestCase):
         User = get_user_model()
         self.user = User.objects.create_user(username="session-alpha-user")
         self.owner = AccountOwnership.objects.create(
-            user=self.user, organization=self.alpha
+            user=self.user,
+            organization=self.alpha,
+            login_email="alpha@example.test",
+            login_email_key="alpha@example.test",
+            login_email_verified_at=timezone.now(),
         )
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user, organization=self.alpha, role="Mentor"
         )
         self.admin = User.objects.create_superuser(username="session-platform-admin")
-        AccountOwnership.objects.create(user=self.admin, organization=None)
+        AccountOwnership.objects.create(
+            user=self.admin,
+            organization=None,
+            login_email="platform@example.test",
+            login_email_key="platform@example.test",
+            login_email_verified_at=timezone.now(),
+        )
         now = timezone.now()
         OrganizationDomain.objects.create(
             organization=self.alpha,
@@ -136,7 +147,7 @@ class ScopedAuthSessionTests(TransactionTestCase):
         self.owner.save(update_fields=["login_email", "login_email_key"])
         self.assertEqual(self.response(self.request()).status_code, 403)
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_reserved_identity_collision_denies_binding_and_existing_session(self):
         self.owner.login_email = "first@example.test"
         self.owner.login_email_key = "first@example.test"
@@ -168,7 +179,13 @@ class ScopedAuthSessionTests(TransactionTestCase):
         )
         bind_authenticated_session(request)
         other = get_user_model().objects.create_user(username="session-other-user")
-        AccountOwnership.objects.create(user=other, organization=self.alpha)
+        AccountOwnership.objects.create(
+            user=other,
+            organization=self.alpha,
+            login_email="other@example.test",
+            login_email_key="other@example.test",
+            login_email_verified_at=timezone.now(),
+        )
         UserOrganizationMembership.objects.create(
             user=other, organization=self.alpha, role="Mentor"
         )
@@ -196,3 +213,19 @@ class ScopedAuthSessionTests(TransactionTestCase):
         self.session._session_key = None
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(self.request())
+
+    def test_unverified_login_identity_cannot_bind_a_session(self):
+        self.owner.login_email_verified_at = None
+        self.owner.save(update_fields=["login_email_verified_at"])
+        with self.assertRaises(PermissionDenied):
+            bind_authenticated_session(self.request())
+
+    def test_database_rejects_verified_identity_without_login_address(self):
+        with self.assertRaises(IntegrityError):
+            AccountOwnership.objects.create(
+                user=get_user_model().objects.create_user(
+                    username="session-missing-verified-address"
+                ),
+                organization=self.alpha,
+                login_email_verified_at=timezone.now(),
+            )

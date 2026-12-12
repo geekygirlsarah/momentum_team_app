@@ -16,7 +16,7 @@ from organizations.models import (
     ScopedLoginChallenge,
     UserOrganizationMembership,
 )
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 @override_settings(
@@ -172,7 +172,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
             verify_challenge(self.request(), issued.challenge_id, issued.code)
         )
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_collision_after_issuance_denies_verification_and_further_delivery(self):
         issued = self.issue()
         reserve_login_address(self.owner, kind="personal", email="person@example.test")
@@ -196,7 +196,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
             self.user,
         )
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_platform_collision_after_issuance_denies_verification(self):
         user = get_user_model().objects.create_superuser(username="challenge-admin")
         owner = AccountOwnership.objects.create(

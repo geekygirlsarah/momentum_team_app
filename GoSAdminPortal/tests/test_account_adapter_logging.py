@@ -1,4 +1,3 @@
-import os
 from unittest import mock
 
 from allauth.core.context import request_context
@@ -13,38 +12,78 @@ from organizations.models import Organization, OrganizationDomain, OrganizationS
 
 class AccountAdapterLoggingTests(TestCase):
     @override_settings(DEBUG=False)
-    def test_print_login_code_always_logs_for_unknown_account(self):
+    def test_unknown_account_email_is_suppressed_without_logging(self):
         adapter = AccountAdapter()
         template = "account/email/unknown_account"
         email = "unknown@example.com"
         context = {}
 
-        with mock.patch.dict(os.environ, {"PRINT_LOGIN_CODE_ALWAYS": "1"}, clear=False):
-            with self.assertLogs(level="INFO") as cm:
+        with mock.patch("GoSAdminPortal.adapter.logger") as logger:
+            with (
+                mock.patch("GoSAdminPortal.adapter.logging.info") as root_info,
+                mock.patch("GoSAdminPortal.adapter.logging.debug") as root_debug,
+            ):
                 adapter.send_mail(template, email, context)
 
-        joined = "\n".join(cm.output)
-        self.assertIn("PRINT_LOGIN_CODE_ALWAYS", joined)
-        self.assertIn(email, joined)
-        self.assertIn("(none)", joined)
+        logger.assert_not_called()
+        root_info.assert_not_called()
+        root_debug.assert_not_called()
 
-    @override_settings(DEBUG=False)
-    def test_print_login_code_always_logs_with_code_any_template(self):
+    @override_settings(
+        DEBUG=True,
+        EMAIL_ASYNC=False,
+        MAILERS={
+            "default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}
+        },
+    )
+    def test_login_code_and_recipient_are_not_logged_in_debug_or_staging(self):
         adapter = AccountAdapter()
         template = "account/email/login_code"
         email = "student@example.com"
         context = {"code": "654321"}
 
-        with mock.patch.dict(
-            os.environ, {"PRINT_LOGIN_CODE_ALWAYS": "true"}, clear=False
+        with (
+            mock.patch.dict(
+                "os.environ",
+                {
+                    "PRINT_LOGIN_CODE_ALWAYS": "true",
+                    "RENDER_EXTERNAL_HOSTNAME": "momentum-staging.example.test",
+                },
+                clear=False,
+            ),
+            mock.patch("GoSAdminPortal.adapter.logger") as logger,
+            mock.patch("GoSAdminPortal.adapter.logging.info") as root_info,
+            mock.patch("GoSAdminPortal.adapter.logging.debug") as root_debug,
         ):
-            with self.assertLogs(level="INFO") as cm:
-                adapter.send_mail(template, email, context)
+            adapter.send_mail(template, email, context)
 
-        joined = "\n".join(cm.output)
-        self.assertIn("PRINT_LOGIN_CODE_ALWAYS", joined)
-        self.assertIn(email, joined)
-        self.assertIn("654321", joined)
+        logger.assert_not_called()
+        root_info.assert_not_called()
+        root_debug.assert_not_called()
+        self.assertEqual(mail.outbox[-1].to, [email])
+        self.assertIn("654321", mail.outbox[-1].body)
+
+    @override_settings(DEBUG=True, EMAIL_ASYNC=False)
+    def test_delivery_errors_do_not_log_recipient_code_or_exception(self):
+        adapter = AccountAdapter()
+        email = "student@example.com"
+        code = "654321"
+        failure = RuntimeError(f"refused {email} code={code}")
+
+        with (
+            mock.patch(
+                "allauth.account.adapter.DefaultAccountAdapter.send_mail",
+                side_effect=failure,
+            ),
+            mock.patch("GoSAdminPortal.adapter.logger") as logger,
+        ):
+            adapter.send_mail("account/email/login_code", email, {"code": code})
+
+        logger.error.assert_called_once()
+        logged = " ".join(str(value) for value in logger.error.call_args.args)
+        self.assertNotIn(email, logged)
+        self.assertNotIn(code, logged)
+        self.assertNotIn(str(failure), logged)
 
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", EMAIL_ASYNC=False)

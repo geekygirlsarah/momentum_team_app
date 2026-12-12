@@ -436,6 +436,7 @@ class AccountOwnership(models.Model):
     )
     login_email = models.EmailField(null=True, blank=True)
     login_email_key = models.CharField(max_length=254, null=True, blank=True)
+    login_email_verified_at = models.DateTimeField(null=True, blank=True)
     organization_claim = models.ForeignKey(
         "OrganizationLoginIdentityClaim",
         on_delete=models.PROTECT,
@@ -453,6 +454,16 @@ class AccountOwnership(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(login_email_verified_at__isnull=True)
+                    | (
+                        models.Q(login_email__isnull=False)
+                        & models.Q(login_email_key__isnull=False)
+                    )
+                ),
+                name="account_login_verification_has_address",
+            ),
             models.CheckConstraint(
                 condition=(
                     models.Q(login_email__isnull=True, login_email_key__isnull=True)

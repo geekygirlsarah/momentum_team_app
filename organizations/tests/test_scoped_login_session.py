@@ -8,6 +8,8 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
+from audit.events import AuditEvent
+from audit.models import AuditLog, LoginAddressAuditDetail
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
@@ -18,7 +20,7 @@ from organizations.models import (
 )
 from organizations.scoped_auth_session import ScopedSessionGuardMiddleware
 from organizations.scoped_login_session import complete_scoped_login
-from organizations.tests.identity_migration_helpers import historical_identity_schema
+from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 @override_settings(
@@ -64,6 +66,13 @@ class ScopedLoginSessionTests(TransactionTestCase):
         self.assertTrue(
             complete_scoped_login(request, issued.challenge_id, issued.code)
         )
+        self.owner.refresh_from_db()
+        self.assertIsNotNone(self.owner.login_email_verified_at)
+        audit = AuditLog.objects.get(event=AuditEvent.LOGIN_ADDRESS_VERIFIED)
+        detail = LoginAddressAuditDetail.objects.get(audit_log=audit)
+        self.assertIsNone(detail.old_address)
+        self.assertEqual(detail.new_address, "user@example.test")
+        self.assertNotIn("user@example.test", audit.after)
         self.assertNotEqual(original_session_key, self.session.session_key)
         self.session.save()
         resumed = self.request()
@@ -96,6 +105,20 @@ class ScopedLoginSessionTests(TransactionTestCase):
             )
         )
         self.assertNotIn("_auth_user_id", self.session)
+        self.owner.refresh_from_db()
+        self.assertIsNone(self.owner.login_email_verified_at)
+
+    def test_first_login_audit_failure_does_not_verify_identity_or_login(self):
+        request = self.request()
+        issued = self.issue(request)
+        with patch("organizations.scoped_login_session.log_event", return_value=None):
+            with self.assertRaisesMessage(RuntimeError, "audit"):
+                complete_scoped_login(request, issued.challenge_id, issued.code)
+
+        self.owner.refresh_from_db()
+        self.assertIsNone(self.owner.login_email_verified_at)
+        self.assertNotIn("_auth_user_id", request.session)
+        self.assertFalse(AuditLog.objects.filter().exists())
 
     def test_existing_authenticated_session_is_not_replaced_or_consumed(self):
         request = self.request()
@@ -170,7 +193,7 @@ class ScopedLoginSessionTests(TransactionTestCase):
         self.assertFalse(request.user.is_authenticated)
         self.assertNotIn("_auth_user_id", request.session)
 
-    @historical_identity_schema
+    @legacy_identity_collisions
     def test_collision_between_verification_and_binding_denies_login(self):
         request = self.request()
         issued = self.issue(request)

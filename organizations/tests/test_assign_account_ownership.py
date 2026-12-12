@@ -7,9 +7,11 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from audit.models import AuditLog
+from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
     Organization,
+    ScopedLoginAddress,
     UserOrganizationMembership,
 )
 from programs.models import Adult
@@ -105,6 +107,74 @@ class AssignAccountOwnershipTests(TestCase):
     def test_execution_requires_confirmation_that_writers_are_stopped(self):
         with self.assertRaises(CommandError):
             self.run_command(execute=True, confirm_quiescent=False)
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_initial_login_address_is_stored_unverified_without_audit_disclosure(self):
+        email = "Initial@example.test"
+        output = self.run_command(execute=True, login_email=email)
+
+        owner = AccountOwnership.objects.get(user=self.user)
+        self.assertEqual(owner.login_email, email)
+        self.assertEqual(owner.login_email_key, "initial@example.test")
+        self.assertIsNone(owner.login_email_verified_at)
+        self.assertNotIn(email, output)
+        audit = AuditLog.objects.get(actor=self.operator)
+        self.assertNotIn(email, str(audit.after))
+
+    def test_initial_login_address_can_be_added_to_existing_owner_only_once(self):
+        owner = AccountOwnership.objects.create(user=self.user, organization=self.org)
+        self.run_command(execute=True, login_email="initial@example.test")
+
+        owner.refresh_from_db()
+        self.assertEqual(owner.login_email, "initial@example.test")
+        self.assertIsNone(owner.login_email_verified_at)
+        with self.assertRaises(CommandError):
+            self.run_command(execute=True, login_email="replacement@example.test")
+        owner.refresh_from_db()
+        self.assertEqual(owner.login_email, "initial@example.test")
+
+    def test_invalid_initial_login_address_does_not_assign_ownership(self):
+        with self.assertRaises(CommandError):
+            self.run_command(execute=True, login_email="invalid address")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_initial_login_address_conflicts_are_scoped_and_do_not_leak_address(self):
+        email = "shared@example.test"
+        other_user = User.objects.create_user(username="assignment-other-owner")
+        AccountOwnership.objects.create(
+            user=other_user,
+            organization=self.org,
+            login_email=email,
+            login_email_key=email,
+        )
+        with self.assertRaises(CommandError) as raised:
+            self.run_command(execute=True, login_email=email.upper())
+        self.assertNotIn(email, str(raised.exception))
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        AccountOwnership.objects.filter(user=other_user).delete()
+
+        foreign_user = User.objects.create_user(username="assignment-foreign-owner")
+        foreign_owner = AccountOwnership.objects.create(
+            user=foreign_user, organization=self.other
+        )
+        reserve_login_address(
+            foreign_owner, kind=ScopedLoginAddress.PERSONAL, email=email
+        )
+        self.run_command(execute=True, login_email=email)
+        self.assertEqual(
+            AccountOwnership.objects.get(user=self.user).login_email_key, email
+        )
+
+    def test_initial_login_address_conflicts_with_local_reservations(self):
+        other_user = User.objects.create_user(username="assignment-reserved-owner")
+        owner = AccountOwnership.objects.create(user=other_user, organization=self.org)
+        reserve_login_address(
+            owner,
+            kind=ScopedLoginAddress.PERSONAL,
+            email="reserved@example.test",
+        )
+        with self.assertRaises(CommandError):
+            self.run_command(execute=True, login_email="reserved@example.test")
         self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
 
     def test_inactive_membership_counts_as_an_association(self):
