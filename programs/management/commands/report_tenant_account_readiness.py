@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand
 from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -149,22 +150,26 @@ class Command(BaseCommand):
             {tuple(sorted(ids)) for ids in login_addresses.values() if len(ids) > 1}
         ):
             emit("SHARED_LOGIN_ADDRESS users=" + ",".join(map(str, user_ids)))
-        owners = AccountOwnership.objects.order_by("pk").values_list(
+        ownership_fields = [
             "pk",
             "user_id",
             "organization_id",
             "login_email",
             "login_email_key",
-            "login_email_verified_at",
+        ]
+        verification_migration = (
+            "organizations",
+            "0022_accountownership_login_email_verified",
         )
-        for (
-            owner_id,
-            user_id,
-            organization_id,
-            email,
-            email_key,
-            email_verified_at,
-        ) in owners:
+        has_verified_login_field = (
+            verification_migration in MigrationRecorder(connection).applied_migrations()
+        )
+        if has_verified_login_field:
+            ownership_fields.append("login_email_verified_at")
+        owners = AccountOwnership.objects.order_by("pk").values_list(*ownership_fields)
+        for owner in owners:
+            owner_id, user_id, organization_id, email, email_key = owner[:5]
+            email_verified_at = owner[5] if len(owner) > 5 else None
             user = users[user_id]
             identity = (
                 f"ownership={owner_id} user={user_id} "

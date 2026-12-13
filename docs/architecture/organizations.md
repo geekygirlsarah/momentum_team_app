@@ -39,19 +39,20 @@ account ownership row references it. Multiple users may have the same User
 email; this table does not change allauth's email uniqueness constraints.
 
 The schema migration creates no ownership rows and makes no changes to existing
-accounts. This table is not yet consulted by login, sessions, memberships,
-invitations, recovery, or permissions and must not be used as evidence of
-tenant isolation. Do not populate or rely on it in production until the
-assignment and authentication rollout has been implemented and reviewed.
+accounts. Staged authentication and recovery helpers consult this table, but
+live login routes do not; it must not be used as evidence that tenant isolation
+is active. Do not rely on it in production until the assignment and
+authentication rollout has been implemented and reviewed.
 
 The staged account lookup in `organizations.account_lookup` requires an
-explicit tenant or platform entry point. It selects active, owned accounts by
-User email or a verified allauth email alias; tenant accounts must have an
-active local membership, belong to an active organization, and not be a
-superuser, while platform accounts must be superusers. Ambiguous matches are
-logged without email addresses and denied. It is not connected to any authentication route yet;
-first-time provisioning, invitations, recovery, session isolation, and the
-allauth uniqueness constraint still require coordinated implementation.
+explicit tenant or platform entry point and uses only
+`AccountOwnership.login_email`; it never falls back to User email, profile
+contacts, or allauth aliases. Tenant accounts must have an active local
+membership, belong to an active organization, and not be a superuser, while
+platform accounts must be superusers. Same-scope collisions fail closed. It is
+not connected to any authentication route yet; first-time provisioning,
+invitations, session isolation, and the allauth uniqueness constraint still
+require coordinated implementation.
 
 The staged `organizations.tenant_login_forms` code covers both allauth's
 separate login-code request form and its passwordless main login form, which
@@ -93,13 +94,37 @@ inactive account. The older staged challenge rechecks this before consumption,
 and the staged session binding and guard also deny such collisions.
 
 An address stored here is not evidence that the account holder controls it.
-There is no enrollment, address-change, or verification flow for this field
-yet, and neither the existing staged allauth forms nor live login use it.
-Do not populate it or enable the new lookup in production until
-verification, audited changes, session binding, recovery, provisioning, and
-the other authentication routes are designed and reviewed together. SQLite
-and PostgreSQL support the partial unique constraints used here; any other
-database backend must be checked for equivalent enforcement before deployment.
+Staged first-address verification and login-email recovery helpers exist, but
+neither the staged allauth forms nor live login use them. Do not enable the new
+lookup in production until verification, audited changes, session binding,
+recovery, provisioning, and the other authentication routes are reviewed
+together. SQLite and PostgreSQL support the partial unique constraints used
+here; any other database backend must be checked for equivalent enforcement
+before deployment.
+
+`organizations.login_email_recovery` is an unconnected staged replacement
+workflow. Self-service begins only from the user's authenticated, bound scoped
+session and consumes a fresh challenge sent to the existing verified login
+address. Staff-assisted recovery is limited to an active Lead Mentor acting
+within the target organization or an active platform superuser on the root
+domain; an independent reviewer must approve, and no requester may review
+their own request. Lead Mentors may review only accounts in their organization;
+platform superusers on the root domain may review platform accounts and
+cross-organization cases. Platform accounts can only be handled on the root
+domain.
+
+Both paths require a second code to the proposed address before changing
+`AccountOwnership.login_email`; the code is hashed, expires after ten minutes,
+is limited to five attempts, and is bound to the exact host, scope, session, and
+recovery-request identity. Recovery requests expire after seven days. Code
+issuance and the delivery wrapper require database autocommit; delivery uses
+the configured OTP mailer and consumes a challenge after failure without
+logging the address or code. Completion atomically updates the normalized
+identity and verification timestamp, writes `LOGIN_ADDRESS_REPLACED`, and
+stores old/new addresses only in the encrypted audit-detail record. The
+identity change invalidates sessions bound to the old identity. No recovery
+routes or email delivery are enabled by default; the future UI must preserve
+these checks and receive an end-to-end security review before rollout.
 
 `organizations.login_email_policy` is a separate, unconnected policy check.
 It requires an active tenant-owned account and local membership, and applies

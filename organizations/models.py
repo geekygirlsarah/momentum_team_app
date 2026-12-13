@@ -648,6 +648,141 @@ class ReservedLoginChallenge(models.Model):
     consumed_at = models.DateTimeField(null=True)
 
 
+class LoginEmailChangeRequest(models.Model):
+    """Staged self-service or independently reviewed login-email change."""
+
+    SELF_SERVICE = "self_service"
+    STAFF_ASSISTED = "staff_assisted"
+    MODE_CHOICES = [
+        (SELF_SERVICE, "Self-service"),
+        (STAFF_ASSISTED, "Staff-assisted recovery"),
+    ]
+
+    PENDING_REVIEW = "pending_review"
+    PENDING_VERIFICATION = "pending_verification"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    STATUS_CHOICES = [
+        (PENDING_REVIEW, "Pending review"),
+        (PENDING_VERIFICATION, "Pending address verification"),
+        (COMPLETED, "Completed"),
+        (REJECTED, "Rejected"),
+        (EXPIRED, "Expired"),
+    ]
+
+    ownership = models.ForeignKey(
+        AccountOwnership, on_delete=models.CASCADE, related_name="login_email_changes"
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    mode = models.CharField(max_length=16, choices=MODE_CHOICES)
+    status = models.CharField(
+        max_length=24, choices=STATUS_CHOICES, default=PENDING_REVIEW
+    )
+    new_email = models.EmailField()
+    new_email_key = models.CharField(max_length=254)
+    old_identity_digest = models.CharField(max_length=64)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requested_login_email_changes",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_login_email_changes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    status__in=[
+                        "pending_review",
+                        "pending_verification",
+                        "completed",
+                        "rejected",
+                        "expired",
+                    ]
+                ),
+                name="login_email_change_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["self_service", "staff_assisted"]),
+                name="login_email_change_valid_mode",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(new_email="")
+                    & ~models.Q(new_email_key="")
+                    & models.Q(new_email_key=Lower(Trim("new_email_key")))
+                ),
+                name="login_email_change_valid_address",
+            ),
+            models.UniqueConstraint(
+                fields=("ownership",),
+                condition=models.Q(
+                    status__in=["pending_review", "pending_verification"]
+                ),
+                name="login_email_change_owner_active_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("organization_id_snapshot", "new_email_key"),
+                condition=models.Q(
+                    organization_id_snapshot__isnull=False,
+                    status__in=["pending_review", "pending_verification"],
+                ),
+                name="login_email_change_org_address_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("new_email_key",),
+                condition=models.Q(
+                    organization_id_snapshot__isnull=True,
+                    status__in=["pending_review", "pending_verification"],
+                ),
+                name="login_email_change_platform_address_unique",
+            ),
+        ]
+
+
+class LoginEmailRecoveryChallenge(models.Model):
+    """Hashed, host- and session-bound proof for a proposed login address."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recovery = models.ForeignKey(
+        LoginEmailChangeRequest,
+        on_delete=models.CASCADE,
+        related_name="challenges",
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=("recovery",),
+                condition=models.Q(consumed_at__isnull=True),
+                name="login_email_recovery_active_challenge_unique",
+            )
+        ]
+
+
 class LoginIssueRateLimit(models.Model):
     """Fixed-window issuance counter keyed by a secret-derived digest."""
 

@@ -25,6 +25,14 @@ class AuditEvent(models.TextChoices):
     LOGIN_FAILED = "LOGIN_FAILED", "Login attempt failed"
     LOGIN_ADDRESS_VERIFIED = "LOGIN_ADDRESS_VERIFIED", "Login address verified"
     LOGIN_ADDRESS_REPLACED = "LOGIN_ADDRESS_REPLACED", "Login address replaced"
+    LOGIN_ADDRESS_RECOVERY_REQUESTED = (
+        "LOGIN_ADDRESS_RECOVERY_REQUESTED",
+        "Login address recovery requested",
+    )
+    LOGIN_ADDRESS_RECOVERY_REVIEWED = (
+        "LOGIN_ADDRESS_RECOVERY_REVIEWED",
+        "Login address recovery reviewed",
+    )
 
     # --- Data Merge ---
     RECORDS_MERGED = "RECORDS_MERGED", "Duplicate records merged"
