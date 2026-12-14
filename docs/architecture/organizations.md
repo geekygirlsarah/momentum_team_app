@@ -29,7 +29,7 @@ Represents an independent tenant in the platform.
 
 The legacy Girls of Steel organization with slug `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures.
 
-### Account ownership transition (not yet enforced)
+### Account ownership transition (scoped login not yet enabled)
 
 `AccountOwnership` is an additive foundation for the planned separate-account
 authentication model. A row associates one user with one organization, or
@@ -49,10 +49,43 @@ explicit tenant or platform entry point and uses only
 `AccountOwnership.login_email`; it never falls back to User email, profile
 contacts, or allauth aliases. Tenant accounts must have an active local
 membership, belong to an active organization, and not be a superuser, while
-platform accounts must be superusers. Same-scope collisions fail closed. It is
-not connected to any authentication route yet; first-time provisioning,
-invitations, session isolation, and the allauth uniqueness constraint still
-require coordinated implementation.
+platform accounts must be superusers. Same-scope collisions fail closed. The
+lookup is used by the staged scoped challenge service; the new authentication
+entrypoints remain disabled by default. First-time provisioning, session
+isolation, and the allauth uniqueness constraint still require coordinated
+implementation.
+
+`OrganizationInvitation.matches_user()` and `OrganizationInvitation.accept()`
+require a verified, normalized `AccountOwnership.login_email` for the exact
+invitation organization. They do not use `User.email`, allauth email records,
+or profile contacts, and acceptance does not create a user or ownership row.
+An invitation is not proof of account ownership: identity assignment remains
+independently reviewed and the initial login address remains unusable until
+verified by code. Unauthenticated invitations retain their path as the login
+continuation and target `/tenant-login/` only when
+`SCOPED_AUTH_ROUTES_ENABLED` is true; otherwise they continue to use the live
+allauth login. These checks do not make the live allauth login tenant-scoped.
+
+`organizations.scoped_auth_views` provides separate tenant and platform login
+and logout controllers. Tenant login is available only on an active tenant host;
+platform login is available only on the root platform domain and selects
+platform ownership. The controllers use `organizations.scoped_login_forms`,
+`request_scoped_login_code`, and `complete_scoped_login`, so codes and sessions
+are bound to the exact host and account scope. They do not authenticate by
+password, provision users, or use allauth's global OTP stage. Unknown accounts,
+cross-scope addresses, and delivery failures receive generic public responses;
+login requests use post/redirect/get, and `next` redirects are limited to the
+current host. Logout is POST-only and can safely end an unbound legacy session.
+
+The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
+`/platform-admin/logout/` are registered but return 404 while
+`SCOPED_AUTH_ROUTES_ENABLED` is false. The existing allauth routes remain live
+at `/accounts/`; do not enable the new routes before session-guard, recovery,
+support-handoff, ingress, and rollout checks are complete. Until ingress is
+confirmed, the staged login view passes only the connection peer
+`REMOTE_ADDR` to the challenge limiter and ignores forwarded headers. On a
+proxied deployment this is not the final client-IP policy; keep the routes
+disabled until Step 3 wires a verified ingress configuration.
 
 The staged `organizations.tenant_login_forms` code covers both allauth's
 separate login-code request form and its passwordless main login form, which
@@ -94,24 +127,24 @@ inactive account. The older staged challenge rechecks this before consumption,
 and the staged session binding and guard also deny such collisions.
 
 An address stored here is not evidence that the account holder controls it.
-Staged first-address verification and login-email recovery helpers exist, but
-neither the staged allauth forms nor live login use them. Do not enable the new
+The default-off scoped login views use the first-address verification and
+delivery helpers; the live allauth login still does not. Do not enable the new
 lookup in production until verification, audited changes, session binding,
 recovery, provisioning, and the other authentication routes are reviewed
 together. SQLite and PostgreSQL support the partial unique constraints used
 here; any other database backend must be checked for equivalent enforcement
 before deployment.
 
-`organizations.login_email_recovery` is an unconnected staged replacement
-workflow. Self-service begins only from the user's authenticated, bound scoped
-session and consumes a fresh challenge sent to the existing verified login
-address. Staff-assisted recovery is limited to an active Lead Mentor acting
-within the target organization or an active platform superuser on the root
-domain; an independent reviewer must approve, and no requester may review
-their own request. Lead Mentors may review only accounts in their organization;
-platform superusers on the root domain may review platform accounts and
-cross-organization cases. Platform accounts can only be handled on the root
-domain.
+`organizations.login_email_recovery` is connected to default-off tenant and
+platform recovery views. Self-service begins only from the user's authenticated,
+bound scoped session and consumes a fresh challenge sent to the existing
+verified login address. Staff-assisted recovery is limited to an active Lead
+Mentor acting within the target organization or an active platform superuser
+on the root domain; an independent reviewer must approve, and no requester may
+review their own request. Lead Mentors may review only accounts in their
+organization; platform superusers on the root domain may review platform
+accounts and cross-organization cases. Platform accounts can only be handled
+on the root domain.
 
 Both paths require a second code to the proposed address before changing
 `AccountOwnership.login_email`; the code is hashed, expires after ten minutes,
@@ -122,9 +155,12 @@ the configured OTP mailer and consumes a challenge after failure without
 logging the address or code. Completion atomically updates the normalized
 identity and verification timestamp, writes `LOGIN_ADDRESS_REPLACED`, and
 stores old/new addresses only in the encrypted audit-detail record. The
-identity change invalidates sessions bound to the old identity. No recovery
-routes or email delivery are enabled by default; the future UI must preserve
-these checks and receive an end-to-end security review before rollout.
+identity change invalidates sessions bound to the old identity. Recovery routes
+are registered but remain unavailable while `SCOPED_AUTH_ROUTES_ENABLED` is
+false; no recovery email is sent unless an operator enables that gated flow.
+The views call the existing service and preserve its reviewer boundaries. They
+must pass end-to-end security review and use verified ingress client-IP
+resolution before rollout.
 
 `organizations.login_email_policy` is a separate, unconnected policy check.
 It requires an active tenant-owned account and local membership, and applies
@@ -339,10 +375,10 @@ behind a proxy it would identify the proxy as the client and is not a suitable
 fallback. This resolver does not change existing rate limiters or audit IP
 handling and is not a complete ingress abuse policy.
 
-`organizations.scoped_login_delivery.request_scoped_login_code` is an
-unconnected internal bridge that issues a challenge and sends a code to the
-scoped login address through the configured mailer. It returns only a
-challenge ID for known and unknown accounts; unknown accounts get no email.
+`organizations.scoped_login_delivery.request_scoped_login_code` is used by the
+default-off scoped login views. It issues a challenge and sends a code to the
+scoped login address through the configured mailer. It returns only a challenge
+ID for known and unknown accounts; unknown accounts get no email.
 Tenant messages use tenant branding and existing metadata-only OTP email
 history; platform messages use platform branding and have no tenant history.
 An exception or a send count other than one invalidates the challenge and
@@ -364,37 +400,43 @@ enumeration risks, safe logging, trusted IPs, and transaction boundaries still
 require an end-to-end review. This bridge does not add a route or make the new
 authentication flow ready for production.
 
-`organizations.scoped_auth_session` contains an **unconfigured** session guard
-and explicit binding helper. The guard checks the current authenticated session
-against its exact host, platform or organization, account owner, active
-membership and account status on every non-lightweight request. It also
-invalidates the binding when the scoped login address changes; the session
-stores a keyed digest, not that address. Static, media, and health requests
-remain database-free. An invalid binding is denied without logging out or
-modifying a session presented on a different host.
+`organizations.scoped_auth_session` contains the installed session guard and
+explicit binding helper. The guard runs after authentication, organization
+resolution, and root-domain admission, and checks authenticated sessions against
+their exact host, platform or organization, account owner, active membership,
+and account status. It also invalidates a binding when the scoped login address
+changes; the session stores a keyed digest, not that address. Static, media, and
+health requests remain database-free. An invalid binding is denied without
+logging out or modifying a session presented on a different host.
 
 Binding alone does not authenticate a user or prove control of an email. It
 must only be called after a successfully verified login or authorized, audited
 support-impersonation handoff, never merely to adopt an existing session.
 Django may temporarily have no session key immediately after replacing a
 logged-in user; the guard requires a persisted session on subsequent requests.
-Before enabling it, wire all legitimate login and support-handoff paths, decide
-how to end existing unbound sessions and permit safe logout/recovery, ensure
-session cookies are host-only, and test the complete middleware and routing
-chain. The guard intentionally denies unbound authenticated requests including
-login and logout; it is not suitable for deployment alone.
+`SCOPED_AUTH_ROUTES_ENABLED` gates both scoped route access and guard enforcement
+and remains false until the coordinated cutover. When enabled, only the scoped
+login/logout and validated support-handoff routes are exempted so unbound
+sessions can authenticate, safely end, or complete an authorized handoff; the
+route handlers still enforce host scope and their own CSRF/authorization rules.
+Other authenticated unbound sessions are denied and must reauthenticate.
+Session and CSRF cookies are explicitly host-only. Recovery routes are wired but
+remain gated; verified ingress IP resolution, existing-session transition, and
+the complete deployment review remain prerequisites. Do not enable the guard
+independently.
 
-`organizations.scoped_login_session.complete_scoped_login` is a staged internal
-bridge from the code challenge to a Django session and the binding above. It
-does not replace authenticated sessions, and a failed code creates no login.
+`organizations.scoped_login_session.complete_scoped_login` is called by the
+default-off scoped login views to bridge a verified code challenge to a Django
+session and the binding above. It does not replace authenticated sessions, and
+a failed code creates no login.
 The verified ownership and login-address values are checked again while binding;
 if they change, the new session is logged out and the challenge remains
 consumed. Django's login and logout signals still run, including if this
 post-login binding check fails, so audit-event semantics and failure handling
-must be reviewed before enabling this bridge. It is not a view and does not
-send email, expose a route, authenticate support handoffs, or protect any
-existing authentication path. Keep it disabled until the surrounding flows and
-guard can be rolled out and independently reviewed together.
+must be reviewed before enabling the routes. The bridge does not send email or
+authenticate support handoffs. The allauth routes remain the live paths until
+the coordinated cutover; keep the scoped route flag false until the surrounding
+flows and guard can be rolled out and independently reviewed together.
 
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
@@ -419,7 +461,9 @@ Links users to organizations with specific tenant roles:
 ### `OrganizationInvitation`
 Manages onboarding workflows for new members:
 - Uses secure, tokenized invitation links.
-- Associates invited users with the appropriate organization and role upon acceptance.
+- Associates an existing verified scoped account with the invited organization and role upon acceptance.
+- Requires the verified scoped login address to match the invitation in that exact organization; global and profile email values are not identity evidence.
+- Does not provision users or ownership. New-account ownership and initial login-address assignment require the separately reviewed workflow, followed by code verification.
 
 ### `OrganizationDomain`
 Stores custom portal hostnames separately from free-form organization settings:

@@ -1,4 +1,4 @@
-"""Staged host and account binding for authenticated sessions; not enabled."""
+"""Host and account binding for scoped sessions, gated by the cutover flag."""
 
 import json
 import logging
@@ -8,6 +8,7 @@ from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef
 from django.http import HttpResponseForbidden
+from django.urls import Resolver404, resolve
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 from organizations.account_lookup import _eligible_login_accounts
@@ -15,6 +16,17 @@ from organizations.login_identity import reserved_identity_collisions
 
 logger = logging.getLogger(__name__)
 SESSION_BINDING_KEY = "scoped_account_binding"
+SAFE_UNBOUND_URL_NAMES = {
+    "tenant_login",
+    "tenant_logout",
+    "platform_admin:login",
+    "platform_admin:logout",
+    "organizations:support_impersonation_handoff",
+    "organizations:support_impersonation_redeem",
+    "organizations:support_impersonation_resume",
+    "organizations:support_impersonation_confirm",
+    "platform_admin:impersonate_stop",
+}
 
 
 def _scope(request):
@@ -87,7 +99,7 @@ def bind_authenticated_session(request, *, expected_identity=None):
 
 
 class ScopedSessionGuardMiddleware:
-    """Reject unbound or no-longer-eligible authenticated sessions."""
+    """Reject unbound or no-longer-eligible authenticated sessions when enabled."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -99,6 +111,14 @@ class ScopedSessionGuardMiddleware:
             or (settings.MEDIA_URL and path.startswith(settings.MEDIA_URL))
             or path in ("/health", "/health/")
         ):
+            return self.get_response(request)
+        if not getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return self.get_response(request)
+        try:
+            view_name = resolve(request.path_info).view_name
+        except Resolver404:
+            view_name = None
+        if view_name in SAFE_UNBOUND_URL_NAMES:
             return self.get_response(request)
         if not request.user.is_authenticated:
             return self.get_response(request)

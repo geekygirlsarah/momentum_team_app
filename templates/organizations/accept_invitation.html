@@ -27,18 +27,18 @@
                             <div>
                                 <strong class="d-block mb-1">Account Mismatch</strong>
                                 <span class="small text-muted d-block mb-2">
-                                    This invitation was sent to <strong>{{ invitation.email }}</strong>, but you are currently signed in as <strong>{{ request.user.email|default:request.user.username }}</strong>.
+                                    This invitation was sent to <strong>{{ invitation.email }}</strong>, but this account does not have a verified login address that matches it for this organization.
                                 </span>
                                 <span class="small">
-                                    To accept this invitation and join as <strong>{{ invitation.get_role_display }}</strong>, please sign out and sign in with the invited email address.
+                                    To accept this invitation and join as <strong>{{ invitation.get_role_display }}</strong>, sign in to the approved account associated with the verified invitation address.
                                 </span>
                             </div>
                         </div>
                     </div>
 
-                    <form method="post" action="{% url 'account_logout' %}" class="d-grid gap-2 mb-2">
+                    <form method="post" action="{% url logout_url_name %}" class="d-grid gap-2 mb-2">
                         {% csrf_token %}
-                        <input type="hidden" name="next" value="/accounts/login/?next={{ request.path }}">
+                        <input type="hidden" name="next" value="{{ login_continuation_url }}">
                         <button type="submit" class="btn btn-warning btn-lg">
                             <i class="bi bi-box-arrow-right me-2"></i>Sign Out & Switch Account
                         </button>

@@ -5,7 +5,9 @@ with proper email validation, case-insensitive matching, and safety checks.
 """
 
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import Client, RequestFactory, TestCase, override_settings
@@ -14,7 +16,9 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from organizations.login_identity import normalize_login_email
 from organizations.models import (
+    AccountOwnership,
     Organization,
     OrganizationDomain,
     OrganizationInvitation,
@@ -30,6 +34,16 @@ from programs.permission_views import (
 )
 
 User = get_user_model()
+
+
+def create_verified_ownership(user, organization, email):
+    return AccountOwnership.objects.create(
+        user=user,
+        organization=organization,
+        login_email=email,
+        login_email_key=normalize_login_email(email),
+        login_email_verified_at=timezone.now(),
+    )
 
 
 class OrganizationInvitationTests(TestCase):
@@ -210,7 +224,7 @@ class OrganizationInvitationTests(TestCase):
         self.assertNotContains(response, "PrivateProfile")
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="localhost", ALLOWED_HOSTS=[".localhost"])
-    def test_accepting_other_org_invitation_does_not_change_adult(self):
+    def test_other_org_invitation_cannot_use_global_email_or_foreign_profile(self):
         user = User.objects.create_user(
             username="other_invitee", email="other-invitee@example.com"
         )
@@ -221,6 +235,7 @@ class OrganizationInvitationTests(TestCase):
             last_name="Invitee",
             is_mentor=False,
         )
+        create_verified_ownership(user, self.gos, user.email)
         invitation = OrganizationInvitation.objects.create(
             organization=self.other_org, email=user.email, role="LeadMentor"
         )
@@ -229,11 +244,8 @@ class OrganizationInvitationTests(TestCase):
             reverse("organizations:accept_invitation", args=[invitation.token]),
             HTTP_HOST="other.localhost",
         )
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
         invitation.refresh_from_db()
-        membership = UserOrganizationMembership.objects.get(
-            user=user, organization=self.other_org, role="LeadMentor"
-        )
         adult.refresh_from_db()
         self.assertFalse(adult.is_mentor)
         self.assertFalse(
@@ -241,9 +253,12 @@ class OrganizationInvitationTests(TestCase):
                 user=user, organization=self.gos, role="Mentor"
             ).exists()
         )
-        self.assertEqual(membership.organization, self.other_org)
-        self.assertTrue(membership.is_active)
-        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_ACCEPTED)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=user, organization=self.other_org
+            ).exists()
+        )
+        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_PENDING)
 
     def test_accepting_local_invitation_updates_local_adult(self):
         user = User.objects.create_user(
@@ -259,9 +274,49 @@ class OrganizationInvitationTests(TestCase):
         invitation = OrganizationInvitation.objects.create(
             organization=self.gos, email=user.email, role="LeadMentor"
         )
+        create_verified_ownership(user, self.gos, user.email)
         invitation.accept(user)
         adult.refresh_from_db()
         self.assertTrue(adult.is_mentor)
+
+    def test_anonymous_invitation_redirect_preserves_continuation(self):
+        invitation = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="invitee@example.com",
+            role="Mentor",
+        )
+        invitation_path = reverse(
+            "organizations:accept_invitation", args=[invitation.token]
+        )
+
+        response = self.client.get(f"{invitation_path}?source=mail")
+
+        parsed_url = urlsplit(response.url)
+        self.assertEqual(parsed_url.path, "/accounts/login/")
+        self.assertEqual(
+            parse_qs(parsed_url.query)["next"],
+            [f"{invitation_path}?source=mail"],
+        )
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_scoped_invitation_redirect_preserves_continuation(self):
+        invitation = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="invitee@example.com",
+            role="Mentor",
+        )
+        invitation_path = reverse(
+            "organizations:accept_invitation", args=[invitation.token]
+        )
+
+        response = self.client.get(f"{invitation_path}?source=mail")
+
+        parsed_url = urlsplit(response.url)
+        self.assertEqual(parsed_url.path, reverse("tenant_login"))
+        self.assertEqual(
+            parse_qs(parsed_url.query)["next"],
+            [f"{invitation_path}?source=mail"],
+        )
 
 
 class OrganizationInvitationCRUDTests(TestCase):
@@ -424,6 +479,9 @@ class OrganizationInvitationCRUDTests(TestCase):
         )
 
         # Candidate logs in and accepts the invitation
+        create_verified_ownership(
+            self.candidate_user, self.gos, self.candidate_user.email
+        )
         self.client.force_login(self.candidate_user)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
@@ -769,6 +827,7 @@ class OrganizationInvitationCRUDTests(TestCase):
             last_name="Coach",
             password="password123",  # nosec B106
         )
+        create_verified_ownership(new_coach, self.gos, "invitedcoach@example.com")
         self.client.force_login(new_coach)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
@@ -804,16 +863,16 @@ class OrganizationInvitationCRUDTests(TestCase):
         get_res = self.client.get(accept_url)
         self.assertEqual(get_res.status_code, 200)
         self.assertContains(get_res, "intended@example.com")
-        self.assertContains(get_res, "wrong@example.com")
+        self.assertNotContains(get_res, "wrong@example.com")
+        self.assertContains(get_res, "verified login address")
         self.assertContains(get_res, "Sign Out & Switch Account")
         self.assertContains(get_res, "Account Mismatch")
 
         # POST should fail to accept and not create membership or consume the invite
         post_res = self.client.post(accept_url, follow=True)
         self.assertEqual(post_res.status_code, 200)
-        self.assertContains(
-            post_res, "This invitation was sent to intended@example.com"
-        )
+        self.assertContains(post_res, "verified login identity")
+        self.assertNotContains(post_res, "wrong@example.com")
 
         # Verify invite is STILL pending and not accepted
         invite.refresh_from_db()
@@ -829,8 +888,8 @@ class OrganizationInvitationCRUDTests(TestCase):
             ).exists()
         )
 
-    def test_invitation_accept_method_validates_user_email(self):
-        """OrganizationInvitation.accept raises ValueError if called with a mismatched user."""
+    def test_invitation_accept_method_requires_verified_scoped_identity(self):
+        """OrganizationInvitation.accept rejects global email matches without ownership."""
         invite = OrganizationInvitation.objects.create(
             organization=self.gos,
             email="intended@example.com",
@@ -844,11 +903,42 @@ class OrganizationInvitationCRUDTests(TestCase):
         )
         with self.assertRaises(ValueError) as ctx:
             invite.accept(wrong_user)
-        self.assertIn("intended@example.com", str(ctx.exception))
+        self.assertIn("verified login identity", str(ctx.exception))
+        self.assertNotIn("intended@example.com", str(ctx.exception))
+        self.assertNotIn("wrong2@example.com", str(ctx.exception))
         self.assertEqual(invite.status, "pending")
 
-    def test_invitation_accept_case_insensitive_and_profile_email_matching(self):
-        """Invitation email matching is case-insensitive and checks linked Adult profile emails."""
+    def test_matching_user_email_without_scoped_ownership_is_not_enough(self):
+        invite = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="invited@example.com",
+            role="Mentor",
+        )
+        user = User.objects.create_user(
+            username="global-email-only", email="invited@example.com"
+        )
+
+        self.assertFalse(invite.matches_user(user))
+        with self.assertRaises(ValueError):
+            invite.accept(user)
+        self.assertEqual(invite.status, OrganizationInvitation.STATUS_PENDING)
+
+    def test_allauth_email_address_alone_is_not_invitation_identity(self):
+        invite = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="alias@example.com",
+            role="Mentor",
+        )
+        user = User.objects.create_user(username="allauth-alias-only", email="")
+        EmailAddress.objects.create(user=user, email="alias@example.com", verified=True)
+
+        self.assertFalse(invite.matches_user(user))
+        with self.assertRaises(ValueError):
+            invite.accept(user)
+        self.assertEqual(invite.status, OrganizationInvitation.STATUS_PENDING)
+
+    def test_verified_scoped_login_email_matches_case_insensitively(self):
+        """A verified scoped login address, not global/profile email, authorizes acceptance."""
         invite = OrganizationInvitation.objects.create(
             organization=self.gos,
             email="Mentor.User@Example.COM",
@@ -860,15 +950,54 @@ class OrganizationInvitationCRUDTests(TestCase):
             email="",  # empty user email
             password="password123",  # nosec B106
         )
+        create_verified_ownership(user_with_adult, self.gos, "mentor.user@example.com")
+        membership = invite.accept(user_with_adult)
+        self.assertEqual(membership.user, user_with_adult)
+        self.assertEqual(invite.status, "accepted")
+
+    def test_profile_email_alone_cannot_accept_invitation(self):
+        invite = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="mentor.user@example.com",
+            role="LeadMentor",
+            invited_by=self.lead_user,
+        )
+        user_with_adult = User.objects.create_user(
+            username="profileonly",
+            email="",
+            password="password123",  # nosec B106
+        )
         Adult.objects.create(
             user=user_with_adult,
             legal_first_name="Mentor",
             last_name="User",
             personal_email="mentor.user@example.com",
+            organization=self.gos,
         )
-        membership = invite.accept(user_with_adult)
-        self.assertEqual(membership.user, user_with_adult)
-        self.assertEqual(invite.status, "accepted")
+
+        self.assertFalse(invite.matches_user(user_with_adult))
+        with self.assertRaises(ValueError):
+            invite.accept(user_with_adult)
+        self.assertEqual(invite.status, OrganizationInvitation.STATUS_PENDING)
+
+    def test_unverified_scoped_login_email_cannot_accept_invitation(self):
+        invite = OrganizationInvitation.objects.create(
+            organization=self.gos,
+            email="pending@example.com",
+            role="Mentor",
+        )
+        user = User.objects.create_user(username="pending-owner")
+        AccountOwnership.objects.create(
+            user=user,
+            organization=self.gos,
+            login_email="pending@example.com",
+            login_email_key=normalize_login_email("pending@example.com"),
+        )
+
+        self.assertFalse(invite.matches_user(user))
+        with self.assertRaises(ValueError):
+            invite.accept(user)
+        self.assertEqual(invite.status, OrganizationInvitation.STATUS_PENDING)
 
 
 @override_settings(

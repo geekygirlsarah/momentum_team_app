@@ -61,6 +61,9 @@ class MaintenanceModeMiddleware:
 EXEMPT_URL_NAMES = {
     "account_login",
     "account_logout",
+    "tenant_login",
+    "tenant_logout",
+    "tenant_login_email_recovery",
     "account_signup",
     "account_confirm_email",
     "admin:login",
@@ -76,6 +79,8 @@ EXEMPT_URL_NAMES = {
     "organizations:support_impersonation_redeem",
     "organizations:support_impersonation_resume",
     "organizations:support_impersonation_confirm",
+    "platform_admin:login",
+    "platform_admin:logout",
 }
 
 EXEMPT_PATH_PREFIXES = (
@@ -156,6 +161,8 @@ class TenantMembershipGuardMiddleware:
     EXEMPT_URL_NAMES = {
         "account_login",
         "account_logout",
+        "tenant_login",
+        "tenant_logout",
         "account_signup",
         "account_confirm_email",
         "account_email_verification_sent",

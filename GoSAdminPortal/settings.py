@@ -136,6 +136,8 @@ if os.getenv("ALLOWED_HOSTS"):
     )
 
 MOMENTUM_ROOT_DOMAIN = os.getenv("MOMENTUM_ROOT_DOMAIN", "localhost")
+SESSION_COOKIE_DOMAIN = None
+CSRF_COOKIE_DOMAIN = None
 
 # Application definition
 
@@ -192,6 +194,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     # After MessageMiddleware: the custom 404 handler posts a message.
     "GoSAdminPortal.middleware.RootDomainGuardMiddleware",
+    # Enforce host/account binding only when the staged auth routes are enabled.
+    "organizations.scoped_auth_session.ScopedSessionGuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "GoSAdminPortal.middleware.LoginRequiredMiddleware",
@@ -349,6 +353,8 @@ AUTHENTICATION_BACKENDS = (
 LOGIN_REDIRECT_URL = "/profile/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
 LOGIN_URL = "/accounts/login/"
+# Keep the scoped entrypoints unreachable until the coordinated cutover.
+SCOPED_AUTH_ROUTES_ENABLED = False
 
 # Email OTP Login settings
 ACCOUNT_LOGIN_BY_CODE_ENABLED = True

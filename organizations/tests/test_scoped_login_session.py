@@ -26,6 +26,7 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
+    SCOPED_AUTH_ROUTES_ENABLED=True,
 )
 class ScopedLoginSessionTests(TransactionTestCase):
     def setUp(self):

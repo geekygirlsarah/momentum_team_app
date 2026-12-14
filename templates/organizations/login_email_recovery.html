@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Login Address Recovery | Momentum{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-9">
+            <h1 class="h2 mb-4">{{ scope_label|title }} Login Address Recovery</h1>
+
+            {% if messages %}
+            {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">{{ message }}</div>
+            {% endfor %}
+            {% endif %}
+
+            <section class="card mb-4">
+                <div class="card-header"><h2 class="h5 mb-0">Change your login address</h2></div>
+                <div class="card-body">
+                    {% if has_verified_owner %}
+                    <p class="text-muted">Self-service requires a code sent to your current verified address and a second code sent to the replacement address.</p>
+                    <form method="post" class="mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_current_code">
+                        <button type="submit" class="btn btn-outline-primary">Send code to current address</button>
+                    </form>
+
+                    {% if has_current_challenge %}
+                    <form method="post" class="border rounded p-3 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="start_self_service">
+                        <div class="mb-3">
+                            <label for="{{ self_form.current_code.id_for_label }}" class="form-label">{{ self_form.current_code.label }}</label>
+                            {{ self_form.current_code }}
+                            {% for error in self_form.current_code.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="mb-3">
+                            <label for="{{ self_form.new_email.id_for_label }}" class="form-label">{{ self_form.new_email.label }}</label>
+                            {{ self_form.new_email }}
+                            {% for error in self_form.new_email.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-primary">Verify current address and send replacement code</button>
+                    </form>
+                    {% endif %}
+
+                    {% if self_recovery_id %}
+                    {% if self_challenge_id %}
+                    <form method="post" class="border rounded p-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_self_service">
+                        <div class="mb-3">
+                            <label for="{{ self_code_form.code.id_for_label }}" class="form-label">Replacement-address code</label>
+                            {{ self_code_form.code }}
+                            {% for error in self_code_form.code.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-success">Verify address and finish</button>
+                    </form>
+                    {% else %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="resend_self_service">
+                        <button type="submit" class="btn btn-outline-secondary">Send replacement code again</button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                    {% else %}
+                    <p class="text-muted">Self-service recovery requires an eligible verified scoped account.</p>
+                    {% endif %}
+                </div>
+            </section>
+
+            {% if can_manage_recovery %}
+            <section class="card mb-4">
+                <div class="card-header"><h2 class="h5 mb-0">Staff-assisted recovery request</h2></div>
+                <div class="card-body">
+                    <p class="text-muted">A different authorized reviewer must approve the request before the replacement address can be verified.</p>
+                    <form method="get" class="row g-2 mb-3">
+                        <div class="col-sm-8">
+                            <label for="id_owner_search" class="form-label">Find account by username, organization, or account ID</label>
+                            <input id="id_owner_search" class="form-control" type="search" name="owner_search" value="{{ owner_search }}" maxlength="100">
+                        </div>
+                        <div class="col-sm-4 d-flex align-items-end">
+                            <button type="submit" class="btn btn-outline-secondary">Search accounts</button>
+                        </div>
+                    </form>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_staff_recovery">
+                        <div class="mb-3">
+                            <label for="{{ staff_form.ownership_id.id_for_label }}" class="form-label">Account</label>
+                            {{ staff_form.ownership_id }}
+                            {% for error in staff_form.ownership_id.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="mb-3">
+                            <label for="{{ staff_form.new_email.id_for_label }}" class="form-label">Replacement email address</label>
+                            {{ staff_form.new_email }}
+                            {% for error in staff_form.new_email.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-primary">Submit for independent review</button>
+                    </form>
+                </div>
+            </section>
+
+            {% if pending_requests %}
+            <section class="card mb-4">
+                <div class="card-header"><h2 class="h5 mb-0">Requests awaiting review</h2></div>
+                <div class="list-group list-group-flush">
+                    {% for recovery in pending_requests %}
+                    <div class="list-group-item">
+                        <p class="mb-2">
+                            Account {{ recovery.ownership_id }} — {{ recovery.ownership.user.username }}
+                            ({{ recovery.ownership.organization.name|default:"Platform" }})<br>
+                            Proposed address: <strong>{{ recovery.new_email }}</strong><br>
+                            Requested by: {{ recovery.requested_by.username }}
+                        </p>
+                        <form method="post" class="d-flex gap-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="review_staff_recovery">
+                            <input type="hidden" name="recovery_id" value="{{ recovery.pk }}">
+                            <button type="submit" name="decision" value="approve" class="btn btn-success btn-sm">Approve and send verification code</button>
+                            <button type="submit" name="decision" value="reject" class="btn btn-outline-danger btn-sm">Reject</button>
+                        </form>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
+
+            {% if staff_recovery_id %}
+            <section class="card mb-4">
+                <div class="card-header"><h2 class="h5 mb-0">Verify approved replacement</h2></div>
+                <div class="card-body">
+                    {% if staff_challenge_id %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_staff_recovery">
+                        <div class="mb-3">
+                            <label for="{{ staff_code_form.code.id_for_label }}" class="form-label">Replacement-address code</label>
+                            {{ staff_code_form.code }}
+                            {% for error in staff_code_form.code.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-success">Verify replacement address</button>
+                    </form>
+                    {% else %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="resend_staff_recovery">
+                        <button type="submit" class="btn btn-outline-secondary">Send verification code again</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </section>
+            {% endif %}
+            {% endif %}
+
+            <a href="{% url login_url_name %}" class="btn btn-link">Return to login</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

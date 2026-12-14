@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-13
+
+### Changed
+- Organization invitations now require a verified organization-scoped login address; global, allauth, and profile email values no longer establish invitation identity.
+
 ## 2026-12-11
 
 ### Changed

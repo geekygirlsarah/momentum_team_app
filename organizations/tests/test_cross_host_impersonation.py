@@ -3,19 +3,27 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.middleware import AuthenticationMiddleware
+from django.contrib.sessions.backends.db import SessionStore
 from django.db import connection
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.models import (
+    AccountOwnership,
     Organization,
     OrganizationDomain,
     SupportImpersonationHandoff,
     UserOrganizationMembership,
+)
+from organizations.scoped_auth_session import (
+    SESSION_BINDING_KEY,
+    bind_authenticated_session,
 )
 
 
@@ -35,6 +43,20 @@ class CrossHostImpersonationTests(TestCase):
         )
         self.organization = Organization.objects.create(
             name="Alpha Team", slug="alpha", subdomain="alpha"
+        )
+        AccountOwnership.objects.create(
+            user=self.platform_admin,
+            organization=None,
+            login_email="support-admin-login@example.test",
+            login_email_key="support-admin-login@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        self.target_owner = AccountOwnership.objects.create(
+            user=self.target_user,
+            organization=self.organization,
+            login_email="tenant-user-login@example.test",
+            login_email_key="tenant-user-login@example.test",
+            login_email_verified_at=timezone.now(),
         )
         UserOrganizationMembership.objects.create(
             user=self.target_user,
@@ -135,6 +157,45 @@ class CrossHostImpersonationTests(TestCase):
                 event=AuditEvent.IMPERSONATION_ENDED, actor=self.platform_admin
             ).exists()
         )
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_scoped_handoff_binds_impersonated_session_to_tenant_account(self):
+        self.bind_client_session(self.platform_client, "momentumteam.app")
+        handoff_response = self.start_handoff()
+        tenant_client = Client()
+
+        result = self.redeem(handoff_response, tenant_client)
+        confirm_response = tenant_client.post(
+            reverse("organizations:support_impersonation_confirm"),
+            HTTP_HOST="alpha.momentumteam.app",
+        )
+        dashboard = tenant_client.get(
+            reverse("profile_dashboard"), HTTP_HOST="alpha.momentumteam.app"
+        )
+
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(confirm_response.status_code, 302)
+        self.assertEqual(dashboard.status_code, 200)
+        binding = tenant_client.session[SESSION_BINDING_KEY]
+        self.assertEqual(binding["host"], "alpha.momentumteam.app")
+        self.assertEqual(binding["organization_id"], self.organization.pk)
+        self.assertEqual(binding["ownership_id"], self.target_owner.pk)
+        self.assertEqual(binding["user_id"], str(self.target_user.pk))
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.USER_IMPERSONATED, actor=self.platform_admin
+            ).exists()
+        )
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_scoped_handoff_refuses_target_without_verified_ownership(self):
+        self.bind_client_session(self.platform_client, "momentumteam.app")
+        self.target_owner.delete()
+
+        response = self.start_handoff()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(SupportImpersonationHandoff.objects.exists())
 
     def test_selected_membership_controls_destination(self):
         second = Organization.objects.create(
@@ -816,6 +877,15 @@ class CrossHostImpersonationTests(TestCase):
             organization=self.organization,
             is_active=is_active,
         )
+
+    @staticmethod
+    def bind_client_session(client, host):
+        request = RequestFactory().get("/", HTTP_HOST=host)
+        request.session = SessionStore(session_key=client.session.session_key)
+        AuthenticationMiddleware(lambda req: None).process_request(request)
+        OrganizationMiddleware(lambda req: None)(request)
+        bind_authenticated_session(request)
+        request.session.save()
 
     def assert_handoff_selects_have_no_joins(self, queries):
         selects = [

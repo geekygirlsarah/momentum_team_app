@@ -52,6 +52,10 @@ from organizations.platform_forms import (
     PlatformOrganizationForm,
     PlatformUserSearchForm,
 )
+from organizations.scoped_auth_session import (
+    _eligible_ownership,
+    bind_authenticated_session,
+)
 from organizations.utils import (
     get_organization_url,
     get_site_base_url,
@@ -1108,6 +1112,11 @@ def _handoff_has_live_access(handoff):
         return False
     if _canonical_tenant_hostname(organization) != handoff.tenant_hostname:
         return False
+    if (
+        settings.SCOPED_AUTH_ROUTES_ENABLED
+        and _eligible_ownership(target_user, organization.pk, False) is None
+    ):
+        return False
     return UserOrganizationMembership.objects.filter(
         user=target_user, organization=organization, is_active=True
     ).exists()
@@ -1214,6 +1223,15 @@ class PlatformImpersonateUserView(SuperuserRequiredMixin, View):
             return redirect("platform_admin:user_support")
 
         organization = membership.organization
+        if (
+            settings.SCOPED_AUTH_ROUTES_ENABLED
+            and _eligible_ownership(target_user, organization.pk, False) is None
+        ):
+            messages.error(
+                request,
+                "This account is not ready for scoped support access.",
+            )
+            return redirect("platform_admin:user_support")
         tenant_hostname = _canonical_tenant_hostname(organization)
         if not tenant_hostname:
             messages.error(
@@ -1558,6 +1576,8 @@ class SupportImpersonationConfirmView(View):
             request.session["support_impersonation_handoff_id"] = str(handoff.pk)
             request.session["active_organization_id"] = handoff.organization_id
             _clear_pending_support_session(request.session)
+            if settings.SCOPED_AUTH_ROUTES_ENABLED:
+                bind_authenticated_session(request)
 
             handoff.confirmed_at = timezone.now()
             handoff.tenant_session_hash = _hash_support_secret(

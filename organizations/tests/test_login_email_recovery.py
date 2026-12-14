@@ -37,6 +37,7 @@ from organizations.scoped_auth_session import (
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
+    SCOPED_AUTH_ROUTES_ENABLED=True,
 )
 class LoginEmailRecoveryTests(TransactionTestCase):
     def setUp(self):

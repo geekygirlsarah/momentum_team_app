@@ -12,10 +12,19 @@ from programs.views.notifications import (
 )
 
 from . import platform_views as views
+from .login_email_recovery_views import PlatformLoginEmailRecoveryView
+from .platform_auth_views import PlatformLoginView, PlatformLogoutView
 
 app_name = "platform_admin"
 
 urlpatterns = [
+    path("login/", PlatformLoginView.as_view(), name="login"),
+    path("logout/", PlatformLogoutView.as_view(), name="logout"),
+    path(
+        "login-email-recovery/",
+        PlatformLoginEmailRecoveryView.as_view(),
+        name="login_email_recovery",
+    ),
     path("", views.PlatformDashboardView.as_view(), name="dashboard"),
     path(
         "announcements/",

@@ -19,6 +19,8 @@ class RootDomainGuardTests(TestCase):
             "/calendar/",
             "/apply/",
             "/profile/",
+            "/tenant-login/",
+            "/tenant-logout/",
         ):
             with self.subTest(path=path):
                 response = self.client.get(path, HTTP_HOST=ROOT)

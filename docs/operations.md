@@ -101,6 +101,14 @@ binding rejects unverified identities. Migration `0022` does not replace the
 live allauth routes or enable scoped authentication; do not treat it as a
 completed authentication cutover.
 
+The scoped tenant and platform login/logout routes are registered for testing,
+but `SCOPED_AUTH_ROUTES_ENABLED` remains `False` until the coordinated cutover.
+Keep it false until the session guard, recovery workflows, support handoff,
+trusted-ingress client-IP resolution, account mapping, and independent security
+review have passed their release checks. The allauth routes at `/accounts/` are still the live
+authentication paths; adding the separate routes does not complete tenant
+isolation.
+
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They
 report user, organization, and profile IDs, including inactive accounts and
@@ -146,6 +154,46 @@ active superuser as its audit actor, and rolls back if audit logging fails.
 Production execution requires the normal separate operational approval. The
 command does not assign platform accounts or split combined platform/team
 accounts.
+
+### Preparing the tenant-account transition and rollback map
+
+Before a cutover, run `report_tenant_account_readiness` using the reviewed
+release code in the approved environment, then prepare an access-restricted,
+ID-only mapping for individual review. Record the source user ID, platform
+superuser status, every active and inactive membership with organization and
+role, linked profile IDs and organizations, any existing ownership scope and
+login-verification state, proposed disposition, evidence reference, independent
+reviewer, approval date, and rollback action. Do not copy login addresses,
+profile contact details, names, or other personal data into the mapping; address
+selection belongs in the separately controlled identity-review and assignment
+workflow. Restrict access to the report and mapping because IDs and role
+associations are sensitive operational data.
+
+Review combined platform/team superusers individually. Never convert a
+superuser to a tenant account or move its ownership based only on membership,
+profile location, or email. If both platform and tenant access are retained,
+the reviewed disposition must identify separate platform and tenant accounts;
+the platform account remains platform-scoped and the tenant account must pass
+the normal tenant ownership and initial-address review. Keep an account
+unassigned when the intended scope is unclear. For unassigned users and legacy
+profiles, use profile and membership associations only as evidence to review,
+not as identity proof; preserve existing links unless a separately approved
+record-change procedure authorizes a specific change. A pending invitation or
+matching invitation email does not assign ownership or establish login identity.
+
+The rollback column must describe a fail-closed account and session disposition
+for each proposed change. If the scoped cutover must be rolled back, stop
+identity writers, enter maintenance mode as needed, invalidate or expire
+host-bound sessions, and keep scoped authentication unavailable until the
+corrected release is ready. Do not restore globally scoped allauth login or let
+legacy unbound sessions bypass reauthentication. Preserve the reviewed mapping,
+audit trail, and recovery evidence for reconciliation; database or migration
+rollback requires its own approved backup and operational procedure.
+
+This procedure prepares the review artifact; it does not itself approve any
+identity assignment or establish that a real-data mapping has been completed.
+No production or shared-environment mapping or account changes are performed by
+the application implementation workflow.
 
 ### Lead Mentor notification contacts
 

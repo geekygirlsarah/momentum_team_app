@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import login as auth_login
 from django.contrib.auth.middleware import AuthenticationMiddleware
@@ -27,6 +28,7 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "custom.example.test", "unknown.example.test"],
+    SCOPED_AUTH_ROUTES_ENABLED=True,
 )
 class ScopedAuthSessionTests(TransactionTestCase):
     def setUp(self):
@@ -79,6 +81,23 @@ class ScopedAuthSessionTests(TransactionTestCase):
 
     def response(self, request):
         return ScopedSessionGuardMiddleware(lambda req: HttpResponse("ok"))(request)
+
+    def test_scoped_guard_follows_authentication_organization_and_host_resolution(self):
+        middleware = settings.MIDDLEWARE
+        guard = middleware.index(
+            "organizations.scoped_auth_session.ScopedSessionGuardMiddleware"
+        )
+        self.assertGreater(
+            guard,
+            middleware.index("django.contrib.auth.middleware.AuthenticationMiddleware"),
+        )
+        self.assertGreater(
+            guard, middleware.index("GoSAdminPortal.middleware.OrganizationMiddleware")
+        )
+        self.assertGreater(
+            guard,
+            middleware.index("GoSAdminPortal.middleware.RootDomainGuardMiddleware"),
+        )
 
     def test_bound_session_is_valid_only_for_its_exact_host(self):
         bind_authenticated_session(self.request())
@@ -200,6 +219,32 @@ class ScopedAuthSessionTests(TransactionTestCase):
         self.assertEqual(self.response(request).status_code, 200)
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(request)
+
+    def test_unbound_sessions_can_only_use_safe_auth_and_handoff_routes(self):
+        for path in (
+            "/tenant-login/",
+            "/tenant-logout/",
+            "/platform-admin/login/",
+            "/platform-admin/logout/",
+            "/organizations/support-impersonation/handoff/",
+            "/organizations/support-impersonation/redeem/",
+            "/organizations/support-impersonation/resume/",
+            "/organizations/support-impersonation/confirm/",
+            "/platform-admin/impersonate/stop/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.response(self.request(path=path)).status_code, 200
+                )
+        self.assertEqual(
+            self.response(self.request(path="/accounts/login/")).status_code, 403
+        )
+
+    def test_guard_does_not_enforce_before_scoped_cutover_flag(self):
+        request = self.request()
+        with override_settings(SCOPED_AUTH_ROUTES_ENABLED=False):
+            response = self.response(request)
+        self.assertEqual(response.status_code, 200)
 
     def test_lightweight_routes_do_not_access_user_session_or_database(self):
         for path in ("/health", "/health/", "/static/example.css", "/media/file"):
