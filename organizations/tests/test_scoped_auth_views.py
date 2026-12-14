@@ -98,6 +98,33 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertEqual(tenant_response.status_code, 404)
         self.assertEqual(platform_response.status_code, 404)
 
+    def test_tenant_and_platform_auth_cookies_are_host_only(self):
+        endpoints = (
+            ("tenant_login", f"auth-alpha.{ROOT_DOMAIN}", "shared@example.test"),
+            ("platform_admin:login", ROOT_DOMAIN, "platform@example.test"),
+        )
+        for url_name, host, email in endpoints:
+            with self.subTest(host=host):
+                client = Client()
+                login_page = client.get(reverse(url_name), HTTP_HOST=host)
+                csrf_cookie = login_page.cookies[settings.CSRF_COOKIE_NAME]
+                self.assertEqual(csrf_cookie["domain"], "")
+
+                with patch(
+                    "organizations.scoped_auth_views.request_scoped_login_code",
+                    return_value="00000000-0000-0000-0000-000000000001",
+                ):
+                    response = client.post(
+                        reverse(url_name),
+                        {"action": "request_code", "email": email},
+                        HTTP_HOST=host,
+                        REMOTE_ADDR="192.0.2.20",
+                    )
+
+                self.assertEqual(response.status_code, 302)
+                session_cookie = response.cookies[settings.SESSION_COOKIE_NAME]
+                self.assertEqual(session_cookie["domain"], "")
+
     def test_same_email_resolves_only_to_the_host_organization(self):
         with patch(
             "organizations.scoped_login_delivery.send_otp_email", return_value=1

@@ -101,13 +101,16 @@ binding rejects unverified identities. Migration `0022` does not replace the
 live allauth routes or enable scoped authentication; do not treat it as a
 completed authentication cutover.
 
-The scoped tenant and platform login/logout routes are registered for testing,
-but `SCOPED_AUTH_ROUTES_ENABLED` remains `False` until the coordinated cutover.
-Keep it false until the session guard, recovery workflows, support handoff,
-trusted-ingress client-IP resolution, account mapping, and independent security
-review have passed their release checks. The allauth routes at `/accounts/` are still the live
-authentication paths; adding the separate routes does not complete tenant
-isolation.
+The scoped tenant and platform login/logout routes, session guard, recovery
+workflows, and support handoff are implemented, but
+`SCOPED_AUTH_ROUTES_ENABLED` remains `False` until the coordinated cutover.
+Keep it false while the Render ingress/header semantics are unverified and
+until trusted client-IP resolution, the independently reviewed account map,
+and the end-to-end security review have passed their release checks. Staged
+rate limits currently use only `REMOTE_ADDR`; do not trust forwarded headers or
+infer a client IP until the proxy chain and trusted ranges are confirmed. The
+allauth routes at `/accounts/` are still live; adding the separate routes does
+not complete tenant isolation.
 
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They

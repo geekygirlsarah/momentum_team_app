@@ -50,10 +50,12 @@ explicit tenant or platform entry point and uses only
 contacts, or allauth aliases. Tenant accounts must have an active local
 membership, belong to an active organization, and not be a superuser, while
 platform accounts must be superusers. Same-scope collisions fail closed. The
-lookup is used by the staged scoped challenge service; the new authentication
-entrypoints remain disabled by default. First-time provisioning, session
-isolation, and the allauth uniqueness constraint still require coordinated
-implementation.
+lookup is used by the scoped challenge and login services. Reviewed initial
+ownership assignment and first-address code verification are implemented, as
+are host-bound sessions, session guarding, recovery, and audited support
+handoff. The scoped routes remain disabled by default; live allauth routes and
+the coordinated account transition, ingress policy, and independent rollout
+review remain cutover concerns.
 
 `OrganizationInvitation.matches_user()` and `OrganizationInvitation.accept()`
 require a verified, normalized `AccountOwnership.login_email` for the exact
@@ -80,32 +82,30 @@ current host. Logout is POST-only and can safely end an unbound legacy session.
 The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
 `/platform-admin/logout/` are registered but return 404 while
 `SCOPED_AUTH_ROUTES_ENABLED` is false. The existing allauth routes remain live
-at `/accounts/`; do not enable the new routes before session-guard, recovery,
-support-handoff, ingress, and rollout checks are complete. Until ingress is
-confirmed, the staged login view passes only the connection peer
-`REMOTE_ADDR` to the challenge limiter and ignores forwarded headers. On a
-proxied deployment this is not the final client-IP policy; keep the routes
-disabled until Step 3 wires a verified ingress configuration.
+at `/accounts/`. The scoped session guard, recovery views, and audited
+support-handoff binding are integrated and tested, but the new routes must stay
+disabled until the ingress policy and coordinated rollout gates are verified.
+Until ingress is confirmed, the staged login view passes only the connection
+peer `REMOTE_ADDR` to the challenge limiter and ignores forwarded headers. On a
+proxied deployment this is not the final client-IP policy; do not wire
+`organizations.login_client_ip` or enable scoped authentication based on an
+unverified forwarded-header assumption.
 
-The staged `organizations.tenant_login_forms` code covers both allauth's
-separate login-code request form and its passwordless main login form, which
-otherwise uses allauth's global lookup directly. These forms are not configured
-or used by live routes. They do not provision new accounts, support phone login,
-or authenticate passwords; the staged main form deliberately rejects passwords
-rather than falling back to global backends. They must not be enabled on their
-own: code confirmation, host-bound sessions, provisioning, recovery, invitations,
-and email ownership still require a coordinated rollout and review.
+`organizations.tenant_login_forms` contains allauth-derived forms from an
+earlier staging path and is not used by the scoped controllers. The controllers
+use `organizations.scoped_login_forms` so they do not enter allauth's global
+OTP or lookup flow. Do not enable the allauth-derived forms as a substitute for
+the scoped entrypoints; the existing allauth routes remain the live paths until
+the coordinated cutover.
 
-The staged code-request view and confirmation wrapper in
-`organizations.tenant_login_code` bind a pending login code to the exact
-validated host and its resolved organization or platform scope. A custom domain
-and its tenant's subdomain therefore require separate code requests. The
-confirmation wrapper rechecks account ownership, membership, activity, and
-login-email selection before displaying, verifying, or resending a code;
-missing or stale bindings are denied. Both entry paths and the wrapper must be
-wired together in any future rollout. They do not bind authenticated sessions,
-protect other authentication flows, or resolve allauth's global verified-email
-constraint and verification behavior, and are not enabled in production.
+The earlier staged code-request view and confirmation wrapper in
+`organizations.tenant_login_code` bind a pending code to the validated host and
+organization or platform scope, but are not used by the current scoped
+controllers. Those controllers call the shared scoped challenge and delivery
+services directly, then establish a host-bound session only after successful
+code verification. Do not wire the older wrapper alongside the current flow;
+the coordinated cutover still requires end-to-end review of all authentication
+paths and allauth email behavior.
 
 The additive `AccountOwnership.login_email` and `login_email_key` fields and
 `organizations.login_identity` lookup are the beginning of a separate
