@@ -699,7 +699,7 @@ ADMIN_EMAILS = [
 ADMINS = ADMIN_EMAILS
 MANAGERS = list(ADMINS)
 
-# Logging configuration: verbose console + email admins on server errors when DEBUG=False
+# Logging configuration: console and administrator emails for errors when DEBUG=False.
 # Silence console output during tests by default so test runner output stays clean.
 if TESTING:
     LOG_LEVEL = os.getenv("TEST_LOG_LEVEL", "CRITICAL")
@@ -741,6 +741,11 @@ LOGGING = {
             "filters": ["require_debug_false"],
             "include_html": True,
         },
+        "application_errors": {
+            "class": "GoSAdminPortal.logging_handlers.ApplicationErrorEmailHandler",
+            "level": "ERROR",
+            "filters": ["require_debug_false"],
+        },
         "audit_stdout": {
             "()": "audit.logging_handlers.AuditStdoutHandler",
             "formatter": "audit_json",
@@ -754,14 +759,14 @@ LOGGING = {
         },
     },
     "loggers": {
-        # Root logger: everything -> console
+        # Root logger: console plus sanitized application error alerts.
         "": {
-            "handlers": ["console"],
+            "handlers": ["console", "application_errors"],
             "level": LOG_LEVEL,
         },
         # Core Django logs
         "django": {
-            "handlers": ["console"],
+            "handlers": ["console", "application_errors"],
             "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
