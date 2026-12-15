@@ -48,6 +48,10 @@ from .imports import (
 )
 from .mail_merge import ProgramMailMergeView
 from .mentor_agreement import mentor_agreement_view
+from .mentor_onboarding import (
+    MentorOnboardingApplicationApprovalView,
+    MentorOnboardingStepView,
+)
 from .mixins import (
     DynamicPermissionMixin,
     DynamicReadPermissionMixin,
@@ -68,6 +72,7 @@ from .portal_settings import (
     PortalGroupView,
     PortalKioskView,
     PortalLeadMentorView,
+    PortalMentorOnboardingStepView,
     PortalOrgAccountSettingsView,
     PortalPaymentInstructionsView,
     PortalPermissionsUpdateView,
@@ -148,6 +153,8 @@ __all__ = [
     "MentorCreateView",
     "MentorImportView",
     "MentorListView",
+    "MentorOnboardingApplicationApprovalView",
+    "MentorOnboardingStepView",
     "MentorUpdateView",
     "ParentCreateView",
     "ParentImportView",
@@ -163,6 +170,7 @@ __all__ = [
     "PortalKioskView",
     "PortalPaymentInstructionsView",
     "PortalProfileRateLimitSettingsView",
+    "PortalMentorOnboardingStepView",
     "PortalPermissionsUpdateView",
     "PortalSettingsView",
     "PortalSlidingScaleSettingsView",

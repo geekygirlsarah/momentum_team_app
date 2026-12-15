@@ -35,6 +35,7 @@ from .models import (
     Fee,
     FeeAssignment,
     Group,
+    MentorOnboardingStep,
     Payment,
     Program,
     School,
@@ -1422,6 +1423,29 @@ class ProgramDocumentForm(forms.ModelForm):
         if program is not None:
             self.fields["program"].initial = program
             self.fields["program"].required = True
+
+
+class MentorOnboardingStepForm(forms.ModelForm):
+    class Meta:
+        model = MentorOnboardingStep
+        fields = [
+            "title",
+            "description",
+            "display_order",
+            "mentor_can_complete",
+            "is_active",
+        ]
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control"}),
+            "description": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+            "display_order": forms.NumberInput(
+                attrs={"class": "form-control", "min": 0}
+            ),
+            "mentor_can_complete": forms.CheckboxInput(
+                attrs={"class": "form-check-input"}
+            ),
+            "is_active": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
 
 
 class BackgroundCheckTypeForm(forms.ModelForm):

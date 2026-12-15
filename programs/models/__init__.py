@@ -49,6 +49,11 @@ from .finances import (
 )
 from .geocoding import AddressGeocode
 from .groups import Group, Team
+from .mentor_onboarding import (
+    MentorOnboardingApprovalConfirmation,
+    MentorOnboardingStep,
+    MentorOnboardingStepCompletion,
+)
 from .notifications import Notification, UserNotificationStatus
 from .permissions import RolePermission
 from .programs import (
@@ -94,6 +99,9 @@ __all__ = [
     "MentorAgreement",
     "MentorAgreementAcceptance",
     "MentorAgreementSubmission",
+    "MentorOnboardingApprovalConfirmation",
+    "MentorOnboardingStep",
+    "MentorOnboardingStepCompletion",
     "Notification",
     "OrganizationManager",
     "OrganizationQuerySet",
