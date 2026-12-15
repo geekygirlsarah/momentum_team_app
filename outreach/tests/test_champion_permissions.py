@@ -63,6 +63,9 @@ class OutreachChampionPermissionsTest(TestCase):
         OutreachSignup.objects.create(
             student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
         )
+        self.detail_url = reverse(
+            "outreach:event_detail", args=[self.program.id, self.event.pk]
+        )
 
     def test_champion_can_access_manage_signups(self):
         self.client.login(username="student1", password="password")  # nosec B106
@@ -84,8 +87,7 @@ class OutreachChampionPermissionsTest(TestCase):
 
     def test_champion_sees_manage_signups_button(self):
         self.client.login(username="student1", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "Sign-ups")
         self.assertContains(
             resp,
@@ -97,6 +99,5 @@ class OutreachChampionPermissionsTest(TestCase):
             student=self.student2, shift=self.shift, role=OutreachSignup.HELPER
         )
         self.client.login(username="student2", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, "Sign-ups")

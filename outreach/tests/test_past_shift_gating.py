@@ -65,6 +65,9 @@ class PastShiftGatingBase(TestCase):
             end_time=time(12, 0),
         )
         self.past_shift = self.past_event.shifts.first()
+        self.detail_url = reverse(
+            "outreach:event_detail", args=[self.program.id, self.past_event.pk]
+        )
 
 
 class PastShiftStudentTests(PastShiftGatingBase):
@@ -91,16 +94,14 @@ class PastShiftStudentTests(PastShiftGatingBase):
 
     def test_template_hides_student_signup_forms_for_past_shift(self):
         self.client.login(username="student", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "Sign up as Champion")
         self.assertNotContains(resp, "Sign up as Helper")
 
     def test_template_shows_ended_note_for_past_shift(self):
         self.client.login(username="student", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "This shift has ended.")
 
 
@@ -148,8 +149,7 @@ class PastShiftMentorTests(PastShiftGatingBase):
 
     def test_mentor_sees_manage_button_for_past_shift(self):
         self.client.login(username="mentor", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "manage-signups/")
 
 
@@ -170,8 +170,7 @@ class PastShiftChampionTests(PastShiftGatingBase):
 
     def test_template_hides_champion_manage_button_for_past_shift(self):
         self.client.login(username="student", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
-        resp = self.client.get(url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, "manage-signups/")
 
 

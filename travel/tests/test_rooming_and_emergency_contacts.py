@@ -518,31 +518,40 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
                 self.assertEqual(response["Location"], reverse("home"))
 
     def test_event_list_links_to_trip_pages_for_current_travelers_only(self):
-        url = reverse("travel:event_list", args=[self.program.pk])
+        list_url = reverse("travel:event_list", args=[self.program.pk])
+        detail_url = reverse(
+            "travel:event_detail", args=[self.program.pk, self.event.pk]
+        )
         self.login_as(self.student_user)
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, self.room_assignments_url())
-        self.assertContains(response, self.emergency_contacts_url())
+        list_response = self.client.get(list_url)
+        self.assertEqual(list_response.status_code, 200)
+        self.assertContains(list_response, detail_url)
+
+        detail_response = self.client.get(detail_url)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertContains(detail_response, self.room_assignments_url())
+        self.assertContains(detail_response, self.emergency_contacts_url())
 
         self.login_as(self.other_user)
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, self.room_assignments_url())
-        self.assertNotContains(response, self.emergency_contacts_url())
+        detail_response = self.client.get(detail_url)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertNotContains(detail_response, self.room_assignments_url())
+        self.assertNotContains(detail_response, self.emergency_contacts_url())
 
     def test_student_and_parent_follow_up_messages_have_high_contrast_alerts(self):
-        url = reverse("travel:event_list", args=[self.program.pk])
+        detail_url = reverse(
+            "travel:event_detail", args=[self.program.pk, self.event.pk]
+        )
         alert_class = 'class="alert alert-warning text-dark py-2 mt-2 mb-0"'
 
         self.login_as(self.student_user)
-        student_response = self.client.get(url)
+        student_response = self.client.get(detail_url)
         self.assertEqual(student_response.status_code, 200)
         self.assertContains(student_response, alert_class)
         self.assertContains(student_response, "Family follow-up:")
 
         self.login_as(self.parent_user)
-        parent_response = self.client.get(url)
+        parent_response = self.client.get(detail_url)
         self.assertEqual(parent_response.status_code, 200)
         self.assertContains(parent_response, alert_class)
         self.assertContains(parent_response, "Action needed:")
@@ -572,14 +581,21 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         self.event.save(update_fields=["has_organized_travel", "needs_hotel"])
 
         self.login_as(self.student_user)
-        event_list = self.client.get(
+        list_response = self.client.get(
             reverse("travel:event_list", args=[self.program.pk])
         )
-        self.assertEqual(event_list.status_code, 200)
-        self.assertContains(event_list, self.emergency_contacts_url())
-        self.assertNotContains(event_list, self.room_assignments_url())
+        self.assertEqual(list_response.status_code, 200)
+        detail_url = reverse(
+            "travel:event_detail", args=[self.program.pk, self.event.pk]
+        )
+        self.assertContains(list_response, detail_url)
+
+        event_detail = self.client.get(detail_url)
+        self.assertEqual(event_detail.status_code, 200)
+        self.assertContains(event_detail, self.emergency_contacts_url())
+        self.assertNotContains(event_detail, self.room_assignments_url())
         self.assertNotContains(
-            event_list, f'id="student_rsvp_departure_{self.event.pk}"'
+            event_detail, f'id="student_rsvp_departure_{self.event.pk}"'
         )
 
         contacts = self.client.get(self.emergency_contacts_url())
@@ -593,12 +609,10 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
 
         self.student_signup.status = TravelSignup.WITHDRAWN
         self.student_signup.save(update_fields=["status"])
-        event_list = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
-        )
-        self.assertEqual(event_list.status_code, 200)
+        event_detail = self.client.get(detail_url)
+        self.assertEqual(event_detail.status_code, 200)
         self.assertNotContains(
-            event_list, f'id="student_rsvp_departure_{self.event.pk}"'
+            event_detail, f'id="student_rsvp_departure_{self.event.pk}"'
         )
 
         self.login_as(self.other_user)
