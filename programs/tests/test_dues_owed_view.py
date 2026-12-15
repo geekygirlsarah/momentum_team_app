@@ -183,3 +183,10 @@ class ProgramDuesOwedViewTests(TestCase):
         self.assertEqual(response.context["total_dues"], Decimal("100.00"))
         self.assertEqual(response.context["total_dues_paid"], Decimal("30.00"))
         self.assertEqual(response.context["total_balance"], Decimal("70.00"))
+
+    def test_available_rows_explicitly_indicate_balance_availability(self):
+        response = self.client.get(reverse("program_dues_owed", args=[self.program.pk]))
+
+        for row in response.context["active_rows"] + response.context["inactive_rows"]:
+            with self.subTest(student=row["student"].pk):
+                self.assertIs(row["balance_unavailable"], False)

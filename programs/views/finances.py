@@ -1640,6 +1640,7 @@ class ProgramDuesOwedView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
             row = {
                 "student": s,
+                "balance_unavailable": False,
                 "dues": dues,
                 "dues_owed": dues,
                 "dues_paid": dues_paid,
