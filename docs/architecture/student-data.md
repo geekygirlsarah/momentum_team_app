@@ -12,6 +12,12 @@ This document details models and workflows for Students, Adults, parent-student 
 - **Linked User Account**:
   - The public portal `StudentForm` never includes the `user` ForeignKey (to prevent accidental nullification upon form save).
   - Linked accounts can only be managed via Django Admin using `AdminStudentForm`.
+  - When a graduated Student and an alumni Adult in the same organization
+    share a linked User, saving either profile preserves the User's current
+    active state and synchronizes its display name from the Adult. This does
+    not reactivate an inactive account; review and reactivate it through the
+    authorized account workflow if needed. Other profile combinations retain
+    their existing synchronization behavior.
 - **Encrypted Medical Fields**:
   - `allergies`, `dietary_restrictions`, `medical_notes` use symmetric encryption.
   - Medical data is gated under the `"health_medical"` permission section (`ProgramMedicalInfoView` lists active students with non-empty medical info).

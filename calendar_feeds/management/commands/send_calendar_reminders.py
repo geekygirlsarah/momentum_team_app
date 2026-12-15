@@ -14,8 +14,32 @@ from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, CalendarFeedACL
 from organizations.models import UserOrganizationMembership
+from programs.utils.contact_email import (
+    profile_contact_email,
+    unambiguous_local_profile,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _local_contact(user, organization):
+    profile = unambiguous_local_profile(user, organization)
+    if profile is None:
+        logger.warning(
+            "Calendar reminder skipped: missing or ambiguous local profile user=%s organization=%s.",
+            user.pk,
+            organization.pk,
+        )
+        return None, None
+    address = profile_contact_email(profile)
+    if not address:
+        logger.warning(
+            "Calendar reminder skipped: missing profile contact user=%s organization=%s.",
+            user.pk,
+            organization.pk,
+        )
+        return None, None
+    return profile, address
 
 
 class Command(BaseCommand):
@@ -78,7 +102,7 @@ class Command(BaseCommand):
                     body_lines.append(f"    Location: {inst['location']}")
         return "\n".join(body_lines)
 
-    def _send(self, user, organization, feed_events, days_ahead):
+    def _send(self, profile, address, organization, feed_events, days_ahead):
         from organizations.utils import get_organization_email_settings
         from programs.utils.notifications import send_templated_notification
 
@@ -92,12 +116,12 @@ class Command(BaseCommand):
                 subject=f"Upcoming events for the next {days_ahead} days",
                 template_name="calendar_feeds/emails/reminder.html",
                 context={
-                    "user": user,
+                    "profile": profile,
                     "feed_events": feed_events,
                     "days_ahead": days_ahead,
                     "calendar_url": calendar_url,
                 },
-                recipient_list=[user.email],
+                recipient_list=[address],
                 organization=organization,
             )
             logger.info("Sent calendar reminder.")
@@ -135,9 +159,10 @@ class Command(BaseCommand):
                 organization__is_active=True,
                 is_active=True,
                 user__is_active=True,
-                user__email__gt="",
             )
-            .select_related("user", "organization")
+            .select_related(
+                "user__adult_profile", "user__student_profile", "organization"
+            )
             .order_by("organization_id", "user_id", "role")
         )
 
@@ -159,13 +184,16 @@ class Command(BaseCommand):
             if not user_feeds:
                 continue
 
+            profile, address = _local_contact(user, organization)
+            if profile is None:
+                continue
             feed_events = [(feed, events_by_feed[feed]) for feed in user_feeds]
             body = self._build_body(feed_events, days_ahead)
 
             if dry_run:
                 self.stdout.write("  [DRY RUN] Would send a calendar reminder.\n")
                 logger.info("[DRY RUN] Would send a calendar reminder.")
-            elif self._send(user, organization, feed_events, days_ahead):
+            elif self._send(profile, address, organization, feed_events, days_ahead):
                 total_sent += 1
 
         if dry_run:

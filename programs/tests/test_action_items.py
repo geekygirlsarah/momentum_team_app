@@ -3,8 +3,9 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from organizations.models import Organization, UserOrganizationMembership
 from programs.action_item_utils import (
@@ -24,7 +25,45 @@ from programs.models import (
     Student,
     Team,
 )
+from programs.utils.contact_email import unambiguous_local_profile
 from programs.utils.notice_email import send_notice_email
+
+
+class LocalContactSelectionTests(TestCase):
+    def test_only_graduated_alumni_pair_prefers_local_adult(self):
+        organization = Organization.objects.create(name="Local", slug="local-contact")
+        user = get_user_model().objects.create_user(username="alumni-contact")
+        student = Student.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Student",
+            last_name="Example",
+        )
+        adult = Adult.objects.create(
+            organization=organization,
+            user=user,
+            legal_first_name="Adult",
+            last_name="Example",
+        )
+        for is_alumni, graduated in (
+            (False, False),
+            (True, False),
+            (False, True),
+            (True, True),
+        ):
+            with self.subTest(is_alumni=is_alumni, graduated=graduated):
+                Adult.objects.filter(pk=adult.pk).update(is_alumni=is_alumni)
+                Student.objects.filter(pk=student.pk).update(graduated=graduated)
+                loaded = (
+                    get_user_model()
+                    .objects.select_related("adult_profile", "student_profile")
+                    .get(pk=user.pk)
+                )
+                profile = unambiguous_local_profile(loaded, organization)
+                self.assertEqual(
+                    profile.pk if profile else None,
+                    adult.pk if is_alumni and graduated else None,
+                )
 
 
 class ActionItemModelTests(TestCase):
@@ -446,6 +485,9 @@ class ActionItemEmailRecipientTests(TestCase):
         self.organization = Organization.objects.create(
             name="Robotics One", slug="robotics-one"
         )
+        self.other_organization = Organization.objects.create(
+            name="Robotics Two", slug="robotics-two"
+        )
         self.student = Student.objects.create(
             organization=self.organization,
             legal_first_name="Ada",
@@ -487,6 +529,13 @@ class ActionItemEmailRecipientTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.mentor_user, organization=self.organization, role="Mentor"
         )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.mentor_user,
+            legal_first_name="Mentor",
+            last_name="Example",
+            personal_email="mentor-contact@example.com",
+        )
 
     def test_student_role_notifies_the_student_and_opted_in_parents_only(self):
         action_item = ActionItem.objects.create(
@@ -522,7 +571,468 @@ class ActionItemEmailRecipientTests(TestCase):
 
         addresses = action_item_email_recipients(action_item)
 
-        self.assertEqual(addresses, ["mentor@example.com"])
+        self.assertEqual(addresses, ["mentor-contact@example.com"])
+
+    def make_item(self, role="student", **kwargs):
+        return ActionItem.objects.create(
+            organization=self.organization,
+            title="Notice",
+            description="Please act.",
+            target_role=role,
+            **kwargs,
+        )
+
+    def test_role_contacts_are_local_unambiguous_valid_and_not_login_emails(self):
+        User = get_user_model()
+        for role, membership_role, profile_model in (
+            ("mentor", "Mentor", Adult),
+            ("lead_mentor", "LeadMentor", Adult),
+            ("alumni", "Alumni", Student),
+        ):
+            with self.subTest(role=role):
+                user = User.objects.create_user(
+                    username=f"{role}-local", email=f"{role}-login@example.com"
+                )
+                UserOrganizationMembership.objects.create(
+                    user=user, organization=self.organization, role=membership_role
+                )
+                profile_model.objects.create(
+                    organization=self.organization,
+                    user=user,
+                    legal_first_name="Local",
+                    last_name="Person",
+                    personal_email="  ",
+                    org_email=f"{role}-local-contact@example.com",
+                )
+                foreign = User.objects.create_user(
+                    username=f"{role}-foreign", email="foreign-login@example.com"
+                )
+                UserOrganizationMembership.objects.create(
+                    user=foreign, organization=self.organization, role=membership_role
+                )
+                profile_model.objects.create(
+                    organization=self.other_organization,
+                    user=foreign,
+                    legal_first_name="Foreign",
+                    last_name="Person",
+                    personal_email="foreign-contact@example.com",
+                )
+                no_profile = User.objects.create_user(
+                    username=f"{role}-none", email="login-only@example.com"
+                )
+                UserOrganizationMembership.objects.create(
+                    user=no_profile,
+                    organization=self.organization,
+                    role=membership_role,
+                )
+                invalid = User.objects.create_user(username=f"{role}-invalid")
+                UserOrganizationMembership.objects.create(
+                    user=invalid, organization=self.organization, role=membership_role
+                )
+                profile_model.objects.create(
+                    organization=self.organization,
+                    user=invalid,
+                    legal_first_name="Invalid",
+                    last_name="Person",
+                    personal_email="not-an-email",
+                    org_email="unused@example.com",
+                )
+                ambiguous = User.objects.create_user(username=f"{role}-ambiguous")
+                UserOrganizationMembership.objects.create(
+                    user=ambiguous,
+                    organization=self.organization,
+                    role=membership_role,
+                )
+                for model in (Adult, Student):
+                    model.objects.create(
+                        organization=self.organization,
+                        user=ambiguous,
+                        legal_first_name="Ambiguous",
+                        last_name="Person",
+                        personal_email="ambiguous@example.com",
+                    )
+                expected = [f"{role}-local-contact@example.com"]
+                if role == "mentor":
+                    expected.append("mentor-contact@example.com")
+                with self.assertLogs(
+                    "programs.action_item_utils", level="WARNING"
+                ) as logs:
+                    addresses = action_item_email_recipients(self.make_item(role))
+                self.assertEqual(addresses, sorted(expected))
+                self.assertNotIn("@example.com", " ".join(logs.output))
+
+    def test_inactive_members_and_users_are_not_notified(self):
+        User = get_user_model()
+        inactive = User.objects.create_user(username="inactive-member")
+        UserOrganizationMembership.objects.create(
+            user=inactive,
+            organization=self.organization,
+            role="Mentor",
+            is_active=False,
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=inactive,
+            legal_first_name="Inactive",
+            last_name="Member",
+            personal_email="inactive@example.com",
+        )
+        inactive_user = User.objects.create_user(username="inactive-user")
+        UserOrganizationMembership.objects.create(
+            user=inactive_user, organization=self.organization, role="Mentor"
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=inactive_user,
+            legal_first_name="Inactive",
+            last_name="User",
+            personal_email="inactive-user@example.com",
+        )
+        User.objects.filter(pk=inactive_user.pk).update(is_active=False)
+        self.assertEqual(
+            action_item_email_recipients(self.make_item("mentor")),
+            ["mentor-contact@example.com"],
+        )
+
+    def test_alumni_mentor_uses_adult_contact_not_historical_student_or_login(self):
+        adult = Adult.objects.get(user=self.mentor_user)
+        adult.is_alumni = True
+        adult.save()
+        Student.objects.create(
+            organization=self.organization,
+            user=self.mentor_user,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.com",
+        )
+        for role in ("mentor", "alumni"):
+            with self.subTest(role=role):
+                self.assertEqual(
+                    action_item_email_recipients(self.make_item(role)),
+                    ["mentor-contact@example.com"],
+                )
+        adult.personal_email = ""
+        adult.org_email = ""
+        adult.save()
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            self.assertEqual(action_item_email_recipients(self.make_item("mentor")), [])
+
+    def test_foreign_membership_and_other_roles_are_not_notified(self):
+        for username, organization, role in (
+            ("foreign-mentor", self.other_organization, "Mentor"),
+            ("local-lead", self.organization, "LeadMentor"),
+        ):
+            user = get_user_model().objects.create_user(username=username)
+            UserOrganizationMembership.objects.create(
+                user=user, organization=organization, role=role
+            )
+            Adult.objects.create(
+                organization=organization,
+                user=user,
+                legal_first_name="Other",
+                last_name="Person",
+                personal_email=f"{username}@example.com",
+            )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item("mentor")),
+            ["mentor-contact@example.com"],
+        )
+
+    def test_incomplete_and_foreign_students_are_not_notified(self):
+        Student.all_objects.create(
+            organization=self.organization,
+            legal_first_name="Incomplete",
+            last_name="Student",
+            personal_email="incomplete@example.com",
+            is_incomplete_application_profile=True,
+        )
+        Student.objects.create(
+            organization=self.other_organization,
+            legal_first_name="Foreign",
+            last_name="Student",
+            personal_email="foreign@example.com",
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item()),
+            ["ada@example.com", "grace@example.com"],
+        )
+
+    def test_student_and_parent_login_emails_are_not_contact_fallbacks(self):
+        user = get_user_model().objects.create_user(
+            username="student-login", email="student-login@example.com"
+        )
+        self.student.user = user
+        self.student.personal_email = ""
+        self.student.org_email = ""
+        self.student.save()
+        parent_user = get_user_model().objects.create_user(
+            username="parent-login", email="parent-login@example.com"
+        )
+        self.opted_in_parent.user = parent_user
+        self.opted_in_parent.personal_email = ""
+        self.opted_in_parent.org_email = ""
+        self.opted_in_parent.save()
+        with self.assertLogs("programs.action_item_utils", level="WARNING") as logs:
+            self.assertEqual(action_item_email_recipients(self.make_item()), [])
+        self.assertNotIn("@example.com", " ".join(logs.output))
+
+    def test_parent_relationships_require_local_ownership_and_preferences(self):
+        foreign_parent = Adult.objects.create(
+            organization=self.other_organization,
+            legal_first_name="Foreign",
+            last_name="Parent",
+            personal_email="foreign@example.com",
+            email_updates=True,
+            login_enabled=True,
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.organization, adult=foreign_parent, student=self.student
+        )
+        local_parent = Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Wrong",
+            last_name="Relationship",
+            personal_email="wrong-relationship@example.com",
+            email_updates=True,
+            login_enabled=True,
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.other_organization,
+            adult=local_parent,
+            student=self.student,
+        )
+        disabled = Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Disabled",
+            last_name="Parent",
+            personal_email="disabled@example.com",
+            email_updates=True,
+            login_enabled=False,
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.organization, adult=disabled, student=self.student
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item("parent")),
+            ["grace@example.com"],
+        )
+
+    def test_student_parent_contacts_validate_and_deduplicate(self):
+        self.student.personal_email = " "
+        self.student.org_email = " shared@example.com "
+        self.student.save()
+        self.opted_in_parent.personal_email = "shared@example.com"
+        self.opted_in_parent.save()
+        self.assertEqual(
+            action_item_email_recipients(self.make_item()), ["shared@example.com"]
+        )
+        self.student.personal_email = "invalid"
+        self.student.org_email = "not-used@example.com"
+        self.student.save()
+        self.opted_in_parent.personal_email = ""
+        self.opted_in_parent.org_email = ""
+        self.opted_in_parent.save()
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            self.assertEqual(action_item_email_recipients(self.make_item()), [])
+
+    def test_team_and_group_email_matching_requires_consistent_ownership(self):
+        local_program = Program.objects.create(
+            organization=self.organization, name="Local"
+        )
+        foreign_program = Program.objects.create(
+            organization=self.other_organization, name="Foreign"
+        )
+        team = Team.objects.create(
+            organization=self.organization, team_type="FRC", number=10
+        )
+        foreign_team = Team.objects.create(
+            organization=self.other_organization, team_type="FRC", number=11
+        )
+        group = Group.objects.create(
+            organization=self.organization, name="Local", program=local_program
+        )
+        valid = Enrollment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=local_program,
+            team=team,
+        )
+        valid.groups.add(group)
+        bad_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Wrong",
+            last_name="Program",
+            personal_email="wrong-program@example.com",
+        )
+        bad = Enrollment.objects.create(
+            organization=self.organization,
+            student=bad_student,
+            program=foreign_program,
+            team=team,
+        )
+        bad.groups.add(group)
+        foreign_student = Student.objects.create(
+            organization=self.other_organization,
+            legal_first_name="Foreign",
+            last_name="Student",
+            personal_email="foreign@example.com",
+        )
+        Enrollment.objects.create(
+            organization=self.organization,
+            student=foreign_student,
+            program=local_program,
+            team=team,
+        ).groups.add(group)
+        wrong_team_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Wrong",
+            last_name="Team",
+            personal_email="wrong-team@example.com",
+        )
+        Enrollment.objects.create(
+            organization=self.organization,
+            student=wrong_team_student,
+            program=local_program,
+            team=foreign_team,
+        ).groups.add(group)
+        another_program = Program.objects.create(
+            organization=self.organization, name="Another"
+        )
+        wrong_group_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Wrong",
+            last_name="Group",
+            personal_email="wrong-group@example.com",
+        )
+        Enrollment.objects.create(
+            organization=self.organization,
+            student=wrong_group_student,
+            program=another_program,
+        ).groups.add(group)
+        inactive_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Inactive",
+            last_name="Enrollment",
+            personal_email="inactive@example.com",
+        )
+        Enrollment.objects.create(
+            organization=self.organization,
+            student=inactive_student,
+            program=local_program,
+            team=team,
+            active=False,
+        ).groups.add(group)
+        wrong_owner_student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Foreign",
+            last_name="Enrollment",
+            personal_email="foreign-enrollment@example.com",
+        )
+        Enrollment.objects.create(
+            organization=self.other_organization,
+            student=wrong_owner_student,
+            program=local_program,
+            team=team,
+        ).groups.add(group)
+        self.assertEqual(
+            action_item_email_recipients(self.make_item(target_team=team)),
+            ["ada@example.com", "grace@example.com"],
+        )
+        team_item = self.make_item(target_team=team)
+        group_item = self.make_item(target_group=group)
+        self.assertEqual(
+            set(action_item_recipients(team_item)["students"]), {self.student}
+        )
+        self.assertEqual(
+            set(action_item_recipients(group_item)["students"]), {self.student}
+        )
+        self.assertEqual(
+            [entry["recipient"] for entry in action_item_completion_roster(group_item)],
+            [self.student],
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item(target_group=group)),
+            ["ada@example.com", "grace@example.com"],
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item("parent", target_group=group)),
+            ["grace@example.com"],
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item(target_team=foreign_team)), []
+        )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_team=foreign_team))[
+                "students"
+            ].exists()
+        )
+        foreign_group = Group.objects.create(
+            organization=self.other_organization,
+            name="Foreign",
+            program=foreign_program,
+        )
+        self.assertEqual(
+            action_item_email_recipients(self.make_item(target_group=foreign_group)), []
+        )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_group=foreign_group))[
+                "students"
+            ].exists()
+        )
+        inconsistent_group = Group.objects.create(
+            organization=self.organization, name="Inconsistent", program=foreign_program
+        )
+        bad.groups.add(inconsistent_group)
+        self.assertEqual(
+            action_item_email_recipients(
+                self.make_item(target_group=inconsistent_group)
+            ),
+            [],
+        )
+        self.assertFalse(
+            action_item_recipients(self.make_item(target_group=inconsistent_group))[
+                "students"
+            ].exists()
+        )
+
+    def test_recipient_queries_do_not_grow_per_student_or_user(self):
+        student_item = self.make_item()
+        parent_item = self.make_item("parent")
+        mentor_item = self.make_item("mentor")
+        with CaptureQueriesContext(connection) as initial_students:
+            action_item_email_recipients(student_item)
+        with CaptureQueriesContext(connection) as initial_parents:
+            action_item_email_recipients(parent_item)
+        with CaptureQueriesContext(connection) as initial_users:
+            action_item_email_recipients(mentor_item)
+        for number in range(5):
+            Student.objects.create(
+                organization=self.organization,
+                legal_first_name="Additional",
+                last_name=str(number),
+                personal_email=f"student{number}@example.com",
+            )
+            user = get_user_model().objects.create_user(username=f"extra-{number}")
+            UserOrganizationMembership.objects.create(
+                organization=self.organization, user=user, role="Mentor"
+            )
+            Adult.objects.create(
+                organization=self.organization,
+                user=user,
+                legal_first_name="Additional",
+                last_name=str(number),
+                personal_email=f"mentor{number}@example.com",
+            )
+        with CaptureQueriesContext(connection) as more_students:
+            action_item_email_recipients(student_item)
+        with CaptureQueriesContext(connection) as more_parents:
+            action_item_email_recipients(parent_item)
+        with CaptureQueriesContext(connection) as more_users:
+            action_item_email_recipients(mentor_item)
+        self.assertEqual(len(initial_students), len(more_students))
+        self.assertEqual(len(initial_parents), len(more_parents))
+        self.assertEqual(len(initial_users), len(more_users))
 
 
 class VisibleActionItemsForUserTests(TestCase):

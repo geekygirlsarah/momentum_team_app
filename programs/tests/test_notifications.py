@@ -6,18 +6,23 @@ from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core import mail
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.db.models.signals import post_init
 from django.http import Http404
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
 
 from GoSAdminPortal.test_runner import install_default_test_org_hook
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Notification, UserNotificationStatus
+from programs.models import Adult, Notification, Student, UserNotificationStatus
 from programs.notification_forms import NotificationForm
 from programs.notification_rendering import notification_message_for_display
-from programs.notification_utils import visible_notifications_for_user
+from programs.notification_utils import (
+    notification_email_recipients,
+    visible_notifications_for_user,
+)
 from programs.views.notifications import (
     NotificationBadgeView,
     NotificationCreateView,
@@ -468,6 +473,13 @@ class NotificationTests(TestCase):
     def test_lead_can_opt_in_to_emailing_the_matched_audience_on_publish(self):
         self.lead.email = "lead@example.com"
         self.lead.save(update_fields=["email"])
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="lead-contact@example.test",
+        )
         request = self.make_request(
             "/programs/notifications/new/",
             self.lead,
@@ -488,8 +500,161 @@ class NotificationTests(TestCase):
         notice = Notification.objects.get(title="Team notice")
         self.assertIsNotNone(notice.email_sent_at)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, ["lead@example.com"])
+        self.assertEqual(mail.outbox[0].to, ["lead-contact@example.test"])
         self.assertEqual(mail.outbox[0].subject, "Team notice")
+
+    def test_tenant_notice_recipients_use_only_unambiguous_local_profile_contacts(self):
+        notice = Notification.objects.create(
+            organization=self.organization,
+            title="Team",
+            message="Team",
+            target_roles=[],
+        )
+        self.lead.email = "login-lead@example.test"
+        self.lead.save(update_fields=["email"])
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Local",
+            last_name="Lead",
+            personal_email=" lead-contact@example.test ",
+            org_email="unused@example.test",
+        )
+        self.student.email = ""
+        self.student.save(update_fields=["email"])
+        Student.objects.create(
+            organization=self.organization,
+            user=self.student,
+            legal_first_name="Local",
+            last_name="Student",
+            personal_email=" ",
+            org_email="student-contact@example.test",
+        )
+        self.parent.email = "parent-login@example.test"
+        self.parent.save(update_fields=["email"])
+        Adult.objects.create(
+            organization=self.other_organization,
+            user=self.parent,
+            legal_first_name="Foreign",
+            last_name="Parent",
+            personal_email="foreign-contact@example.test",
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.lead, organization=self.organization, role="Mentor"
+        )
+        with self.assertLogs("programs.notification_utils", level="WARNING") as logs:
+            addresses = notification_email_recipients(notice)
+        self.assertEqual(
+            addresses, ["lead-contact@example.test", "student-contact@example.test"]
+        )
+        self.assertIn(f"user={self.parent.pk}", " ".join(logs.output))
+        for value in ("parent-login@example.test", "foreign-contact@example.test"):
+            self.assertNotIn(value, " ".join(logs.output))
+
+    def test_tenant_notice_skips_missing_invalid_and_ambiguous_contacts(self):
+        notice = Notification.objects.create(
+            organization=self.organization,
+            title="Team",
+            message="Team",
+            target_roles=[],
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Lead",
+            last_name="Person",
+            personal_email="bad-address",
+            org_email="not-fallback@example.test",
+        )
+        Student.objects.create(
+            organization=self.organization,
+            user=self.student,
+            legal_first_name="Student",
+            last_name="Person",
+            personal_email="student@example.test",
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.student,
+            legal_first_name="Adult",
+            last_name="Person",
+            personal_email="adult@example.test",
+        )
+        with self.assertLogs("programs.notification_utils", level="WARNING") as logs:
+            self.assertEqual(notification_email_recipients(notice), [])
+        output = " ".join(logs.output)
+        for user in (self.lead, self.student, self.parent):
+            self.assertIn(f"user={user.pk}", output)
+        for address in (
+            "bad-address",
+            "not-fallback@example.test",
+            "adult@example.test",
+        ):
+            self.assertNotIn(address, output)
+
+    def test_tenant_notice_uses_alumni_adult_contact_for_graduated_student(self):
+        notice = Notification.objects.create(
+            organization=self.organization,
+            title="Team",
+            message="Team",
+            target_roles=["lead_mentor"],
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Current",
+            last_name="Adult",
+            is_alumni=True,
+            personal_email="adult@example.test",
+        )
+        Student.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Historical",
+            last_name="Student",
+            graduated=True,
+            personal_email="student@example.test",
+        )
+        self.assertEqual(notification_email_recipients(notice), ["adult@example.test"])
+
+    def test_platform_announcement_recipient_routing_is_unchanged(self):
+        notice = self.create_platform_notice(
+            title="Platform", message="Platform", target_roles=["admin"]
+        )
+        notice.refresh_from_db()
+        self.assertEqual(notification_email_recipients(notice), ["admin@example.test"])
+
+    def test_tenant_notice_profile_selection_does_not_add_per_user_queries(self):
+        notice = Notification.objects.create(
+            organization=self.organization,
+            title="Team",
+            message="Team",
+            target_roles=[],
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            user=self.lead,
+            legal_first_name="Lead",
+            last_name="Person",
+            personal_email="lead-contact@example.test",
+        )
+        with self.assertLogs("programs.notification_utils", level="WARNING"):
+            with CaptureQueriesContext(connection) as initial:
+                notification_email_recipients(notice)
+            extra = get_user_model().objects.create_user(username="extra")
+            UserOrganizationMembership.objects.create(
+                user=extra, organization=self.organization, role="Mentor"
+            )
+            Adult.objects.create(
+                organization=self.organization,
+                user=extra,
+                legal_first_name="Extra",
+                last_name="Person",
+                personal_email="extra@example.test",
+            )
+            with CaptureQueriesContext(connection) as expanded:
+                notification_email_recipients(notice)
+        self.assertEqual(len(initial), len(expanded))
 
     def test_lead_publish_without_the_checkbox_does_not_send_email(self):
         self.lead.email = "lead@example.com"

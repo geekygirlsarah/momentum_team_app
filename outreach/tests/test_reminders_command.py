@@ -179,6 +179,24 @@ class SendOutreachRemindersCommandTest(TestCase):
             self.assertEqual(mimetype, "text/calendar")
             self.assertIn("BEGIN:VCALENDAR", content)
 
+    def test_reminders_skip_login_only_contacts_and_use_profile_org_email(self):
+        Student.objects.filter(pk=self.student1.pk).update(
+            personal_email="", org_email=""
+        )
+        Adult.objects.filter(pk=self.mentor.pk).update(personal_email=" ", org_email="")
+        Student.objects.filter(pk=self.student2.pk).update(
+            personal_email=" ", org_email=" student-org@example.test "
+        )
+        with self.assertLogs("outreach.services", level="WARNING") as logs:
+            call_command("send_outreach_reminders", stdout=StringIO())
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["student-org@example.test"]]
+        )
+        self.assertIn(f"student={self.student1.pk}", " ".join(logs.output))
+        self.assertIn(f"adult={self.mentor.pk}", " ".join(logs.output))
+        for secret in ("student1@example.com", "mentor@example.com", "Jane", "Bob"):
+            self.assertNotIn(secret, " ".join(logs.output))
+
     def test_multiple_shifts_for_same_person_and_event_are_combined(self):
         second_shift = OutreachShift.objects.create(
             organization=self.tomorrow_shift.organization,

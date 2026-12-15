@@ -1,10 +1,14 @@
 """Tests for outreach signup confirmation emails and ICS generation."""
 
+from copy import copy
 from datetime import date, time, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
 from django.core import mail
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -358,10 +362,15 @@ class OutreachNotificationsTest(TestCase):
 
     def _send_all_outreach_notifications(self):
         signup = OutreachSignup.objects.create(
-            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+            organization=self.event.organization,
+            student=self.student1,
+            shift=self.shift,
+            role=OutreachSignup.CHAMPION,
         )
         mentor_signup = OutreachMentorSignup.objects.create(
-            adult=self.mentor_adult, shift=self.shift
+            organization=self.event.organization,
+            adult=self.mentor_adult,
+            shift=self.shift,
         )
         for notify, recipient in (
             (notify_outreach_signup, signup),
@@ -374,6 +383,135 @@ class OutreachNotificationsTest(TestCase):
             self.assertTrue(notify(recipient))
         self.assertEqual(len(mail.outbox), 6)
         return mail.outbox
+
+    def _move_notification_fixture(self, organization):
+        for instance in (
+            self.program,
+            self.event,
+            self.shift,
+            self.student1,
+            self.mentor_adult,
+        ):
+            type(instance).objects.filter(pk=instance.pk).update(
+                organization=organization
+            )
+            instance.organization = organization
+
+    def test_notifications_use_profile_contacts_not_login_addresses(self):
+        self.student1.personal_email = " student-contact@example.test "
+        self.student1.org_email = "student-org@example.test"
+        self.student1.save(update_fields=["personal_email", "org_email"])
+        self.mentor_adult.personal_email = "  "
+        self.mentor_adult.org_email = "mentor-org@example.test"
+        self.mentor_adult.save(update_fields=["personal_email", "org_email"])
+
+        messages = self._send_all_outreach_notifications()
+        self.assertEqual(
+            [message.to for message in messages],
+            [["student-contact@example.test"]] * 3 + [["mentor-org@example.test"]] * 3,
+        )
+
+    def test_student_organization_and_mentor_personal_contacts_are_used(self):
+        self.student1.personal_email = ""
+        self.student1.org_email = "student-org@example.test"
+        self.student1.save(update_fields=["personal_email", "org_email"])
+        self.mentor_adult.personal_email = "mentor-contact@example.test"
+        self.mentor_adult.org_email = "mentor-org@example.test"
+        self.mentor_adult.save(update_fields=["personal_email", "org_email"])
+        messages = self._send_all_outreach_notifications()
+        self.assertEqual(
+            [message.to for message in messages],
+            [["student-org@example.test"]] * 3 + [["mentor-contact@example.test"]] * 3,
+        )
+
+    def test_notifications_skip_missing_contacts_and_log_ids_only(self):
+        Student.objects.filter(pk=self.student1.pk).update(
+            personal_email="", org_email=""
+        )
+        Adult.objects.filter(pk=self.mentor_adult.pk).update(
+            personal_email="", org_email=""
+        )
+        self.student1.refresh_from_db()
+        self.mentor_adult.refresh_from_db()
+        signup = OutreachSignup.objects.create(
+            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+        )
+        mentor_signup = OutreachMentorSignup.objects.create(
+            adult=self.mentor_adult, shift=self.shift
+        )
+        self.shift.event = self.event
+        self.event.program = self.program
+        calls = (
+            (notify_outreach_signup, signup),
+            (notify_outreach_reminder, signup),
+            (notify_student_event_deleted, signup),
+            (notify_mentor_outreach_signup, mentor_signup),
+            (notify_mentor_outreach_reminder, mentor_signup),
+            (notify_mentor_event_deleted, mentor_signup),
+        )
+        with self.assertLogs("outreach.services", level="WARNING") as logs:
+            for notify, item in calls:
+                with self.subTest(notify=notify.__name__):
+                    self.assertFalse(notify(item))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(logs.output), 6)
+        for secret in ("student1@example.com", "mentor@example.com", "Jane", "Bob"):
+            self.assertNotIn(secret, " ".join(logs.output))
+        self.assertIn(f"student={self.student1.pk}", " ".join(logs.output))
+        self.assertIn(f"adult={self.mentor_adult.pk}", " ".join(logs.output))
+
+    def test_notifications_reject_inconsistent_ownership(self):
+        foreign = Organization.objects.create(name="Foreign", slug="outreach-foreign")
+        signup = OutreachSignup.objects.create(
+            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+        )
+        mentor_signup = OutreachMentorSignup.objects.create(
+            adult=self.mentor_adult, shift=self.shift
+        )
+        self.shift.event = self.event
+        self.event.program = self.program
+        calls = (
+            (notify_outreach_signup, signup, self.student1),
+            (notify_outreach_reminder, signup, self.student1),
+            (notify_student_event_deleted, signup, self.student1),
+            (notify_mentor_outreach_signup, mentor_signup, self.mentor_adult),
+            (notify_mentor_outreach_reminder, mentor_signup, self.mentor_adult),
+            (notify_mentor_event_deleted, mentor_signup, self.mentor_adult),
+        )
+        for notify, item, profile in calls:
+            for changed in (item, profile, self.shift, self.event, self.program):
+                with self.subTest(notify=notify.__name__, model=type(changed).__name__):
+                    original = changed.organization_id
+                    changed.organization_id = foreign.pk
+                    try:
+                        with self.assertLogs("outreach.services", level="WARNING"):
+                            self.assertFalse(notify(item))
+                    finally:
+                        changed.organization_id = original
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_reminders_reject_inconsistent_supplied_shift(self):
+        foreign = Organization.objects.create(name="Foreign", slug="outreach-foreign")
+        signup = OutreachSignup.objects.create(
+            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+        )
+        mentor_signup = OutreachMentorSignup.objects.create(
+            adult=self.mentor_adult, shift=self.shift
+        )
+        supplied_shift = copy(self.shift)
+        supplied_shift.organization_id = foreign.pk
+        with self.assertLogs("outreach.services", level="WARNING"):
+            self.assertFalse(
+                notify_outreach_reminder(
+                    signup, shifts_by_id={self.shift.pk: supplied_shift}
+                )
+            )
+            self.assertFalse(
+                notify_mentor_outreach_reminder(
+                    mentor_signup, shifts_by_id={self.shift.pk: supplied_shift}
+                )
+            )
+        self.assertEqual(len(mail.outbox), 0)
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_all_notifications_use_active_tenant_domain_not_overrides(self):
@@ -396,10 +534,7 @@ class OutreachNotificationsTest(TestCase):
             organization=org,
             data={"email_settings": {"portal_url": "https://tenant-b.example.com"}},
         )
-        self.program.organization = org
-        self.program.save(update_fields=["organization"])
-        self.event.organization = org
-        self.event.save(update_fields=["organization"])
+        self._move_notification_fixture(org)
 
         for email in self._send_all_outreach_notifications():
             html_body, _ = email.alternatives[0]
@@ -420,10 +555,7 @@ class OutreachNotificationsTest(TestCase):
             organization=org,
             data={"email_settings": {"portal_url": "https://evil.example.com"}},
         )
-        self.program.organization = org
-        self.program.save(update_fields=["organization"])
-        self.event.organization = org
-        self.event.save(update_fields=["organization"])
+        self._move_notification_fixture(org)
 
         for email in self._send_all_outreach_notifications():
             html_body, _ = email.alternatives[0]
@@ -441,10 +573,7 @@ class OutreachNotificationsTest(TestCase):
             organization=org,
             data={"email_settings": {"portal_url": "https://evil.example.com"}},
         )
-        self.program.organization = org
-        self.program.save(update_fields=["organization"])
-        self.event.organization = org
-        self.event.save(update_fields=["organization"])
+        self._move_notification_fixture(org)
 
         for email in self._send_all_outreach_notifications():
             html_body, _ = email.alternatives[0]
@@ -467,16 +596,27 @@ class OutreachNotificationsTest(TestCase):
             self.assertNotIn("/outreach/", html_body)
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
-    def test_all_notifications_omit_outreach_link_for_other_tenants_program(self):
+    def test_all_notifications_refuse_other_tenants_program(self):
         other = Organization.objects.create(name="Tenant B", slug="tenant-b")
         self.program.organization = other
         self.program.save(update_fields=["organization"])
-
-        for email in self._send_all_outreach_notifications():
-            html_body, _ = email.alternatives[0]
-            self.assertNotIn("Log in to the", email.body)
-            self.assertNotIn(f"/programs/{self.program.id}/outreach/", html_body)
-            self.assertNotIn("tenant-b.momentumteam.app", html_body)
+        signup = OutreachSignup.objects.create(
+            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+        )
+        mentor_signup = OutreachMentorSignup.objects.create(
+            adult=self.mentor_adult, shift=self.shift
+        )
+        with self.assertLogs("outreach.services", level="WARNING"):
+            for notify, item in (
+                (notify_outreach_signup, signup),
+                (notify_outreach_reminder, signup),
+                (notify_student_event_deleted, signup),
+                (notify_mentor_outreach_signup, mentor_signup),
+                (notify_mentor_outreach_reminder, mentor_signup),
+                (notify_mentor_event_deleted, mentor_signup),
+            ):
+                self.assertFalse(notify(item))
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_event_deletion_notifies_champions_helpers_and_mentors(self):
         # Setup champion, helper, and mentor
@@ -524,6 +664,25 @@ class OutreachNotificationsTest(TestCase):
         mentor_mail = next(e for e in mail.outbox if e.to == ["mentor@example.com"])
         self.assertIn("Mentor Bob", mentor_mail.body)
         self.assertIn("Mentor Support", mentor_mail.body)
+
+    def test_cancellation_ownership_queries_do_not_scale_with_recipients(self):
+        OutreachSignup.objects.create(
+            student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
+        )
+        OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
+        with (
+            patch("outreach.services.send_templated_notification"),
+            patch("outreach.services.outreach_link", return_value=None),
+        ):
+            with CaptureQueriesContext(connection) as initial:
+                self.assertEqual(notify_outreach_event_deleted(self.event), 2)
+            OutreachSignup.objects.create(
+                student=self.student2, shift=self.shift, role=OutreachSignup.HELPER
+            )
+            OutreachMentorSignup.objects.create(adult=self.lead_adult, shift=self.shift)
+            with CaptureQueriesContext(connection) as expanded:
+                self.assertEqual(notify_outreach_event_deleted(self.event), 4)
+        self.assertEqual(len(expanded), len(initial), [q["sql"] for q in expanded])
 
     def test_event_deletion_with_no_signups_sends_no_emails(self):
         mail.outbox.clear()

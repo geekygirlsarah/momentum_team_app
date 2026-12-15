@@ -229,6 +229,10 @@ not included.
 The legacy `STUDENT_PROFILE_RATE_LIMIT_*` environment variables are accepted as
 fallbacks when their corresponding `PROFILE_RATE_LIMIT_*` variables are unset.
 Student and adult profiles have separate budgets.
+Lead Mentors can set each organization's profile-detail count to 5 or 10 and
+the rolling window to 60 or 120 seconds in Portal Settings. These organization
+values override the platform defaults for that tenant, but the settings UI
+cannot disable the limiter or allow more than 10 requests per 60 seconds.
 
 ### Student Profile Access Anomaly Alerts
 
@@ -255,11 +259,6 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 - **Purpose**: Returns a non-cacheable `503 Service Unavailable` page for application, API, and webhook requests before sessions, tenant routing, or views run. Authenticated users, including superusers, receive the same page.
 - **Exceptions**: WhiteNoise-served static assets and `/health` remain available. The health endpoint continues to report the real database and email status; it does not report healthy merely because maintenance mode is enabled.
 - **Operations**: Set this variable on every web service instance and restart/redeploy those processes. Set it to `false` (or remove it) and restart/redeploy to restore the application. Confirm API clients and webhook senders retry `503` responses as needed. This does not stop background workers, scheduled jobs, or external services, and it cannot serve a page if the application process fails to start.
-
-### `PRINT_LOGIN_CODE_ALWAYS`
-- **Default**: `False`
-- **Values**: `1`, `true`, `yes`.
-- **Purpose**: When enabled, logs all generated OTP login codes directly to `stdout`. Useful during local testing and development without email access.
 
 ---
 

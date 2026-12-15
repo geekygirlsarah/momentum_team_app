@@ -8,6 +8,22 @@ All notable changes to this project will be documented in this file.
 - Balance sheets show past-due and total balances, and Lead Mentors can email only families with past-due amounts.
 - Administrators receive sanitized email alerts for logged errors, including errors handled without a server-error page.
 
+## 2026-12-13
+
+### Changed
+- Organization invitations now require a verified organization-scoped login address; global, allauth, and profile email values no longer establish invitation identity.
+
+## 2026-12-11
+
+### Changed
+- Login codes and recipient addresses are no longer written to application logs, including in debug and staging environments.
+- Disconnected-account recovery now rejects conflicting tenant ownership and memberships, requires writers to be stopped, and rolls back if recovery audit logging fails.
+
+## 2026-12-10
+
+### Changed
+- Application-submission notices use Lead Mentors' local profile contacts instead of login addresses; missing or invalid contacts are skipped.
+
 ## 2026-12-09
 
 ### Changed
@@ -21,6 +37,32 @@ All notable changes to this project will be documented in this file.
 - Travel emails now focus on changes that affect plans, choices, or amounts owed; decreases preserve approval, while increases and same-total choice changes require approval again.
 - Lead Mentors can record or revise a linked parent's explicitly confirmed in-person travel decision from the student's Edit dialog or the roster bulk editor; the bulk editor also updates per-student costs and departures, while regular mentors cannot use it, parent self-service is unchanged, and required signed permission forms remain separate.
 - The travel roster bulk editor groups students into expandable summaries with trip choices and parent-decision confirmations in separate sections.
+
+## 2026-12-08
+
+### Changed
+- Saving a graduated Student or their linked local alumni Adult no longer changes the account's active state, and uses the Adult's name.
+- Tenant announcements, calendar reminders, and mentor/alumni action-item emails use the local alumni Adult contact when the linked Student is graduated.
+- Targeted action-item visibility and completion exclude enrollments with inconsistent organization ownership.
+- Outreach confirmations, reminders, and cancellation notices use profile contact email instead of login email and skip records with inconsistent organization ownership.
+- Travel student, mentor, and chaperone notices use profile contact email instead of login email; missing contacts are logged and skipped.
+- Calendar reminders use a single local profile's contact address and name instead of login details; missing or ambiguous profiles are skipped.
+- Tenant announcement emails use local profile contacts instead of account login addresses; missing, ambiguous, or invalid contacts are skipped.
+- Action-item emails use local profile contacts rather than login addresses and exclude inconsistent enrollment and parent-relationship ownership.
+
+## 2026-12-07
+
+### Changed
+- Sliding-scale reviewer notices and critical delivery alerts use Lead Mentors' local profile contact emails, not login addresses. Lead Mentors without usable local profile contacts are skipped.
+- Outreach students can confirm signups for overlapping shifts; overlapping scheduled or completed intervals count only once toward hours.
+
+## 2026-12-04
+
+### Changed
+- Weekly digests and monthly balance statements now use profile contact email only; recipients without a contact address are skipped and logged instead of using their login email.
+- Mentor weekly digests now show the remaining champion and helper openings for each outreach shift and call out when a mentor is still needed.
+- Weekly digests now group the week’s outreach, travel, chaperone, and calendar items under “Coming up this week.”
+- Weekly digests now prioritize action reminders and upcoming events over progress summaries, with travel listed before general calendar events.
 
 ## 2026-12-03
 

@@ -35,6 +35,7 @@ from .views import (
     PortalOrgAccountSettingsView,
     PortalPaymentInstructionsView,
     PortalPermissionsUpdateView,
+    PortalProfileRateLimitSettingsView,
     PortalSettingsView,
     PortalSlidingScaleSettingsView,
     PortalTeamView,
@@ -802,6 +803,11 @@ urlpatterns = [
         "settings/time-zone/",
         PortalTimeZoneSettingsView.as_view(),
         name="portal_time_zone_settings",
+    ),
+    path(
+        "settings/profile-access/",
+        PortalProfileRateLimitSettingsView.as_view(),
+        name="portal_profile_rate_limit_settings",
     ),
     path(
         "settings/lead-mentors/",

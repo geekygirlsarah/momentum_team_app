@@ -15,11 +15,10 @@ logger = logging.getLogger(__name__)
 
 
 def get_local_lead_mentor_notification_emails(organization):
-    """Return distinct, usable account addresses for active local Lead Mentors."""
-    from django.core.exceptions import ValidationError
-    from django.core.validators import validate_email
-
+    """Return distinct local profile contacts for active local Lead Mentors."""
     from organizations.models import UserOrganizationMembership
+
+    from . import contact_email
 
     if organization is None:
         return []
@@ -33,17 +32,32 @@ def get_local_lead_mentor_notification_emails(organization):
             user__is_active=True,
         )
         .order_by("user_id")
-        .values_list("user__email", flat=True)
+        .select_related("user__adult_profile")
     )
     addresses = []
     seen = set()
-    for candidate in memberships:
-        address = candidate.strip() if isinstance(candidate, str) else ""
-        if not address:
+    for membership in memberships:
+        address, problem = contact_email.assess_lead_mentor_contact(membership)
+        if problem == "NO_LOCAL_PROFILE":
+            logger.warning(
+                "Lead Mentor notification skipped: user %s in organization %s has no local complete adult profile.",
+                membership.user_id,
+                organization_id,
+            )
             continue
-        try:
-            validate_email(address)
-        except ValidationError:
+        if problem == "NO_CONTACT":
+            logger.warning(
+                "Lead Mentor notification skipped: adult profile %s in organization %s has no contact email.",
+                membership.user.adult_profile.pk,
+                organization_id,
+            )
+            continue
+        if problem == "INVALID_CONTACT":
+            logger.warning(
+                "Lead Mentor notification skipped: adult profile %s in organization %s has an invalid contact email.",
+                membership.user.adult_profile.pk,
+                organization_id,
+            )
             continue
         normalized = address.casefold()
         if normalized in seen:
@@ -82,7 +96,7 @@ def generate_otp(length=6):
     return "".join(secrets.choice(string.digits) for _ in range(length))
 
 
-def send_otp_email(email, otp, organization=None):
+def send_otp_email(email, otp, organization=None, *, expires_in=None):
     from django.template.loader import render_to_string
 
     from organizations.utils import get_organization_email_settings
@@ -108,6 +122,7 @@ def send_otp_email(email, otp, organization=None):
         "code": otp,
         "org_email_settings": org_cfg,
         "organization": organization,
+        "expires_in": expires_in,
     }
     subject = render_to_string("account/email/login_code_subject.txt", context).strip()
     subject = "".join(subject.splitlines())
@@ -130,7 +145,7 @@ def send_otp_email(email, otp, organization=None):
     )
     from programs.utils.email_history import send_messages_with_history
 
-    send_messages_with_history([msg])
+    return send_messages_with_history([msg])
 
 
 def get_sender_connection(from_account, organization=None):

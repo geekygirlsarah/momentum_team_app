@@ -5,6 +5,8 @@ import re
 from django.conf import settings
 from django.db import models
 
+from programs.models.fields import EncryptedTextField
+
 from .events import AuditEvent
 
 logger = logging.getLogger("audit")
@@ -195,3 +197,24 @@ class AuditLog(models.Model):
         }
         level = logging.INFO if self.outcome == self.SUCCESS else logging.WARNING
         logger.log(level, json.dumps(payload))
+
+
+class LoginAddressAuditDetail(models.Model):
+    """Encrypted address values associated with a login-address audit event."""
+
+    audit_log = models.OneToOneField(
+        AuditLog, on_delete=models.PROTECT, related_name="login_address_detail"
+    )
+    old_address = EncryptedTextField(null=True, blank=True)
+    new_address = EncryptedTextField()
+
+    class Meta:
+        default_permissions = ()
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Login-address audit details are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Login-address audit details cannot be deleted.")

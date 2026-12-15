@@ -5,6 +5,7 @@ Recipient filtering mirrors the fee/payment notification pattern in
 opted-in and a personal email on file are notified.
 """
 
+import logging
 import re
 from html.parser import HTMLParser
 
@@ -12,12 +13,15 @@ from django.db.models import F, Prefetch
 from django.template.defaultfilters import linebreaksbr
 from django.utils.html import format_html, format_html_join
 
+from programs.utils.contact_email import profile_contact_email
 from programs.utils.email_html import (
     EMAIL_ALLOWED_ATTRIBUTES,
     EMAIL_ALLOWED_TAGS,
     html_to_text,
     normalize_email_html,
 )
+
+logger = logging.getLogger(__name__)
 
 _EMAIL_ALLOWED_TAG_PATTERN = "|".join(
     re.escape(tag) for tag in sorted(EMAIL_ALLOWED_TAGS, key=len, reverse=True)
@@ -136,11 +140,16 @@ def parent_recipients(student, organization=None):
 
 
 def student_recipients(student):
-    """The student's own linked portal email, if they have one."""
-    user = student.user
-    if user and user.email:
-        return [user.email]
-    return []
+    """Return the student's profile contact, not their login address."""
+    email = profile_contact_email(student)
+    if not email:
+        logger.warning(
+            "Travel notification skipped: no profile contact student=%s organization=%s.",
+            student.pk,
+            student.organization_id,
+        )
+        return []
+    return [email]
 
 
 def get_student_travel_highlights(student, program):

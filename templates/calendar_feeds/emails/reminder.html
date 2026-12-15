@@ -4,7 +4,7 @@
 {% block header %}Upcoming Events{% endblock %}
 
 {% block content %}
-<p>Hello{% if user.get_full_name %} {{ user.get_full_name }}{% endif %},</p>
+<p>Hello{% if profile.display_name %} {{ profile.display_name }}{% endif %},</p>
 <p>Here are upcoming events in the next <strong>{{ days_ahead }} day(s)</strong>:</p>
 
 {% for feed, instances in feed_events %}

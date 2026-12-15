@@ -188,6 +188,17 @@ Exceeded limits return HTTP `429`, include a `Retry-After` header, and render
 `APPLY_RATE_LIMIT_ENABLED` is disabled by default in the test suite only.
 Production environments must enable rate limiting.
 
+Student and adult profile-detail pages have a separate per-user,
+per-organization rolling-window limit, with independent budgets for each profile
+type. Lead Mentors can select 5 or 10 requests per 60 or 120 seconds in Portal
+Settings; these choices cannot disable the limiter or exceed 10 requests per 60
+seconds. The platform-level `PROFILE_RATE_LIMIT_ENABLED` setting remains the
+operator-controlled master toggle. Lead Mentors and superusers remain exempt
+from this profile limit under the existing access rules. These limits apply to
+profile-detail page requests, not directory browsing or authorized exports;
+profile-access alert thresholds and their duplicate-alert cooldown are separate
+controls.
+
 Rate-limit storage must be shared and atomic across application instances in
 production. Limits must not rely on per-process memory when the application can
 run on multiple workers or servers.
@@ -213,6 +224,11 @@ application users and services from updating or deleting audit rows directly.
 - **`AuditLog` model:** Records event type (`AuditEvent`), acting user,
   timestamp, target-object representation, and sanitized before/after JSON
   snapshots.
+- **`LoginAddressAuditDetail`:** Stores old and new login addresses encrypted
+  separately from the logged audit payload. Platform superusers can inspect
+  them in the audit admin; each access is audited before display and denied if
+  that audit write fails. The details are retained indefinitely for now and are
+  not copied into application logs.
 - **Service helpers:** `log_event()` and `log_deletion()`.
 - **`AuditedDeleteMixin`:** Appears before `DeleteView` in the MRO. It captures
   `audit_snapshot(obj)` before deletion and logs `RECORD_DELETED`.

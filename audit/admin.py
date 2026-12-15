@@ -2,6 +2,7 @@ import json
 
 from django.contrib import admin
 from django.contrib.admin import ActionLocation
+from django.contrib.admin.utils import unquote
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpResponse
@@ -9,6 +10,7 @@ from django.utils.html import format_html
 
 from .events import AuditEvent
 from .models import AuditLog
+from .service import log_event
 
 # ---------------------------------------------------------------------------
 # Permission helper
@@ -136,6 +138,7 @@ class AuditLogAdmin(_LeadMentorOnly, admin.ModelAdmin):
         "resource_repr",
         "before_pretty",
         "after_pretty",
+        "login_address_history",
         "ip_address",
         "session_id",
         "outcome",
@@ -144,6 +147,25 @@ class AuditLogAdmin(_LeadMentorOnly, admin.ModelAdmin):
     ordering = ["-timestamp"]
     # Only expose the export action; never expose delete.
     actions = ["export_as_csv"]
+
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        if request.method == "GET" and self.has_view_permission(request):
+            entry = self.get_object(request, unquote(object_id))
+            if entry is not None:
+                try:
+                    detail = entry.login_address_detail
+                except AuditLog.login_address_detail.RelatedObjectDoesNotExist:
+                    detail = None
+                if detail is not None:
+                    event = log_event(
+                        event=AuditEvent.SENSITIVE_DATA_VIEW,
+                        resource=detail,
+                        request=request,
+                        notes="Viewed login address audit history.",
+                    )
+                    if event is None:
+                        raise RuntimeError("Login-address history access audit failed.")
+        return super().change_view(request, object_id, form_url, extra_context)
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -190,6 +212,18 @@ class AuditLogAdmin(_LeadMentorOnly, admin.ModelAdmin):
                 "<pre style='margin:0'>{}</pre>", json.dumps(obj.after, indent=2)
             )
         return "—"
+
+    @admin.display(description="Login address history")
+    def login_address_history(self, obj):
+        try:
+            detail = obj.login_address_detail
+        except AuditLog.login_address_detail.RelatedObjectDoesNotExist:
+            return "—"
+        return format_html(
+            "Previous: {}<br>New: {}",
+            detail.old_address or "—",
+            detail.new_address,
+        )
 
     # ------------------------------------------------------------------
     # Bulk export action

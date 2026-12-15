@@ -19,8 +19,7 @@ npm run build
 # build step, where Render provides the real production settings the check is
 # designed to validate.
 python manage.py check
-#---TEMPORARY-- Bypass this check to allow deploy to still happen
-#python manage.py check --deploy
+python manage.py check --deploy
 
 # Collect static files for serving.
 python manage.py collectstatic --no-input

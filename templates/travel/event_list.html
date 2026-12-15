@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load form_tags travel_tags tz %}
+{% load form_tags travel_tags tz static %}
 
 {% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
 
@@ -166,9 +166,19 @@
                 <section class="card shadow-sm mt-3" aria-labelledby="student-signups-title">
                     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <h4 class="h6 fw-semibold mb-0" id="student-signups-title">Student Sign-ups</h4>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                        {% if event.signup_status_groups %}
+                            <label class="small text-muted mb-0" for="student-signup-sort-{{ event.pk }}">Sort by</label>
+                            <select class="form-select form-select-sm w-auto" id="student-signup-sort-{{ event.pk }}" aria-label="Sort student sign-ups" data-student-signup-sort>
+                                <option value="name" selected>Name (A–Z)</option>
+                                {% if event.has_organized_travel and event.roster_departures %}<option value="departure">Departure (earliest first)</option>{% endif %}
+                                {% if can_manage %}<option value="payment">Payment status (balance due first)</option>{% endif %}
+                            </select>
+                        {% endif %}
                         {% if can_manage and not event.is_past and event.bulk_edit_rows %}
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#student-bulk-edit-modal-{{ event.pk }}">Bulk edit students</button>
                         {% endif %}
+                        </div>
                     </div>
                     <div class="card-body">
                 {% if can_manage and not event.is_past and event.bulk_edit_rows %}
@@ -313,6 +323,11 @@
                 </div>
                 {% endif %}
                 {% endif %}
+                {% if can_manage and not event.is_past and event.roster_active_signups and event.roster_optional_cost_options %}
+                <div class="d-flex justify-content-end mb-3">
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#bulk-costs-modal-{{ event.pk }}">Bulk edit optional activities</button>
+                </div>
+                {% endif %}
                 {% if event.signup_status_groups %}
                 {% for status_group in event.signup_status_groups %}
                 <div class="student-signup-status-group mb-4 {% if not forloop.first %}mt-4{% endif %}" data-status="{{ status_group.grouper }}">
@@ -333,10 +348,19 @@
                                     <th scope="col">Actions</th>
                                 </tr>
                             </thead>
-                    {% for departure_group in status_group.departure_groups %}
-                            <tbody class="student-signup-departure-group" data-departure="{% if departure_group.departure %}{{ departure_group.departure.id }}{% else %}none{% endif %}">
-                    {% for signup in departure_group.list %}
-                        <tr id="travel-signup-{{ signup.pk }}">
+                            <tbody class="student-signup-list">
+                    {% for signup in status_group.list %}
+                        <tr
+                            id="travel-signup-{{ signup.pk }}"
+                            data-departure="{% if signup.departure %}{{ signup.departure.id }}{% else %}none{% endif %}"
+                            data-sort-name="{{ signup.student.display_name }}"
+                            data-sort-departure-date="{% if signup.departure %}{{ signup.departure.leave_date|date:'Y-m-d' }}{% endif %}"
+                            data-sort-departure-time="{% if signup.departure and signup.departure.leave_time %}{{ signup.departure.leave_time|time:'H:i' }}{% endif %}"
+                            data-sort-departure-label="{% if signup.departure %}{{ signup.departure.label }}{% endif %}"
+                            {% if can_manage %}
+                            data-payment-rank="{% if signup.payment_status_available %}{% if signup.program_balance > 0 %}0{% else %}1{% endif %}{% else %}2{% endif %}"
+                            data-payment-balance="{% if signup.payment_status_available %}{{ signup.program_balance }}{% else %}0{% endif %}"
+                            {% endif %}>
                             <th scope="row">
                                 {{ signup.student.display_name }}
                                 {% if can_manage and signup.status == 'approved' and signup.approval_recorded_by %}
@@ -428,12 +452,10 @@
                         </tr>
                     {% endfor %}
                             </tbody>
-                    {% endfor %}
                         </table>
                     </div>
                     {% if can_manage %}
-                    {% for departure_group in status_group.departure_groups %}
-                    {% for signup in departure_group.list %}
+                    {% for signup in status_group.list %}
                     {% if signup.can_be_withdrawn or signup.staff_decision_eligible %}
                     <div class="modal fade" id="signup-edit-modal-{{ signup.pk }}" tabindex="-1" aria-labelledby="signup-edit-modal-title-{{ signup.pk }}" aria-hidden="true">
                         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -544,11 +566,61 @@
                     </div>
                     {% endif %}
                     {% endfor %}
-                    {% endfor %}
                     {% endif %}
                     {% endfor %}
                 {% else %}
                 <p class="text-muted small">No students signed up yet.</p>
+                {% endif %}
+
+                {% if can_manage and not event.is_past and event.roster_active_signups and event.roster_optional_cost_options %}
+                <div class="modal fade" id="bulk-costs-modal-{{ event.pk }}" tabindex="-1" aria-labelledby="bulk-costs-modal-title-{{ event.pk }}" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered modal-xl">
+                        <div class="modal-content">
+                            <form action="{% url 'travel:signup_costs_bulk' program.id event.pk %}" method="post">
+                                {% csrf_token %}
+                                <div class="modal-header">
+                                    <h2 class="modal-title h5" id="bulk-costs-modal-title-{{ event.pk }}">Edit optional activities — {{ event.name }}</h2>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <p class="small text-muted">Required activities are included automatically. Families receive an update when a student’s activity selections or total changes; changing an approved signup requires guardian approval again.</p>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm align-middle">
+                                            <caption class="visually-hidden">Optional activity selections for {{ event.name }}</caption>
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th scope="col">Student</th>
+                                                    {% for option in event.roster_optional_cost_options %}
+                                                    <th scope="col">{{ option.name }}<span class="d-block small text-muted">${{ option.amount|floatformat:2 }}</span></th>
+                                                    {% endfor %}
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for signup in event.roster_active_signups %}
+                                                <tr>
+                                                    <th scope="row"><input type="hidden" name="signup_ids" value="{{ signup.pk }}">{{ signup.student.display_name }}</th>
+                                                    {% for option in event.roster_optional_cost_options %}
+                                                    <td>
+                                                        <div class="form-check">
+                                                            <input class="form-check-input" type="checkbox" name="signup-{{ signup.pk }}-cost_items" value="{{ option.pk }}" id="bulk_signup_{{ signup.pk }}_cost_{{ option.pk }}" {% if option.pk in signup.roster_optional_cost_ids %}checked{% endif %}>
+                                                            <label class="form-check-label visually-hidden" for="bulk_signup_{{ signup.pk }}_cost_{{ option.pk }}">{{ signup.student.display_name }} — {{ option.name }}</label>
+                                                        </div>
+                                                    </td>
+                                                    {% endfor %}
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-primary">Save activity selections</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
                 {% endif %}
 
                 {% if can_manage and not event.is_competition %}
@@ -1149,4 +1221,10 @@
     </section>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if can_view_student_signups %}
+<script src="{% static 'js/travel_roster_sort.js' %}" nonce="{{ csp_nonce }}"></script>
+{% endif %}
 {% endblock %}

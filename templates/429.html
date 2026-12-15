@@ -14,9 +14,24 @@
                 </div>
                 <h1 class="display-6 mb-3">Just a moment…</h1>
                 <p class="lead text-muted mb-4">
+                    {% if profile_access_limit %}
+                    Profile access is temporarily limited after several profile pages were opened in a short time. Please wait
+                    <strong>{{ retry_after_text|default:"about a minute" }}</strong> before trying again.
+                    {% else %}
                     You've made too many requests in a short period of time. Please wait
                     <strong>{{ retry_after_text|default:"about a minute" }}</strong> and then try again.
+                    {% endif %}
                 </p>
+                {% if profile_access_limit %}
+                <p class="text-muted mb-4">
+                    If an assigned task requires information about multiple participants, contact your organization's designated administrator to confirm the approved in-portal workflow and the minimum information needed. Do not use another person's account or download, export, or keep records unless your organization has explicitly authorized that process.
+                </p>
+                {% if data_access_policy_url %}
+                <p class="text-muted mb-4">
+                    Questions about what information you may access? <a href="{{ data_access_policy_url }}">Review your organization's data access policy.</a>
+                </p>
+                {% endif %}
+                {% endif %}
                 <div class="d-grid gap-2 d-sm-flex justify-content-sm-center">
                     <a href="{{ return_url|default:'/apply/' }}" class="btn btn-primary btn-lg px-4">{{ return_label|default:"Back to the application" }}</a>
                 </div>

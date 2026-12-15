@@ -15,6 +15,7 @@ from django.urls import reverse
 from GoSAdminPortal.mail_backends import RedirectEmailBackend, ToSendEmailBackend
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
+    Adult,
     EmailDeliveryEvent,
     EmailDeliveryQuarantine,
     Student,
@@ -76,6 +77,17 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             role="LeadMentor",
             is_active=True,
         )
+        for organization, user, email in (
+            (self.alpha, self.alpha_lead, "alpha-contact@example.test"),
+            (self.beta, self.beta_lead, "beta-contact@example.test"),
+        ):
+            Adult.objects.create(
+                organization=organization,
+                user=user,
+                legal_first_name="Test",
+                last_name="Lead",
+                personal_email=email,
+            )
         self.backend = ToSendEmailBackend(api_key="test-api-key")
 
     def _message(self, organization, recipient, *, track=True, cc=None, bcc=None):
@@ -353,7 +365,9 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
                 1,
             )
             self.assertEqual(send_alert.call_count, 1)
-            self.assertEqual(send_alert.call_args.args[3], ["alpha-lead@example.test"])
+            self.assertEqual(
+                send_alert.call_args.args[3], ["alpha-contact@example.test"]
+            )
             self.assertFalse(send_alert.call_args.kwargs["track_delivery"])
             alert_text = json.dumps(send_alert.call_args.args[2])
             self.assertNotIn(recipient, alert_text)
@@ -377,6 +391,24 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             self.assertEqual(replay.status_code, 200)
             self.assertEqual(EmailDeliveryEvent.objects.count(), 1)
             self.assertEqual(send_alert.call_count, 1)
+
+    def test_critical_alert_skips_missing_profile_contact_but_records_event(self):
+        Adult.objects.filter(user=self.alpha_lead).update(
+            personal_email="", org_email=""
+        )
+        recipient = "shared@example.test"
+        record_trusted_outgoing_message(self.alpha.pk, "missing-contact", [recipient])
+        with mock.patch(
+            "programs.utils.notifications.send_templated_notification"
+        ) as send_alert:
+            with self.assertLogs(
+                "programs.utils.notifications", level="WARNING"
+            ) as logs:
+                response = self._post_webhook("missing-contact", recipient)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(EmailDeliveryEvent.objects.get().is_verified)
+        send_alert.assert_not_called()
+        self.assertNotIn("alpha-lead@example.test", " ".join(logs.output))
 
     def test_early_webhook_is_reconciled_after_mapping_commit(self):
         message_id = "early-message"

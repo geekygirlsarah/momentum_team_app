@@ -301,7 +301,7 @@ class OutreachManagementTenantIsolationTests(TestCase):
             ).exists()
         )
 
-    def test_self_signup_still_reports_local_overlapping_event(self):
+    def test_self_signup_requires_confirmation_for_local_overlap(self):
         student_user, student = self.make_alpha_student("alpha-local-overlap-student")
         local_event, local_shift = self.make_event(
             self.alpha, self.alpha_program, "Alpha Conflict Event"
@@ -316,19 +316,37 @@ class OutreachManagementTenantIsolationTests(TestCase):
         )
         self.client.force_login(student_user)
 
+        signup_url = reverse(
+            "outreach:shift_signup",
+            args=[self.alpha_program.pk, self.alpha_shift.pk],
+        )
         response = self.client.post(
-            reverse(
-                "outreach:shift_signup",
-                args=[self.alpha_program.pk, self.alpha_shift.pk],
-            ),
+            signup_url,
             {"role": OutreachSignup.HELPER},
             HTTP_HOST=self.alpha_host,
             follow=True,
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, local_event.name)
+        self.assertContains(response, "overlapping shift")
+        self.assertNotContains(response, local_event.name)
         self.assertFalse(
+            OutreachSignup.objects.filter(
+                organization=self.alpha,
+                shift=self.alpha_shift,
+                student=student,
+            ).exists()
+        )
+
+        response = self.client.post(
+            signup_url,
+            {"role": OutreachSignup.HELPER, "confirm_overlap": "1"},
+            HTTP_HOST=self.alpha_host,
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
             OutreachSignup.objects.filter(
                 organization=self.alpha,
                 shift=self.alpha_shift,

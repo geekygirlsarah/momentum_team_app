@@ -5,6 +5,7 @@ from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 
+from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase
@@ -112,6 +113,23 @@ class MonthlyBalancesServiceTests(TestCase):
         recipients = get_monthly_balance_recipients(positive_only=True)
         emails = [r["email"] for r in recipients]
         self.assertNotIn("patricia@example.com", emails)
+
+    def test_balance_emails_use_contact_address_not_login_address(self):
+        user = User.objects.create_user(
+            username="balance-login", email="login@example.com"
+        )
+        self.parent.user = user
+        self.parent.personal_email = ""
+        self.parent.org_email = "contact@example.com"
+        self.parent.save(update_fields=["user", "personal_email", "org_email"])
+        recipients = get_monthly_balance_recipients(positive_only=True)
+        self.assertIn("contact@example.com", [r["email"] for r in recipients])
+        self.assertNotIn("login@example.com", [r["email"] for r in recipients])
+        self.parent.org_email = ""
+        self.parent.save(update_fields=["org_email"])
+        with self.assertLogs("programs.services.balances_digest", level="WARNING"):
+            recipients = get_monthly_balance_recipients(positive_only=True)
+        self.assertNotIn("login@example.com", [r["email"] for r in recipients])
 
     def test_collect_monthly_balances_excludes_old_paid_off_programs(self):
         # Program 2 paid off 60 days ago

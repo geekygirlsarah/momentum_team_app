@@ -26,6 +26,16 @@ def shift_end_datetime(shift):
     return end_dt
 
 
+def _scheduled_shift_interval(shift):
+    start = datetime.combine(shift.date, shift.start_time)
+    end = datetime.combine(shift.date, shift.end_time)
+    if timezone.is_naive(start):
+        start = timezone.make_aware(start)
+    if timezone.is_naive(end):
+        end = timezone.make_aware(end)
+    return start, end
+
+
 def compute_outreach_stats(signups):
     """Compute career-to-date outreach stats from a list/queryset of ``OutreachSignup``.
 
@@ -33,24 +43,39 @@ def compute_outreach_stats(signups):
     have been finalized via check-in/check-out. Pending hours are the
     scheduled hours of upcoming shifts plus shifts that are over but haven't
     had attendance recorded yet (so a student can't bank hours for a past
-    event nobody stamped).
+    event nobody stamped). Overlapping intervals are counted once, with
+    completed attendance taking precedence over pending scheduled time.
     """
     championed_event_ids = set()
-    completed_hours = 0.0
-    pending_hours = 0.0
+    completed_intervals = []
+    pending_intervals = []
     unconfirmed_count = 0
 
     for signup in signups:
         if signup.role == OutreachSignup.CHAMPION:
             championed_event_ids.add(signup.shift.event_id)
-        if signup.shift.is_past:
-            if signup.is_finalized:
-                completed_hours += signup.attended_hours or signup.shift.duration_hours
+        if signup.shift.is_past and signup.is_finalized:
+            if signup.attended_hours:
+                completed_intervals.append(
+                    (signup.checked_in_at, signup.checked_out_at)
+                )
             else:
-                unconfirmed_count += 1
-                pending_hours += signup.shift.duration_hours
+                completed_intervals.append(_scheduled_shift_interval(signup.shift))
         else:
-            pending_hours += signup.shift.duration_hours
+            pending_intervals.append(_scheduled_shift_interval(signup.shift))
+            if signup.shift.is_past:
+                unconfirmed_count += 1
+
+    completed_intervals = _merge_intervals(completed_intervals)
+    all_intervals = _merge_intervals(completed_intervals + pending_intervals)
+    completed_hours = (
+        sum((end - start).total_seconds() for start, end in completed_intervals)
+        / 3600.0
+    )
+    total_unique_hours = (
+        sum((end - start).total_seconds() for start, end in all_intervals) / 3600.0
+    )
+    pending_hours = total_unique_hours - completed_hours
 
     return {
         "championed_count": len(championed_event_ids),

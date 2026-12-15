@@ -406,6 +406,13 @@ class MentorFlowTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        Adult.objects.create(
+            user=lead,
+            organization=app.organization,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="mentor-flow-contact@example.test",
+        )
         app.data = {
             "mentor_info": {
                 "legal_first_name": "Alex",
@@ -431,9 +438,8 @@ class MentorFlowTests(TestCase):
         recipients = [r for m in mail.outbox for r in m.to]
         self.assertIn("newmentor@example.com", recipients)
         # A lead mentor in this organization's active membership receives the notice.
-        self.assertTrue(
-            any("mentor-flow-lead@example.test" in m.to for m in mail.outbox)
-        )
+        self.assertIn("mentor-flow-contact@example.test", recipients)
+        self.assertNotIn("mentor-flow-lead@example.test", recipients)
         sent_email_count = len(mail.outbox)
         submitted_at = app.submitted_at
 

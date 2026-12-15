@@ -8,6 +8,7 @@ from django.urls import reverse
 from organizations.utils import get_organization_url
 from programs.models import AdultStudentRelationship
 from programs.utils import send_templated_notification
+from programs.utils.contact_email import profile_contact_email
 from travel.models import (
     TravelCompetitionRSVP,
     TravelEvent,
@@ -478,10 +479,14 @@ def notify_signup_choices_updated(
 
 
 def _adult_email(adult):
-    user = adult.user
-    if user and user.email:
-        return user.email
-    return adult.personal_email or ""
+    email = profile_contact_email(adult)
+    if not email:
+        logger.warning(
+            "Travel notification skipped: no profile contact adult=%s organization=%s.",
+            adult.pk,
+            adult.organization_id,
+        )
+    return email
 
 
 def _adult_context(adult, signup):
@@ -700,7 +705,14 @@ def trip_notification_changes(changes):
         "location_address",
         "permission_form",
     }
-    departure_fields = {"label", "leave_date", "leave_time", "meeting_location"}
+    departure_fields = {
+        "label",
+        "leave_date",
+        "leave_time",
+        "meeting_location",
+        "return_date",
+        "return_time",
+    }
     notification_changes = []
     for change in changes:
         if (
@@ -721,9 +733,11 @@ def trip_notification_changes(changes):
 
 
 def notify_approved_trip_changes(event_id, organization_id, changes, signup_updates=()):
-    """Notify active families and signed-up adults about event edits."""
-    if not changes and not signup_updates:
-        return
+    """Notify participants only about changes that affect their trip."""
+    material_changes = trip_notification_changes(changes)
+    signup_updates_by_id = {update["signup_id"]: update for update in signup_updates}
+    if not material_changes and not signup_updates_by_id:
+        return True
 
     event = (
         TravelEvent.objects.for_organization(organization_id)
@@ -737,7 +751,6 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
     if event.program_id and event.program.organization_id != organization.pk:
         return
 
-    signup_updates_by_id = {update["signup_id"]: update for update in signup_updates}
     delivery_results = []
     relationships = (
         AdultStudentRelationship.objects.for_organization(organization)
@@ -773,22 +786,25 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             )
         )
     )
+    if not material_changes:
+        signups = signups.filter(pk__in=signup_updates_by_id)
     family_recipients = set()
     for signup in signups:
         if _trusted_notification_organization(signup, signup.student) != organization:
             continue
         update = signup_updates_by_id.get(signup.pk)
-        if not changes and update is None:
+        if not material_changes and update is None:
             continue
         context = {
             "event": event,
             "program": event.program,
             "student": signup.student,
-            "changes": changes,
+            "changes": material_changes,
             "signup_update": update,
             "approval_pending": signup.status == TravelSignup.INTERESTED,
             "permission_form_changed": any(
-                change["title"] == "Permission form" for change in changes
+                change.get("field_name") == "permission_form"
+                for change in material_changes
             ),
             "trip_link": trip_link(event),
         }
@@ -806,7 +822,9 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
             )
 
     adult_recipients = {}
-    for model in (TravelMentorSignup, TravelParentChaperoneSignup) if changes else ():
+    for model in (
+        (TravelMentorSignup, TravelParentChaperoneSignup) if material_changes else ()
+    ):
         adult_signups = (
             model.objects.for_organization(organization)
             .filter(
@@ -825,9 +843,7 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
                 continue
             if signup.departure_id and signup.departure.event_id != event.pk:
                 continue
-            email = (signup.adult.personal_email or "").strip() or _adult_email(
-                signup.adult
-            ).strip()
+            email = _adult_email(signup.adult)
             if email:
                 if email.casefold() not in family_recipients:
                     adult_recipients.setdefault(email.casefold(), email)
@@ -835,7 +851,7 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
     context = {
         "event": event,
         "program": event.program,
-        "changes": changes,
+        "changes": material_changes,
         "trip_link": trip_link(event),
     }
     if adult_recipients:
@@ -848,6 +864,4 @@ def notify_approved_trip_changes(event_id, organization_id, changes, signup_upda
                 organization,
             )
         )
-    return bool(delivery_results) and all(
-        _delivery_succeeded(result) for result in delivery_results
-    )
+    return all(_delivery_succeeded(result) for result in delivery_results)

@@ -36,12 +36,204 @@ means the User email differs from both populated profile email fields, not that
 either value is incorrect. Shared addresses are compared case-insensitively
 across User and allauth EmailAddress records, including unverified aliases.
 
+After migration `organizations.0019`, the report also identifies
+`STAGED_LOGIN_IDENTITY_COLLISION` between the legacy login-key and reserved
+address stores in the same organization or platform scope. It includes
+inactive accounts and pending replacements and prints IDs, not addresses.
+The same address in different scopes is not a collision. A match does not
+establish that accounts belong to the same person.
+
+The report also identifies `STAGED_LEGACY_LOGIN_INVALID` and
+`STAGED_RESERVED_LOGIN_INVALID` when a stored staged login address is malformed,
+has surrounding whitespace, exceeds the delivery-address limit, or does not
+match its normalized key. `STAGED_RESERVED_SCOPE_MISMATCH` identifies reserved
+addresses whose organization differs from their owner's, including platform
+scope. It checks inactive accounts and pending replacements and prints IDs
+only. These findings require individual review; the report does not verify
+mailbox control, correct records, or prevent their use by other code.
+
+`STAGED_OWNER_ROLE_MISMATCH` identifies platform-owned non-superusers and
+tenant-owned superusers. `STAGED_OWNER_MISSING_MEMBERSHIP` identifies a
+tenant-owned account with no membership in its owning organization, while
+`STAGED_OWNER_ASSOCIATION_MISMATCH` identifies each other organization
+associated with an owned account through a membership or linked profile. The
+latter includes any organization associated with a platform-owned account.
+Inactive memberships and incomplete profiles count as associations; an inactive
+local membership also counts as present, though it does not permit staged login.
+These ID-only findings require individual review, not automatic reassignment.
+`STAGED_OWNER_LOGIN_UNSET` and `STAGED_OWNER_LOGIN_UNVERIFIED` identify accounts
+without an initial scoped login address or whose initial address still needs a
+successful code verification, respectively. Neither User nor profile email is
+used as a fallback.
+
+Before deploying migration `organizations.0021_backfill_login_identity_claims`,
+review a backup and rollback plan, run the report using release code, and
+reconcile every collision through a separately approved identity review. Do
+not infer ownership from an email match. Stop identity writers during the
+preflight and migration; the report itself does not lock them. Migration
+`0021` locks the source and claim tables on PostgreSQL, backfills claims, and
+installs database triggers. It aborts without changing source identities if a
+collision exists. Migration `0020` may already have completed if `0021` fails.
+The backfill can hold write locks for its duration; rehearse on a copy first.
+It does not enable the staged login flow or make a second tenant safe.
+
+Identity writers include ownership assignment, staged address reservation or
+activation, account deletion (which can cascade), and any jobs, scripts, admin
+actions, or direct database edits affecting either staged identity table. For a
+consistent full readiness report, also pause account, profile, membership, and
+allauth-address changes. Ordinary allauth login does not itself write the staged
+identity tables. Use maintenance mode if all writers cannot otherwise be
+identified and stopped.
+
+An approved rollback of `0021` removes the triggers and derived claims but
+preserves source identities; quiesce writers and coordinate application code
+and schema versions. After rollback, cross-store uniqueness is no longer
+database-enforced. Restoring an older application or database still requires
+the normal reviewed operational procedure.
+
+Migration `organizations.0022_accountownership_login_email_verified` adds an
+initial scoped-login verification timestamp and enforces that a verified
+identity has both its address and normalized key. An ownership assignment may
+set the reviewed initial login address as pending verification; it must not
+copy an address from `User.email` or a profile. The first successful scoped
+login code marks that address verified and records an audit event. Session
+binding rejects unverified identities. Migration `0022` does not replace the
+live allauth routes or enable scoped authentication; do not treat it as a
+completed authentication cutover.
+
+The scoped tenant and platform login/logout routes, session guard, recovery
+workflows, and support handoff are implemented, but
+`SCOPED_AUTH_ROUTES_ENABLED` remains `False` until the coordinated cutover.
+Render support states that public requests pass through Cloudflare, which
+rejects client-supplied `CF-Connecting-IP` values and applies that header, while
+private-network requests do not include it. The staged login and recovery
+rate-limit paths use only `CF-Connecting-IP`; they fail closed if it is absent
+or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
+header. Do not treat this support response as live-path verification: confirm
+the behavior through the deployed request path before enabling scoped
+authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
+independently reviewed account map, and the end-to-end security review have
+passed their release checks. The allauth routes at `/accounts/` remain live;
+adding the separate routes does not complete tenant isolation.
+
+`AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
+to both a complete Adult and Student profile in the same organization. They
+report user, organization, and profile IDs, including inactive accounts and
+memberships. `ALUMNI_LOCAL_PROFILES` means the Adult is marked alumni and the
+Student graduated: tenant announcements, mentor/Lead Mentor/alumni action-item
+emails, and calendar reminders choose that Adult's contact. Other pairs remain
+ambiguous and are skipped for those messages. Actual delivery also depends on
+role, activity, eligibility, and a usable contact. Different-organization
+profiles are not counted as a local pair. Review findings without assuming
+identity or unlinking either profile automatically. Student and parent
+action-item recipients use their matched profiles directly. No report finding
+marks a Student graduated or alters an account.
+
 The report prints no addresses or names and performs no writes. Its IDs and
 results are still sensitive operational data: restrict report access. Findings
 are not identity verification, and the command does not create, split, merge,
 or assign accounts. Review each finding and the eventual migration procedure
 before any production change. A clean report does not establish that the current
 authentication flows are tenant-isolated.
+
+After migration `organizations.0014_accountownership`, the staged command
+`python manage.py assign_account_ownership --user-id <id> --organization-id <id> --actor-id <superuser-id>`
+previews a single assignment without writes. The user must not be a superuser,
+all their active and inactive membership rows must belong to that organization,
+and any linked Adult and Student profiles must also belong to it. An account
+without a membership, a cross-organization account, or an account with a
+conflicting existing owner is rejected; no email matching is used. Already
+matching ownership is left unchanged.
+After independently confirming the person's identity and intended login address,
+`--login-email` may assign that address as the initial scoped identity. The
+address is never inferred from User or profile email, is omitted from command
+output and audit details, and remains pending until verified by login code.
+The address must not already be claimed by an account or reservation in that
+organization; the same address may be used in a different organization.
+
+The command is not part of an authentication rollout and must not be used in
+production until that rollout is implemented and approved. Once approved,
+execution additionally requires `--execute --confirm-quiescent`: stop all
+account, profile, and membership writers first, including background jobs and
+other operators. The flag is an operator assertion, not a lock on every
+possible writer. Each assignment is transactional, records the specified
+active superuser as its audit actor, and rolls back if audit logging fails.
+Production execution requires the normal separate operational approval. The
+command does not assign platform accounts or split combined platform/team
+accounts.
+
+### Preparing the tenant-account transition and rollback map
+
+Before a cutover, run `report_tenant_account_readiness` using the reviewed
+release code in the approved environment, then prepare an access-restricted,
+ID-only mapping for individual review. Record the source user ID, platform
+superuser status, every active and inactive membership with organization and
+role, linked profile IDs and organizations, any existing ownership scope and
+login-verification state, proposed disposition, evidence reference, independent
+reviewer, approval date, and rollback action. Do not copy login addresses,
+profile contact details, names, or other personal data into the mapping; address
+selection belongs in the separately controlled identity-review and assignment
+workflow. Restrict access to the report and mapping because IDs and role
+associations are sensitive operational data.
+
+Review combined platform/team superusers individually. Never convert a
+superuser to a tenant account or move its ownership based only on membership,
+profile location, or email. If both platform and tenant access are retained,
+the reviewed disposition must identify separate platform and tenant accounts;
+the platform account remains platform-scoped and the tenant account must pass
+the normal tenant ownership and initial-address review. Keep an account
+unassigned when the intended scope is unclear. For unassigned users and legacy
+profiles, use profile and membership associations only as evidence to review,
+not as identity proof; preserve existing links unless a separately approved
+record-change procedure authorizes a specific change. A pending invitation or
+matching invitation email does not assign ownership or establish login identity.
+
+The rollback column must describe a fail-closed account and session disposition
+for each proposed change. If the scoped cutover must be rolled back, stop
+identity writers, enter maintenance mode as needed, invalidate or expire
+host-bound sessions, and keep scoped authentication unavailable until the
+corrected release is ready. Do not restore globally scoped allauth login or let
+legacy unbound sessions bypass reauthentication. Preserve the reviewed mapping,
+audit trail, and recovery evidence for reconciliation; database or migration
+rollback requires its own approved backup and operational procedure.
+
+This procedure prepares the review artifact; it does not itself approve any
+identity assignment or establish that a real-data mapping has been completed.
+No production or shared-environment mapping or account changes are performed by
+the application implementation workflow.
+
+### Lead Mentor notification contacts
+
+Before deploying the profile-contact change for sliding-scale reviewer notices,
+critical delivery alerts, or application-submission notices, run the read-only
+`python manage.py report_lead_contact_readiness --organization <slug>` from
+the release code in an approved environment with access to the data being
+checked. The command is not available in older deployed code; it may be
+deployed separately ahead of the behavior change or run using release tooling
+before the cutover. A staging copy can help rehearse but may be stale.
+Omit `--organization` to report every organization, including inactive ones.
+The report uses the same contact selection and validation as those notices:
+active Lead Mentor memberships and active users need a complete, same-tenant
+Adult profile with a valid personal email, or an organization email when the
+personal email is blank. An invalid personal email does not fall back.
+
+Findings identify users and organizations by ID, never by name or email.
+`NO_LOCAL_PROFILE`, `NO_CONTACT`, and `INVALID_CONTACT` identify recipients
+that would be skipped; `NO_USABLE_CONTACT` means no Lead Mentor in that
+organization would receive these notices, including when there are no active
+Lead Mentors. IDs are still sensitive operational data; restrict report access.
+The report reads only and sends no email. It does not verify mailbox control,
+provider delivery, or alert monitoring; correct profiles through the normal
+authorized workflow and rerun it before release.
+
+For `NO_LOCAL_PROFILE`, review the identified account and its Lead Mentor
+membership: the account may have no Adult profile or may be linked to one in
+another organization. Confirm the person's identity and the intended account
+and organization independently; a matching email alone is not proof. Do not
+attach a tenant profile to a platform account, move a foreign profile, or
+remove a membership merely to clear the finding. Review `NO_USABLE_CONTACT`
+against the organization's intended status and staffing; an unused or inactive
+organization is included in the unfiltered report too.
 
 ### Reviewing historical application answers
 
@@ -399,7 +591,7 @@ their read-only or `--dry-run` form first whenever available.
 python manage.py find_disconnected_accounts
 python manage.py find_disconnected_accounts --fix --organization-id <org-id> \
   --profile-type <student|adult> --profile-id <profile-id> --user-id <user-id> \
-  --confirm-link
+  --confirm-link --confirm-quiescent
 ```
 
 The default report is read-only. Email and name matches are suggestions only;
@@ -407,14 +599,26 @@ they do not verify identity. Before linking, independently verify that the
 specific account belongs to the specific person using trusted records. A single
 `--fix` invocation can link only the selected account/profile pair and requires
 the owning organization, profile type, both record IDs, and `--confirm-link`.
+Stop account, profile, ownership, and membership writers first, then confirm this
+with `--confirm-quiescent`. This is an operator assertion, not an automatic
+maintenance lock; writers must remain stopped throughout the operation.
 Missing, stale, already-linked, staff/superuser, or organization-mismatched
-selections are refused; the command never applies the report's matches in bulk.
+selections are refused. The command also refuses platform or foreign staged
+ownership and memberships in another organization, including inactive ones.
+An account without staged ownership is not necessarily a platform account:
+review its intended ownership independently. The command never assigns
+ownership or applies the report's matches in bulk.
 
 Saving the profile runs the normal audit and membership signals. It can create
-organization memberships, but does not reactivate an existing inactive
-membership. Treat the report and command output as sensitive because they may
-include names and account identifiers. Do not run this command against
-production data without the required operational review and approval.
+or deactivate memberships and add groups, but does not reactivate an existing
+inactive membership. It can also change the linked account's name and active
+status. A separate, organization-attributed recovery audit entry is required;
+the link and database side effects roll back if that entry fails. The standard
+profile-save signal may also produce an audit entry. The recovery entry records
+the system as actor, so retain the operator's identity in the operational
+record. Treat command output as sensitive: it can include names and account
+identifiers. Do not run this command against production data without the
+required operational review and approval.
 
 ### Find Duplicate Parents
 

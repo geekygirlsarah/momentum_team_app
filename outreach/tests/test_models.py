@@ -90,7 +90,7 @@ class OutreachModelTest(TestCase):
             signup2.clean()
             signup2.save()
 
-    def test_overlapping_shift_signup_rejected(self):
+    def test_overlapping_shift_signup_is_allowed(self):
         event1 = create_outreach_event(
             name="Event 1",
             start_date="2027-09-01",
@@ -116,6 +116,13 @@ class OutreachModelTest(TestCase):
         )
         with self.assertRaises(ValidationError):
             overlapping_signup.clean()
+
+        overlapping_signup._overlap_confirmed = True
+        overlapping_signup.clean()
+        overlapping_signup.save()
+        self.assertTrue(
+            OutreachSignup.objects.filter(student=self.student, shift=shift2).exists()
+        )
 
 
 class OutreachShiftTest(TestCase):

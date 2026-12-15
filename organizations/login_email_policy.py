@@ -1,0 +1,55 @@
+"""Staged tenant login-address policy; not connected to authentication."""
+
+import logging
+
+from organizations.account_lookup import _eligible_login_accounts
+from organizations.login_identity import normalize_login_email
+from organizations.models import UserOrganizationMembership
+
+logger = logging.getLogger(__name__)
+
+ROLE_SETTINGS = {
+    "LeadMentor": "force_mentor_org_email",
+    "Mentor": "force_mentor_org_email",
+    "Parent": "force_parent_org_email",
+    "Student": "force_student_org_email",
+    "Alumni": "force_alumni_org_email",
+    "Staff": None,
+}
+
+
+def organization_login_email_allowed(user, organization, email):
+    """Evaluate local role policy, not address ownership or verification.
+
+    The caller must separately select and verify a scoped login identity, and
+    recheck this policy at challenge consumption and session establishment.
+    """
+    if organization is None or organization.pk is None:
+        raise ValueError("A saved organization is required.")
+    normalized = normalize_login_email(email)
+    if user is None or user.pk is None:
+        return False
+    account = (
+        _eligible_login_accounts(organization_id=organization.pk, platform=False)
+        .select_related("account_ownership__organization")
+        .filter(pk=user.pk)
+        .first()
+    )
+    if account is None:
+        return False
+    organization = account.account_ownership.organization
+    roles = set(
+        UserOrganizationMembership.objects.filter(
+            user_id=account.pk, organization_id=organization.pk, is_active=True
+        ).values_list("role", flat=True)
+    )
+    if not roles:
+        return False
+    if roles.difference(ROLE_SETTINGS):
+        logger.warning("Unknown local membership role; login policy denied.")
+        return False
+    requires_org_email = any(
+        key and organization.get_setting(key, False)
+        for key in (ROLE_SETTINGS[role] for role in roles)
+    )
+    return not requires_org_email or organization.is_org_email(normalized)

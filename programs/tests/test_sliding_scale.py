@@ -94,6 +94,13 @@ class SlidingScaleApplicationTests(TestCase):
         self.apply_url = reverse("sliding_scale_apply", args=[self.student.pk])
 
     def test_parent_can_apply_for_sliding_scale(self):
+        Adult.objects.create(
+            organization=_gos(),
+            user=self.lead_mentor_user,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="lead-contact@example.com",
+        )
         self.client.login(username="parent", password="password")  # nosec B106
         mail.outbox = []
         pdf = SimpleUploadedFile(
@@ -118,6 +125,17 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertEqual(application.applied_by, self.parent_adult)
         self.assertEqual(application.tax_forms.count(), 1)
         self.assertEqual(len(mail.outbox), 2)
+        messages_by_subject = {message.subject: message for message in mail.outbox}
+        self.assertEqual(
+            messages_by_subject["New Sliding Scale Application to Review"].to,
+            ["lead-contact@example.com"],
+        )
+        self.assertEqual(
+            messages_by_subject[
+                f"Sliding Scale Application Submitted for {self.student}"
+            ].to,
+            ["parent@example.com"],
+        )
 
     def test_student_cannot_apply(self):
         self.client.login(username="student_login", password="password")  # nosec B106

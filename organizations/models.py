@@ -2,7 +2,6 @@ import secrets
 import uuid
 from decimal import Decimal
 
-from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -419,6 +418,386 @@ def organization_user_display_name(user, organization_id):
     return user.get_full_name() or user.email or user.username
 
 
+class AccountOwnership(models.Model):
+    """Explicit account owner; a null organization denotes the platform."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="account_ownership",
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="owned_accounts",
+    )
+    login_email = models.EmailField(null=True, blank=True)
+    login_email_key = models.CharField(max_length=254, null=True, blank=True)
+    login_email_verified_at = models.DateTimeField(null=True, blank=True)
+    organization_claim = models.ForeignKey(
+        "OrganizationLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    platform_claim = models.ForeignKey(
+        "PlatformLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(login_email_verified_at__isnull=True)
+                    | (
+                        models.Q(login_email__isnull=False)
+                        & models.Q(login_email_key__isnull=False)
+                    )
+                ),
+                name="account_login_verification_has_address",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(login_email__isnull=True, login_email_key__isnull=True)
+                    | (
+                        ~models.Q(login_email="")
+                        & models.Q(login_email__isnull=False)
+                        & models.Q(login_email_key__isnull=False)
+                        & ~models.Q(login_email_key="")
+                        & models.Q(login_email_key=Lower(Trim("login_email_key")))
+                    )
+                ),
+                name="account_login_email_canonical",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "login_email_key"),
+                condition=models.Q(
+                    organization__isnull=False, login_email_key__isnull=False
+                ),
+                name="account_org_login_email_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("login_email_key",),
+                condition=models.Q(
+                    organization__isnull=True, login_email_key__isnull=False
+                ),
+                name="account_platform_login_email_unique",
+            ),
+        ]
+
+
+class ScopedLoginAddress(models.Model):
+    """Unconnected reservation for a future scoped login identity."""
+
+    PERSONAL = "personal"
+    ORGANIZATION = "organization"
+    KIND_CHOICES = [(PERSONAL, "Personal"), (ORGANIZATION, "Organization")]
+
+    ownership = models.ForeignKey(
+        AccountOwnership, on_delete=models.CASCADE, related_name="login_addresses"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, null=True, blank=True
+    )
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    email = models.EmailField()
+    email_key = models.CharField(max_length=254)
+    is_replacement = models.BooleanField(default=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    organization_claim = models.ForeignKey(
+        "OrganizationLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    platform_claim = models.ForeignKey(
+        "PlatformLoginIdentityClaim",
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(email="")
+                    & ~models.Q(email_key="")
+                    & models.Q(email_key=Lower(Trim("email_key")))
+                    & models.Q(kind__in=["personal", "organization"])
+                    & (
+                        models.Q(is_replacement=False)
+                        | models.Q(verified_at__isnull=True)
+                    )
+                ),
+                name="scoped_address_valid_fields",
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "email_key"),
+                condition=models.Q(organization__isnull=False),
+                name="scoped_address_org_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("email_key",),
+                condition=models.Q(organization__isnull=True),
+                name="scoped_address_platform_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("ownership", "kind", "is_replacement"),
+                name="scoped_address_slot_unique",
+            ),
+        ]
+
+
+class OrganizationLoginIdentityClaim(models.Model):
+    """Database-maintained uniqueness claim for a tenant login identity."""
+
+    source = models.CharField(
+        max_length=8, choices=[("legacy", "Legacy"), ("reserved", "Reserved")]
+    )
+    source_id = models.PositiveBigIntegerField()
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    email_key = models.CharField(max_length=254)
+
+    objects = OrganizationManager()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(source__in=["legacy", "reserved"]),
+                name="org_login_claim_valid_source",
+            ),
+            models.UniqueConstraint(
+                fields=("source", "source_id"), name="org_login_claim_source_unique"
+            ),
+            models.UniqueConstraint(
+                fields=("organization", "email_key"),
+                name="org_login_claim_key_unique",
+            ),
+        ]
+
+
+class PlatformLoginIdentityClaim(models.Model):
+    """Database-maintained uniqueness claim for a platform login identity."""
+
+    source = models.CharField(
+        max_length=8, choices=[("legacy", "Legacy"), ("reserved", "Reserved")]
+    )
+    source_id = models.PositiveBigIntegerField()
+    email_key = models.CharField(max_length=254)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(source__in=["legacy", "reserved"]),
+                name="platform_login_claim_valid_source",
+            ),
+            models.UniqueConstraint(
+                fields=("source", "source_id"), name="platform_claim_source_unique"
+            ),
+            models.UniqueConstraint(
+                fields=("email_key",), name="platform_login_claim_key_unique"
+            ),
+        ]
+
+
+class ScopedLoginChallenge(models.Model):
+    """Staged login-code state; never stores a plaintext code or session key."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ownership = models.ForeignKey(
+        AccountOwnership, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
+class ReservedLoginChallenge(models.Model):
+    """Unconnected challenge issuance for a reserved login address."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    address = models.ForeignKey(
+        ScopedLoginAddress, null=True, on_delete=models.SET_NULL
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
+class LoginEmailChangeRequest(models.Model):
+    """Staged self-service or independently reviewed login-email change."""
+
+    SELF_SERVICE = "self_service"
+    STAFF_ASSISTED = "staff_assisted"
+    MODE_CHOICES = [
+        (SELF_SERVICE, "Self-service"),
+        (STAFF_ASSISTED, "Staff-assisted recovery"),
+    ]
+
+    PENDING_REVIEW = "pending_review"
+    PENDING_VERIFICATION = "pending_verification"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    STATUS_CHOICES = [
+        (PENDING_REVIEW, "Pending review"),
+        (PENDING_VERIFICATION, "Pending address verification"),
+        (COMPLETED, "Completed"),
+        (REJECTED, "Rejected"),
+        (EXPIRED, "Expired"),
+    ]
+
+    ownership = models.ForeignKey(
+        AccountOwnership, on_delete=models.CASCADE, related_name="login_email_changes"
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    mode = models.CharField(max_length=16, choices=MODE_CHOICES)
+    status = models.CharField(
+        max_length=24, choices=STATUS_CHOICES, default=PENDING_REVIEW
+    )
+    new_email = models.EmailField()
+    new_email_key = models.CharField(max_length=254)
+    old_identity_digest = models.CharField(max_length=64)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requested_login_email_changes",
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_login_email_changes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    status__in=[
+                        "pending_review",
+                        "pending_verification",
+                        "completed",
+                        "rejected",
+                        "expired",
+                    ]
+                ),
+                name="login_email_change_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["self_service", "staff_assisted"]),
+                name="login_email_change_valid_mode",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(new_email="")
+                    & ~models.Q(new_email_key="")
+                    & models.Q(new_email_key=Lower(Trim("new_email_key")))
+                ),
+                name="login_email_change_valid_address",
+            ),
+            models.UniqueConstraint(
+                fields=("ownership",),
+                condition=models.Q(
+                    status__in=["pending_review", "pending_verification"]
+                ),
+                name="login_email_change_owner_active_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("organization_id_snapshot", "new_email_key"),
+                condition=models.Q(
+                    organization_id_snapshot__isnull=False,
+                    status__in=["pending_review", "pending_verification"],
+                ),
+                name="login_email_change_org_address_unique",
+            ),
+            models.UniqueConstraint(
+                fields=("new_email_key",),
+                condition=models.Q(
+                    organization_id_snapshot__isnull=True,
+                    status__in=["pending_review", "pending_verification"],
+                ),
+                name="login_email_change_platform_address_unique",
+            ),
+        ]
+
+
+class LoginEmailRecoveryChallenge(models.Model):
+    """Hashed, host- and session-bound proof for a proposed login address."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recovery = models.ForeignKey(
+        LoginEmailChangeRequest,
+        on_delete=models.CASCADE,
+        related_name="challenges",
+    )
+    organization_id_snapshot = models.PositiveBigIntegerField(null=True)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    identity_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=("recovery",),
+                condition=models.Q(consumed_at__isnull=True),
+                name="login_email_recovery_active_challenge_unique",
+            )
+        ]
+
+
+class LoginIssueRateLimit(models.Model):
+    """Fixed-window issuance counter keyed by a secret-derived digest."""
+
+    key_digest = models.CharField(max_length=64)
+    window_start = models.PositiveBigIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("key_digest", "window_start"), name="login_issue_window_unique"
+            )
+        ]
+
+
 class UserOrganizationMembership(models.Model):
     """Association linking a User to an Organization with a specific Role."""
 
@@ -608,78 +987,80 @@ class OrganizationInvitation(models.Model):
         return timezone.now() <= self.expires_at
 
     def matches_user(self, user):
-        """Check if the given user matches the invitation's recipient email."""
-        if not user or not getattr(user, "is_authenticated", False):
+        """Check for a verified login identity in the invitation's organization."""
+        return self._matches_verified_login_identity(user)
+
+    def _matches_verified_login_identity(self, user, *, lock=False):
+        if (
+            not user
+            or not getattr(user, "is_authenticated", False)
+            or not getattr(user, "is_active", False)
+        ):
             return False
 
-        target_email = (self.email or "").strip().lower()
-        if not target_email:
+        from organizations.login_identity import normalize_login_email
+
+        try:
+            target_key = normalize_login_email(self.email)
+        except ValidationError:
             return False
 
-        return target_email in self._candidate_user_emails(user)
+        ownerships = AccountOwnership.objects.filter(
+            user_id=user.pk,
+            organization_id=self.organization_id,
+            login_email_verified_at__isnull=False,
+        )
+        if lock:
+            ownerships = ownerships.select_for_update()
+        ownership = ownerships.first()
+        if ownership is None:
+            return False
 
-    def _candidate_user_emails(self, user):
-        """Collect all known email addresses associated with a user account."""
-        emails = set()
-        if user.email:
-            emails.add(user.email.strip().lower())
-
-        if apps.is_installed("allauth.account"):
-            from allauth.account.models import EmailAddress
-
-            for addr in EmailAddress.objects.filter(user=user).values_list(
-                "email", flat=True
-            ):
-                if addr:
-                    emails.add(addr.strip().lower())
-
-        for profile_attr in ("adult_profile", "student_profile"):
-            profile = getattr(user, profile_attr, None)
-            if profile:
-                for email_attr in ("personal_email", "andrew_email"):
-                    val = getattr(profile, email_attr, None)
-                    if val:
-                        emails.add(val.strip().lower())
-
-        return emails
+        try:
+            owner_key = normalize_login_email(ownership.login_email)
+        except ValidationError:
+            return False
+        return ownership.login_email_key == owner_key == target_key
 
     def accept(self, user):
-        if not self.is_valid():
-            raise ValueError("Invitation is no longer valid or has expired.")
-        if not self.matches_user(user):
-            user_identifier = (
-                getattr(user, "email", None)
-                or getattr(getattr(user, "adult_profile", None), "personal_email", None)
-                or getattr(user, "username", "another user")
+        with transaction.atomic():
+            invitation = (
+                type(self).objects.select_for_update().filter(pk=self.pk).first()
             )
-            raise ValueError(
-                f"This invitation was sent to '{self.email}'. You are currently signed in as '{user_identifier}'."
+            if invitation is None or not invitation.is_valid():
+                raise ValueError("Invitation is no longer valid or has expired.")
+            if not invitation._matches_verified_login_identity(user, lock=True):
+                raise ValueError(
+                    "This invitation requires a verified login identity for this organization."
+                )
+            membership, _ = UserOrganizationMembership.objects.get_or_create(
+                user=user,
+                organization=invitation.organization,
+                role=invitation.role,
+                defaults={"is_active": True, "invited_by": invitation.invited_by},
             )
-        membership, _ = UserOrganizationMembership.objects.get_or_create(
-            user=user,
-            organization=self.organization,
-            role=self.role,
-            defaults={"is_active": True, "invited_by": self.invited_by},
-        )
-        if not membership.is_active:
-            membership.is_active = True
-            membership.invited_by = self.invited_by
-            membership.save(update_fields=["is_active", "invited_by", "updated_at"])
-        if (
-            self.role == "LeadMentor"
-            and hasattr(user, "adult_profile")
-            and user.adult_profile
-            and user.adult_profile.organization_id == self.organization_id
-        ):
-            adult = user.adult_profile
-            if not adult.is_mentor:
-                adult.is_mentor = True
-                adult.save(update_fields=["is_mentor"])
-        self.status = self.STATUS_ACCEPTED
-        self.accepted_at = timezone.now()
-        self.accepted_by = user
-        self.save(update_fields=["status", "accepted_at", "accepted_by"])
-        return membership
+            if not membership.is_active:
+                membership.is_active = True
+                membership.invited_by = invitation.invited_by
+                membership.save(update_fields=["is_active", "invited_by", "updated_at"])
+            if (
+                invitation.role == "LeadMentor"
+                and hasattr(user, "adult_profile")
+                and user.adult_profile
+                and user.adult_profile.organization_id == invitation.organization_id
+            ):
+                adult = user.adult_profile
+                if not adult.is_mentor:
+                    adult.is_mentor = True
+                    adult.save(update_fields=["is_mentor"])
+            invitation.status = self.STATUS_ACCEPTED
+            invitation.accepted_at = timezone.now()
+            invitation.accepted_by = user
+            invitation.save(update_fields=["status", "accepted_at", "accepted_by"])
+            self.status = invitation.status
+            self.accepted_at = invitation.accepted_at
+            self.accepted_by = invitation.accepted_by
+            return membership
 
 
 class OrganizationDomain(models.Model):

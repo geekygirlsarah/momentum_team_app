@@ -29,6 +29,407 @@ Represents an independent tenant in the platform.
 
 The legacy Girls of Steel organization with slug `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures.
 
+### Account ownership transition (scoped login not yet enabled)
+
+`AccountOwnership` is an additive foundation for the planned separate-account
+authentication model. A row associates one user with one organization, or
+explicitly with the platform when its organization is null. A missing row means
+unassigned, not platform-owned. Organization deletion is blocked while an
+account ownership row references it. Multiple users may have the same User
+email; this table does not change allauth's email uniqueness constraints.
+
+The schema migration creates no ownership rows and makes no changes to existing
+accounts. Staged authentication and recovery helpers consult this table, but
+live login routes do not; it must not be used as evidence that tenant isolation
+is active. Do not rely on it in production until the assignment and
+authentication rollout has been implemented and reviewed.
+
+The staged account lookup in `organizations.account_lookup` requires an
+explicit tenant or platform entry point and uses only
+`AccountOwnership.login_email`; it never falls back to User email, profile
+contacts, or allauth aliases. Tenant accounts must have an active local
+membership, belong to an active organization, and not be a superuser, while
+platform accounts must be superusers. Same-scope collisions fail closed. The
+lookup is used by the scoped challenge and login services. Reviewed initial
+ownership assignment and first-address code verification are implemented, as
+are host-bound sessions, session guarding, recovery, and audited support
+handoff. The scoped routes remain disabled by default; live allauth routes and
+the coordinated account transition, ingress policy, and independent rollout
+review remain cutover concerns.
+
+`OrganizationInvitation.matches_user()` and `OrganizationInvitation.accept()`
+require a verified, normalized `AccountOwnership.login_email` for the exact
+invitation organization. They do not use `User.email`, allauth email records,
+or profile contacts, and acceptance does not create a user or ownership row.
+An invitation is not proof of account ownership: identity assignment remains
+independently reviewed and the initial login address remains unusable until
+verified by code. Unauthenticated invitations retain their path as the login
+continuation and target `/tenant-login/` only when
+`SCOPED_AUTH_ROUTES_ENABLED` is true; otherwise they continue to use the live
+allauth login. These checks do not make the live allauth login tenant-scoped.
+
+`organizations.scoped_auth_views` provides separate tenant and platform login
+and logout controllers. Tenant login is available only on an active tenant host;
+platform login is available only on the root platform domain and selects
+platform ownership. The controllers use `organizations.scoped_login_forms`,
+`request_scoped_login_code`, and `complete_scoped_login`, so codes and sessions
+are bound to the exact host and account scope. They do not authenticate by
+password, provision users, or use allauth's global OTP stage. Unknown accounts,
+cross-scope addresses, and delivery failures receive generic public responses;
+login requests use post/redirect/get, and `next` redirects are limited to the
+current host. Logout is POST-only and can safely end an unbound legacy session.
+
+The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
+`/platform-admin/logout/` are registered but return 404 while
+`SCOPED_AUTH_ROUTES_ENABLED` is false. The existing allauth routes remain live
+at `/accounts/`. The scoped session guard, recovery views, and audited
+support-handoff binding are integrated and tested, but the new routes must stay
+disabled until the ingress policy and coordinated rollout gates are verified.
+Render support states that public requests pass through Cloudflare, which
+rejects client-supplied `CF-Connecting-IP` values and applies that header, while
+private-network requests omit it. The staged login and recovery paths now use
+only this header for rate limiting; absent or invalid values fail closed, with
+no fallback to `REMOTE_ADDR`, `X-Forwarded-For`, or another header. Verify
+these semantics through the deployed request path before enabling scoped
+authentication. The support response and staged resolver do not complete the
+other coordinated rollout gates.
+
+`organizations.tenant_login_forms` contains allauth-derived forms from an
+earlier staging path and is not used by the scoped controllers. The controllers
+use `organizations.scoped_login_forms` so they do not enter allauth's global
+OTP or lookup flow. Do not enable the allauth-derived forms as a substitute for
+the scoped entrypoints; the existing allauth routes remain the live paths until
+the coordinated cutover.
+
+The earlier staged code-request view and confirmation wrapper in
+`organizations.tenant_login_code` bind a pending code to the validated host and
+organization or platform scope, but are not used by the current scoped
+controllers. Those controllers call the shared scoped challenge and delivery
+services directly, then establish a host-bound session only after successful
+code verification. Do not wire the older wrapper alongside the current flow;
+the coordinated cutover still requires end-to-end review of all authentication
+paths and allauth email behavior.
+
+The additive `AccountOwnership.login_email` and `login_email_key` fields and
+`organizations.login_identity` lookup are the beginning of a separate
+authentication identity. Both fields are nullable and are not populated by the
+migration; they are independent of User email, profile contacts, and allauth
+addresses. The address retains the delivery spelling; the separate key is
+for matching and must never be substituted as a delivery address. Database
+constraints require the two fields together and reject duplicate keys in the
+same organization or platform scope. Keys must be nonblank,
+database-lowercase, and space-trimmed. Writers must validate the address and
+derive its key with `normalize_login_email`, which uses Unicode casefolding;
+the database does not verify that the key corresponds to the address or enforce
+full Unicode casefolding, particularly on SQLite. Direct database writes
+bypass those application invariants. The lookup uses only the key and the
+existing active account, ownership, and membership rules; it never falls back
+to User email or allauth aliases. It denies a same-scope collision with any
+current or pending reserved address, including one owned by the same user or an
+inactive account. The older staged challenge rechecks this before consumption,
+and the staged session binding and guard also deny such collisions.
+
+An address stored here is not evidence that the account holder controls it.
+The default-off scoped login views use the first-address verification and
+delivery helpers; the live allauth login still does not. Do not enable the new
+lookup in production until verification, audited changes, session binding,
+recovery, provisioning, and the other authentication routes are reviewed
+together. SQLite and PostgreSQL support the partial unique constraints used
+here; any other database backend must be checked for equivalent enforcement
+before deployment.
+
+`organizations.login_email_recovery` is connected to default-off tenant and
+platform recovery views. Self-service begins only from the user's authenticated,
+bound scoped session and consumes a fresh challenge sent to the existing
+verified login address. Staff-assisted recovery is limited to an active Lead
+Mentor acting within the target organization or an active platform superuser
+on the root domain; an independent reviewer must approve, and no requester may
+review their own request. Lead Mentors may review only accounts in their
+organization; platform superusers on the root domain may review platform
+accounts and cross-organization cases. Platform accounts can only be handled
+on the root domain.
+
+Both paths require a second code to the proposed address before changing
+`AccountOwnership.login_email`; the code is hashed, expires after ten minutes,
+is limited to five attempts, and is bound to the exact host, scope, session, and
+recovery-request identity. Recovery requests expire after seven days. Code
+issuance and the delivery wrapper require database autocommit; delivery uses
+the configured OTP mailer and consumes a challenge after failure without
+logging the address or code. Completion atomically updates the normalized
+identity and verification timestamp, writes `LOGIN_ADDRESS_REPLACED`, and
+stores old/new addresses only in the encrypted audit-detail record. The
+identity change invalidates sessions bound to the old identity. Recovery routes
+are registered but remain unavailable while `SCOPED_AUTH_ROUTES_ENABLED` is
+false; no recovery email is sent unless an operator enables that gated flow.
+The views call the existing service and preserve its reviewer boundaries. They
+must pass end-to-end security review and use verified ingress client-IP
+resolution before rollout.
+
+`organizations.login_email_policy` is a separate, unconnected policy check.
+It requires an active tenant-owned account and local membership, and applies
+the strictest organization-email requirement across all active local roles;
+Lead Mentors use the Mentor setting. If a requirement is enabled but the
+organization email facility or domain is missing, it denies login. The policy
+does not establish that an address belongs to the account or has been verified.
+Future authentication must enforce it again when consuming a challenge and
+establishing a session, alongside the identity and ownership checks.
+
+`ScopedLoginAddress` and `organizations.login_address_reservation` are an
+unconnected experiment for separate personal and organization login addresses.
+The schema migration creates an empty table and does not backfill accounts.
+An explicit owner can reserve one current address and one unverified replacement
+per kind; a replacement requires an existing current address and does not
+change it. Both current and replacement rows reserve their normalized address
+within their tenant or platform scope. An initial reservation is also
+unverified: it is not evidence of mailbox control. The service does not
+authenticate, verify, promote, expire, or release addresses, authorize callers,
+link profiles, or record audit events. Do not use it for production enrollment
+or email changes. Future verification must atomically validate a challenge and
+account eligibility before marking an initial address verified or promoting a
+replacement, and must preserve disabled accounts and audit changes.
+
+The database enforces slot uniqueness and, after migration `0021`, cross-store
+scope uniqueness through `OrganizationLoginIdentityClaim` and
+`PlatformLoginIdentityClaim`. Both legacy and reserved identities claim keys
+in the appropriate table. The backfill stops on any same-scope overlap without
+inferring identity or changing either source.
+Database triggers maintain a claim for every legacy key and every current or
+pending reserved address, including direct queryset and bulk writes; unique
+constraints serialize competing claims. Source rows reference their claims
+with deferred foreign keys so claims cannot be removed while in use. The
+triggers repair stale source claim references on writes. Source model instances
+created or changed in memory must be refreshed before reading their claim
+reference. Claim keys duplicate the existing normalized login keys and must be
+treated as sensitive; they are not audit history.
+
+The database still cannot enforce that an address's organization matches its
+owner, or that its key matches its validated email. The reservation service
+derives these values from the locked owner and validated address, and rejects
+pre-existing owner scope inconsistencies; direct writes and ownership changes
+can bypass those checks. A coordinated cutover must address ownership changes
+before either store is used for production authentication. `kind` is a slot
+label, not proof of domain or permission: the role policy must be evaluated
+independently. Pending replacements must not be usable for login before a
+verified promotion. Never infer ownership from a matching profile address.
+
+`organizations.reserved_login_lookup` is an unconnected, read-only candidate
+lookup for these reservations. It selects only current addresses, including
+unverified imported reservations, in the explicit tenant or platform scope.
+It validates the address and owner scope, applies account eligibility and
+local role email requirements, and fails closed if the same key appears in the
+older identity store in that scope, even for the same owner or an inactive
+account. It does not fall back to User email, profile contacts, or allauth.
+Its result is only a candidate, not proof of verification or a login.
+The per-scope claim constraints prevent new cross-store collisions after migration;
+the lookup check remains defense in depth. Eligibility, policy, and identity
+state can change after the lookup; future challenge consumption and session
+binding need coordinated atomic rechecks. This lookup is not used by the
+existing staged challenge, delivery, or session helpers and must not be
+connected to live authentication independently.
+
+`organizations.reserved_login_challenge.issue_reserved_challenge` is an
+unconnected issuance-only primitive for current reserved addresses. It uses
+the candidate lookup and shared issuance limits, and stores a separate
+challenge with a keyed code digest and digests binding the saved address
+identity and existing session, plus the exact host and scope. Unknown or
+ineligible addresses get a challenge without a recipient or address link.
+The new migration creates an empty challenge table; no data is backfilled.
+The issuance primitive sends no email. The returned code and recipient
+are sensitive and must not be logged. Issuance is not an authorization decision:
+production consumption must recheck the complete identity, host, session,
+scope, account activity, membership, email policy, and collision state; enforce
+attempt and expiration limits and one-time consumption atomically; and ensure
+appropriate transactional audit records before changing verification state.
+The claim tables enforce cross-store uniqueness, but concurrent eligibility
+changes, retention, delivery, and public endpoint protections still need review
+before integrating this primitive.
+Issuance must not run inside a transaction that rolls back shared rate limits
+when validation or rate limiting fails.
+
+`verify_reserved_challenge` is an unconnected test-only code-consumption
+primitive. It reserves at most five attempts, locks and consumes the challenge
+at most once, checks expiry and the original host and session, and rechecks the
+address identity, ownership, account eligibility, role policy, and legacy-store
+collision before returning address and ownership IDs. The identity digest also
+binds the owned user; challenges issued before that user binding was added are
+invalidated. Wrong, expired, changed, or ineligible challenges do not mark an
+address verified. A successful result likewise does not verify or promote an
+address, authenticate a user, or authorize a later operation.
+
+`activate_reserved_challenge` is a separate staged transition. It supports
+initial verification and an explicitly requested replacement challenge. It
+locks the challenge and address, consumes the challenge, marks an initial
+address verified or promotes the replacement, and writes
+`LOGIN_ADDRESS_VERIFIED` or `LOGIN_ADDRESS_REPLACED` in the same transaction.
+If the audit write fails, all address and challenge
+changes roll back; failed-attempt counters remain reserved outside that
+transaction. The challenge is consumed before any address mutation, so expiry
+during activation cannot commit an unaudited address change. The event's
+encrypted detail preserves the previous and new addresses, without putting
+them in the ordinary audit payload or application logs. An initial verification
+has no previous address. Details are retained indefinitely for now and are
+visible in the platform-superuser audit admin; this does not automatically
+restore an old address. It does not authenticate a user or create a session,
+and it is not a public endpoint.
+
+For activation, PostgreSQL row locks cover the address and owner, the user,
+the organization, and existing local membership rows before eligibility is
+rechecked. Membership inserts also wait on the locked user through the
+database foreign key. Concurrent account, role, and organization-policy writes
+therefore commit before the recheck or after activation; competing lock orders
+can still cause a transaction to abort. SQLite does not provide equivalent
+row-level locking. These locks do not cover the separate test-only verification
+primitive or bind a verified address to a session.
+
+Neither function is suitable for production integration without resolving
+session establishment and the remaining eligibility paths through coordinated
+locking or database-enforced uniqueness. The
+replacement transition removes the previous current row because the staged
+schema has only current and pending slots. In the absence of a legacy
+collision, this immediately releases the old address for a new unverified
+reservation without administrator approval; encrypted audit history records
+the former address but does not reserve it. Until the stores are consolidated,
+replacement fails closed if the old address is also present in the legacy store
+in the same scope, even for the same account. Otherwise removing the reserved
+row could reactivate that legacy identity. This is a temporary transition
+constraint, not an administrator-approval requirement. Migration `0021` rejects
+existing overlaps and prevents new ones. No live routes are changed.
+
+The audit vocabulary includes `LOGIN_ADDRESS_VERIFIED` for an initial address
+verification and `LOGIN_ADDRESS_REPLACED` for a verified replacement becoming
+current. The activation primitive writes the event and encrypted address detail
+in the transaction containing the address change and challenge consumption.
+It explicitly fails if `log_event` returns `None`; failures to write either
+record roll back the state change. Ordinary audit payloads must not include
+addresses, OTPs, or challenge/session secrets. Do not treat a claimed account
+as an authenticated actor before authentication. The audit service mirrors
+entries to logging during the transaction, so an emitted log line alone is
+not proof that the database transaction committed.
+
+`organizations.login_challenge` is an unconnected challenge primitive for the
+replacement login flow. It stores a keyed digest of the code, session key, and
+account email identity; the plaintext code and delivery address are returned
+only to the internal caller. Challenges expire after ten minutes, permit at
+most five atomic attempt reservations, and are bound to the exact validated
+host, tenant or platform scope, and existing session key. Success atomically
+consumes the challenge after rechecking account activity, ownership, local
+membership, and the original email identity. Unknown accounts get a challenge
+with no recipient and cannot succeed. This does not establish a Django login.
+
+Issuance also reserves shared database counters before looking up an account:
+five requests per normalized address per fixed hour across all hosts, and 20
+per caller-supplied client IP per fixed minute across all addresses. Counters
+use keyed digests, not plaintext addresses or IPs, and conditional database
+updates enforce each limit across workers. The IP counter is reserved before
+email validation, so invalid addresses consume the same IP budget without
+creating address counters; after that budget is exhausted, invalid input raises
+the rate-limit error instead of a validation error. Valid addresses attempt to
+reserve both counters even when one limit is exceeded. A fixed window can
+permit bursts across its boundary; the address limit also permits targeted
+denial of service against an address.
+IPv4-mapped IPv6 addresses share the IPv4 counter. Database errors fail the
+request rather than allowing issuance. These staged limits apply only once
+challenge issuance is reached for a recognized host and existing session.
+They do not cover malformed requests rejected earlier, oversized request
+bodies, or other routes, so a future endpoint also needs independent ingress
+controls. They are not yet a complete public endpoint abuse policy.
+
+Do not expose or enable this primitive yet. The future endpoint must provide
+an IP from an approved trusted proxy policy, never directly from an untrusted
+forwarding header, and must not wrap the limiter in a transaction that rolls
+back consumed counters when a request fails, including validation or
+rate-limit errors. It also needs a reviewed delivery integration,
+indistinguishable public responses, authenticated session binding,
+CSRF/session protections, bounded challenge and rate-counter retention, and a
+full enumeration and concurrency review. The underlying application secret
+must remain confidential; rotating it invalidates pending challenges and
+resets rate-limit identities.
+The migrations add empty tables and do not change existing users or login
+behavior.
+
+`organizations.tests.test_login_concurrency` exercises concurrent code
+verification and issuance limits using separate database connections. SQLite
+can return database-lock errors under contention, so its test run establishes
+only the safety bounds for completed operations, not PostgreSQL concurrency
+behavior. Before rollout, run these tests against a dedicated local or test
+PostgreSQL database, including the PostgreSQL-specific assertions, and review
+the results. Never point the test runner at production or shared data.
+
+`organizations.login_client_ip.resolve_login_client_ip` uses only the
+`CF-Connecting-IP` request header for staged login and recovery rate limits. It
+parses a single IP address, normalizes IPv4-mapped IPv6, and fails closed for a
+missing, oversized, or malformed value. It never trusts `REMOTE_ADDR`,
+`X-Forwarded-For`, `X-Real-IP`, or `Forwarded` as a fallback. Render support
+states that public requests pass through Cloudflare, which rejects a
+client-supplied `CF-Connecting-IP` and applies its own value, while private
+network requests omit the header. Treat that as a support statement, not proof
+of deployed behavior; verify the actual request path before enabling scoped
+authentication. The resolver does not alter unrelated rate limiters or audit
+IP handling and is not a complete ingress abuse policy.
+
+`organizations.scoped_login_delivery.request_scoped_login_code` is used by the
+default-off scoped login views. It issues a challenge and sends a code to the
+scoped login address through the configured mailer. It returns only a challenge
+ID for known and unknown accounts; unknown accounts get no email.
+Tenant messages use tenant branding and existing metadata-only OTP email
+history; platform messages use platform branding and have no tenant history.
+An exception or a send count other than one invalidates the challenge and
+raises a sanitized internal error. If the invalidation database update itself
+fails, its error propagates and invalidation is not guaranteed. A backend
+accepting a message does not prove delivery or mailbox control: dummy and
+redirect backends can report success without delivery to the intended mailbox.
+Console, file, and redirect backends can expose codes to their operators and
+must not be treated as secure production delivery.
+
+The delivery bridge rejects calls inside an outer atomic block or with
+autocommit disabled before issuing a challenge or sending mail, including
+per-request atomic transactions. The lower-level `issue_challenge` primitive
+does not enforce this boundary; callers must not use it inside a transaction
+that can roll back its counters. A message may already have reached a recipient
+before a delivery failure is reported; invalidation cannot undo any login
+completed before the failure. Generic public responses, timing and delivery-error
+enumeration risks, safe logging, trusted IPs, and transaction boundaries still
+require an end-to-end review. This bridge does not add a route or make the new
+authentication flow ready for production.
+
+`organizations.scoped_auth_session` contains the installed session guard and
+explicit binding helper. The guard runs after authentication, organization
+resolution, and root-domain admission, and checks authenticated sessions against
+their exact host, platform or organization, account owner, active membership,
+and account status. It also invalidates a binding when the scoped login address
+changes; the session stores a keyed digest, not that address. Static, media, and
+health requests remain database-free. An invalid binding is denied without
+logging out or modifying a session presented on a different host.
+
+Binding alone does not authenticate a user or prove control of an email. It
+must only be called after a successfully verified login or authorized, audited
+support-impersonation handoff, never merely to adopt an existing session.
+Django may temporarily have no session key immediately after replacing a
+logged-in user; the guard requires a persisted session on subsequent requests.
+`SCOPED_AUTH_ROUTES_ENABLED` gates both scoped route access and guard enforcement
+and remains false until the coordinated cutover. When enabled, only the scoped
+login/logout and validated support-handoff routes are exempted so unbound
+sessions can authenticate, safely end, or complete an authorized handoff; the
+route handlers still enforce host scope and their own CSRF/authorization rules.
+Other authenticated unbound sessions are denied and must reauthenticate.
+Session and CSRF cookies are explicitly host-only. Recovery routes are wired but
+remain gated; verified ingress IP resolution, existing-session transition, and
+the complete deployment review remain prerequisites. Do not enable the guard
+independently.
+
+`organizations.scoped_login_session.complete_scoped_login` is called by the
+default-off scoped login views to bridge a verified code challenge to a Django
+session and the binding above. It does not replace authenticated sessions, and
+a failed code creates no login.
+The verified ownership and login-address values are checked again while binding;
+if they change, the new session is logged out and the challenge remains
+consumed. Django's login and logout signals still run, including if this
+post-login binding check fails, so audit-event semantics and failure handling
+must be reviewed before enabling the routes. The bridge does not send email or
+authenticate support handoffs. The allauth routes remain the live paths until
+the coordinated cutover; keep the scoped route flag false until the surrounding
+flows and guard can be rolled out and independently reviewed together.
+
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.
 - Stored as JSON data (`data` field) with dictionary dot-attribute access via `request.organization.settings.<key>`.
@@ -52,7 +453,9 @@ Links users to organizations with specific tenant roles:
 ### `OrganizationInvitation`
 Manages onboarding workflows for new members:
 - Uses secure, tokenized invitation links.
-- Associates invited users with the appropriate organization and role upon acceptance.
+- Associates an existing verified scoped account with the invited organization and role upon acceptance.
+- Requires the verified scoped login address to match the invitation in that exact organization; global and profile email values are not identity evidence.
+- Does not provision users or ownership. New-account ownership and initial login-address assignment require the separately reviewed workflow, followed by code verification.
 
 ### `OrganizationDomain`
 Stores custom portal hostnames separately from free-form organization settings:

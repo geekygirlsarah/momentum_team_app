@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}{{ scope_label|title }} Login | Momentum{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-7 col-lg-5">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-primary text-white text-center py-4">
+                    <h1 class="h3 mb-0">{{ scope_label|title }} Login</h1>
+                </div>
+                <div class="card-body p-4">
+                    {% if messages %}
+                    {% for message in messages %}
+                    <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">{{ message }}</div>
+                    {% endfor %}
+                    {% endif %}
+
+                    {% if has_authenticated_session %}
+                    <p class="text-muted">Sign out of the current session before starting a scoped login.</p>
+                    <form method="post" action="{% url logout_url_name %}" class="d-grid">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{% url login_url_name %}">
+                        <button type="submit" class="btn btn-outline-warning">Sign out</button>
+                    </form>
+                    {% else %}
+                    <p class="text-muted">Enter the verified login address for this {{ scope_label }} account. We will email a one-time code if an eligible account exists.</p>
+                    <form method="post" class="mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_code">
+                        <input type="hidden" name="next" value="{{ next_url }}">
+                        <div class="mb-3">
+                            <label for="id_email" class="form-label">Email address</label>
+                            {{ request_form.email }}
+                            {% for error in request_form.email.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">Send login code</button>
+                    </form>
+
+                    {% if has_pending_code %}
+                    <hr>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_code">
+                        <div class="mb-3">
+                            <label for="id_code" class="form-label">Login code</label>
+                            {{ code_form.code }}
+                            {% for error in code_form.code.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">Verify and sign in</button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

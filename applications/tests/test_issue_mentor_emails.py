@@ -23,7 +23,7 @@ from applications.services import (
     send_lead_notification_email,
 )
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Program
+from programs.models import Adult, Program
 
 
 class MentorEmailsReproductionTests(TestCase):
@@ -43,6 +43,13 @@ class MentorEmailsReproductionTests(TestCase):
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        Adult.objects.create(
+            user=lead,
+            organization=self.organization,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="mentor-email-contact@example.test",
         )
 
     def _mentor_app(self):

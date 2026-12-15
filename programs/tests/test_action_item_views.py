@@ -13,6 +13,7 @@ from programs.models import (
     ActionItemCompletion,
     Adult,
     AdultStudentRelationship,
+    Enrollment,
     Group,
     Program,
     Student,
@@ -64,6 +65,13 @@ class ActionItemViewTests(TestCase):
             user=self.other_lead,
             organization=self.other_organization,
             role="LeadMentor",
+        )
+        self.mentor_profile = Adult.objects.create(
+            organization=self.organization,
+            user=self.mentor,
+            legal_first_name="Mentor",
+            last_name="Example",
+            personal_email="mentor-contact@example.com",
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Season"
@@ -216,7 +224,26 @@ class ActionItemViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         action_item = ActionItem.objects.get()
         self.assertIsNotNone(action_item.email_sent_at)
-        self.assertTrue(len(mail.outbox) >= 1)
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["mentor-contact@example.com"]]
+        )
+
+    def test_create_without_contact_does_not_send_or_stamp_notice(self):
+        self.mentor_profile.personal_email = ""
+        self.mentor_profile.org_email = ""
+        self.mentor_profile.save()
+        request = self.make_request(
+            "/programs/action-items/new/",
+            self.lead,
+            self.organization,
+            self.valid_post_data(target_role="mentor", send_email="on"),
+            method="post",
+        )
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            response = ActionItemCreateView.as_view()(request)
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(ActionItem.objects.get().email_sent_at)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_create_does_not_send_email_when_unchecked(self):
         request = self.make_request(
@@ -346,7 +373,9 @@ class ActionItemViewTests(TestCase):
 
         action_item.refresh_from_db()
         self.assertIsNotNone(action_item.email_sent_at)
-        self.assertTrue(len(mail.outbox) >= 1)
+        self.assertEqual(
+            [message.to for message in mail.outbox], [["mentor-contact@example.com"]]
+        )
 
     def test_update_does_not_send_email_when_unchecked(self):
         action_item = self.make_action_item()
@@ -449,10 +478,33 @@ class ActionItemViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(ActionItem.objects.filter(pk=action_item.pk).exists())
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["mentor-contact@example.com"])
         self.assertEqual(
             mail.outbox[0].subject,
             action_item.title,
         )
+
+    def test_withdrawal_uses_current_contact_and_never_login_email(self):
+        from programs.views.action_items import send_action_item_notice
+
+        action_item = self.make_action_item(target_role="mentor")
+        send_action_item_notice(action_item, record=action_item)
+        self.assertIsNotNone(action_item.email_sent_at)
+        mail.outbox = []
+        self.mentor_profile.personal_email = ""
+        self.mentor_profile.org_email = ""
+        self.mentor_profile.save()
+        request = self.make_request(
+            f"/programs/action-items/{action_item.pk}/delete/",
+            self.lead,
+            self.organization,
+            method="post",
+        )
+        with self.assertLogs("programs.action_item_utils", level="WARNING"):
+            response = ActionItemDeleteView.as_view()(request, pk=action_item.pk)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(ActionItem.objects.filter(pk=action_item.pk).exists())
+        self.assertEqual(len(mail.outbox), 0)
 
     # -- Templates -------------------------------------------------------
 
@@ -691,6 +743,115 @@ class ActionItemCompletionViewTests(TestCase):
             ActionItemCompletion.objects.filter(
                 action_item=self.student_action_item
             ).exists()
+        )
+
+    def test_inconsistent_targeted_enrollment_denies_visibility_and_completion(self):
+        from django.http import Http404
+
+        from programs.views.action_items import ActionItemCompletionToggleView
+
+        team = Team.objects.create(
+            organization=self.organization, team_type="FRC", number=23
+        )
+        foreign_program = Program.objects.create(
+            organization=self.other_organization, name="Foreign"
+        )
+        enrollment = Enrollment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=foreign_program,
+            team=team,
+        )
+        self.student_action_item.target_team = team
+        self.student_action_item.save(update_fields=["target_team"])
+        for user in (self.student_user, self.parent_user):
+            with self.subTest(user=user.pk):
+                self.assertEqual(
+                    visible_action_items_for_user(user, self.organization), []
+                )
+                with self.assertRaises(Http404):
+                    self.complete(self.student_action_item, user)
+                with self.assertRaises(Http404):
+                    self.uncomplete(self.student_action_item, user)
+
+        request = self.make_request(
+            "/programs/action-items/toggle/", self.lead_user, self.organization
+        )
+        request.POST = request.POST.copy()
+        request.POST["student_id"] = str(self.student.pk)
+        with self.assertRaises(Http404):
+            ActionItemCompletionToggleView.as_view()(
+                request, pk=self.student_action_item.pk
+            )
+        self.assertFalse(ActionItemCompletion.objects.exists())
+
+        local_program = Program.objects.create(
+            organization=self.organization, name="Local"
+        )
+        enrollment.program = local_program
+        enrollment.save(update_fields=["program"])
+        for user in (self.student_user, self.parent_user):
+            with self.subTest(allowed_user=user.pk):
+                self.assertEqual(
+                    [
+                        item.pk
+                        for item in visible_action_items_for_user(
+                            user, self.organization
+                        )
+                    ],
+                    [self.student_action_item.pk],
+                )
+        self.assertEqual(
+            self.complete(self.student_action_item, self.parent_user).status_code, 302
+        )
+        self.assertEqual(
+            ActionItemCompletionToggleView.as_view()(
+                request, pk=self.student_action_item.pk
+            ).status_code,
+            302,
+        )
+
+    def test_group_program_mismatch_denies_parent_until_enrollment_matches(self):
+        from django.http import Http404
+
+        group_program = Program.objects.create(
+            organization=self.organization, name="Group program"
+        )
+        enrollment_program = Program.objects.create(
+            organization=self.organization, name="Other program"
+        )
+        group = Group.objects.create(
+            organization=self.organization, name="Group", program=group_program
+        )
+        enrollment = Enrollment.objects.create(
+            organization=self.organization,
+            student=self.student,
+            program=enrollment_program,
+        )
+        enrollment.groups.add(group)
+        self.student_action_item.target_role = "parent"
+        self.student_action_item.target_group = group
+        self.student_action_item.save(update_fields=["target_role", "target_group"])
+        self.assertEqual(
+            visible_action_items_for_user(self.parent_user, self.organization), []
+        )
+        with self.assertRaises(Http404):
+            self.complete(self.student_action_item, self.parent_user)
+        self.assertFalse(ActionItemCompletion.objects.exists())
+
+        enrollment.program = group_program
+        enrollment.save(update_fields=["program"])
+        self.assertEqual(
+            [
+                item.pk
+                for item in visible_action_items_for_user(
+                    self.parent_user, self.organization
+                )
+            ],
+            [self.student_action_item.pk],
+        )
+        self.assertEqual(
+            self.complete(self.student_action_item, self.parent_user).status_code, 302
         )
 
     # -- Idempotency ---------------------------------------------------------

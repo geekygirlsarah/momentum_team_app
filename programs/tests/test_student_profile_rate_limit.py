@@ -12,7 +12,7 @@ from django.urls import reverse
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Student
+from programs.models import MentorAgreement, Student
 from programs.utils.profile_rate_limit import check_profile_rate_limit
 
 RATE_LIMIT_SETTINGS = {
@@ -74,6 +74,26 @@ class StudentProfileRateLimitViewTests(TestCase):
             2,
         )
 
+    def test_organization_profile_limit_overrides_platform_default(self):
+        self.organization.set_setting("profile_rate_limit_count", 5)
+        students = self.students + [
+            Student.objects.create(
+                organization=self.organization,
+                legal_first_name=f"ExtraStudent{index}",
+                last_name="Tester",
+            )
+            for index in range(3)
+        ]
+
+        responses = [self._get_student(student) for student in students[:5]]
+
+        self.assertEqual([response.status_code for response in responses], [200] * 5)
+        with self.assertLogs(
+            "programs.utils.profile_rate_limit", level=logging.WARNING
+        ):
+            response = self._get_student(students[5])
+        self.assertEqual(response.status_code, 429)
+
     def test_exceeded_limit_returns_429_retry_after_and_security_warning(self):
         for student in self.students[:2]:
             self.assertEqual(self._get_student(student).status_code, 200)
@@ -87,6 +107,10 @@ class StudentProfileRateLimitViewTests(TestCase):
         self.assertGreaterEqual(int(response["Retry-After"]), 1)
         self.assertLessEqual(int(response["Retry-After"]), 60)
         self.assertContains(response, "student directory", status_code=429)
+        self.assertContains(response, "approved in-portal workflow", status_code=429)
+        self.assertContains(
+            response, "Do not use another person's account", status_code=429
+        )
         self.assertTrue(
             any("rate limit" in message.lower() for message in captured.output)
         )
@@ -97,6 +121,50 @@ class StudentProfileRateLimitViewTests(TestCase):
                 resource_type="Student",
             ).count(),
             2,
+        )
+
+    def test_profile_limit_links_only_to_this_organizations_active_policy(self):
+        foreign_org = Organization.objects.create(name="Foreign", slug="foreign")
+        MentorAgreement.objects.create(
+            organization=foreign_org,
+            slug="data-access-policy",
+            version=1,
+            title="Foreign Data Policy",
+            content="Foreign policy content.",
+            effective_date="2025-01-01",
+            is_active=True,
+        )
+        for student in self.students[:2]:
+            self.assertEqual(self._get_student(student).status_code, 200)
+
+        with self.assertLogs(
+            "programs.utils.profile_rate_limit", level=logging.WARNING
+        ):
+            response = self._get_student(self.students[2])
+
+        self.assertEqual(response.status_code, 429)
+        self.assertNotContains(
+            response,
+            "Review your organization's data access policy",
+            status_code=429,
+        )
+
+        MentorAgreement.objects.create(
+            organization=self.organization,
+            slug="data-access-policy",
+            version=1,
+            title="Local Data Policy",
+            content="Local policy content.",
+            effective_date="2025-01-01",
+            is_active=True,
+        )
+        response = self._get_student(self.students[2])
+
+        self.assertEqual(response.status_code, 429)
+        self.assertContains(
+            response,
+            'href="/mentor-agreement/data-access-policy/"',
+            status_code=429,
         )
 
     @override_settings(PROFILE_RATE_LIMIT_COUNT=10)

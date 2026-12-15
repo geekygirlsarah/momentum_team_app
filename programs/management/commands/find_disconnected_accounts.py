@@ -14,13 +14,14 @@ It is read-only by default. Email and name matches are suggestions only and do
 not verify identity. ``--fix`` links exactly one explicitly selected pair only
 after the operator independently verifies the identity and confirms the action.
 Saving the profile can create organization memberships; existing memberships
-are not reactivated.
+are not reactivated. Writers must be quiescent during a confirmed link.
 
 Usage::
 
     python manage.py find_disconnected_accounts          # report only
     python manage.py find_disconnected_accounts --fix --organization-id 2 \
-        --profile-type student --profile-id 17 --user-id 42 --confirm-link
+        --profile-type student --profile-id 17 --user-id 42 --confirm-link \
+        --confirm-quiescent
 """
 
 from __future__ import annotations
@@ -31,7 +32,13 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from organizations.models import Organization
+from audit.events import AuditEvent
+from audit.service import log_event
+from organizations.models import (
+    AccountOwnership,
+    Organization,
+    UserOrganizationMembership,
+)
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -129,6 +136,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Confirm you independently verified this exact account/profile pair.",
         )
+        parser.add_argument(
+            "--confirm-quiescent",
+            action="store_true",
+            help="Confirm account, profile, ownership and membership writers are stopped.",
+        )
 
     def handle(self, *args, **options):
         fix = options["fix"]
@@ -139,7 +151,9 @@ class Command(BaseCommand):
             options["user_id"],
         )
         if not fix and (
-            any(value is not None for value in selectors) or options["confirm_link"]
+            any(value is not None for value in selectors)
+            or options["confirm_link"]
+            or options["confirm_quiescent"]
         ):
             raise CommandError("Recovery selectors require --fix.")
         if fix:
@@ -163,6 +177,11 @@ class Command(BaseCommand):
             if not options["confirm_link"]:
                 raise CommandError(
                     "--fix requires --confirm-link after independent identity verification."
+                )
+            if not options["confirm_quiescent"]:
+                raise CommandError(
+                    "--fix requires --confirm-quiescent after stopping account, "
+                    "profile, ownership and membership writers."
                 )
 
         floating, unlinked_students, unlinked_adults = self._collect()
@@ -311,6 +330,23 @@ class Command(BaseCommand):
             if user.is_staff or user.is_superuser:
                 raise CommandError("Staff and superuser accounts cannot be linked.")
 
+            ownership = (
+                AccountOwnership.objects.select_for_update().filter(user=user).first()
+            )
+            if ownership is not None and ownership.organization_id != organization.pk:
+                raise CommandError(
+                    "The selected account has platform or foreign ownership."
+                )
+            membership_organizations = set(
+                UserOrganizationMembership.objects.select_for_update()
+                .filter(user=user)
+                .values_list("organization_id", flat=True)
+            )
+            if membership_organizations - {organization.pk}:
+                raise CommandError(
+                    "The selected account has a membership in another organization."
+                )
+
             profile = (
                 profile_model._base_manager.select_for_update()
                 .filter(pk=profile_id)
@@ -344,11 +380,22 @@ class Command(BaseCommand):
 
             profile.user = user
             profile.save(update_fields=["user"])
+            audit = log_event(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                resource=profile,
+                organization=organization,
+                before={"user_id": None},
+                after={"user_id": user.pk},
+                notes="Operator-confirmed disconnected account recovery.",
+            )
+            if audit is None:
+                raise CommandError("Audit logging failed; profile was not linked.")
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"\nLinked {profile_type.title()} #{profile.pk} to user #{user.pk}. "
-                "See the audit log for PROFILE_LINK_CHANGED. Saving may create "
-                "organization memberships; inactive memberships are not reactivated."
+                "The recovery was recorded in the audit log. Saving may change "
+                "account status or create memberships; inactive memberships are not "
+                "reactivated."
             )
         )

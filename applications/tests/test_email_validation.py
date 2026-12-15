@@ -18,7 +18,7 @@ from applications.services import (
     send_parent_handoff_email,
 )
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Program
+from programs.models import Adult, Program
 
 
 class EmailSenderNameReproductionTest(TestCase):
@@ -175,6 +175,13 @@ class EmailNamesTest(TestCase):
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        Adult.objects.create(
+            user=lead,
+            organization=self.organization,
+            legal_first_name="Lead",
+            last_name="Mentor",
+            personal_email="email-validation-contact@example.test",
         )
         self.student_app = Application.objects.create(
             organization=self.organization,

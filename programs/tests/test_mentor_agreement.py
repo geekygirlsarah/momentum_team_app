@@ -25,7 +25,10 @@ from programs.models import (
     MentorAgreementAcceptance,
     MentorAgreementSubmission,
 )
-from programs.views.mentor_agreement import MentorAgreementSubmissionDownloadView
+from programs.views.mentor_agreement import (
+    MentorAgreementSubmissionDownloadView,
+    mentor_data_access_policy_view,
+)
 
 
 def _grant_memberships(user, *roles):
@@ -537,6 +540,37 @@ class MentorAgreementViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Version 1")
         self.assertContains(response, "I Agree")
+
+    def test_data_access_policy_can_be_read_after_acceptance(self):
+        MentorAgreementAcceptance.objects.create(
+            adult=self.adult, agreement=self.agreement
+        )
+        self.client.force_login(self.mentor)
+
+        response = self.client.get(reverse("mentor_data_access_policy"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You agree to protect data.")
+        self.assertNotContains(response, "I Agree")
+
+    def test_data_access_policy_view_does_not_cross_organization_boundary(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Policy Org", slug="foreign-policy-org"
+        )
+        foreign_mentor = User.objects.create_user(username="foreign_policy_mentor")
+        Adult.objects.create(
+            user=foreign_mentor,
+            organization=foreign_org,
+            legal_first_name="Foreign",
+            last_name="Mentor",
+            is_mentor=True,
+        )
+        request = RequestFactory().get(reverse("mentor_data_access_policy"))
+        request.organization = foreign_org
+        request.user = foreign_mentor
+
+        with self.assertRaises(Http404):
+            mentor_data_access_policy_view(request)
 
     def test_post_agree_creates_acceptance_and_redirects(self):
         self.client.force_login(self.mentor)

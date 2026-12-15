@@ -21,10 +21,13 @@ from django.views.generic import TemplateView
 
 from GoSAdminPortal import views as portal_views
 from GoSAdminPortal.media import serve_public_media
+from organizations.login_email_recovery_views import TenantLoginEmailRecoveryView
+from organizations.tenant_auth_views import TenantLoginView, TenantLogoutView
 from programs.views.email_issues import tosend_webhook_view
 from programs.views.mentor_agreement import (
     MentorAgreementSubmissionDownloadView,
     mentor_agreement_view,
+    mentor_data_access_policy_view,
 )
 
 handler404 = "GoSAdminPortal.views.handler404"
@@ -41,12 +44,24 @@ urlpatterns = [
     path("audit/", include("audit.urls")),
     path("platform-admin/", include("organizations.platform_urls")),
     path("accounts/", include("allauth.urls")),
+    path("tenant-login/", TenantLoginView.as_view(), name="tenant_login"),
+    path("tenant-logout/", TenantLogoutView.as_view(), name="tenant_logout"),
+    path(
+        "login-email-recovery/",
+        TenantLoginEmailRecoveryView.as_view(),
+        name="tenant_login_email_recovery",
+    ),
     path("organizations/", include("organizations.urls")),
     path("programs/", include("programs.urls")),
     path("api/v1/", include("api.urls")),
     path("api/webhooks/tosend/", tosend_webhook_view, name="api_tosend_webhook"),
     path("profile/", include("portal.urls")),
     path("mentor-agreement/", mentor_agreement_view, name="mentor_agreement"),
+    path(
+        "mentor-agreement/data-access-policy/",
+        mentor_data_access_policy_view,
+        name="mentor_data_access_policy",
+    ),
     path(
         "mentor-agreement/submissions/<int:pk>/",
         MentorAgreementSubmissionDownloadView.as_view(),

@@ -740,8 +740,27 @@ class Student(models.Model):
         # before the Student had a PK, then persist the pointers.
         self._resolve_deferred_contacts()
 
-        # Sync Student name + login-active state to the linked User account.
-        sync_linked_user(self, login_enabled=not self.graduated)
+        from .adults import Adult
+
+        alumni = None
+        if self.user_id and self.organization_id:
+            alumni = (
+                Adult.objects.using(using)
+                .filter(
+                    user_id=self.user_id,
+                    organization_id=self.organization_id,
+                    is_alumni=True,
+                    user__student_profile__pk=self.pk,
+                    user__student_profile__organization_id=self.organization_id,
+                    user__student_profile__graduated=True,
+                )
+                .select_related("user")
+                .first()
+            )
+        if alumni:
+            sync_linked_user(alumni, login_enabled=None)
+        else:
+            sync_linked_user(self, login_enabled=not self.graduated)
 
     def eighteenth_birthday(self):
         """Return the date this student turns 18, or None if DOB unknown."""
