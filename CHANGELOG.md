@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Balance sheets show past-due and total balances, and Lead Mentors can email only families with past-due amounts.
+- Administrators receive sanitized email alerts for logged errors, including errors handled without a server-error page.
 
 ## 2026-12-09
 
