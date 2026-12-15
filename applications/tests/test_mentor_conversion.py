@@ -56,6 +56,7 @@ class MentorConversionTests(TestCase):
         self.assertTrue(result.is_mentor)
         app.refresh_from_db()
         self.assertEqual(app.status, Application.Status.CONVERTED)
+        self.assertEqual(app.converted_mentor_adult, result)
         self.assertIsNotNone(app.converted_at)
 
     def test_conversion_requires_approved_status(self):

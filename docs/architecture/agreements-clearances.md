@@ -58,3 +58,24 @@ Tracks clearances for Students and Adults (parents, mentors, lead mentors, alumn
 - `requires_background_check(person)`: Determines if a person must provide clearances.
 - `needs_background_check(person)`: Evaluates if required clearances are missing, un-cleared, or expired.
 - Clearances are edited inline on student/adult profiles via `BackgroundChecksForm` / `BackgroundChecksInlineMixin` (gated on `can_user_write('background_checks', obj)`, Lead Mentors only by default).
+
+## Mentor Onboarding Tracking
+
+Mentor onboarding progress is a tracking summary on the mentor roster and a
+checklist on eligible mentor profiles. It does not add an onboarding access or
+mentoring gate; existing mentor-agreement middleware behavior remains unchanged.
+
+- Application approval counts automatically only when a mentor application is
+  explicitly linked to that Adult profile. A lead may confirm approval for an
+  older, unlinked mentor; the system does not infer a link from an email match
+  or treat application clearance answers as verified checks.
+- The clearance checklist item appears only when active configured clearance
+  types apply to that mentor, and is complete only while every applicable check
+  record is valid.
+- The organization-agreement item appears when active agreements exist and is
+  complete only after the mentor has accepted every active version.
+- Active custom steps are organization-scoped. Their completion records retain
+  the completing user and timestamp; leads may update any mentor's steps, and a
+  mentor may update only their own steps when the lead allows it.
+- Checklist details are shown only to the mentor themself or a lead mentor.
+  The roster exposes only the completed/total count, not clearance details.

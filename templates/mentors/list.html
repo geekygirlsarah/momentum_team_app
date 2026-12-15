@@ -126,7 +126,8 @@
                       <a class="text-decoration-none fw-semibold text-dark" href="{% url 'adult_detail' m.id %}?next={{ request.path }}">
                         {{ m.display_name }}
                       </a>
-                      {% if m.needs_background_check %}
+                      <div class="text-muted small">{{ m.onboarding_completed }} of {{ m.onboarding_total }} complete</div>
+                      {% if m.onboarding_clearance_incomplete %}
                         <span class="badge bg-danger ms-1" title="Missing or expired background checks">BG Check Needed</span>
                       {% endif %}
                     </div>
@@ -171,7 +172,8 @@
                         <a class="text-decoration-none text-muted" href="{% url 'adult_detail' m.id %}?next={{ request.path }}">
                           {{ m.display_name }}
                         </a>
-                        {% if m.needs_background_check %}
+                        <div class="text-muted small">{{ m.onboarding_completed }} of {{ m.onboarding_total }} complete</div>
+                        {% if m.onboarding_clearance_incomplete %}
                           <span class="badge bg-danger ms-1" title="Missing or expired background checks">BG Check Needed</span>
                         {% endif %}
                       </div>

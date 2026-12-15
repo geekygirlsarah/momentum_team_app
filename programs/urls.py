@@ -19,6 +19,8 @@ from .views import (
     MentorCreateView,
     MentorImportView,
     MentorListView,
+    MentorOnboardingApplicationApprovalView,
+    MentorOnboardingStepView,
     MentorUpdateView,
     ParentCreateView,
     ParentImportView,
@@ -32,6 +34,7 @@ from .views import (
     PortalGroupView,
     PortalKioskView,
     PortalLeadMentorView,
+    PortalMentorOnboardingStepView,
     PortalOrgAccountSettingsView,
     PortalPaymentInstructionsView,
     PortalPermissionsUpdateView,
@@ -501,6 +504,16 @@ urlpatterns = [
         name="adult_detail",
     ),
     path(
+        "adults/<int:pk>/onboarding/steps/<int:step_pk>/",
+        MentorOnboardingStepView.as_view(),
+        name="mentor_onboarding_step",
+    ),
+    path(
+        "adults/<int:pk>/onboarding/application-approval/",
+        MentorOnboardingApplicationApprovalView.as_view(),
+        name="mentor_onboarding_application_approval",
+    ),
+    path(
         "adults/<int:pk>/edit/",
         login_required(AdultUpdateView.as_view()),
         name="adult_edit",
@@ -838,6 +851,11 @@ urlpatterns = [
         "settings/agreements/",
         PortalAgreementView.as_view(),
         name="portal_agreements",
+    ),
+    path(
+        "settings/onboarding/",
+        PortalMentorOnboardingStepView.as_view(),
+        name="portal_onboarding_steps",
     ),
     path(
         "settings/background-checks/",

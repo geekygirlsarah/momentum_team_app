@@ -255,6 +255,14 @@ class Application(models.Model):
         null=True,
         related_name="source_applications",
     )
+    converted_mentor_adult = models.ForeignKey(
+        "programs.Adult",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="converted_mentor_applications",
+        help_text="Mentor profile created or matched by this approved application.",
+    )
     converted_at = models.DateTimeField(blank=True, null=True)
 
     profile_workflow_version = models.PositiveSmallIntegerField(
@@ -318,6 +326,7 @@ class Application(models.Model):
             self.student_profile_id
             or self.primary_guardian_profile_id
             or self.secondary_guardian_profile_id
+            or self.converted_mentor_adult_id
         ):
             self._validate_profile_link_organizations()
         if self._state.adding and self.applicant_progress_at is None:
@@ -333,6 +342,7 @@ class Application(models.Model):
             ("student_profile", Student, self.student_profile_id),
             ("primary_guardian_profile", Adult, self.primary_guardian_profile_id),
             ("secondary_guardian_profile", Adult, self.secondary_guardian_profile_id),
+            ("converted_mentor_adult", Adult, self.converted_mentor_adult_id),
         )
         for field_name, model, profile_id in links:
             if profile_id is None:

@@ -1437,6 +1437,13 @@ def convert_application_to_student(application: Application, request=None):
             )
         return application.converted_student
 
+    if application.converted_mentor_adult_id:
+        if application.converted_mentor_adult.organization_id != organization_id:
+            raise ApplicationConversionError(
+                "Converted mentor does not belong to this organization."
+            )
+        return application.converted_mentor_adult
+
     # Mentors don't produce a Student record, so idempotency is tracked by
     # the CONVERTED status plus a lookup of the created mentor Adult.
     if (
@@ -1515,7 +1522,15 @@ def convert_application_to_student(application: Application, request=None):
 
             application.status = Application.Status.CONVERTED
             application.converted_at = timezone.now()
-            application.save()
+            application.converted_mentor_adult = adult
+            application.save(
+                update_fields=[
+                    "status",
+                    "converted_at",
+                    "converted_mentor_adult",
+                    "updated_at",
+                ]
+            )
 
             log_event(
                 request=request,
