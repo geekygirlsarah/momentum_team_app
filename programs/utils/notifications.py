@@ -120,6 +120,8 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
 
     context = {
         "code": otp,
+        "application": None,
+        "subject": None,
         "org_email_settings": org_cfg,
         "organization": organization,
         "expires_in": expires_in,

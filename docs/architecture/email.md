@@ -6,6 +6,11 @@ This document outlines the email dispatch mechanisms, development safety safegua
 
 To eliminate accidental emails to real parents and students in non-production environments:
 - **Development Default (`DEBUG=True`)**: Outgoing emails default to the console backend (`django.core.mail.backends.console.EmailBackend`).
+- **Local OTP testing**: `EMAIL_BACKEND=console` explicitly selects the existing
+  console backend. Use it only with synthetic accounts in an isolated local
+  environment: complete email contents, including codes, appear on stdout and
+  may be captured by terminal or process logs. Never enable it in production.
+  `PRINT_LOGIN_CODE_ALWAYS` does not enable separate code logging.
 - **Production (`DEBUG=False`)**: Uses the toSend REST API backend (`ToSendEmailBackend` via `TOSEND_API_KEY` or `EMAIL_BACKEND="tosend"`) or standard SMTP.
 - **Developer Redirection (`EMAIL_REDIRECT_TO`)**: Staging/testing environments can reroute all outgoing emails to a safe inbox (e.g., `EMAIL_REDIRECT_TO="dev-team@example.com"`). The original recipients are annotated in the subject line.
 - **Global Disable (`EMAILS_ENABLED=False` or `DISABLE_OUTGOING_EMAILS=True`)**: Reroutes all outgoing mail to `dummy.EmailBackend`.

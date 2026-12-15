@@ -770,6 +770,10 @@ LOGGING = {
             "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
+        # Django's template DEBUG tracebacks can include the entire context.
+        "django.template": {
+            "level": "INFO",
+        },
         # Server errors (HTTP 500 etc.) -> email admins and console
         "django.request": {
             "handlers": ["mail_admins", "console"],

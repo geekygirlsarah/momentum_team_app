@@ -1,5 +1,7 @@
 """Tests ensuring all OTP code emails are templated and share the same base template."""
 
+from unittest.mock import patch
+
 from allauth.account.adapter import get_adapter
 from django.contrib.auth.models import User
 from django.core import mail
@@ -46,7 +48,11 @@ class TemplatedOtpEmailsTests(TestCase):
         self.assertIn(app.application_id, html_body)
 
     def test_programs_otp_email_is_templated_with_html_and_text(self):
-        send_prog_otp_email("user@example.com", "654321")
+        with patch("django.template.base.logger") as template_logger:
+            send_prog_otp_email("user@example.com", "654321")
+
+        missing_fields = {call.args[1] for call in template_logger.debug.call_args_list}
+        self.assertFalse({"application", "subject", "expires_in"} & missing_fields)
 
         self.assertEqual(len(mail.outbox), 1)
         sent = mail.outbox[0]

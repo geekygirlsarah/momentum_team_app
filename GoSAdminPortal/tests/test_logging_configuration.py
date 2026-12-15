@@ -1,12 +1,37 @@
 import logging
+from io import StringIO
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core import mail
+from django.template import Context, Template
 from django.test import SimpleTestCase, override_settings
 
 
 class LoggingConfigurationTests(SimpleTestCase):
+    def test_template_debug_does_not_expose_context_when_django_debug_logging_enabled(
+        self,
+    ):
+        django_logger = logging.getLogger("django")
+        template_logger = logging.getLogger("django.template")
+        output = StringIO()
+        handler = logging.StreamHandler(output)
+        original_level = django_logger.level
+        django_logger.setLevel(logging.DEBUG)
+        django_logger.addHandler(handler)
+        self.addCleanup(django_logger.setLevel, original_level)
+        self.addCleanup(django_logger.removeHandler, handler)
+        self.addCleanup(handler.close)
+
+        Template("{% if missing %}yes{% endif %}").render(
+            Context({"code": "synthetic-secret"})
+        )
+        template_logger.warning("template warning")
+
+        self.assertIn("template warning", output.getvalue())
+        self.assertNotIn("synthetic-secret", output.getvalue())
+        self.assertNotIn("Exception while resolving variable", output.getvalue())
+
     def test_django_records_are_not_emitted_again_by_the_root_logger(self):
         django_config = settings.LOGGING["loggers"]["django"]
         django_logger = logging.getLogger("django")

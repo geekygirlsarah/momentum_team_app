@@ -282,6 +282,10 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | Root application logging level. |
 | `DJANGO_LOG_LEVEL` | `INFO` (inherits `LOG_LEVEL`) | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | Framework logging level for `django.*` loggers. |
 
+`django.template` remains at `INFO` even when framework DEBUG logging is
+enabled: template DEBUG tracebacks can contain complete contexts, including
+login codes and personal data. Other Django DEBUG logs remain configurable.
+
 ---
 
 ## 9. Encryption Key Rotation & Maintenance

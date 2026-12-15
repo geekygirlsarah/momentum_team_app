@@ -331,6 +331,11 @@ class AccountAdapter(DefaultAccountAdapter):
             get_organization_email_settings,
         )
 
+        if template_prefix == "account/email/login_code":
+            context.setdefault("application", None)
+            context.setdefault("subject", None)
+            context.setdefault("expires_in", None)
+
         request = getattr(allauth_context, "request", None) or getattr(
             self, "request", None
         )
