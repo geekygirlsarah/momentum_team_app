@@ -1592,7 +1592,7 @@ class TravelViewTest(TestCase):
         self.event.start_date = today - timedelta(days=10)
         self.event.end_date = today - timedelta(days=8)
         self.event.save(update_fields=("start_date", "end_date"))
-        TravelSignup.objects.create(
+        signup = TravelSignup.objects.create(
             student=self.student,
             event=self.event,
             status=TravelSignup.INTERESTED,
@@ -1638,7 +1638,26 @@ class TravelViewTest(TestCase):
                 self.assertIn(' <details class="past-trips-disclosure">', html)
                 self.assertIn(self.event.name, html)
                 self.assertIn(completed_event.name, html)
+                self.assertIn(f'id="past-trip-{self.event.pk}"', html)
                 self.assertEqual("Follow-up needed" in html, should_flag)
+                if username == "lead":
+                    self.assertIn(f'id="past-trip-readiness-{self.event.pk}"', html)
+                elif username == "parent":
+                    self.assertIn(f'id="past-trip-parent-signup-{signup.pk}"', html)
+                    self.assertIn(
+                        reverse(
+                            "travel:signup_approve",
+                            args=[self.program.pk, signup.pk],
+                        ),
+                        html,
+                    )
+                elif username == "student":
+                    self.assertIn(f'id="past-trip-student-signup-{signup.pk}"', html)
+                    self.assertIn("Your sign-up", html)
+                else:
+                    self.assertNotIn(f'id="past-trip-readiness-{self.event.pk}"', html)
+                    self.assertNotIn('id="past-trip-parent-signup-', html)
+                    self.assertNotIn('id="past-trip-student-signup-', html)
 
     def test_upcoming_trip_with_follow_up_opens_for_affected_roles(self):
         signup = TravelSignup.objects.create(

@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-15
+
+### Changed
+- Past trips now use scannable cards with clearly grouped travel readiness, parent approval and permission-form details, and student sign-up status.
+
 ## 2026-12-14
 
 ### Added

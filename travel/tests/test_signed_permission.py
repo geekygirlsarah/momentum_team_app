@@ -903,6 +903,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertRegex(
             response.content.decode(), r'<details class="past-trips-disclosure">'
         )
+        self.assertContains(response, f'id="past-trip-{self.event.pk}"')
         self.assertContains(response, "Follow-up needed")
         self.assertContains(response, self.upload_url())
         self.assertContains(
@@ -923,6 +924,16 @@ class SignedPermissionFormTests(TestCase):
         )
         self.assertContains(response, "Optional hotel ($50.00)")
         self.assertContains(response, "First bus")
+        past_trip_html = (
+            response.content.decode()
+            .split(f'id="past-trip-{self.event.pk}"', 1)[1]
+            .split("</article>", 1)[0]
+        )
+        self.assertIn(self.upload_url(), past_trip_html)
+        self.assertIn(
+            reverse("travel:signup_approve", args=[self.program.pk, self.signup.pk]),
+            past_trip_html,
+        )
         self.upload(self.guardian)
         response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
         self.assertContains(response, "This signed form is current.")
