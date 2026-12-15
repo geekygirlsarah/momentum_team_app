@@ -1019,6 +1019,7 @@ class ProgramEmailBalancesForm(forms.Form):
             ("all", "Send to everyone (in the program)"),
             ("non_zero", "Send to everyone with a non-zero balance"),
             ("positive", "Send to everyone with a positive non-zero balance"),
+            ("past_due", "Send to everyone with a past due balance"),
             ("individual", "Send to an individual:"),
         ],
         initial="all",

@@ -55,6 +55,13 @@ do not contribute foreign details to local notices.
   python manage.py send_monthly_balances --all-balances --days-back 30
   ```
 - Balance sheets can be exported and emailed directly by Lead Mentors via `ProgramEmailBalancesView`.
+- Program balance sheets show the total balance and a separate past-due amount; manual
+  balance emails can be restricted to students with a positive past-due amount.
+  A charge becomes past due after its due date; undated fees are not past due,
+  and travel charges use their travel fee due date or trip start date. Program
+  payments reduce past-due charges first. The applicable sliding-scale discount
+  is rounded using the existing statement rule; the past-due amount is capped
+  at the nonnegative total balance to account for rounding across charges.
 
 ### Travel Charges
 
