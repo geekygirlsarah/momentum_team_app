@@ -119,7 +119,6 @@ class MentorSignupViewTest(TestCase):
         self.cancel_url = reverse(
             "outreach:shift_mentor_cancel", args=[self.program.id, self.shift.pk]
         )
-        self.list_url = reverse("outreach:event_list", args=[self.program.id])
 
     def test_mentor_can_sign_up(self):
         self.client.login(username="mentor", password="password")  # nosec B106
@@ -251,7 +250,9 @@ class MentorSignupVisibilityTest(TestCase):
         )
         self.shift = self.event.shifts.first()
         OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
-        self.list_url = reverse("outreach:event_list", args=[self.program.id])
+        self.detail_url = reverse(
+            "outreach:event_detail", args=[self.program.id, self.event.pk]
+        )
         self.signup_url = reverse(
             "outreach:shift_mentor_signup", args=[self.program.id, self.shift.pk]
         )
@@ -261,26 +262,26 @@ class MentorSignupVisibilityTest(TestCase):
 
     def test_names_visible_to_students(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Molly Mentor")
 
     def test_mentor_section_always_shown_with_names(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "<strong>Mentors:</strong>")
         self.assertNotContains(resp, "No mentors have signed up yet")
 
     def test_mentor_section_shows_placeholder_when_unsupported(self):
         self.shift.mentor_signups.all().delete()
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "<strong>Mentors:</strong>")
         self.assertContains(resp, "No mentors have signed up yet")
 
     def test_signed_up_mentor_sees_cancel_button(self):
         self.client.login(username="mentor", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.cancel_url)
 
     def test_unsigned_mentor_sees_support_button(self):
@@ -295,12 +296,12 @@ class MentorSignupVisibilityTest(TestCase):
             mentor_active=True,
         )
         self.client.login(username="other", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.signup_url)
 
     def test_student_does_not_see_support_button(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, self.signup_url)
 
 
@@ -362,7 +363,9 @@ class MentorSignupOrderingTest(TestCase):
 
     def test_roster_rendered_in_name_order(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
+        resp = self.client.get(
+            reverse("outreach:event_detail", args=[self.program.id, self.event.pk])
+        )
         html = resp.content.decode()
         pos = {a.display_name: html.find(a.display_name) for a in self.adults}
         self.assertTrue(all(p >= 0 for p in pos.values()))
