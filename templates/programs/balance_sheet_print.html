@@ -141,8 +141,12 @@
                             <th class="text-end">-${{ total_payments|floatformat:2 }}</th>
                         </tr>
                         <tr>
-                            <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end">Balance Due</th>
+                            <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end">Total Balance</th>
                             <th class="text-end">${{ balance|floatformat:2 }}</th>
+                        </tr>
+                        <tr>
+                            <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end">Past Due</th>
+                            <th class="text-end">${{ past_due|floatformat:2 }}</th>
                         </tr>
                         </tfoot>
                     </table>
@@ -154,7 +158,9 @@
                 {% endif %}
             {% else %}
                 <div class="alert alert-info">No financial entries yet for this student and program.</div>
+                <div>Total Balance: ${{ balance|floatformat:2 }} &bull; Past Due: ${{ past_due|floatformat:2 }}</div>
             {% endif %}
+            <p class="text-muted small">Past due includes charges after their due date, less applicable discounts and payments. Charges without a due date are not past due.</p>
 
             {% if organization_email_name %}<div><span class="fw-semibold">Program Contacts:</span> {{ organization_email_name }}</div>{% endif %}
             {% if org_contact_email %}<div><span class="fw-semibold">Email address:</span> <a href="mailto:{{ org_contact_email }}">{{ org_contact_email }}</a></div>{% endif %}

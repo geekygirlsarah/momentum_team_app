@@ -6,6 +6,7 @@ import datetime
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from programs.models import (
     Enrollment,
@@ -17,6 +18,7 @@ from programs.models import (
     Student,
 )
 from programs.utils.balances import (
+    TenantBalanceStatementCalculator,
     compute_sliding_discount_rounded,
     get_student_balance_data,
     get_student_program_balance,
@@ -151,6 +153,126 @@ class FinancialApplicabilityEdgeCasesTests(TestCase):
         data3 = get_student_balance_data(self.student3, self.program)
         self.assertEqual(data3["total_fees"], Decimal("100.00"))
         self.assertEqual(len([e for e in data3["entries"] if e["type"] == "Fee"]), 1)
+
+    def test_past_due_uses_due_dates_discounts_and_program_payments(self):
+        today = timezone.localdate()
+        self.fee_general.due_date = today - datetime.timedelta(days=1)
+        self.fee_general.save(update_fields=["due_date"])
+        self.fee_s1.due_date = today
+        self.fee_s1.save(update_fields=["due_date"])
+        Fee.objects.create(
+            program=self.program,
+            name="No deadline",
+            amount=Decimal("70.00"),
+        )
+        SlidingScale.objects.create(
+            student=self.student1,
+            percent=50,
+            status=SlidingScale.STATUS_APPROVED,
+        )
+        payment = Payment.objects.create(
+            student=self.student1,
+            program=self.program,
+            amount=Decimal("20.00"),
+            paid_on=today,
+            paid_via="cash",
+        )
+        calculator = TenantBalanceStatementCalculator(
+            self.program.organization, [self.student1], [self.program]
+        )
+        for data in (
+            get_student_balance_data(self.student1, self.program),
+            calculator.get_balance_data(self.student1, self.program),
+        ):
+            self.assertEqual(data["balance"], Decimal("90.00"))
+            self.assertEqual(data["past_due"], Decimal("30.00"))
+
+        payment.amount = Decimal("60.00")
+        payment.save(update_fields=["amount"])
+        self.assertEqual(
+            get_student_balance_data(self.student1, self.program)["past_due"],
+            Decimal("0.00"),
+        )
+
+    def test_past_due_discount_rounding_never_exceeds_total_balance(self):
+        today = timezone.localdate()
+        self.fee_general.amount = Decimal("1.00")
+        self.fee_general.due_date = today - datetime.timedelta(days=1)
+        self.fee_general.save(update_fields=["amount", "due_date"])
+        self.fee_s1.amount = Decimal("0.01")
+        self.fee_s1.due_date = today + datetime.timedelta(days=1)
+        self.fee_s1.save(update_fields=["amount", "due_date"])
+        SlidingScale.objects.create(
+            student=self.student1,
+            percent=50,
+            status=SlidingScale.STATUS_APPROVED,
+        )
+        data = get_student_balance_data(self.student1, self.program)
+        self.assertEqual(data["balance"], Decimal("0.01"))
+        self.assertEqual(data["past_due"], Decimal("0.01"))
+
+    def test_past_due_discount_respects_effective_date(self):
+        today = timezone.localdate()
+        self.fee_general.effective_date = today - datetime.timedelta(days=20)
+        self.fee_general.due_date = today - datetime.timedelta(days=1)
+        self.fee_general.save(update_fields=["effective_date", "due_date"])
+        self.fee_s1.effective_date = today - datetime.timedelta(days=5)
+        self.fee_s1.due_date = today - datetime.timedelta(days=1)
+        self.fee_s1.save(update_fields=["effective_date", "due_date"])
+        SlidingScale.objects.create(
+            student=self.student1,
+            percent=50,
+            date=today - datetime.timedelta(days=10),
+            status=SlidingScale.STATUS_APPROVED,
+        )
+        calculator = TenantBalanceStatementCalculator(
+            self.program.organization, [self.student1], [self.program]
+        )
+        for can_view_sliding, expected in ((True, "125.00"), (False, "150.00")):
+            for data in (
+                get_student_balance_data(
+                    self.student1, self.program, can_view_sliding=can_view_sliding
+                ),
+                calculator.get_balance_data(
+                    self.student1, self.program, can_view_sliding=can_view_sliding
+                ),
+            ):
+                self.assertEqual(data["past_due"], Decimal(expected))
+
+    def test_past_due_includes_travel_with_explicit_or_fallback_due_date(self):
+        today = timezone.localdate()
+        for name, start, due in (
+            (
+                "Explicit",
+                today + datetime.timedelta(days=10),
+                today - datetime.timedelta(days=1),
+            ),
+            ("Fallback", today - datetime.timedelta(days=2), None),
+            ("Future", today + datetime.timedelta(days=5), None),
+        ):
+            event = TravelEvent.objects.create(
+                organization=self.program.organization,
+                program=self.program,
+                name=name,
+                start_date=start,
+                end_date=start,
+                travel_fee_due_date=due,
+            )
+            TravelSignup.objects.create(
+                organization=self.program.organization,
+                student=self.student1,
+                event=event,
+                balance_amount=Decimal("40.00"),
+                balance_effective_date=today,
+            )
+        calculator = TenantBalanceStatementCalculator(
+            self.program.organization, [self.student1], [self.program]
+        )
+        for data in (
+            get_student_balance_data(self.student1, self.program),
+            calculator.get_balance_data(self.student1, self.program),
+        ):
+            self.assertEqual(data["past_due"], Decimal("80.00"))
 
     def test_sliding_scale_applied_only_to_applicable_fees(self):
         # 50% discount on Student 1 (total applicable $150 -> discount $75 -> balance $75)

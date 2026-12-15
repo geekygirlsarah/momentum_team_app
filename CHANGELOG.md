@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-14
+
+### Added
+- Balance sheets show past-due and total balances, and Lead Mentors can email only families with past-due amounts.
+
 ## 2026-12-09
 
 ### Changed

@@ -7,6 +7,7 @@ from datetime import date
 from decimal import ROUND_HALF_DOWN, Decimal
 
 from django.db.models import Q
+from django.utils import timezone
 
 
 def compute_sliding_discount_rounded(total_fees: Decimal, percent: Decimal) -> Decimal:
@@ -23,6 +24,46 @@ def compute_sliding_discount_rounded(total_fees: Decimal, percent: Decimal) -> D
         return Decimal("0")
     # Round to the nearest whole dollar (e.g., 12.49 -> 12, 12.50 -> 12)
     return amount.quantize(Decimal("1."), rounding=ROUND_HALF_DOWN)
+
+
+def _past_due_balance(entries, sliding, total_sliding, total_payments, balance):
+    """Apply the statement discount and payments to charges past their due date."""
+    today = timezone.localdate()
+    overdue = [
+        entry
+        for entry in entries
+        if entry["type"] in ("Fee", "Travel Fee")
+        and entry.get("due_date")
+        and entry["due_date"] < today
+    ]
+    overdue_fees = sum((entry["amount"] for entry in overdue), start=Decimal("0"))
+    overdue_discount = Decimal("0")
+    if sliding and sliding.percent is not None:
+        discountable = sum(
+            (
+                entry["amount"]
+                for entry in overdue
+                if not (
+                    entry["date"]
+                    and (
+                        (sliding.date and entry["date"] < sliding.date)
+                        or (
+                            sliding.expiration_date
+                            and entry["date"] > sliding.expiration_date
+                        )
+                    )
+                )
+            ),
+            start=Decimal("0"),
+        )
+        overdue_discount = min(
+            total_sliding,
+            compute_sliding_discount_rounded(discountable, sliding.percent),
+        )
+    return max(
+        Decimal("0"),
+        min(balance, overdue_fees - overdue_discount - total_payments),
+    )
 
 
 def program_overlaps_sliding_window(program, sliding, fee_records=None):
@@ -339,6 +380,9 @@ def get_student_balance_data(student, program, can_view_sliding=True):
         "total_sliding": total_sliding,
         "total_payments": total_payments,
         "balance": balance,
+        "past_due": _past_due_balance(
+            entries, sliding, total_sliding, total_payments, balance
+        ),
         "sliding_scale": sliding,
         "all_overlapping_sliding_scales": all_overlapping_sliding_scales,
         "overlapping_sliding_count": len(all_overlapping_sliding_scales),
@@ -669,12 +713,16 @@ class TenantBalanceStatementCalculator:
         total_payments = -sum(
             entry["amount"] for entry in entries if entry["type"] == "Payment"
         )
+        balance = total_fees - discount - total_payments
         result = {
             "entries": entries,
             "total_fees": total_fees,
             "total_sliding": discount,
             "total_payments": total_payments,
-            "balance": total_fees - discount - total_payments,
+            "balance": balance,
+            "past_due": _past_due_balance(
+                entries, sliding, discount, total_payments, balance
+            ),
             "sliding_scale": sliding,
             "all_overlapping_sliding_scales": overlapping_scales,
             "overlapping_sliding_count": len(overlapping_scales),

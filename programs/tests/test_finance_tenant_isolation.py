@@ -1,5 +1,5 @@
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from cryptography.fernet import Fernet
@@ -8,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import FeeAssignmentEditForm, FeeForm
@@ -484,6 +485,26 @@ class FinanceTenantIsolationTests(TestCase):
             self.assertEqual(travel_entry["date"], date(2026, 3, 1))
             self.assertEqual(travel_entry["due_date"], travel_fee_due_date)
             self.assertContains(response, "Due:")
+
+    def test_balance_sheets_show_past_due_and_total_balance(self):
+        self.fee.due_date = timezone.localdate() - timedelta(days=1)
+        self.fee.save(update_fields=["due_date"])
+        Fee.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            name="Future fee",
+            amount=Decimal("50.00"),
+            due_date=timezone.localdate() + timedelta(days=1),
+        )
+        for url_name in ("program_student_balance", "program_student_balance_print"):
+            with self.subTest(url_name=url_name):
+                response = self.tenant_get(
+                    reverse(url_name, args=[self.program.pk, self.student.pk])
+                )
+                self.assertEqual(response.context["past_due"], Decimal("125.00"))
+                self.assertContains(response, "Past Due")
+                self.assertContains(response, "Total Balance")
+                self.assertContains(response, "175.00")
 
     def test_dues_view_fails_closed_without_organization_context(self):
         request = RequestFactory().get("/")

@@ -75,18 +75,24 @@
         <div class="col-sm-6 col-md-3">
           <div class="card shadow-sm h-100 border-0 bg-light">
             <div class="card-body py-3">
-              <div class="text-muted small fw-semibold">Current Balance</div>
+              <div class="text-muted small fw-semibold">Total Balance</div>
               <h5 class="mb-0 fw-bold {% if balance > 0 %}text-danger{% else %}text-success{% endif %}">
-                {% if balance <= 0 %}
-                  $0.00 (Paid in Full)
-                {% else %}
-                  ${{ balance|floatformat:2 }} Due
-                {% endif %}
+                ${{ balance|floatformat:2 }}
               </h5>
+              {% if balance <= 0 %}<div class="text-muted small">Paid in Full</div>{% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="col-sm-6 col-md-3">
+          <div class="card shadow-sm h-100 border-0 bg-light">
+            <div class="card-body py-3">
+              <div class="text-muted small fw-semibold">Past Due</div>
+              <h5 class="mb-0 fw-bold {% if past_due > 0 %}text-danger{% else %}text-success{% endif %}">${{ past_due|floatformat:2 }}</h5>
             </div>
           </div>
         </div>
       </div>
+      <p class="text-muted small">Past due includes charges after their due date, less applicable discounts and payments. Charges without a due date are not past due.</p>
 
       <!-- Financial Entries Ledger -->
       {% if entries %}
@@ -166,10 +172,14 @@
                   <th class="text-end text-success">-${{ total_payments|floatformat:2 }}</th>
                 </tr>
                 <tr class="table-group-divider">
-                  <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end fs-6">Final Balance:</th>
+                  <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end fs-6">Total Balance:</th>
                   <th class="text-end fs-6 {% if balance > 0 %}text-danger{% else %}text-success{% endif %}">
                     ${{ balance|floatformat:2 }}
                   </th>
+                </tr>
+                <tr>
+                  <th colspan="{% if sliding_scale %}4{% else %}3{% endif %}" class="text-end">Past Due:</th>
+                  <th class="text-end">${{ past_due|floatformat:2 }}</th>
                 </tr>
               </tfoot>
             </table>

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -332,6 +333,65 @@ class BalanceEmailTenantIsolationTests(TestCase):
             "alpha-sender-default@example.test",
         )
 
+    def test_past_due_filter_and_email_statement(self):
+        today = timezone.localdate()
+        self.fee.due_date = today - timedelta(days=1)
+        self.fee.save(update_fields=["due_date"])
+        Fee.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            name="Future fee",
+            amount=Decimal("50.00"),
+            due_date=today + timedelta(days=1),
+        )
+        future_student = self.make_student(self.alpha, "Future")
+        Enrollment.objects.create(
+            organization=self.alpha, program=self.program, student=future_student
+        )
+        Payment.objects.create(
+            organization=self.alpha,
+            program=self.program,
+            student=future_student,
+            amount=Decimal("125.00"),
+            paid_on=today,
+            paid_via="cash",
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.alpha,
+            student=future_student,
+            adult=self.make_parent(self.alpha, "future@example.test"),
+        )
+
+        response = self.client.get(self.url(), HTTP_HOST=self.host)
+        self.assertContains(response, "past due")
+        mail.outbox = []
+        self.post_statement(recipient_filter="past_due")
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.parent.personal_email])
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn("Past Due", html)
+        self.assertIn("125.00", html)
+        self.assertIn("Total Balance", html)
+        self.assertIn("175.00", html)
+
+        mail.outbox = []
+        self.post_statement(
+            recipient_filter="past_due", test_email="preview@example.test"
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["preview@example.test"])
+        self.assertIn("Past Due", mail.outbox[0].alternatives[0][0])
+
+        self.fee.due_date = today
+        self.fee.save(update_fields=["due_date"])
+        mail.outbox = []
+        response = self.post_statement(
+            recipient_filter="past_due", test_email="preview@example.test"
+        )
+        self.assertEqual(mail.outbox, [])
+        self.assertContains(response, "No sample data available")
+
     def test_preview_uses_local_brand_sender_and_no_bcc(self):
         self.post_statement(test_email="preview@example.test")
         self.assertEqual(len(mail.outbox), 1)
@@ -411,7 +471,13 @@ class BalanceEmailTenantIsolationTests(TestCase):
             self.assertIn("unavailable", label.lower())
             self.assertNotIn("$", label)
             self.assertNotIn("Local tuition", label)
-        for recipient_filter in ("all", "non_zero", "positive", "individual"):
+        for recipient_filter in (
+            "all",
+            "non_zero",
+            "positive",
+            "past_due",
+            "individual",
+        ):
             for preview in (False, True):
                 with self.subTest(recipient_filter=recipient_filter, preview=preview):
                     mail.outbox = []
