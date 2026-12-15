@@ -145,8 +145,18 @@ These settings take effect when `DEBUG=False`:
 | `NOTIFICATION_FROM_EMAIL` | `None` (uses `DEFAULT_FROM_EMAIL`) | Override sender address for notifications. |
 | `DEFAULT_REPLY_TO_EMAIL` | `"leads@girlsofsteelrobotics.org"` | Default `Reply-To:` header for emails sent to members. |
 | `SERVER_EMAIL` | `DEFAULT_FROM_EMAIL` | Sender address for error reports sent to `ADMINS`. |
-| `ADMIN_EMAILS` | `""` | Comma-separated list of admin emails to receive error alerts on HTTP 500 exceptions. |
+| `ADMIN_EMAILS` | `""` | Comma-separated recipients for server-error and logged-error alerts when `DEBUG=False`. |
 | `EMAIL_SENDER_ACCOUNTS_JSON` | `""` | JSON array of secondary sender accounts for the compose dropdown (see example below). |
+
+Logged `ERROR` and `CRITICAL` records that reach the root or `django` logger
+also generate an alert, including errors handled without an HTTP 500 and errors
+from background tasks. To avoid emailing sensitive log contents, these alerts
+contain only the source filename, line, function, and exception type; consult
+server logs for details. Repeated errors from the same logger, location, and
+exception type are limited to one alert per five minutes per process. Existing
+Django request and security error emails are unchanged. Warnings, unlogged
+errors, browser-side errors, and errors handled by non-propagating loggers are
+not included.
 
 #### `EMAIL_SENDER_ACCOUNTS_JSON` Example
 ```json
