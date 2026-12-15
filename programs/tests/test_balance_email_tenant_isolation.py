@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core import mail
@@ -18,6 +19,8 @@ from organizations.models import (
 from programs.models import (
     Adult,
     AdultStudentRelationship,
+    EmailHistory,
+    EmailHistoryAddress,
     Enrollment,
     Fee,
     FeeAssignment,
@@ -332,6 +335,65 @@ class BalanceEmailTenantIsolationTests(TestCase):
             [self.parent.personal_email],
             "alpha-sender-default@example.test",
         )
+
+    @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_past_due_statement_is_saved_in_email_history(self):
+        self.fee.due_date = timezone.localdate() - timedelta(days=1)
+        self.fee.save(update_fields=["due_date"])
+        second_parent = self.make_parent(self.alpha, "second-parent@example.test")
+        AdultStudentRelationship.objects.create(
+            organization=self.alpha, student=self.student, adult=second_parent
+        )
+        mail.outbox = []
+
+        self.post_statement(
+            recipient_filter="past_due", default_message="Please review."
+        )
+
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        history = EmailHistory.objects.get(batch__category="balance_statement")
+        self.assertEqual(history.organization, self.alpha)
+        self.assertEqual(history.batch.organization, self.alpha)
+        self.assertEqual(history.batch.initiated_by, self.user)
+        self.assertEqual(history.status, EmailHistory.STATUS_ACCEPTED)
+        self.assertTrue(history.body_retained)
+        self.assertEqual(history.subject, message.subject)
+        self.assertEqual(history.body_text, message.body)
+        self.assertIn("Please review", history.body_html)
+        self.assertIn("Past Due", history.body_html)
+        self.assertIn("125.00", history.body_html)
+        addresses = history.addresses.filter(kind=EmailHistoryAddress.KIND_TO)
+        self.assertEqual(
+            {address.email_address for address in addresses},
+            {self.parent.personal_email, second_parent.personal_email},
+        )
+        self.assertTrue(
+            all(address.organization == self.alpha for address in addresses)
+        )
+
+        response = self.client.get(reverse("email_history_list"), HTTP_HOST=self.host)
+        self.assertIn(history, response.context["history_entries"])
+        detail = self.client.get(
+            reverse("email_history_detail", args=[history.pk]), HTTP_HOST=self.host
+        )
+        self.assertContains(detail, "Please review")
+        self.assertContains(detail, "Past Due")
+        foreign_detail = self.client.get(
+            reverse("email_history_detail", args=[history.pk]), HTTP_HOST=self.beta_host
+        )
+        self.assertNotEqual(foreign_detail.status_code, 200)
+        self.assertNotIn(b"Please review", foreign_detail.content)
+
+    @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_preview_balance_email_is_not_saved_in_history(self):
+        mail.outbox = []
+
+        self.post_statement(test_email="preview@example.test")
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["preview@example.test"])
+        self.assertFalse(EmailHistory.objects.filter(organization=self.alpha).exists())
 
     def test_past_due_filter_and_email_statement(self):
         today = timezone.localdate()

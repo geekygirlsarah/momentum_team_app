@@ -278,6 +278,26 @@ class FinanceTenantIsolationTests(TestCase):
                 self.assertNotIn(b"Foreign Owner Secret Fee", response.content)
                 self.assertNotIn(b"$999.00", response.content)
 
+    def test_dues_unavailable_balance_and_totals_remain_withheld(self):
+        Payment.objects.create(
+            organization=self.beta,
+            student=self.student,
+            program=self.program,
+            amount=Decimal("10.00"),
+            paid_on=date(2026, 1, 1),
+        )
+
+        response = self.tenant_get(reverse("program_dues_owed", args=[self.program.pk]))
+
+        self.assertTrue(response.context["active_rows"][0]["balance_unavailable"])
+        self.assertContains(response, "Unavailable pending review")
+        self.assertContains(
+            response,
+            '<td colspan="3" class="text-end text-muted">Unavailable</td>',
+            html=True,
+        )
+        self.assertNotContains(response, "$125.00")
+
     def test_foreign_owned_enrollment_withholds_dues_total_without_exposing_student(
         self,
     ):
