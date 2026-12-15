@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
+
+{% block content %}
+<div class="container my-4">
+    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-1"><i class="bi bi-airplane me-2 text-primary" aria-hidden="true"></i>Travel &amp; Competitions</h1>
+            <p class="text-muted mb-0">Trips and competitions for {{ program.name }}</p>
+        </div>
+        {% if can_add %}
+        <a href="{% url 'travel:event_create' program.id %}" class="btn btn-primary"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add Event</a>
+        {% endif %}
+    </header>
+
+    {% if parent_has_pending %}
+    <div class="alert alert-warning shadow-sm" role="status"><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i><strong>Action needed:</strong> some of your students' travel sign-ups are waiting for parent approval.</div>
+    {% endif %}
+    {% if past_trip_attention_count %}
+    <div class="alert alert-warning shadow-sm py-2" role="status"><strong>Past trip follow-up:</strong> follow-up is needed on {{ past_trip_attention_count }} trip{{ past_trip_attention_count|pluralize }}. Open Travel History below to review.</div>
+    {% endif %}
+
+    <section class="mb-4" aria-labelledby="upcoming-events-heading">
+        <h2 class="h5 fw-semibold text-uppercase text-muted" id="upcoming-events-heading">Upcoming Events</h2>
+        {% for event in upcoming_events %}
+        <article class="card mb-3 shadow-sm border-0 border-top border-3 border-primary rounded-3">
+            <div class="card-body p-3 p-md-4">
+                <header class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <h3 class="h5 mb-0 fw-bold">{{ event.name }}</h3>
+                            {% if event.is_competition %}<span class="badge bg-info text-dark rounded-pill">Competition</span>{% endif %}
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill">Upcoming</span>
+                            {% if event.viewer_needs_action %}<span class="badge bg-warning text-dark rounded-pill">Follow-up needed</span>{% endif %}
+                        </div>
+                        <div class="d-flex flex-wrap gap-3 mt-2 text-muted small">
+                            <span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>{{ event.start_date|date:"N j, Y" }}{% if event.end_date and event.end_date != event.start_date %} &ndash; {{ event.end_date|date:"N j, Y" }}{% endif %}{% if event.start_time %}, {{ event.start_time|time:"g:i A" }}{% if event.end_time %} &ndash; {{ event.end_time|time:"g:i A" }}, organization local time{% endif %}{% endif %}</span>
+                            {% if event.location_name %}<span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ event.location_name }}</span>{% endif %}
+                        </div>
+                        {% if is_lead %}<p class="small text-muted mb-0 mt-2">Travel readiness: {{ event.travel_ready_signup_count }} ready of {{ event.travel_active_signup_count }} active sign-up{{ event.travel_active_signup_count|pluralize }}.</p>{% endif %}
+                    </div>
+                    <a href="{% url 'travel:event_detail' program.id event.pk %}" class="btn btn-sm btn-outline-primary">View trip</a>
+                </header>
+            </div>
+        </article>
+        {% empty %}
+        <div class="alert alert-light border shadow-sm">No upcoming events have been posted yet. Check back soon!</div>
+        {% endfor %}
+    </section>
+
+    {% if past_events %}
+    <section class="mb-4" aria-labelledby="past-trips-heading">
+        <h2 class="h5 fw-semibold text-uppercase text-muted mb-2" id="past-trips-heading">Travel History</h2>
+        <details class="past-trips-disclosure">
+            <summary class="fw-semibold p-3 border rounded-3">Past trips ({{ past_events|length }}){% if past_trip_attention_count %}<span class="badge bg-warning text-dark ms-2">{{ past_trip_attention_count }} need follow-up</span>{% endif %}</summary>
+            <div class="d-grid gap-3 mt-3 mb-4">
+                {% for event in past_events %}
+                <article class="card shadow-sm border-0 border-top border-3 border-secondary rounded-3">
+                    <div class="card-body p-3 p-md-4">
+                        <header class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <h3 class="h5 mb-0 fw-bold">{{ event.name }}</h3>
+                                    {% if event.is_competition %}<span class="badge bg-info text-dark rounded-pill">Competition</span>{% endif %}
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill">Past trip</span>
+                                    {% if event.viewer_past_trip_needs_attention %}<span class="badge bg-warning text-dark rounded-pill">Follow-up needed</span>{% endif %}
+                                </div>
+                                <div class="d-flex flex-wrap gap-3 mt-2 text-muted small">
+                                    <span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>{{ event.start_date|date:"N j, Y" }}{% if event.end_date and event.end_date != event.start_date %} &ndash; {{ event.end_date|date:"N j, Y" }}{% endif %}{% if event.start_time %}, {{ event.start_time|time:"g:i A" }}{% if event.end_time %} &ndash; {{ event.end_time|time:"g:i A" }}, organization local time{% endif %}{% endif %}</span>
+                                    {% if event.location_name %}<span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ event.location_name }}</span>{% endif %}
+                                </div>
+                                {% if is_lead %}<p class="small text-muted mb-0 mt-2">Travel readiness: {{ event.travel_ready_signup_count }} ready of {{ event.travel_active_signup_count }} active sign-up{{ event.travel_active_signup_count|pluralize }}.</p>{% endif %}
+                            </div>
+                            <a href="{% url 'travel:event_detail' program.id event.pk %}" class="btn btn-sm btn-outline-secondary">View trip</a>
+                        </header>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </details>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

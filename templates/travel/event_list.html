@@ -1,20 +1,30 @@
 {% extends "base.html" %}
 {% load form_tags travel_tags tz static %}
 
-{% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
+{% block title %}{% if event_detail %}{{ detail_event.name }} - {% endif %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
 
 {% block content %}
 <div class="container my-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
+            {% if event_detail %}
+            <h1 class="h3 fw-bold mb-1"><i class="bi bi-airplane me-2 text-primary"></i>{{ detail_event.name }}</h1>
+            <p class="text-muted mb-0">Travel details for {{ program.name }}</p>
+            {% else %}
             <h1 class="h3 fw-bold mb-1"><i class="bi bi-airplane me-2 text-primary"></i>Travel &amp; Competitions</h1>
             <p class="text-muted mb-0">Trips and competitions for {{ program.name }}</p>
+            {% endif %}
         </div>
+        <div class="d-flex flex-wrap gap-2">
+        {% if event_detail %}
+        <a href="{% url 'travel:event_list' program.id %}" class="btn btn-outline-secondary">Back to travel events</a>
+        {% endif %}
         {% if can_add %}
         <a href="{% url 'travel:event_create' program.id %}" class="btn btn-primary">
             <i class="bi bi-plus-lg me-1"></i>Add Event
         </a>
         {% endif %}
+        </div>
     </div>
 
     {% if parent_has_pending %}
@@ -26,13 +36,16 @@
 
     {% if past_trip_attention_count %}
     <div class="alert alert-warning shadow-sm py-2">
-        <strong>Past trip follow-up:</strong> follow-up is needed on {{ past_trip_attention_count }} trip{{ past_trip_attention_count|pluralize }}. Open Past trips below to review.
+        <strong>Past trip follow-up:</strong> follow-up is needed on {{ past_trip_attention_count }} trip{{ past_trip_attention_count|pluralize }}.
+        {% if event_detail %}Review this trip below.{% else %}Open Past trips below to review.{% endif %}
     </div>
     {% endif %}
 
     {% if upcoming_events %}
     <div class="mb-4">
+        {% if not event_detail %}
         <h2 class="h5 fw-semibold text-uppercase text-muted">Upcoming Events</h2>
+        {% endif %}
         {% for event in upcoming_events %}
         <div class="card mb-3 shadow-sm border-0 border-top border-3 border-primary rounded-3">
             <div class="card-body p-4">
@@ -106,8 +119,8 @@
                 </div>
                 {% endif %}
 
-                <details class="travel-event-details mt-3">
-                    <summary class="fw-semibold text-primary">Trip details and actions</summary>
+                <section class="travel-event-details mt-3" aria-label="Trip details and actions for {{ event.name }}">
+                    <h4 class="h6 fw-semibold text-primary mb-0">Trip details and actions</h4>
                     <div class="pt-3">
 
                 {% if event.description %}
@@ -1069,16 +1082,19 @@
                 {% endif %}
                 {% endwith %}
                     </div>
-                </details>
+                </section>
             </div>
         </div>
         {% endfor %}
     </div>
     {% else %}
+    {% if not event_detail %}
     <div class="alert alert-light border shadow-sm">No upcoming events have been posted yet. Check back soon!</div>
+    {% endif %}
     {% endif %}
 
     {% if past_events %}
+    {% if not event_detail %}
     <section class="mb-4" aria-labelledby="past-trips-heading">
         <h2 class="h5 fw-semibold text-uppercase text-muted mb-2" id="past-trips-heading">Travel History</h2>
         <details class="past-trips-disclosure">
@@ -1086,6 +1102,7 @@
                 Past trips ({{ past_events|length }})
                 {% if past_trip_attention_count %}<span class="badge bg-warning text-dark ms-2">{{ past_trip_attention_count }} need follow-up</span>{% endif %}
             </summary>
+    {% endif %}
             <div class="d-grid gap-3 mt-3 mb-4">
         {% for event in past_events %}
         <article class="card shadow-sm border-0 border-top border-3 border-secondary rounded-3" id="past-trip-{{ event.pk }}">
@@ -1256,8 +1273,10 @@
         </article>
         {% endfor %}
             </div>
+    {% if not event_detail %}
         </details>
     </section>
+    {% endif %}
     {% endif %}
 </div>
 {% endblock %}

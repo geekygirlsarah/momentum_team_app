@@ -73,8 +73,11 @@ class Phase3OutreachUITests(TestCase):
         # Event card details
         self.assertContains(resp, "STEM Festival")
         self.assertContains(resp, "Carnegie Science Center")
-        self.assertContains(resp, "address-copy-btn")
-        self.assertContains(resp, f'id="shiftAccordionBtn{self.event.pk}"')
+        self.assertContains(
+            resp,
+            reverse("outreach:event_detail", args=[self.program.id, self.event.pk]),
+        )
+        self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
 
     def test_mentor_event_list_summary_and_stats_button(self):
         self.client.login(

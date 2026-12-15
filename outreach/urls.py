@@ -6,6 +6,7 @@ app_name = "outreach"
 
 urlpatterns = [
     path("", views.OutreachEventListView.as_view(), name="event_list"),
+    path("<int:pk>/", views.OutreachEventDetailView.as_view(), name="event_detail"),
     path("create/", views.OutreachEventCreateView.as_view(), name="event_create"),
     path("<int:pk>/edit/", views.OutreachEventUpdateView.as_view(), name="event_edit"),
     path(

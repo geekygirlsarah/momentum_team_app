@@ -238,7 +238,7 @@ class TravelViewTest(TestCase):
             event=self.event, student=self.student, status=TravelSignup.INTERESTED
         )
         self.client.force_login(self.lead)
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         self.assertContains(self.client.get(url), "No confirmed reminders recorded.")
 
         def delivery(reminder_type, completed_at, status):
@@ -319,17 +319,15 @@ class TravelViewTest(TestCase):
             )
         self.client.force_login(self.lead)
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
-
-        events = {event.pk: event for event in page.context["upcoming_events"]}
-        self.assertEqual(
-            events[self.event.pk].last_reminder_sent_at,
-            datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc),
-        )
-        self.assertEqual(
-            events[other_event.pk].last_reminder_sent_at,
-            datetime(2026, 12, 9, 18, 30, tzinfo=datetime_timezone.utc),
-        )
+        for event, expected in (
+            (self.event, datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc)),
+            (other_event, datetime(2026, 12, 9, 18, 30, tzinfo=datetime_timezone.utc)),
+        ):
+            page = self.client.get(
+                reverse("travel:event_detail", args=[self.program.pk, event.pk])
+            )
+            self.assertEqual(len(page.context["events"]), 1)
+            self.assertEqual(page.context["events"][0].last_reminder_sent_at, expected)
 
     def test_manual_reminder_requires_confirmation_and_lead_access(self):
         signup = TravelSignup.objects.create(
@@ -337,7 +335,9 @@ class TravelViewTest(TestCase):
         )
         url = reverse("travel:send_reminders", args=[self.program.pk, self.event.pk])
         self.client.force_login(self.lead)
-        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertContains(page, url)
         self.assertContains(
             page, "Automatic reminders are sent seven and one days before travel."
@@ -430,7 +430,7 @@ class TravelViewTest(TestCase):
         )
         self.client.force_login(self.lead)
         roster_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertContains(roster_response, "Edit departure")
         self.assertContains(
@@ -543,7 +543,9 @@ class TravelViewTest(TestCase):
         self.van.save(update_fields=["amount"])
 
         self.client.force_login(self.lead)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         html = response.content.decode()
 
         self.assertEqual(response.status_code, 200)
@@ -627,7 +629,9 @@ class TravelViewTest(TestCase):
         )
 
         self.client.force_login(self.lead)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         html = response.content.decode()
 
         self.assertEqual(response.status_code, 200)
@@ -664,7 +668,9 @@ class TravelViewTest(TestCase):
         )
 
         self.client.force_login(self.lead)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         html = response.content.decode()
         row_start = html.index(f'id="travel-signup-{signup.pk}"')
         row_end = html.index("</tr>", row_start)
@@ -696,7 +702,7 @@ class TravelViewTest(TestCase):
             departure=self.departure,
         )
         self.client.force_login(self.lead)
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         table_labels = (
             f"Student sign-ups for {self.event.name}",
             f"Parent chaperones for {self.event.name}",
@@ -776,7 +782,7 @@ class TravelViewTest(TestCase):
         self.event.description = rich_description
         self.event.save(update_fields=["description"])
         rich_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         rich_html = rich_response.content.decode()
         self.assertIn("<h2", rich_html)
@@ -789,7 +795,7 @@ class TravelViewTest(TestCase):
         )
         self.event.save(update_fields=["description"])
         plain_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertContains(
             plain_response,
@@ -1054,7 +1060,9 @@ class TravelViewTest(TestCase):
         self.event.save(update_fields=["is_competition"])
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertContains(
             response,
@@ -1098,7 +1106,9 @@ class TravelViewTest(TestCase):
             )
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         event = next(
             e for e in response.context["upcoming_events"] if e.pk == self.event.pk
         )
@@ -1119,7 +1129,9 @@ class TravelViewTest(TestCase):
         self.event.save(update_fields=["is_competition"])
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertContains(
             response,
@@ -1138,7 +1150,9 @@ class TravelViewTest(TestCase):
         self.event.save(update_fields=["is_competition"])
         self.client.force_login(self.parent_user)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "competition attendance")
@@ -1155,7 +1169,9 @@ class TravelViewTest(TestCase):
         )
         self.client.force_login(self.parent_user)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(
@@ -1185,7 +1201,7 @@ class TravelViewTest(TestCase):
             event=self.event, label="Bus 2", leave_date=self.departure.leave_date
         )
         self.client.force_login(self.parent_user)
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         departure_id = f"parent_rsvp_departure_{self.event.pk}_{self.student.pk}"
         cost_id = f"parent_rsvp_cost_{self.event.pk}_{self.student.pk}_{self.van.pk}"
 
@@ -1234,7 +1250,9 @@ class TravelViewTest(TestCase):
         )
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertContains(response, self.student.display_name)
         self.assertContains(response, "Not attending")
@@ -1270,7 +1288,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_parent_chaperone_section_hides_when_closed_and_empty(self):
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         self.client.force_login(self.parent_user)
         response = self.client.get(url)
         self.assertContains(response, "I'd like to chaperone")
@@ -1319,7 +1337,9 @@ class TravelViewTest(TestCase):
         self.van.save(update_fields=["default_selected"])
         self.client.force_login(self.student_user)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertRegex(
             response.content.decode(),
@@ -1337,7 +1357,9 @@ class TravelViewTest(TestCase):
         self.event.save(update_fields=["signup_deadline"])
         self.client.force_login(self.student_user)
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
                 reverse("travel:signup_edit", args=[self.program.pk, signup.pk]),
@@ -1427,7 +1449,9 @@ class TravelViewTest(TestCase):
         )
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Competition attendance responses")
@@ -1526,7 +1550,7 @@ class TravelViewTest(TestCase):
             paid_on=timezone.localdate(),
         )
         self.client.login(username="mentor", password="password")  # nosec B106
-        url = reverse("travel:event_list", args=[self.program.id])
+        url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.context["can_manage"])
@@ -1565,27 +1589,60 @@ class TravelViewTest(TestCase):
         self.event.refresh_from_db()
         self.assertEqual(self.event.name, "Competition Trip")
 
-    def test_trip_details_are_collapsed_for_each_travel_role(self):
+    def test_trip_list_links_to_single_event_detail_for_each_role(self):
         second_event = TravelEvent.objects.create(
             program=self.program,
-            name="Second Competition Trip",
+            name="Second Invitational",
             start_date=timezone.localdate() + timedelta(days=45),
             end_date=timezone.localdate() + timedelta(days=46),
         )
-        url = reverse("travel:event_list", args=[self.program.pk])
+        list_url = reverse("travel:event_list", args=[self.program.pk])
 
         for username in ("lead", "mentor", "student", "parent"):
             with self.subTest(username=username):
                 self.client.login(username=username, password="password")  # nosec B106
-                response = self.client.get(url)
+                response = self.client.get(list_url)
                 self.assertEqual(response.status_code, 200)
                 html = response.content.decode()
                 self.assertIn(self.event.name, html)
                 self.assertIn(second_event.name, html)
-                self.assertEqual(
-                    html.count('<details class="travel-event-details mt-3">'), 2
+                self.assertContains(
+                    response,
+                    reverse(
+                        "travel:event_detail", args=[self.program.pk, self.event.pk]
+                    ),
                 )
-                self.assertEqual(html.count("Trip details and actions"), 2)
+                self.assertNotIn("Trip details and actions", html)
+                for selected_event, other_event in (
+                    (self.event, second_event),
+                    (second_event, self.event),
+                ):
+                    detail_response = self.client.get(
+                        reverse(
+                            "travel:event_detail",
+                            args=[self.program.pk, selected_event.pk],
+                        )
+                    )
+                    self.assertEqual(detail_response.status_code, 200)
+                    self.assertContains(
+                        detail_response,
+                        '<section class="travel-event-details mt-3"',
+                    )
+                    self.assertContains(detail_response, "Trip details and actions")
+                    self.assertContains(detail_response, selected_event.name)
+                    self.assertNotContains(detail_response, other_event.name)
+                    self.assertNotContains(
+                        detail_response, '<details class="travel-event-details'
+                    )
+                    self.assertNotContains(
+                        detail_response, '<details class="past-trips-disclosure"'
+                    )
+                    self.assertNotContains(detail_response, "Upcoming Events")
+                    self.assertNotContains(detail_response, "Travel History")
+                    self.assertNotContains(detail_response, "Past trips (")
+                    self.assertNotContains(
+                        detail_response, "No upcoming events have been posted yet."
+                    )
 
     def test_past_trip_follow_up_is_limited_to_each_viewers_role(self):
         today = timezone.localdate()
@@ -1608,7 +1665,10 @@ class TravelViewTest(TestCase):
             event=completed_event,
             status=TravelSignup.APPROVED,
         )
-        url = reverse("travel:event_list", args=[self.program.pk])
+        list_url = reverse("travel:event_list", args=[self.program.pk])
+        detail_url = reverse(
+            "travel:event_detail", args=[self.program.pk, self.event.pk]
+        )
 
         for username, should_flag in (
             ("lead", True),
@@ -1618,7 +1678,7 @@ class TravelViewTest(TestCase):
         ):
             with self.subTest(username=username):
                 self.client.login(username=username, password="password")  # nosec B106
-                response = self.client.get(url)
+                response = self.client.get(list_url)
                 self.assertEqual(response.status_code, 200)
                 past_events = {
                     event.pk: event for event in response.context["past_events"]
@@ -1638,34 +1698,53 @@ class TravelViewTest(TestCase):
                 self.assertIn(' <details class="past-trips-disclosure">', html)
                 self.assertIn(self.event.name, html)
                 self.assertIn(completed_event.name, html)
-                self.assertIn(f'id="past-trip-{self.event.pk}"', html)
                 self.assertEqual("Follow-up needed" in html, should_flag)
+                detail_response = self.client.get(detail_url)
+                self.assertEqual(detail_response.status_code, 200)
+                detail_html = detail_response.content.decode()
+                self.assertIn(f'id="past-trip-{self.event.pk}"', detail_html)
+                self.assertNotIn(completed_event.name, detail_html)
+                self.assertNotIn('<details class="travel-event-details', detail_html)
+                self.assertNotIn('<details class="past-trips-disclosure"', detail_html)
+                self.assertNotIn("Travel History", detail_html)
+                self.assertNotIn("Past trips (", detail_html)
+                self.assertNotIn(
+                    "No upcoming events have been posted yet.", detail_html
+                )
                 if username == "lead":
-                    self.assertIn(f'id="past-trip-readiness-{self.event.pk}"', html)
+                    self.assertIn(
+                        f'id="past-trip-readiness-{self.event.pk}"', detail_html
+                    )
                 elif username == "parent":
-                    self.assertIn(f'id="past-trip-parent-signup-{signup.pk}"', html)
+                    self.assertIn(
+                        f'id="past-trip-parent-signup-{signup.pk}"', detail_html
+                    )
                     self.assertIn(
                         reverse(
                             "travel:signup_approve",
                             args=[self.program.pk, signup.pk],
                         ),
-                        html,
+                        detail_html,
                     )
                 elif username == "student":
-                    self.assertIn(f'id="past-trip-student-signup-{signup.pk}"', html)
-                    self.assertIn("Your sign-up", html)
+                    self.assertIn(
+                        f'id="past-trip-student-signup-{signup.pk}"', detail_html
+                    )
+                    self.assertIn("Your sign-up", detail_html)
                 else:
-                    self.assertNotIn(f'id="past-trip-readiness-{self.event.pk}"', html)
-                    self.assertNotIn('id="past-trip-parent-signup-', html)
-                    self.assertNotIn('id="past-trip-student-signup-', html)
+                    self.assertNotIn(
+                        f'id="past-trip-readiness-{self.event.pk}"', detail_html
+                    )
+                    self.assertNotIn('id="past-trip-parent-signup-', detail_html)
+                    self.assertNotIn('id="past-trip-student-signup-', detail_html)
 
-    def test_upcoming_trip_with_follow_up_opens_for_affected_roles(self):
+    def test_upcoming_trip_details_are_visible_for_affected_roles(self):
         signup = TravelSignup.objects.create(
             student=self.student,
             event=self.event,
             status=TravelSignup.INTERESTED,
         )
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
 
         for username in ("lead", "parent", "student"):
             with self.subTest(username=username):
@@ -1674,11 +1753,12 @@ class TravelViewTest(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(
                     response,
-                    '<details class="travel-event-details mt-3">',
+                    '<section class="travel-event-details mt-3"',
                 )
+                self.assertContains(response, "Trip details and actions")
+                self.assertNotContains(response, '<details class="travel-event-details')
                 self.assertNotContains(
-                    response,
-                    '<details class="travel-event-details mt-3" open>',
+                    response, '<details class="past-trips-disclosure"'
                 )
                 if username == "lead":
                     self.assertContains(response, "0 of 1 active sign-up ready")
@@ -1735,7 +1815,7 @@ class TravelViewTest(TestCase):
         for username in ("lead", "mentor"):
             self.client.login(username=username, password="password")  # nosec B106
             response = self.client.get(
-                reverse("travel:event_list", args=[self.program.id])
+                reverse("travel:event_detail", args=[self.program.id, self.event.pk])
             )
             self.assertEqual(response.status_code, 200, msg=username)
             html = response.content.decode()
@@ -1793,7 +1873,9 @@ class TravelViewTest(TestCase):
             with self.subTest(username=username):
                 self.client.login(username=username, password="password")  # nosec B106
                 response = self.client.get(
-                    reverse("travel:event_list", args=[self.program.id])
+                    reverse(
+                        "travel:event_detail", args=[self.program.id, self.event.pk]
+                    )
                 )
                 self.assertEqual(response.status_code, 200, msg=username)
                 event = response.context["upcoming_events"][0]
@@ -1954,8 +2036,13 @@ class TravelViewTest(TestCase):
         )
         self.client.login(username="mentor", password="password")  # nosec B106
 
-        url = reverse("travel:event_list", args=[self.program.id])
-        self.assertEqual(self.client.get(url).status_code, 302)
+        urls = (
+            reverse("travel:event_list", args=[self.program.id]),
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk]),
+        )
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 302)
 
     def test_students_and_parents_do_not_see_the_full_student_roster(self):
         TravelSignup.objects.create(
@@ -1976,15 +2063,22 @@ class TravelViewTest(TestCase):
             status=TravelSignup.APPROVED,
         )
 
-        url = reverse("travel:event_list", args=[self.program.id])
+        urls = (
+            reverse("travel:event_list", args=[self.program.id]),
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk]),
+        )
         for username in ("student", "parent"):
             self.client.login(username=username, password="password")  # nosec B106
-            response = self.client.get(url)
-            self.assertEqual(response.status_code, 200, msg=username)
-            html = response.content.decode()
-            self.assertNotIn("Student Sign-ups", html, msg=username)
-            self.assertNotIn(other_student.display_name, html, msg=username)
-            self.assertNotIn("Outstanding trip requirements", html, msg=username)
+            for url in urls:
+                with self.subTest(username=username, url=url):
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200, msg=username)
+                    html = response.content.decode()
+                    self.assertNotIn("Student Sign-ups", html, msg=username)
+                    self.assertNotIn(other_student.display_name, html, msg=username)
+                    self.assertNotIn(
+                        "Outstanding trip requirements", html, msg=username
+                    )
 
     def test_lead_roster_shows_outstanding_trip_requirements(self):
         self.event.permission_form = "travel/forms/blank.pdf"
@@ -1992,7 +2086,7 @@ class TravelViewTest(TestCase):
         self.event.save()
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         self.client.force_login(self.lead)
-        url = reverse("travel:event_list", args=[self.program.id])
+        url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
 
         response = self.client.get(url)
         self.assertNotContains(response, "Outstanding trip requirements")
@@ -2052,7 +2146,7 @@ class TravelViewTest(TestCase):
             event=past_event,
             status=TravelSignup.INTERESTED,
         )
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, past_event.pk])
 
         for username in ("student", "parent"):
             with self.subTest(username=username):
@@ -2094,7 +2188,9 @@ class TravelViewTest(TestCase):
             )
         self.client.force_login(self.lead)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, past_event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         event = response.context["past_events"][0]
@@ -2183,8 +2279,10 @@ class TravelViewTest(TestCase):
         )
         self.client.login(username="mentor", password="password")  # nosec B106
 
-        list_url = reverse("travel:event_list", args=[self.program.id])
-        response = self.client.get(list_url)
+        detail_url = reverse(
+            "travel:event_detail", args=[self.program.id, self.event.pk]
+        )
+        response = self.client.get(detail_url)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["can_add"])
         self.assertTrue(response.context["can_edit"])
@@ -2283,7 +2381,9 @@ class TravelViewTest(TestCase):
         )
 
         self.client.login(username="mentor", password="password")  # nosec B106
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         event = response.context["events"][0]
@@ -2324,7 +2424,7 @@ class TravelViewTest(TestCase):
 
     def test_membership_lead_sees_trip_management_controls(self):
         self.client.login(username="lead", password="password")  # nosec B106
-        url = reverse("travel:event_list", args=[self.program.id])
+        url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.context["can_manage"])
@@ -2395,7 +2495,9 @@ class TravelViewTest(TestCase):
         )
         self.client.login(username="lead", password="password")  # nosec B106
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         page = response.content.decode()
@@ -2471,7 +2573,7 @@ class TravelViewTest(TestCase):
 
         self.client.login(username="mentor", password="password")  # nosec B106
         mentor_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertEqual(mentor_response.status_code, 200)
         mentor_page = mentor_response.content.decode()
@@ -2482,7 +2584,9 @@ class TravelViewTest(TestCase):
     def test_lead_sees_empty_student_parent_and_mentor_cards(self):
         self.client.login(username="lead", password="password")  # nosec B106
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         page = response.content.decode()
@@ -2977,7 +3081,9 @@ class TravelViewTest(TestCase):
         self.hotel.is_required = True
         self.hotel.save(update_fields=["is_required"])
         self.client.login(username="student", password="password")  # nosec B106
-        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertContains(page, "Required")
 
         response = self.client.post(
@@ -3548,7 +3654,7 @@ class TravelViewTest(TestCase):
 
         self.client.force_login(self.student_user)
         list_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertIn(
             f'id="id_student_departure_{self.event.pk}" class="form-select form-select-sm" required',
@@ -3848,7 +3954,7 @@ class TravelViewTest(TestCase):
         url = reverse("travel:signup_costs", args=[self.program.pk, signup.pk])
 
         roster_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertContains(roster_response, f'action="{url}"')
         self.assertRegex(
@@ -3924,7 +4030,7 @@ class TravelViewTest(TestCase):
         url = reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk])
 
         roster_response = self.client.get(
-            reverse("travel:event_list", args=[self.program.pk])
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
         self.assertContains(roster_response, f'action="{url}"')
         self.assertContains(roster_response, "Bulk edit optional activities")
@@ -4376,7 +4482,9 @@ class TravelViewTest(TestCase):
         self.client.force_login(self.lead)
         url = reverse("travel:signup_staff_approve", args=[self.program.id, signup.id])
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertContains(page, "Record or change parent decision")
         response = self.client.post(
             url,
@@ -4397,7 +4505,9 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         self.client.force_login(self.lead)
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
 
         self.assertContains(page, "Bulk edit students")
         self.assertContains(page, f'id="signup-edit-modal-{signup.pk}"')
@@ -4426,7 +4536,9 @@ class TravelViewTest(TestCase):
             "travel:signup_costs_bulk", args=[self.program.pk, self.event.pk]
         )
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertContains(page, f'action="{bulk_url}"')
         self.assertContains(page, f'action="{costs_url}"')
         self.assertContains(page, "Record or change parent decision")
@@ -4665,7 +4777,9 @@ class TravelViewTest(TestCase):
         )
         self.client.force_login(self.lead)
 
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
 
         self.assertContains(page, f'id="signup-edit-modal-{signup.pk}"')
         self.assertContains(page, "Record or change parent decision")
@@ -4779,7 +4893,9 @@ class TravelViewTest(TestCase):
     def test_non_lead_cannot_record_in_person_parent_approval(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         self.client.force_login(self.mentor_user)
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertNotContains(page, "Record or change parent decision")
 
         self.client.post(
@@ -4840,7 +4956,9 @@ class TravelViewTest(TestCase):
         signup.decline()
         signup.save()
         self.client.force_login(self.lead)
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertContains(page, "Change decision to approved")
 
         self.client.post(
@@ -4862,7 +4980,9 @@ class TravelViewTest(TestCase):
         signup.decline()
         signup.save()
         self.client.force_login(self.lead)
-        page = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertContains(page, "Reopen for parent decision")
 
         self.client.post(
@@ -5470,7 +5590,7 @@ class TravelViewTest(TestCase):
 
     def test_list_shows_chaperone_ui_by_role(self):
         self.client.login(username="parent", password="password")  # nosec B106
-        url = reverse("travel:event_list", args=[self.program.id])
+        url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         html = resp.content.decode()
         self.assertIn("I'd like to chaperone", html)
@@ -5559,7 +5679,9 @@ class TravelViewTest(TestCase):
         TravelSignup.objects.create(student=s3, event=self.event)
 
         self.client.login(username="lead", password="password")  # nosec B106
-        resp = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        resp = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertEqual(resp.status_code, 200)
 
         event = resp.context["events"][0]
@@ -5601,7 +5723,9 @@ class TravelViewTest(TestCase):
         TravelMentorSignup.objects.create(adult=m3, event=self.event)
 
         self.client.login(username="lead", password="password")  # nosec B106
-        resp = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        resp = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertEqual(resp.status_code, 200)
 
         event = resp.context["events"][0]
@@ -5640,7 +5764,9 @@ class TravelViewTest(TestCase):
         TravelParentChaperoneSignup.objects.create(adult=p3, event=self.event)
 
         self.client.login(username="lead", password="password")  # nosec B106
-        resp = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        resp = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertEqual(resp.status_code, 200)
 
         event = resp.context["events"][0]
@@ -5744,7 +5870,9 @@ class TravelViewTest(TestCase):
             AdultStudentRelationship.objects.create(adult=self.parent_adult, student=s)
 
         self.client.login(username="parent", password="password")  # nosec B106
-        resp = self.client.get(reverse("travel:event_list", args=[self.program.id]))
+        resp = self.client.get(
+            reverse("travel:event_detail", args=[self.program.id, self.event.pk])
+        )
         self.assertEqual(resp.status_code, 200)
 
         parent_rows = resp.context["parent_rows"]
@@ -6519,7 +6647,7 @@ class TravelOrganizationCreationTests(TestCase):
             ).exists()
         )
 
-    def test_event_list_hides_foreign_adult_and_inline_child_links(self):
+    def test_event_detail_hides_foreign_adult_and_child_links(self):
         foreign_departure, foreign_cost = self.create_foreign_event_children()
         foreign_organization = foreign_departure.organization
         foreign_mentor = Adult.objects.create(
@@ -6545,7 +6673,9 @@ class TravelOrganizationCreationTests(TestCase):
             event=self.event,
         )
 
-        response = self.tenant_get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.tenant_get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         for foreign_value in (

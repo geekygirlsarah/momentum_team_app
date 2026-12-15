@@ -672,7 +672,116 @@ class TravelEventListView(
     ListView,
 ):
     model = TravelEvent
-    template_name = "travel/event_list.html"
+    template_name = "travel/event_overview.html"
+    context_object_name = "events"
+    section = "travel"
+
+    def get_queryset(self):
+        org = getattr(self.request, "organization", None)
+        return (
+            TravelEvent.objects.for_organization(org)
+            .filter(program=self.program, organization=org)
+            .order_by("start_date", "name")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        org = getattr(self.request, "organization", None)
+        role = get_user_role(user, org=org)
+        events = list(context["events"])
+        context["events"] = events
+        context["user_role"] = role
+        context["is_lead"] = user_is_lead_mentor(user, org=org)
+        context["can_edit"] = context["is_lead"] or (
+            role == "Mentor"
+            and can_user_write(user, "travel_details", self.program, org=org)
+        )
+        context["can_manage"] = context["is_lead"]
+        context["can_add"] = context["can_edit"]
+        context["parent_has_pending"] = False
+
+        if role == "Student":
+            try:
+                student = user.student_profile
+            except Student.DoesNotExist:
+                student = None
+            signup_filter = {"student": student} if student else {"pk__in": []}
+        elif user_is_parent(user, org=org):
+            try:
+                adult = user.adult_profile
+            except Exception:
+                adult = None
+            child_ids = (
+                AdultStudentRelationship.objects.for_organization(org)
+                .filter(adult=adult, student__organization=org)
+                .values_list("student_id", flat=True)
+                if org is not None
+                and adult is not None
+                and adult.organization_id == org.pk
+                else []
+            )
+            signup_filter = {"student_id__in": child_ids}
+        elif context["is_lead"]:
+            signup_filter = {}
+        else:
+            signup_filter = {"pk__in": []}
+
+        active_signups = list(
+            TravelSignup.objects.for_organization(org)
+            .filter(
+                event__in=events,
+                event__program=self.program,
+                event__organization=org,
+                student__organization=org,
+                status__in=(TravelSignup.INTERESTED, TravelSignup.APPROVED),
+                **signup_filter,
+            )
+            .select_related("event", "student", "departure")
+            .prefetch_related(_current_signed_forms(org), _outdated_signed_forms(org))
+        )
+        signups_by_event = {}
+        for signup in active_signups:
+            signups_by_event.setdefault(signup.event_id, []).append(signup)
+
+        for event in events:
+            signups = signups_by_event.get(event.pk, [])
+            outstanding_signups = [
+                signup for signup in signups if signup.outstanding_readiness_labels
+            ]
+            event.travel_active_signup_count = len(signups)
+            event.travel_ready_signup_count = len(signups) - len(outstanding_signups)
+            event.viewer_needs_action = bool(outstanding_signups) and not event.is_past
+            event.viewer_past_trip_needs_attention = bool(
+                outstanding_signups and event.is_past
+            )
+            if context["is_lead"]:
+                event.travel_outstanding_signups = outstanding_signups
+            if user_is_parent(user, org=org):
+                context["parent_has_pending"] = context["parent_has_pending"] or any(
+                    signup.status == TravelSignup.INTERESTED for signup in signups
+                )
+
+        upcoming_events = [event for event in events if not event.is_past]
+        past_events = [event for event in events if event.is_past]
+        past_events.sort(key=lambda event: (event.start_date, event.name), reverse=True)
+        context["upcoming_events"] = upcoming_events
+        context["past_events"] = past_events
+        context["past_trip_attention_count"] = sum(
+            event.viewer_past_trip_needs_attention for event in past_events
+        )
+        return context
+
+
+class TravelEventDetailView(
+    LoginRequiredMixin,
+    TravelProgramMixin,
+    MentorTripDetailsReadPermissionMixin,
+    DynamicReadPermissionMixin,
+    ListView,
+):
+    model = TravelEvent
+    template_name = "travel/event_detail.html"
     context_object_name = "events"
     section = "travel"
 
@@ -811,11 +920,15 @@ class TravelEventListView(
                 "student__pk",
             )
         )
-        return (
+        queryset = (
             TravelEvent.objects.for_organization(
                 getattr(self.request, "organization", None)
             )
-            .filter(program=self.program)
+            .filter(
+                program=self.program,
+                organization=getattr(self.request, "organization", None),
+                pk=self.kwargs["pk"],
+            )
             .prefetch_related(
                 Prefetch("departures", queryset=departures_qs),
                 Prefetch("cost_options", queryset=cost_options_qs),
@@ -826,6 +939,7 @@ class TravelEventListView(
             )
             .order_by("start_date", "name")
         )
+        return [get_object_or_404(queryset)]
 
     def _signup_forms(self, events):
         return {
@@ -862,7 +976,7 @@ class TravelEventListView(
             for e in events
         }
 
-    def _chaperone_context(self, adult, is_lead, upcoming_events):
+    def _chaperone_context(self, adult, is_lead, upcoming_events, event_ids):
         """Parent-chaperone bits: who can chaperone, what I've joined, and the
         Lead-Mentor add forms."""
         eligible_chaperone_ids = set(
@@ -880,6 +994,7 @@ class TravelEventListView(
                     adult__organization=getattr(self.request, "organization", None),
                     event__organization=getattr(self.request, "organization", None),
                     event__program=self.program,
+                    event_id__in=event_ids,
                 )
                 .select_related("event", "departure")
             )
@@ -906,7 +1021,11 @@ class TravelEventListView(
         role = get_user_role(user, org=org)
         context["user_role"] = role
 
-        events = [e for e in self.get_queryset() if e.start_date is not None]
+        events = [e for e in context["events"] if e.start_date is not None]
+        context["events"] = events
+        context["event_detail"] = True
+        context["detail_event"] = events[0]
+        event_ids = [event.pk for event in events]
         is_lead = user_is_lead_mentor(user, org=org)
         last_reminders = {}
         if is_lead:
@@ -1228,7 +1347,7 @@ class TravelEventListView(
                 org = getattr(self.request, "organization", None)
                 signups = list(
                     _local_travel_signups(org, self.program)
-                    .filter(student=student)
+                    .filter(student=student, event_id__in=event_ids)
                     .select_related("student", "event", "departure", "approved_by")
                     .prefetch_related(
                         "cost_items",
@@ -1252,6 +1371,7 @@ class TravelEventListView(
                         organization=org,
                         event__program=self.program,
                         event__organization=org,
+                        event_id__in=event_ids,
                         student=student,
                         student__organization=org,
                     )
@@ -1304,6 +1424,7 @@ class TravelEventListView(
                     organization=org,
                     event__program=self.program,
                     event__organization=org,
+                    event_id__in=event_ids,
                     student_id__in=active_child_ids,
                     student__organization=org,
                 )
@@ -1324,7 +1445,7 @@ class TravelEventListView(
             signups_by_student = {}
             signups = (
                 _local_travel_signups(org, self.program)
-                .filter(student_id__in=local_child_ids)
+                .filter(student_id__in=local_child_ids, event_id__in=event_ids)
                 .select_related("student", "event", "departure", "approved_by")
                 .prefetch_related(
                     "cost_items",
@@ -1369,6 +1490,7 @@ class TravelEventListView(
                     adult__organization=org,
                     event__organization=org,
                     event__program=self.program,
+                    event_id__in=event_ids,
                 )
                 .select_related("event", "departure")
             )
@@ -1376,7 +1498,9 @@ class TravelEventListView(
             context["mentor_signup_event_ids"] = {s.event_id for s in mentor_signups}
 
         # ── Parent chaperones ─────────────────────────────────────────────────
-        context.update(self._chaperone_context(adult, is_lead, upcoming_events))
+        context.update(
+            self._chaperone_context(adult, is_lead, upcoming_events, event_ids)
+        )
 
         for event in events:
             active_student_ids = {

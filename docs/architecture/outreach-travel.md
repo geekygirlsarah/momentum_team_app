@@ -27,6 +27,10 @@ double-count time. Event deletion is refused for review if it would cascade into
 a foreign-owned shift or signup; the refusal happens before notification or audit
 logging, and preserves the records.
 
+The outreach overview at `/programs/<id>/outreach/` shows compact event summaries;
+`/programs/<id>/outreach/<event-id>/` loads the selected event and its shift
+details. Both routes use the program's organization-scoped read permission.
+
 Scheduled outreach reminders send only for shifts, signups, students or mentors,
 events, and optional programs with consistent organization ownership. The weekly
 mentor digest similarly scopes outreach shifts, attendance, and travel highlights
@@ -61,6 +65,11 @@ notices are skipped until the underlying data is corrected.
 ## Competition & Team Travel (`travel/`)
 
 Program-scoped travel management for competition trips and events (`/programs/<id>/travel/`). Gated by the `ProgramFeature` key `"travel"`.
+
+The travel overview at `/programs/<id>/travel/` links to individual event pages
+at `/programs/<id>/travel/<event-id>/`. Event details and role-specific actions
+are loaded only for the selected event, under the same organization and travel
+read-permission gates as the overview.
 
 Travel notifications and scheduled reminders send student, mentor, and
 chaperone copies to profile personal email, then profile organization email,

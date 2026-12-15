@@ -79,6 +79,38 @@ class OutreachViewTest(TestCase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
 
+    def test_event_detail_is_scoped_and_available_to_event_viewers(self):
+        url = reverse("outreach:event_detail", args=[self.program.id, self.event.pk])
+        for username in ("student", "mentor", "parent"):
+            with self.subTest(username=username):
+                self.client.login(username=username, password="password")  # nosec B106
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [event.pk for event in response.context["events"]],
+                    [self.event.pk],
+                )
+                self.assertContains(response, "123 Test St")
+                self.assertContains(response, "Back to outreach events")
+
+    def test_event_detail_rejects_event_from_another_program(self):
+        other_program = Program.objects.create(name="Other Program")
+        other_program.features.add(self.feature)
+        other_event = create_outreach_event(
+            program=other_program,
+            name="Other Program Event",
+            location_name="Other Location",
+            start_date=timezone.now().date() + timedelta(days=2),
+            start_time="10:00:00",
+            end_time="12:00:00",
+        )
+        self.client.login(username="student", password="password")  # nosec B106
+        response = self.client.get(
+            reverse("outreach:event_detail", args=[self.program.id, other_event.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertNotContains(response, "Other Program Event", status_code=302)
+
     def test_create_event_page_inline_script_has_csp_nonce(self):
         # The "Add Another Shift" button relies on an inline script; it must
         # carry the CSP nonce or the browser blocks it (see CSP header).

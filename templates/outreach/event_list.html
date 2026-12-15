@@ -2,7 +2,7 @@
 {% load static %}
 {% load form_tags %}
 
-{% block title %}Outreach Events - {{ organization_name }} Portal{% endblock %}
+{% block title %}{% if event_detail %}{{ detail_event.name }} - {% endif %}Outreach Events - {{ organization_name }} Portal{% endblock %}
 
 {% block extra_head %}
 <link href="{% static 'css/dual-listbox.css' %}" rel="stylesheet">
@@ -13,10 +13,13 @@
     {# ── Page Header ── #}
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <div>
-            <h1 class="h3 fw-bold mb-1">Outreach Events</h1>
-            <p class="text-muted mb-0">Community events, robotics workshops, and student volunteer shifts.</p>
+            <h1 class="h3 fw-bold mb-1">{% if event_detail %}{{ detail_event.name }}{% else %}Outreach Events{% endif %}</h1>
+            <p class="text-muted mb-0">{% if event_detail %}Event details, shifts, and sign-ups.{% else %}Community events, robotics workshops, and student volunteer shifts.{% endif %}</p>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
+            {% if event_detail %}
+            <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Back to outreach events</a>
+            {% endif %}
             {% if user_role == 'LeadMentor' or user_role == 'Mentor' %}
             <button class="btn btn-outline-secondary" id="studentStatsBtn" data-url="{% url 'outreach:student_stats' program.id %}">
                 <i class="bi bi-bar-chart-line me-1"></i>Student Stats
@@ -33,6 +36,7 @@
         </div>
     </div>
 
+    {% if not event_detail %}
     {# ── Student & Mentor Summary KPI Tiles ── #}
     {% if user_role == 'Student' %}
     <div class="row g-3 mb-4">
@@ -138,8 +142,16 @@
         </div>
     </div>
     {% endif %}
+    {% endif %}
 
     {# ── Events Sections ── #}
+    {% if event_detail %}
+    <div class="row">
+        {% with event=detail_event %}
+        {% include "outreach/_event_card.html" %}
+        {% endwith %}
+    </div>
+    {% else %}
     {% if user_role == 'Student' and my_events %}
         <div class="d-flex align-items-center gap-2 mb-3">
             <h2 class="h5 fw-bold mb-0 text-dark"><i class="bi bi-star-fill text-warning me-2"></i>My Events</h2>
@@ -147,7 +159,7 @@
         </div>
         <div class="row mb-4">
             {% for event in my_events %}
-                {% include "outreach/_event_card.html" %}
+                {% include "outreach/_event_summary_card.html" %}
             {% endfor %}
         </div>
 
@@ -160,7 +172,7 @@
     <div class="row">
         {% if user_role == 'Student' %}
             {% for event in other_events %}
-                {% include "outreach/_event_card.html" %}
+                {% include "outreach/_event_summary_card.html" %}
             {% empty %}
                 {% if not my_events %}
                 <div class="col-12">
@@ -176,7 +188,7 @@
             {% endfor %}
         {% else %}
             {% for event in upcoming_events %}
-                {% include "outreach/_event_card.html" %}
+                {% include "outreach/_event_summary_card.html" %}
             {% empty %}
                 <div class="col-12">
                     <div class="card border-0 shadow-sm text-center py-5">
@@ -210,13 +222,14 @@
                 <div class="accordion-body bg-light pt-4">
                     <div class="row">
                         {% for event in past_events %}
-                            {% include "outreach/_event_card.html" %}
+                            {% include "outreach/_event_summary_card.html" %}
                         {% endfor %}
                     </div>
                 </div>
             </div>
         </div>
     </div>
+    {% endif %}
     {% endif %}
 
     <!-- Description Modal -->
