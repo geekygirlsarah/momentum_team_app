@@ -3,6 +3,7 @@ from threading import Barrier, Event
 from time import monotonic
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.db import (
@@ -48,7 +49,10 @@ def waits_for_postgres_lock(pid, finished):
     return False
 
 
-@override_settings(ALLOWED_HOSTS=[".momentumteam.app"])
+@override_settings(
+    ALLOWED_HOSTS=[".momentumteam.app"],
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+)
 class ReservedChallengeConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(

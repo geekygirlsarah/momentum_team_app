@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
@@ -36,6 +37,7 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 
 
 @override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "unknown.example.test"],
 )

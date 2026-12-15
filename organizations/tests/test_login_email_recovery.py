@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.models import AnonymousUser, Group
 from django.contrib.sessions.backends.db import SessionStore
@@ -35,6 +36,7 @@ from organizations.scoped_auth_session import (
 
 
 @override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
     SCOPED_AUTH_ROUTES_ENABLED=True,

@@ -1,9 +1,10 @@
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from audit.events import AuditEvent
@@ -18,6 +19,7 @@ from organizations.models import (
 )
 
 
+@override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
 class LoginAddressAuditEventTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(

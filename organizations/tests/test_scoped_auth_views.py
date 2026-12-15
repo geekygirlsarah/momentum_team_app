@@ -1,6 +1,7 @@
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.test import Client, TransactionTestCase, override_settings
@@ -21,6 +22,7 @@ ROOT_DOMAIN = "momentumteam.app"
 
 
 @override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MOMENTUM_ROOT_DOMAIN=ROOT_DOMAIN,
     ALLOWED_HOSTS=[".momentumteam.app"],
     SCOPED_AUTH_ROUTES_ENABLED=True,

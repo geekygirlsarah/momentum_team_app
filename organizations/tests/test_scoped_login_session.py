@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.contrib.auth.middleware import AuthenticationMiddleware
 from django.contrib.auth.models import AnonymousUser
@@ -24,6 +25,7 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 
 
 @override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app"],
     SCOPED_AUTH_ROUTES_ENABLED=True,

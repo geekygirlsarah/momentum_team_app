@@ -17,6 +17,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.tests.test_organization_invitations import create_verified_ownership
 from programs.models import Adult
 from programs.permission_views import (
     get_user_role,
@@ -138,6 +139,10 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             email=self.candidate_user.email,
             role="LeadMentor",
             status="pending",
+        )
+
+        create_verified_ownership(
+            self.candidate_user, self.gos, self.candidate_user.email
         )
 
         # Candidate logs in and accepts the invitation
@@ -486,6 +491,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             last_name="Coach",
             password="password123",  # nosec B106
         )
+        create_verified_ownership(new_coach, self.gos, "invitedcoach@example.com")
         self.client.force_login(new_coach)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
@@ -512,6 +518,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             last_name="Person",
             password="password123",  # nosec B106
         )
+        create_verified_ownership(wrong_user, self.gos, "wrong@example.com")
         self.client.force_login(wrong_user)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
@@ -521,16 +528,16 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         get_res = self.client.get(accept_url)
         self.assertEqual(get_res.status_code, 200)
         self.assertContains(get_res, "intended@example.com")
-        self.assertContains(get_res, "wrong@example.com")
+        self.assertNotContains(get_res, "wrong@example.com")
+        self.assertContains(get_res, "verified login address")
         self.assertContains(get_res, "Sign Out & Switch Account")
         self.assertContains(get_res, "Account Mismatch")
 
         # POST should fail to accept and not create membership or consume the invite
         post_res = self.client.post(accept_url, follow=True)
         self.assertEqual(post_res.status_code, 200)
-        self.assertContains(
-            post_res, "This invitation was sent to intended@example.com"
-        )
+        self.assertContains(post_res, "verified login identity")
+        self.assertNotContains(post_res, "wrong@example.com")
 
         # Verify invite is STILL pending and not accepted
         invite.refresh_from_db()
@@ -561,11 +568,13 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         )
         with self.assertRaises(ValueError) as ctx:
             invite.accept(wrong_user)
-        self.assertIn("intended@example.com", str(ctx.exception))
+        self.assertIn("verified login identity", str(ctx.exception))
+        self.assertNotIn("intended@example.com", str(ctx.exception))
+        self.assertNotIn("wrong2@example.com", str(ctx.exception))
         self.assertEqual(invite.status, "pending")
 
     def test_invitation_accept_case_insensitive_and_profile_email_matching(self):
-        """Invitation email matching is case-insensitive and checks linked Adult profile emails."""
+        """A profile email is insufficient; the verified scoped address is case-insensitive."""
         invite = OrganizationInvitation.objects.create(
             organization=self.gos,
             email="Mentor.User@Example.COM",
@@ -582,9 +591,18 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             legal_first_name="Mentor",
             last_name="User",
             personal_email="mentor.user@example.com",
+            organization=self.gos,
         )
+        with self.assertRaises(ValueError):
+            invite.accept(user_with_adult)
+        invite.refresh_from_db()
+        self.assertEqual(invite.status, OrganizationInvitation.STATUS_PENDING)
+        self.assertFalse(user_is_lead_mentor(user_with_adult, org=self.gos))
+
+        create_verified_ownership(user_with_adult, self.gos, "mentor.user@example.com")
         membership = invite.accept(user_with_adult)
         self.assertEqual(membership.user, user_with_adult)
+        self.assertEqual(membership.role, "LeadMentor")
         self.assertEqual(invite.status, "accepted")
 
     def test_org_lead_mentor_has_full_feature_access(self):

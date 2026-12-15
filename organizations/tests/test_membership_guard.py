@@ -13,6 +13,7 @@ from organizations.models import (
     OrganizationInvitation,
     UserOrganizationMembership,
 )
+from organizations.tests.test_organization_invitations import create_verified_ownership
 
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", ALLOWED_HOSTS=["*"])
@@ -140,6 +141,18 @@ class TenantMembershipGuardTests(TestCase):
             with self.subTest(path=auth_path):
                 self.assertNotEqual(self.tenant_get(auth_path).status_code, 403)
         self.assertEqual(self.tenant_get(path).status_code, 200)
+        response = self.client.post(path, HTTP_HOST=self.host)
+        self.assertContains(response, "verified login identity")
+        invitation.refresh_from_db()
+        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_PENDING)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.user, organization=self.organization, is_active=True
+            ).exists()
+        )
+        self.assertEqual(self.tenant_get().status_code, 403)
+
+        create_verified_ownership(self.user, self.organization, self.user.email)
         self.assertEqual(self.client.post(path, HTTP_HOST=self.host).status_code, 302)
         self.assertTrue(
             UserOrganizationMembership.objects.filter(
