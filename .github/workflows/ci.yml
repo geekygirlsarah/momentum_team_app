@@ -116,7 +116,7 @@ jobs:
     - name: Test Django shard helper
       run: python -m unittest discover -s .github/scripts -p test_django_test_shards.py
     - name: Set up Node.js
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version: '20'
         cache: 'npm'
@@ -167,7 +167,7 @@ jobs:
     - name: Install Dependencies
       run: uv pip install --system -r requirements.txt
     - name: Set up Node.js
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version: '20'
         cache: 'npm'
