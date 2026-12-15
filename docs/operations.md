@@ -104,13 +104,17 @@ completed authentication cutover.
 The scoped tenant and platform login/logout routes, session guard, recovery
 workflows, and support handoff are implemented, but
 `SCOPED_AUTH_ROUTES_ENABLED` remains `False` until the coordinated cutover.
-Keep it false while the Render ingress/header semantics are unverified and
-until trusted client-IP resolution, the independently reviewed account map,
-and the end-to-end security review have passed their release checks. Staged
-rate limits currently use only `REMOTE_ADDR`; do not trust forwarded headers or
-infer a client IP until the proxy chain and trusted ranges are confirmed. The
-allauth routes at `/accounts/` are still live; adding the separate routes does
-not complete tenant isolation.
+Render support states that public requests pass through Cloudflare, which
+rejects client-supplied `CF-Connecting-IP` values and applies that header, while
+private-network requests do not include it. The staged login and recovery
+rate-limit paths use only `CF-Connecting-IP`; they fail closed if it is absent
+or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
+header. Do not treat this support response as live-path verification: confirm
+the behavior through the deployed request path before enabling scoped
+authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
+independently reviewed account map, and the end-to-end security review have
+passed their release checks. The allauth routes at `/accounts/` remain live;
+adding the separate routes does not complete tenant isolation.
 
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They

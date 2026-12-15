@@ -85,11 +85,14 @@ The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
 at `/accounts/`. The scoped session guard, recovery views, and audited
 support-handoff binding are integrated and tested, but the new routes must stay
 disabled until the ingress policy and coordinated rollout gates are verified.
-Until ingress is confirmed, the staged login view passes only the connection
-peer `REMOTE_ADDR` to the challenge limiter and ignores forwarded headers. On a
-proxied deployment this is not the final client-IP policy; do not wire
-`organizations.login_client_ip` or enable scoped authentication based on an
-unverified forwarded-header assumption.
+Render support states that public requests pass through Cloudflare, which
+rejects client-supplied `CF-Connecting-IP` values and applies that header, while
+private-network requests omit it. The staged login and recovery paths now use
+only this header for rate limiting; absent or invalid values fail closed, with
+no fallback to `REMOTE_ADDR`, `X-Forwarded-For`, or another header. Verify
+these semantics through the deployed request path before enabling scoped
+authentication. The support response and staged resolver do not complete the
+other coordinated rollout gates.
 
 `organizations.tenant_login_forms` contains allauth-derived forms from an
 earlier staging path and is not used by the scoped controllers. The controllers
@@ -352,28 +355,17 @@ behavior. Before rollout, run these tests against a dedicated local or test
 PostgreSQL database, including the PostgreSQL-specific assertions, and review
 the results. Never point the test runner at production or shared data.
 
-`organizations.login_client_ip.resolve_login_client_ip` is a staged, unconfigured
-resolver for a future login endpoint. The caller must explicitly supply the
-trusted proxy IPs or CIDR networks. It ignores `X-Forwarded-For` for an
-untrusted direct peer; for a trusted peer it requires a valid chain and scans
-from right to left to select the first untrusted IP. It rejects missing,
-malformed, oversized, or all-trusted chains and normalizes IPv4-mapped IPv6
-addresses. The chain is limited to 32 entries and 4096 characters. Invalid peer
-addresses and invalid network specifications fail closed. No IP or header is
-included in its errors.
-
-This algorithm is safe only when each trusted proxy overwrites the forwarded
-header or appends its actual upstream peer, and cannot be bypassed by an
-untrusted connection masquerading as a trusted peer. Before wiring it in,
-confirm the real ingress topology, header handling, Django server's
-`REMOTE_ADDR`, network isolation, and a narrowly scoped list of trusted proxy
-networks. Do not trust broad networks containing arbitrary clients; client IPs
-within a trusted range cannot be distinguished from proxy hops. Scoped IPv6
-networks and IPv4-mapped IPv6 networks are rejected; use IPv4 networks for
-IPv4-mapped peers. An empty list means direct connections only;
-behind a proxy it would identify the proxy as the client and is not a suitable
-fallback. This resolver does not change existing rate limiters or audit IP
-handling and is not a complete ingress abuse policy.
+`organizations.login_client_ip.resolve_login_client_ip` uses only the
+`CF-Connecting-IP` request header for staged login and recovery rate limits. It
+parses a single IP address, normalizes IPv4-mapped IPv6, and fails closed for a
+missing, oversized, or malformed value. It never trusts `REMOTE_ADDR`,
+`X-Forwarded-For`, `X-Real-IP`, or `Forwarded` as a fallback. Render support
+states that public requests pass through Cloudflare, which rejects a
+client-supplied `CF-Connecting-IP` and applies its own value, while private
+network requests omit the header. Treat that as a support statement, not proof
+of deployed behavior; verify the actual request path before enabling scoped
+authentication. The resolver does not alter unrelated rate limiters or audit
+IP handling and is not a complete ingress abuse policy.
 
 `organizations.scoped_login_delivery.request_scoped_login_code` is used by the
 default-off scoped login views. It issues a challenge and sends a code to the

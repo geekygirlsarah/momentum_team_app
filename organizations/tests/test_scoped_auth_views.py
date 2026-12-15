@@ -75,6 +75,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             data,
             HTTP_HOST=host,
             REMOTE_ADDR="192.0.2.20",
+            HTTP_CF_CONNECTING_IP="203.0.113.20",
             follow=True,
         )
 
@@ -119,6 +120,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
                         {"action": "request_code", "email": email},
                         HTTP_HOST=host,
                         REMOTE_ADDR="192.0.2.20",
+                        HTTP_CF_CONNECTING_IP="203.0.113.20",
                     )
 
                 self.assertEqual(response.status_code, 302)
@@ -349,7 +351,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertNotIn(SESSION_KEY, self.tenant_client.session)
         self.assertNotIn(SESSION_BINDING_KEY, self.tenant_client.session)
 
-    def test_forwarded_for_is_not_used_before_ingress_configuration(self):
+    def test_login_uses_cloudflare_ip_and_ignores_forwarded_headers(self):
         with patch(
             "organizations.scoped_auth_views.request_scoped_login_code",
             return_value="00000000-0000-0000-0000-000000000001",
@@ -359,11 +361,27 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
                 {"action": "request_code", "email": "shared@example.test"},
                 HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
                 REMOTE_ADDR="192.0.2.20",
-                HTTP_X_FORWARDED_FOR="198.51.100.55",
+                HTTP_CF_CONNECTING_IP="198.51.100.55",
+                HTTP_X_FORWARDED_FOR="203.0.113.99",
             )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(urlsplit(response.url).path, reverse("tenant_login"))
         self.assertEqual(
-            request_scoped_login_code.call_args.kwargs["client_ip"], "192.0.2.20"
+            request_scoped_login_code.call_args.kwargs["client_ip"], "198.51.100.55"
         )
+
+    def test_login_without_cloudflare_ip_fails_closed_before_challenge(self):
+        with patch(
+            "organizations.scoped_auth_views.request_scoped_login_code"
+        ) as request_scoped_login_code:
+            response = self.tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "shared@example.test"},
+                HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
+                REMOTE_ADDR="192.0.2.20",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        request_scoped_login_code.assert_not_called()
+        self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))

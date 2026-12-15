@@ -119,6 +119,7 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
             data,
             HTTP_HOST=host,
             REMOTE_ADDR="192.0.2.41",
+            HTTP_CF_CONNECTING_IP="203.0.113.41",
             follow=follow,
         )
 
@@ -176,6 +177,21 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
         self.assertTrue(
             AuditLog.objects.filter(event=AuditEvent.LOGIN_ADDRESS_REPLACED).exists()
         )
+
+    def test_recovery_code_request_without_cloudflare_ip_fails_closed(self):
+        with patch(
+            "organizations.login_email_recovery_views.request_scoped_login_code"
+        ) as request_scoped_login_code:
+            response = self.self_client.post(
+                self.recovery_url,
+                {"action": "request_current_code"},
+                HTTP_HOST=f"view-recovery-alpha.{ROOT_DOMAIN}",
+                REMOTE_ADDR="192.0.2.41",
+            )
+
+        self.assertEqual(response.status_code, 302)
+        request_scoped_login_code.assert_not_called()
+        self.assertNotIn("login_recovery_current_challenge", self.self_client.session)
 
     def test_staff_request_requires_an_independent_reviewer_and_new_address_code(self):
         host = f"view-recovery-alpha.{ROOT_DOMAIN}"

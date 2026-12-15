@@ -9,6 +9,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.cache import never_cache
 
+from organizations.login_client_ip import resolve_login_client_ip
 from organizations.login_email_recovery import (
     RecoveryCodeDeliveryError,
     deliver_login_email_recovery_code,
@@ -219,12 +220,11 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
         if owner is None:
             messages.error(request, "A verified scoped login address is required.")
             return redirect(self.recovery_url_name)
-        request.session.pop(CURRENT_CHALLENGE_KEY, None)
         try:
             challenge_id = request_scoped_login_code(
                 request,
                 owner.login_email,
-                client_ip=request.META.get("REMOTE_ADDR"),
+                client_ip=resolve_login_client_ip(request),
             )
         except (
             LoginRateLimitExceeded,
@@ -239,6 +239,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 "If the current login address is eligible, a code will be sent.",
             )
             return redirect(self.recovery_url_name)
+        request.session.pop(CURRENT_CHALLENGE_KEY, None)
         request.session[CURRENT_CHALLENGE_KEY] = str(challenge_id)
         messages.info(
             request,
@@ -263,7 +264,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 current_challenge_id,
                 form.cleaned_data["current_code"],
                 form.cleaned_data["new_email"],
-                client_ip=request.META.get("REMOTE_ADDR"),
+                client_ip=resolve_login_client_ip(request),
             )
             if issued is None:
                 messages.error(request, "The recovery code is invalid or expired.")
@@ -300,7 +301,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
             return redirect(self.recovery_url_name)
         try:
             issued = issue_login_email_recovery_code(
-                request, recovery_id, client_ip=request.META.get("REMOTE_ADDR")
+                request, recovery_id, client_ip=resolve_login_client_ip(request)
             )
             if issued is None:
                 messages.error(request, "The address change is no longer available.")
@@ -390,7 +391,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 request,
                 recovery_id,
                 approve=decision == "approve",
-                client_ip=request.META.get("REMOTE_ADDR"),
+                client_ip=resolve_login_client_ip(request),
             )
             if decision == "reject":
                 if result is not False:
@@ -432,7 +433,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
             return redirect(self.recovery_url_name)
         try:
             issued = issue_login_email_recovery_code(
-                request, recovery_id, client_ip=request.META.get("REMOTE_ADDR")
+                request, recovery_id, client_ip=resolve_login_client_ip(request)
             )
             if issued is None:
                 messages.error(request, "The approved recovery is no longer available.")

@@ -13,6 +13,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.cache import never_cache
 
+from organizations.login_client_ip import resolve_login_client_ip
 from organizations.login_rate_limit import LoginRateLimitExceeded
 from organizations.scoped_login_delivery import (
     LoginCodeDeliveryError,
@@ -139,7 +140,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             challenge_id = request_scoped_login_code(
                 request,
                 form.cleaned_data["email"],
-                client_ip=request.META.get("REMOTE_ADDR"),
+                client_ip=resolve_login_client_ip(request),
             )
         except (
             LoginRateLimitExceeded,
