@@ -1215,6 +1215,7 @@ class ProgramStudentBalanceView(LoginRequiredMixin, DynamicReadPermissionMixin, 
                 "total_sliding": balance_data["total_sliding"],
                 "total_payments": balance_data["total_payments"],
                 "balance": balance_data["balance"],
+                "past_due": balance_data["past_due"],
                 "sliding_scale": balance_data["sliding_scale"],
                 "all_overlapping_sliding_scales": balance_data[
                     "all_overlapping_sliding_scales"
@@ -1292,6 +1293,7 @@ class ProgramStudentBalancePrintView(
                 "total_sliding": balance_data["total_sliding"],
                 "total_payments": balance_data["total_payments"],
                 "balance": balance_data["balance"],
+                "past_due": balance_data["past_due"],
                 "sliding_scale": balance_data["sliding_scale"],
                 "all_overlapping_sliding_scales": balance_data[
                     "all_overlapping_sliding_scales"
@@ -1390,6 +1392,8 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
                 continue
             if recipient_filter == "positive" and balance <= 0:
                 continue
+            if recipient_filter == "past_due" and balance_data["past_due"] <= 0:
+                continue
 
             # Preserve primary/secondary ordering among valid local relationships.
             emails = []
@@ -1428,6 +1432,7 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
                     "total_sliding": total_sliding,
                     "total_payments": total_payments,
                     "balance": balance,
+                    "past_due": balance_data["past_due"],
                     "sliding_scale": sliding,
                 }
             )
@@ -1470,6 +1475,7 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
                 "total_sliding": data["total_sliding"],
                 "total_payments": data["total_payments"],
                 "balance": data["balance"],
+                "past_due": data["past_due"],
                 "sliding_scale": data["sliding_scale"],
                 "organization": org,
                 "org_email_settings": org_settings,
