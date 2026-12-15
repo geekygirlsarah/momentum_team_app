@@ -4,6 +4,7 @@ import datetime
 from decimal import Decimal
 from io import StringIO
 
+from cryptography.fernet import Fernet
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -13,6 +14,8 @@ from organizations.models import Organization, OrganizationSettings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
+    EmailHistory,
+    EmailHistoryAddress,
     Enrollment,
     Fee,
     FeeAssignment,
@@ -191,6 +194,35 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
             ):
                 with self.subTest(recipient=email, check=label):
                     check()
+
+    @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_monthly_statements_are_saved_in_their_organizations_history(self):
+        messages, _ = self.run_job()
+        by_recipient = self.messages_by_recipient(messages)
+        histories = EmailHistory.objects.filter(
+            batch__category="monthly_balance_statement"
+        )
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(histories.count(), 2)
+
+        for organization, parent, student, foreign in (
+            (self.alpha, self.alpha_parent, self.alpha_student, self.beta_student),
+            (self.beta, self.beta_parent, self.beta_student, self.alpha_student),
+        ):
+            with self.subTest(organization=organization.pk):
+                history = histories.get(organization=organization)
+                message = by_recipient[parent.personal_email]
+                self.assertEqual(history.batch.organization, organization)
+                self.assertIsNone(history.batch.initiated_by)
+                self.assertEqual(history.status, EmailHistory.STATUS_ACCEPTED)
+                self.assertTrue(history.body_retained)
+                self.assertEqual(history.subject, message.subject)
+                self.assertEqual(history.body_text, message.body)
+                self.assertIn(student.display_name, history.body_html)
+                self.assertNotIn(foreign.display_name, history.body_html)
+                address = history.addresses.get(kind=EmailHistoryAddress.KIND_TO)
+                self.assertEqual(address.organization, organization)
+                self.assertEqual(address.email_address, parent.personal_email)
 
     def test_inactive_organization_does_not_receive_balance_email(self):
         self.alpha.is_active = False
