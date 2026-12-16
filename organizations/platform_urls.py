@@ -148,6 +148,11 @@ urlpatterns = [
     # Support Tools & Users
     path("users/", views.PlatformUserSupportView.as_view(), name="user_support"),
     path(
+        "users/account-readiness/",
+        views.PlatformAccountReadinessView.as_view(),
+        name="account_readiness",
+    ),
+    path(
         "users/<int:pk>/toggle-status/",
         views.PlatformUserToggleStatusView.as_view(),
         name="user_toggle_status",
