@@ -77,6 +77,20 @@ class MentorOnboardingTests(TestCase):
         defaults.update(overrides)
         return MentorOnboardingStep.objects.create(**defaults)
 
+    def step_update_payload(self, steps):
+        payload = {"action": "update_steps", "step_ids": []}
+        for step in steps:
+            prefix = f"step-{step.pk}"
+            payload["step_ids"].append(str(step.pk))
+            payload[f"{prefix}-title"] = step.title
+            payload[f"{prefix}-description"] = step.description
+            payload[f"{prefix}-display_order"] = str(step.display_order)
+            if step.mentor_can_complete:
+                payload[f"{prefix}-mentor_can_complete"] = "on"
+            if step.is_active:
+                payload[f"{prefix}-is_active"] = "on"
+        return payload
+
     def assert_denied(self, response):
         self.assertIn(
             response.status_code,
@@ -100,6 +114,8 @@ class MentorOnboardingTests(TestCase):
         self.assertContains(profile, "Read the mentor handbook")
         self.assertEqual(profile.context["adult"].onboarding_total, 2)
         self.assertEqual(profile.context["adult"].onboarding_completed, 0)
+        self.assertContains(profile, 'role="progressbar"')
+        self.assertContains(profile, 'aria-valuenow="0"')
 
         roster = self.client.get(reverse("mentor_list"))
         self.assertEqual(roster.status_code, 200)
@@ -112,6 +128,44 @@ class MentorOnboardingTests(TestCase):
             count=2,
         )
         self.assertContains(roster, "bi-exclamation-circle-fill", count=2)
+        self.assertContains(roster, 'role="progressbar"', count=2)
+        self.assertContains(roster, 'aria-valuenow="0"', count=2)
+
+    def test_onboarding_progress_bar_updates_for_partial_and_complete_progress(self):
+        first_step = self.create_step()
+        second_step = self.create_step(
+            title="Create an organization email", display_order=2
+        )
+        self.client.post(
+            reverse("mentor_onboarding_application_approval", args=[self.mentor.pk]),
+            {"confirmed": "true"},
+        )
+        self.client.post(
+            reverse(
+                "mentor_onboarding_step",
+                kwargs={"pk": self.mentor.pk, "step_pk": first_step.pk},
+            ),
+            {"completed": "true"},
+        )
+
+        profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        roster = self.client.get(reverse("mentor_list"))
+        self.assertContains(profile, 'aria-valuenow="66"')
+        self.assertContains(profile, 'aria-valuetext="2 of 3 steps complete"')
+        self.assertContains(profile, 'style="width: 66%"')
+        self.assertContains(roster, 'aria-valuenow="66"', count=1)
+
+        self.client.post(
+            reverse(
+                "mentor_onboarding_step",
+                kwargs={"pk": self.mentor.pk, "step_pk": second_step.pk},
+            ),
+            {"completed": "true"},
+        )
+        profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        roster = self.client.get(reverse("mentor_list"))
+        self.assertContains(profile, 'aria-valuenow="100"')
+        self.assertContains(roster, 'aria-valuenow="100"', count=1)
 
     def test_completed_onboarding_has_a_checkmark_in_the_roster(self):
         step = self.create_step()
@@ -132,6 +186,7 @@ class MentorOnboardingTests(TestCase):
         self.assertContains(roster, "2 of 2 complete")
         self.assertContains(roster, 'aria-label="Complete: 2 of 2 onboarding steps"')
         self.assertContains(roster, "bi-check-circle-fill")
+        self.assertContains(roster, 'aria-valuenow="100"')
 
     def test_mentor_roster_shows_only_the_mentors_own_onboarding(self):
         self.create_step()
@@ -169,6 +224,7 @@ class MentorOnboardingTests(TestCase):
 
         self.assertEqual(roster.status_code, 200)
         self.assertContains(roster, "0 of 3 complete", count=1)
+        self.assertContains(roster, 'role="progressbar"', count=1)
         self.assertContains(
             roster,
             'aria-label="Onboarding status unavailable"',
@@ -413,6 +469,129 @@ class MentorOnboardingTests(TestCase):
         self.assert_denied(response)
         step.refresh_from_db()
         self.assertTrue(step.is_active)
+
+    def test_lead_can_update_multiple_onboarding_steps_with_one_submission(self):
+        first_step = self.create_step()
+        second_step = self.create_step(
+            title="Create an organization email",
+            display_order=2,
+            mentor_can_complete=False,
+        )
+        payload = self.step_update_payload([first_step, second_step])
+        payload.update(
+            {
+                f"step-{first_step.pk}-title": "Read the updated handbook",
+                f"step-{first_step.pk}-description": "Read the new handbook.",
+                f"step-{first_step.pk}-display_order": "3",
+                f"step-{second_step.pk}-title": "Set up the organization email",
+                f"step-{second_step.pk}-mentor_can_complete": "on",
+                f"step-{second_step.pk}-is_active": "on",
+            }
+        )
+        payload.pop(f"step-{first_step.pk}-is_active")
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assertEqual(response.status_code, 302)
+        first_step.refresh_from_db()
+        second_step.refresh_from_db()
+        self.assertEqual(first_step.title, "Read the updated handbook")
+        self.assertEqual(first_step.description, "Read the new handbook.")
+        self.assertEqual(first_step.display_order, 3)
+        self.assertFalse(first_step.is_active)
+        self.assertEqual(second_step.title, "Set up the organization email")
+        self.assertTrue(second_step.mentor_can_complete)
+        self.assertTrue(second_step.is_active)
+
+    def test_invalid_step_edit_does_not_partially_save_and_redisplays_errors(self):
+        first_step = self.create_step()
+        second_step = self.create_step(
+            title="Create an organization email", display_order=2
+        )
+        payload = self.step_update_payload([first_step, second_step])
+        payload[f"step-{first_step.pk}-title"] = "   "
+        payload[f"step-{second_step.pk}-title"] = "Updated email setup"
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This field is required.")
+        self.assertContains(response, "Updated email setup")
+        first_step.refresh_from_db()
+        second_step.refresh_from_db()
+        self.assertEqual(first_step.title, "Read the mentor handbook")
+        self.assertEqual(second_step.title, "Create an organization email")
+
+    def test_batch_step_edit_rejects_duplicate_and_foreign_step_ids(self):
+        local_step = self.create_step()
+        foreign_step = self.create_step(
+            organization=self.other_organization,
+            title="Foreign onboarding step",
+        )
+        payload = self.step_update_payload([local_step])
+        payload["step_ids"].append(str(foreign_step.pk))
+        payload[f"step-{local_step.pk}-title"] = "Should not be saved"
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        local_step.refresh_from_db()
+        self.assertEqual(local_step.title, "Read the mentor handbook")
+
+        payload["step_ids"] = [str(local_step.pk), str(local_step.pk)]
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        local_step.refresh_from_db()
+        self.assertEqual(local_step.title, "Read the mentor handbook")
+
+    def test_only_leads_can_submit_batch_step_edits(self):
+        step = self.create_step()
+        payload = self.step_update_payload([step])
+        payload[f"step-{step.pk}-title"] = "Should not be saved"
+        self.client.force_login(self.mentor_user)
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        step.refresh_from_db()
+        self.assertEqual(step.title, "Read the mentor handbook")
+
+    def test_settings_page_has_one_save_button_for_existing_steps(self):
+        self.create_step()
+        response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Save onboarding steps")
+        self.assertNotContains(response, "Save step")
+
+    def test_settings_steps_can_be_reordered_and_saved(self):
+        first_step = self.create_step(title="First setup", display_order=10)
+        second_step = self.create_step(title="Second setup", display_order=20)
+        response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-onboarding-move="up"', count=2)
+        self.assertContains(response, 'data-onboarding-move="down"', count=2)
+        self.assertContains(response, "mentor_onboarding_order.js")
+        content = response.content.decode()
+        self.assertLess(
+            content.index('value="First setup"'),
+            content.index('value="Second setup"'),
+        )
+
+        payload = self.step_update_payload([first_step, second_step])
+        payload[f"step-{first_step.pk}-display_order"] = "30"
+        payload[f"step-{second_step.pk}-display_order"] = "5"
+        update_response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assertEqual(update_response.status_code, 302)
+        response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
+        content = response.content.decode()
+        self.assertLess(
+            content.index('value="Second setup"'),
+            content.index('value="First setup"'),
+        )
 
     def test_application_approval_confirmation_is_not_available_for_linked_application(
         self,

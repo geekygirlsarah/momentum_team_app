@@ -202,6 +202,15 @@ identity assignment or establish that a real-data mapping has been completed.
 No production or shared-environment mapping or account changes are performed by
 the application implementation workflow.
 
+Platform Administration's **Account Readiness** page displays the same ID-only
+findings as the report, with finding-type filters and links to User Support for
+referenced users. It is read-only and available to active platform superusers
+on the platform host. Findings can overlap and are not identity evidence.
+Findings without a user ID require investigation using their profile, ownership,
+or address IDs. This page does not create the reviewed transition map, assign
+ownership, link profiles, or approve any changes. Its full report is recomputed
+on each request; plan for the database load before using it on a large dataset.
+
 ### Lead Mentor notification contacts
 
 Before deploying the profile-contact change for sliding-scale reviewer notices,

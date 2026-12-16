@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-16
+
+### Added
+- Platform administrators can review and filter tenant-account readiness findings and open referenced accounts in User Support.
+
 ## 2026-12-15
 
 ### Changed
@@ -11,6 +16,9 @@ All notable changes to this project will be documented in this file.
 - Mentor profiles now show tracking-only onboarding progress, with configurable organization steps and application, active clearance, and agreement status reflected in the checklist.
 - Mentor roster onboarding progress now appears in its own column for active and inactive mentors.
 - Mentor roster progress uses clear completion indicators and is visible only to Lead Mentors and each mentor for their own profile.
+- Lead Mentors can edit all configured onboarding steps and save them together from the settings page.
+- Lead Mentors can reorder onboarding steps, and mentor profiles and roster entries show visual progress bars.
+- Mentor weekly digests summarize incomplete onboarding progress and steps mentors may complete; completed onboarding is omitted.
 
 ## 2026-12-14
 

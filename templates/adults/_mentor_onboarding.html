@@ -5,6 +5,9 @@
   </div>
   <div class="card-body">
     <p class="text-muted small">Checklist progress does not add access or mentoring restrictions. Existing agreement requirements continue to follow their current portal policy.</p>
+    <div class="progress mb-3" role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ adult.onboarding_percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} steps complete">
+      <div class="progress-bar{% if adult.onboarding_percent == 100 %} bg-success{% endif %}" style="width: {{ adult.onboarding_percent }}%"></div>
+    </div>
     <div class="list-group list-group-flush">
       {% for step in adult.onboarding_steps %}
         <div class="list-group-item px-0">

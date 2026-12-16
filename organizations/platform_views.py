@@ -23,6 +23,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import (
     CreateView,
@@ -70,6 +71,7 @@ from programs.models import (
     Program,
     Student,
 )
+from programs.utils.tenant_account_readiness import TenantAccountReadiness
 
 logger = logging.getLogger(__name__)
 
@@ -905,6 +907,56 @@ class PlatformHealthCheckView(SuperuserRequiredMixin, TemplateView):
         return context
 
 
+@method_decorator(never_cache, name="dispatch")
+class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
+    """Review ID-only findings without modifying accounts."""
+
+    template_name = "platform_admin/users/account_readiness.html"
+    context_object_name = "findings"
+    paginate_by = 50
+    guidance = {
+        "MULTI_ORGANIZATION": "Review each organization association and the intended separate accounts.",
+        "PLATFORM_AND_ORGANIZATION": "Review separate platform and tenant accounts; do not move a superuser into a tenant.",
+        "UNASSIGNED_USER": "Review whether this user needs an account and determine its intended scope.",
+        "UNLINKED_PROFILE": "Review the profile and intended account independently; do not link by email alone.",
+        "PROFILE_WITHOUT_MEMBERSHIP": "Review the profile, account, and membership in the indicated organization.",
+        "PROFILE_EMAIL_MISMATCH": "Review the contact and account addresses; a difference does not establish an error.",
+        "SHARED_LOGIN_ADDRESS": "Review the separate accounts; a shared address does not establish identity.",
+        "AMBIGUOUS_LOCAL_PROFILES": "Review the two local profiles; some communications skip ambiguous pairs.",
+        "ALUMNI_LOCAL_PROFILES": "Review the local alumni and graduated student pair and its contact selection.",
+        "STAGED_OWNER_ROLE_MISMATCH": "Review the ownership scope and whether a separate platform or tenant account is needed.",
+        "STAGED_OWNER_MISSING_MEMBERSHIP": "Review the tenant ownership and missing membership before scoped login.",
+        "STAGED_OWNER_ASSOCIATION_MISMATCH": "Review associations outside the account's owner scope.",
+        "STAGED_OWNER_LOGIN_UNSET": "Independently review an initial login address before assignment.",
+        "STAGED_OWNER_LOGIN_UNVERIFIED": "The initial login address still requires code verification.",
+        "STAGED_LEGACY_LOGIN_INVALID": "Review the staged login address and normalized key; do not infer a replacement.",
+        "STAGED_RESERVED_LOGIN_INVALID": "Review the reserved login address and normalized key.",
+        "STAGED_RESERVED_SCOPE_MISMATCH": "Review the reserved address and its owner's scope.",
+        "STAGED_LOGIN_IDENTITY_COLLISION": "Review both claims independently before resolving this collision.",
+    }
+
+    def get_queryset(self):
+        findings = TenantAccountReadiness().collect()
+        self.finding_types = sorted({finding.code for finding in findings})
+        self.total_findings = len(findings)
+        self.selected_kind = self.request.GET.get("kind", "")
+        if self.selected_kind:
+            findings = [
+                finding for finding in findings if finding.code == self.selected_kind
+            ]
+        return findings
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            finding_types=self.finding_types,
+            total_findings=self.total_findings,
+            selected_kind=self.selected_kind,
+            selected_guidance=self.guidance.get(self.selected_kind),
+        )
+        return context
+
+
 class PlatformUserSupportView(SuperuserRequiredMixin, ListView):
     """Global User Search, Support, Account Status, and Impersonation Directory."""
 
@@ -915,6 +967,15 @@ class PlatformUserSupportView(SuperuserRequiredMixin, ListView):
 
     def get_queryset(self):
         qs = User.objects.all().order_by("-date_joined")
+        account_id = self.request.GET.get("account_id")
+        if account_id is not None:
+            if (
+                not account_id.isascii()
+                or not account_id.isdecimal()
+                or len(account_id) > 18
+            ):
+                return qs.none()
+            qs = qs.filter(pk=int(account_id))
         form = PlatformUserSearchForm(self.request.GET)
         if form.is_valid():
             q = form.cleaned_data.get("q")

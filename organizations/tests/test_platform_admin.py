@@ -11,6 +11,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from organizations.models import (
+    AccountOwnership,
     Organization,
     OrganizationInvitation,
     OrganizationSettings,
@@ -32,6 +33,100 @@ from programs.models import (
     Program,
     Student,
 )
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
+class PlatformAccountReadinessTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username="review-admin")
+        self.user = User.objects.create_user(
+            username="review-subject", email="private@example.test"
+        )
+        self.org = Organization.objects.create(
+            name="Review team", slug="review-team", subdomain="review-team"
+        )
+        self.client.force_login(self.admin)
+        self.url = reverse("platform_admin:account_readiness")
+
+    def test_findings_are_filterable_private_and_link_to_user_support(self):
+        response = self.client.get(
+            self.url, {"kind": "UNASSIGNED_USER"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f"user={self.user.pk}")
+        self.assertContains(response, f"?account_id={self.user.pk}")
+        self.assertNotContains(response, "private@example.test")
+        self.assertContains(response, "not proof of identity")
+        self.assertContains(response, "determine its intended scope")
+        self.assertIn("no-store", response["Cache-Control"])
+
+        support = self.client.get(
+            reverse("platform_admin:user_support"),
+            {"account_id": self.user.pk},
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertContains(support, "review-subject")
+        self.assertEqual(list(support.context["users"]), [self.user])
+
+    def test_support_id_filter_rejects_invalid_values(self):
+        response = self.client.get(
+            reverse("platform_admin:user_support"),
+            {"account_id": "invalid"},
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(list(response.context["users"]), [])
+
+    def test_invalid_filter_does_not_show_other_findings(self):
+        response = self.client.get(
+            self.url, {"kind": "NOT_A_FINDING"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, f"user={self.user.pk}")
+
+    def test_owner_findings_link_to_the_account_without_disclosing_address(self):
+        owner = AccountOwnership.objects.create(
+            user=self.user,
+            organization=self.org,
+            login_email="invalid",
+            login_email_key="invalid",
+        )
+        response = self.client.get(
+            self.url,
+            {"kind": "STAGED_LEGACY_LOGIN_INVALID"},
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertContains(response, f"ownership={owner.pk}")
+        self.assertContains(response, f"?account_id={self.user.pk}")
+        self.assertNotContains(response, "private@example.test")
+
+    def test_findings_are_paginated(self):
+        User.objects.bulk_create(
+            [User(username=f"page-subject-{index}") for index in range(52)]
+        )
+        response = self.client.get(
+            self.url, {"kind": "UNASSIGNED_USER"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertTrue(response.context["is_paginated"])
+        self.assertEqual(len(response.context["findings"]), 50)
+        next_page = self.client.get(
+            self.url,
+            {"kind": "UNASSIGNED_USER", "page": 2},
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(len(next_page.context["findings"]), 3)
+
+    def test_tenant_host_cannot_access_even_as_superuser(self):
+        response = self.client.get(self.url, HTTP_HOST="review-team.momentumteam.app")
+        self.assertNotEqual(response.status_code, 200)
+
+    def test_page_rejects_writes(self):
+        response = self.client.post(self.url, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 405)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
 
 
 @override_settings(
@@ -71,6 +166,7 @@ class PlatformAdminAccessControlTests(TestCase):
             reverse("platform_admin:metrics"),
             reverse("platform_admin:health"),
             reverse("platform_admin:user_support"),
+            reverse("platform_admin:account_readiness"),
             reverse("platform_admin:audit_logs"),
         ]
         for url in urls:
@@ -89,6 +185,7 @@ class PlatformAdminAccessControlTests(TestCase):
             reverse("platform_admin:metrics"),
             reverse("platform_admin:health"),
             reverse("platform_admin:user_support"),
+            reverse("platform_admin:account_readiness"),
             reverse("platform_admin:audit_logs"),
         ]
         for url in urls:
@@ -106,6 +203,7 @@ class PlatformAdminAccessControlTests(TestCase):
             reverse("platform_admin:metrics"),
             reverse("platform_admin:health"),
             reverse("platform_admin:user_support"),
+            reverse("platform_admin:account_readiness"),
             reverse("platform_admin:audit_logs"),
         ]
         for url in urls:
