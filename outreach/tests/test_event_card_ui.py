@@ -1,4 +1,4 @@
-"""Event card UI: collapsed shift schedule, tap-for-full description,
+"""Event card UI: visible shift schedule, tap-for-full description,
 clickable location + copyable address, and the per-shift check-in button.
 """
 
@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from outreach.models import OutreachSignup
+from outreach.models import OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
@@ -57,25 +57,53 @@ class EventCardUIBase(TestCase):
         self.shift.save()
 
         self.list_url = reverse("outreach:event_list", args=[self.program.id])
+        self.detail_url = reverse(
+            "outreach:event_detail", args=[self.program.id, self.upcoming.pk]
+        )
 
 
-class EventCardAccordionTests(EventCardUIBase):
-    def test_shift_accordion_summary_present(self):
+class EventCardShiftTests(EventCardUIBase):
+    def test_shifts_are_visible_without_collapse(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
-        self.assertContains(resp, "1 shift available")
-        self.assertContains(resp, f'data-bs-target="#collapseShifts{self.upcoming.pk}"')
-
-    def test_shift_accordion_summary_shows_schedule(self):
-        self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
+        self.assertContains(resp, "Shifts")
         self.assertContains(resp, "10:00 AM - 12:00 PM")
+        self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
+
+    def test_all_shifts_and_signup_actions_are_visible(self):
+        second_shift = OutreachShift.objects.create(
+            organization=self.shift.organization,
+            event=self.upcoming,
+            date=self.shift.date + timedelta(days=1),
+            start_time=time(13, 0),
+            end_time=time(15, 0),
+            max_champions=1,
+        )
+        self.client.login(username="student", password="password")  # nosec B106
+        resp = self.client.get(self.detail_url)
+        self.assertContains(resp, "10:00 AM - 12:00 PM")
+        self.assertContains(resp, "1:00 PM - 3:00 PM")
+        for shift in (self.shift, second_shift):
+            self.assertContains(
+                resp,
+                reverse("outreach:shift_signup", args=[self.program.id, shift.pk]),
+            )
+        self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
+
+    def test_shiftless_event_has_no_collapse_controls(self):
+        self.upcoming.shifts.all().delete()
+        self.client.login(username="student", password="password")  # nosec B106
+
+        resp = self.client.get(self.detail_url)
+
+        self.assertContains(resp, "No shifts scheduled.")
+        self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
 
 
 class EventCardDescriptionTests(EventCardUIBase):
     def test_short_description_rendered_in_full(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "Short description.")
         # No tappable toggle span for short descriptions (the JS references
         # the class, so assert against the rendered span itself).
@@ -86,7 +114,7 @@ class EventCardDescriptionTests(EventCardUIBase):
         self.upcoming.description = long
         self.upcoming.save()
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, 'class="description-toggle')
         self.assertContains(resp, 'data-description="' + long + '"')
 
@@ -94,7 +122,7 @@ class EventCardDescriptionTests(EventCardUIBase):
 class EventCardLocationTests(EventCardUIBase):
     def test_location_name_is_link_to_maps(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(
             resp, "google.com/maps/search/?api=1&query=123%20Future%20St"
         )
@@ -102,7 +130,7 @@ class EventCardLocationTests(EventCardUIBase):
 
     def test_address_has_copy_button(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, "address-copy-btn")
         self.assertContains(resp, 'data-copy="123 Future St"')
 
@@ -110,7 +138,7 @@ class EventCardLocationTests(EventCardUIBase):
 class EventCardCheckInButtonTests(EventCardUIBase):
     def test_check_in_button_shown_to_mentor(self):
         self.client.login(username="mentor", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(
             resp,
             reverse("outreach:shift_check_in", args=[self.program.id, self.shift.pk]),
@@ -121,7 +149,7 @@ class EventCardCheckInButtonTests(EventCardUIBase):
             shift=self.shift, student=self.student, role=OutreachSignup.CHAMPION
         )
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(
             resp,
             reverse("outreach:shift_check_in", args=[self.program.id, self.shift.pk]),
@@ -129,7 +157,7 @@ class EventCardCheckInButtonTests(EventCardUIBase):
 
     def test_check_in_button_hidden_for_non_champion_student(self):
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(
             resp,
             reverse("outreach:shift_check_in", args=[self.program.id, self.shift.pk]),
@@ -150,9 +178,9 @@ class EventCardCheckInButtonTests(EventCardUIBase):
 
         url = reverse("outreach:shift_check_in", args=[self.program.id, self.shift.pk])
         self.client.login(username="student", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, url)
 
         self.client.login(username="mentor", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, url)

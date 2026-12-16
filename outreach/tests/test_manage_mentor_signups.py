@@ -84,6 +84,9 @@ class OutreachManageMentorSignupsViewTest(TestCase):
             args=[self.program.id, self.shift.pk],
         )
         self.list_url = reverse("outreach:event_list", args=[self.program.id])
+        self.detail_url = reverse(
+            "outreach:event_detail", args=[self.program.id, self.event.pk]
+        )
 
     def test_lead_mentor_can_access_manage_view(self):
         self.client.login(username="lead", password="password")  # nosec B106
@@ -145,7 +148,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 302)
         self.assertNotEqual(resp.url, self.manage_url)
-        self.assertNotContains(self.client.get(self.list_url), self.manage_url)
+        self.assertNotContains(self.client.get(self.detail_url), self.manage_url)
         self.client.post(self.manage_url, {"mentors": [self.mentor_adult.pk]})
         self.assertFalse(self.shift.mentor_signups.exists())
 
@@ -228,12 +231,12 @@ class OutreachManageMentorSignupsViewTest(TestCase):
 
     def test_event_list_shows_manage_button_to_lead_mentor_only(self):
         self.client.login(username="lead", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.manage_url)
 
         self.client.logout()
         self.client.login(username="mentor", password="password")  # nosec B106
-        resp = self.client.get(self.list_url)
+        resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, self.manage_url)
 
 

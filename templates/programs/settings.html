@@ -60,6 +60,11 @@
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
+                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'onboarding' %}active{% endif %}" id="onboarding-tab" data-bs-toggle="pill" data-bs-target="#onboarding" type="button" role="tab" aria-controls="onboarding" aria-selected="{% if active_tab == 'onboarding' %}true{% else %}false{% endif %}">
+                        <i class="bi bi-list-check me-1"></i> Mentor Onboarding
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
                     <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'background_checks' %}active{% endif %}" id="background_checks-tab" data-bs-toggle="pill" data-bs-target="#background_checks" type="button" role="tab" aria-controls="background_checks" aria-selected="{% if active_tab == 'background_checks' %}true{% else %}false{% endif %}">
                         <i class="bi bi-shield-check me-1"></i> Clearances
                     </button>
@@ -1269,6 +1274,91 @@
             </div>
             {% endwith %}
             {% endfor %}
+        </div>
+
+        <!-- Mentor Onboarding Tab -->
+        <div class="tab-pane fade {% if active_tab == 'onboarding' %}show active{% endif %}" id="onboarding" role="tabpanel" aria-labelledby="onboarding-tab">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h2 class="h5 fw-bold mb-1">Mentor onboarding steps</h2>
+                    <p class="text-muted small mb-0">Configure additional checklist items. Onboarding progress does not add access or mentoring restrictions; existing agreement requirements continue to follow their current portal policy.</p>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'portal_onboarding_steps' %}" class="border rounded-3 p-3 mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="add_step">
+                        <h3 class="h6 fw-bold">Add a step</h3>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="onboarding-title">Title</label>
+                                <input class="form-control" id="onboarding-title" name="title" maxlength="255" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="onboarding-order">Display order</label>
+                                <input class="form-control" id="onboarding-order" name="display_order" type="number" min="0" value="0">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="onboarding-description">Description</label>
+                                <textarea class="form-control" id="onboarding-description" name="description" rows="2"></textarea>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
+                                <input class="form-check-input" id="onboarding-mentor-can-complete" name="mentor_can_complete" type="checkbox">
+                                <label class="form-check-label" for="onboarding-mentor-can-complete">Mentors may mark this step complete for themselves</label>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
+                                <input class="form-check-input" id="onboarding-active" name="is_active" type="checkbox" checked>
+                                <label class="form-check-label" for="onboarding-active">Active</label>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm mt-3">Add onboarding step</button>
+                    </form>
+
+                    {% if mentor_onboarding_steps %}
+                        <div class="d-flex flex-column gap-3">
+                            {% for step in mentor_onboarding_steps %}
+                                <div class="border rounded-3 p-3">
+                                    <form method="post" action="{% url 'portal_onboarding_steps' %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="update_step">
+                                        <input type="hidden" name="step_id" value="{{ step.pk }}">
+                                        <div class="row g-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="step-title-{{ step.pk }}">Title</label>
+                                                <input class="form-control" id="step-title-{{ step.pk }}" name="title" maxlength="255" value="{{ step.title }}" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label" for="step-order-{{ step.pk }}">Order</label>
+                                                <input class="form-control" id="step-order-{{ step.pk }}" name="display_order" type="number" min="0" value="{{ step.display_order }}">
+                                            </div>
+                                            <div class="col-12">
+                                                <label class="form-label" for="step-description-{{ step.pk }}">Description</label>
+                                                <textarea class="form-control" id="step-description-{{ step.pk }}" name="description" rows="2">{{ step.description }}</textarea>
+                                            </div>
+                                            <div class="col-md-5 form-check ms-2">
+                                                <input class="form-check-input" id="step-mentor-can-complete-{{ step.pk }}" name="mentor_can_complete" type="checkbox" {% if step.mentor_can_complete %}checked{% endif %}>
+                                                <label class="form-check-label" for="step-mentor-can-complete-{{ step.pk }}">Mentors may complete their own step</label>
+                                            </div>
+                                            <div class="col-md-3 form-check ms-2">
+                                                <input class="form-check-input" id="step-active-{{ step.pk }}" name="is_active" type="checkbox" {% if step.is_active %}checked{% endif %}>
+                                                <label class="form-check-label" for="step-active-{{ step.pk }}">Active</label>
+                                            </div>
+                                        </div>
+                                        <button type="submit" class="btn btn-outline-primary btn-sm mt-3">Save step</button>
+                                    </form>
+                                    <form method="post" action="{% url 'portal_onboarding_steps' %}" class="mt-2">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="toggle_step">
+                                        <input type="hidden" name="step_id" value="{{ step.pk }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">{% if step.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+                                    </form>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-muted mb-0">No custom onboarding steps have been configured.</p>
+                    {% endif %}
+                </div>
+            </div>
         </div>
 
         <!-- Clearances / Background Checks Tab -->

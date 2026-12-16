@@ -1,5 +1,5 @@
 {% load form_tags %}
-<div class="col-md-6 col-lg-4 mb-4">
+<div class="{% if event_detail %}col-12{% else %}col-md-6 col-lg-4{% endif %} mb-4">
     <div class="card h-100 shadow-sm border-0 border-top border-4 {% if event.is_past %}border-secondary{% else %}border-primary{% endif %}">
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-start mb-2">
@@ -37,16 +37,8 @@
             {% endif %}
 
             {% if event.ordered_shifts %}
-            <button class="btn btn-outline-secondary btn-sm w-100 text-start mb-2 d-flex justify-content-between align-items-center" type="button" data-bs-toggle="collapse" data-bs-target="#collapseShifts{{ event.pk }}" aria-expanded="false" aria-controls="collapseShifts{{ event.pk }}" id="shiftAccordionBtn{{ event.pk }}">
-                <div>
-                    <span class="d-block fw-semibold">{{ event.ordered_shifts|length }} shift{% if event.ordered_shifts|length != 1 %}s{% endif %} available</span>
-                    <span class="d-block small text-muted">
-                        {% for shift in event.ordered_shifts|slice:":3" %}{% if not forloop.first %} &bullet; {% endif %}{{ shift.date|date:"M j" }} {{ shift.start_time|time:"g:i A" }} - {{ shift.end_time|time:"g:i A" }}{% endfor %}{% if event.ordered_shifts|length > 3 %} &hellip; and {{ event.ordered_shifts|length|add:"-3" }} more{% endif %}
-                    </span>
-                </div>
-                <i class="bi bi-chevron-down text-muted small ms-2"></i>
-            </button>
-            <div class="collapse" id="collapseShifts{{ event.pk }}">
+            <section class="mt-3" aria-label="Shifts for {{ event.name }}">
+            <h6 class="fw-semibold mb-2">Shifts</h6>
             {% for shift in event.ordered_shifts %}
             <div class="border rounded-3 p-3 mb-2 bg-light">
                 <div class="d-flex justify-content-between align-items-center small text-muted mb-2">
@@ -178,7 +170,7 @@
                 </div>
             </div>
             {% endfor %}
-            </div>
+            </section>
             {% else %}
             <p class="small text-muted mb-0">No shifts scheduled.</p>
             {% endif %}

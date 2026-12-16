@@ -11,6 +11,27 @@ from organizations.models import Organization, OrganizationDomain, OrganizationS
 
 
 class AccountAdapterLoggingTests(TestCase):
+    def test_login_code_email_provides_optional_template_fields(self):
+        with mock.patch("django.template.base.logger") as template_logger:
+            message = AccountAdapter().render_mail(
+                "account/email/login_code",
+                "student@example.com",
+                {"code": "654321"},
+            )
+
+        missing_fields = {call.args[1] for call in template_logger.debug.call_args_list}
+        self.assertFalse({"application", "subject", "expires_in"} & missing_fields)
+        self.assertIn("654321", message.body)
+
+    def test_login_code_email_preserves_optional_template_fields(self):
+        message = AccountAdapter().render_mail(
+            "account/email/login_code",
+            "student@example.com",
+            {"code": "654321", "subject": "Custom subject", "expires_in": "5 minutes"},
+        )
+        self.assertEqual(message.subject, "Custom subject")
+        self.assertIn("This code will expire in 5 minutes.", message.body)
+
     @override_settings(DEBUG=False)
     def test_unknown_account_email_is_suppressed_without_logging(self):
         adapter = AccountAdapter()

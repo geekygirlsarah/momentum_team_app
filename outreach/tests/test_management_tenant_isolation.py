@@ -139,6 +139,16 @@ class OutreachManagementTenantIsolationTests(TestCase):
         )
         self.assertContains(response, 'name="shifts-0-max_champions" value="17"')
 
+    def test_event_detail_rejects_foreign_organization_event(self):
+        response = self.tenant_get(
+            reverse(
+                "outreach:event_detail",
+                args=[self.beta_program.pk, self.beta_event.pk],
+            )
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertNotContains(response, self.beta_event.name, status_code=302)
+
     def test_event_editor_cannot_delete_foreign_shift_rows(self):
         foreign_shift = OutreachShift.objects.create(
             organization=self.beta,

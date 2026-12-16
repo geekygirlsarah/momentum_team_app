@@ -201,9 +201,14 @@ class SignedPermissionFormTests(TestCase):
         self.signup.save(update_fields=["status"])
         self.client.force_login(self.guardian)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Trip details and actions")
+        self.assertNotContains(response, '<details class="travel-event-details')
+        self.assertNotContains(response, '<details class="past-trips-disclosure"')
         self.assertContains(response, 'class="parent-travel-signup card mt-3"')
         self.assertContains(
             response,
@@ -236,10 +241,27 @@ class SignedPermissionFormTests(TestCase):
     def test_student_does_not_see_permission_form_link_at_top_of_trip(self):
         self.client.force_login(self.student_user)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self.event.permission_form.url)
+
+    def test_event_detail_rejects_foreign_organization_event(self):
+        foreign_event = TravelEvent.objects.create(
+            organization=self.foreign_organization,
+            program=self.program,
+            name="Foreign Organization Trip",
+            start_date=self.event.start_date + timedelta(days=5),
+            end_date=self.event.end_date + timedelta(days=5),
+        )
+        self.client.force_login(self.lead)
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, foreign_event.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertNotContains(response, foreign_event.name, status_code=302)
 
     def test_parent_competition_actions_are_grouped_in_order_for_each_student(self):
         self.event.is_competition = True
@@ -267,7 +289,9 @@ class SignedPermissionFormTests(TestCase):
         )
         self.client.force_login(self.guardian)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         page = response.content.decode()
         first_attendance = page.index(
             f'value="{self.student.pk}"', page.index("parent-competition-rsvp")
@@ -298,7 +322,9 @@ class SignedPermissionFormTests(TestCase):
         self.cost.delete()
         self.client.force_login(self.guardian)
 
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(
@@ -318,7 +344,7 @@ class SignedPermissionFormTests(TestCase):
 
     def test_parent_page_explains_permission_form_and_approval_separately(self):
         self.client.force_login(self.guardian)
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
 
         response = self.client.get(url)
         self.assertContains(
@@ -771,7 +797,9 @@ class SignedPermissionFormTests(TestCase):
                 form_version=self.event.permission_form_version
             ).exists()
         )
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertNotContains(response, "Guardian approval: Approved")
         self.assertContains(response, "Signed permission form: Out of date")
         self.upload(self.guardian)
@@ -830,7 +858,7 @@ class SignedPermissionFormTests(TestCase):
         self.signup.refresh_from_db()
         self.assertEqual(self.signup.status, TravelSignup.APPROVED)
 
-        url = reverse("travel:event_list", args=[self.program.pk])
+        url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         self.client.force_login(self.lead)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -899,10 +927,22 @@ class SignedPermissionFormTests(TestCase):
         self.event.save()
         self.signup.cost_items.add(self.cost)
         self.client.force_login(self.guardian)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
-        self.assertRegex(
-            response.content.decode(), r'<details class="past-trips-disclosure">'
+        list_response = self.client.get(
+            reverse("travel:event_list", args=[self.program.pk])
         )
+        self.assertContains(
+            list_response,
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk]),
+        )
+        self.assertNotContains(list_response, self.upload_url())
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertNotContains(response, '<details class="past-trips-disclosure"')
+        self.assertNotContains(response, "Travel History")
+        self.assertNotContains(response, "Past trips (")
+        self.assertNotContains(response, "No upcoming events have been posted yet.")
+        self.assertContains(response, f'id="past-trip-{self.event.pk}"')
         self.assertContains(response, "Follow-up needed")
         self.assertContains(response, self.upload_url())
         self.assertContains(
@@ -923,8 +963,20 @@ class SignedPermissionFormTests(TestCase):
         )
         self.assertContains(response, "Optional hotel ($50.00)")
         self.assertContains(response, "First bus")
+        past_trip_html = (
+            response.content.decode()
+            .split(f'id="past-trip-{self.event.pk}"', 1)[1]
+            .split("</article>", 1)[0]
+        )
+        self.assertIn(self.upload_url(), past_trip_html)
+        self.assertIn(
+            reverse("travel:signup_approve", args=[self.program.pk, self.signup.pk]),
+            past_trip_html,
+        )
         self.upload(self.guardian)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertContains(response, "This signed form is current.")
         self.approve()
         self.signup.refresh_from_db()
@@ -964,7 +1016,9 @@ class SignedPermissionFormTests(TestCase):
         self.assertFalse(self.signup.needs_permission_acknowledgment)
         self.assertEqual(self.signup.current_signed_permission_form.pk, signed.pk)
         self.client.force_login(self.guardian)
-        response = self.client.get(reverse("travel:event_list", args=[self.program.pk]))
+        response = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
         self.assertContains(
             response,
             "A higher total or a same-total change to activities or departure needs approval again.",

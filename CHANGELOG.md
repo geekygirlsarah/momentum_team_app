@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-15
+
+### Changed
+- Past trips now use scannable cards with clearly grouped travel readiness, parent approval and permission-form details, and student sign-up status.
+- Travel and outreach event lists now link to individual event pages, keeping trip details, shifts, and sign-up actions off the growing overview lists.
+- Individual outreach event pages show every shift immediately, and travel details no longer collapse trip content or repeat a past-trip history section.
+- Mentor profiles now show tracking-only onboarding progress, with configurable organization steps and application, active clearance, and agreement status reflected in the checklist.
+- Mentor roster onboarding progress now appears in its own column for active and inactive mentors.
+- Mentor roster progress uses clear completion indicators and is visible only to Lead Mentors and each mentor for their own profile.
+
 ## 2026-12-14
 
 ### Added

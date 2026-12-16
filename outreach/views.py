@@ -3,7 +3,7 @@ from datetime import date, time
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch
 from django.db.models.functions import Coalesce
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -285,20 +285,187 @@ class OutreachEventListView(
 
     def get_queryset(self):
         org = getattr(self.request, "organization", None)
+        return (
+            OutreachEvent.objects.for_organization(org)
+            .filter(program=self.program, organization=org)
+            .prefetch_related(
+                Prefetch(
+                    "shifts",
+                    queryset=OutreachShift.objects.for_organization(org)
+                    .filter(event__organization=org)
+                    .only(
+                        "id",
+                        "organization_id",
+                        "event_id",
+                        "date",
+                        "start_time",
+                        "end_time",
+                        "max_champions",
+                        "max_helpers",
+                    ),
+                )
+            )
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        org = getattr(self.request, "organization", None)
+        role = get_user_role(user, org=org)
+        events = sorted(
+            list(context["events"]),
+            key=lambda event: (
+                event.start_date or date.max,
+                event.start_time or time.max,
+            ),
+        )
+        upcoming_events = [event for event in events if not event.is_past]
+        past_events = [event for event in events if event.is_past]
+        past_events.sort(
+            key=lambda event: (
+                event.start_date or date.min,
+                event.start_time or time.max,
+            ),
+            reverse=True,
+        )
+        context.update(
+            {
+                "events": events,
+                "user_role": role,
+                "upcoming_events": upcoming_events,
+                "past_events": past_events,
+                "upcoming_count": len(upcoming_events),
+                "past_count": len(past_events),
+                "can_add": can_user_write(user, "outreach", org=org),
+                "viewer_is_mentor": user_is_mentor_or_lead(user, org=org),
+            }
+        )
+
+        if role in ("Mentor", "LeadMentor"):
+            shift_ids = [
+                shift.pk for event in upcoming_events for shift in event.ordered_shifts
+            ]
+            signup_counts = {
+                (row["shift_id"], row["role"]): row["count"]
+                for row in (
+                    OutreachSignup.objects.for_organization(org)
+                    .filter(
+                        shift_id__in=shift_ids,
+                        shift__organization=org,
+                        shift__event__organization=org,
+                        student__organization=org,
+                    )
+                    .values("shift_id", "role")
+                    .annotate(count=Count("pk"))
+                )
+            }
+            mentor_counts = {
+                row["shift_id"]: row["count"]
+                for row in (
+                    OutreachMentorSignup.objects.for_organization(org)
+                    .filter(
+                        shift_id__in=shift_ids,
+                        shift__organization=org,
+                        shift__event__organization=org,
+                        adult__organization=org,
+                    )
+                    .values("shift_id")
+                    .annotate(count=Count("pk"))
+                )
+            }
+            needs_champions = needs_helpers = needs_mentors = 0
+            for event in upcoming_events:
+                event_needs_champion = event_needs_helper = event_needs_mentor = False
+                for shift in event.ordered_shifts:
+                    if (
+                        signup_counts.get((shift.pk, OutreachSignup.CHAMPION), 0)
+                        < shift.max_champions
+                    ):
+                        event_needs_champion = True
+                    if (
+                        signup_counts.get((shift.pk, OutreachSignup.HELPER), 0)
+                        < shift.max_helpers
+                    ):
+                        event_needs_helper = True
+                    if mentor_counts.get(shift.pk, 0) == 0:
+                        event_needs_mentor = True
+                needs_champions += int(event_needs_champion)
+                needs_helpers += int(event_needs_helper)
+                needs_mentors += int(event_needs_mentor)
+            context["needs_champions_events"] = needs_champions
+            context["needs_helpers_events"] = needs_helpers
+            context["needs_mentors_events"] = needs_mentors
+
+        if role == "Student":
+            try:
+                student = user.student_profile
+                student_signups = list(
+                    OutreachSignup.objects.for_organization(org)
+                    .filter(
+                        student=student,
+                        student__organization=org,
+                        shift__organization=org,
+                        shift__event__organization=org,
+                        shift__event__program=self.program,
+                    )
+                    .select_related("shift", "shift__event")
+                )
+            except AttributeError:
+                student_signups = []
+            signup_event_ids = {signup.shift.event_id for signup in student_signups}
+            context["my_events"] = [
+                event for event in upcoming_events if event.pk in signup_event_ids
+            ]
+            context["other_events"] = [
+                event for event in upcoming_events if event.pk not in signup_event_ids
+            ]
+            context["student_signup_shift_ids"] = {
+                signup.shift_id for signup in student_signups
+            }
+            context["student_signup_roles"] = {
+                signup.shift_id: signup.role for signup in student_signups
+            }
+            context["student_champion_event_ids"] = {
+                signup.shift.event_id
+                for signup in student_signups
+                if signup.role == OutreachSignup.CHAMPION
+            }
+            context["student_signup_event_ids"] = signup_event_ids
+            context["past_events"] = [
+                event for event in past_events if event.pk in signup_event_ids
+            ] + [event for event in past_events if event.pk not in signup_event_ids]
+            context.update(compute_outreach_stats(student_signups))
+        return context
+
+
+class OutreachEventDetailView(
+    LoginRequiredMixin, OutreachProgramMixin, DynamicReadPermissionMixin, ListView
+):
+    model = OutreachEvent
+    template_name = "outreach/event_detail.html"
+    context_object_name = "events"
+    section = "outreach"
+
+    def get_queryset(self):
+        org = getattr(self.request, "organization", None)
         signups = OutreachSignup.objects.for_organization(org)
         mentor_signups = OutreachMentorSignup.objects.for_organization(org)
         if org is not None:
             signups = signups.filter(student__organization=org)
             mentor_signups = mentor_signups.filter(adult__organization=org)
-        return (
+        queryset = (
             OutreachEvent.objects.for_organization(org)
-            .filter(program=self.program)
+            .filter(
+                program=self.program,
+                organization=org,
+                pk=self.kwargs["pk"],
+            )
             .prefetch_related(
                 Prefetch(
                     "shifts",
-                    queryset=OutreachShift.objects.for_organization(
-                        org
-                    ).prefetch_related(
+                    queryset=OutreachShift.objects.for_organization(org)
+                    .filter(event__organization=org)
+                    .prefetch_related(
                         Prefetch(
                             "signups",
                             queryset=signups.select_related("student"),
@@ -311,6 +478,7 @@ class OutreachEventListView(
                 )
             )
         )
+        return [get_object_or_404(queryset)]
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -320,9 +488,16 @@ class OutreachEventListView(
         context["user_role"] = role
 
         events = sorted(
-            self.get_queryset(),
-            key=lambda e: (e.start_date or date.max, e.start_time or time.max),
+            list(context["events"]),
+            key=lambda event: (
+                event.start_date or date.max,
+                event.start_time or time.max,
+            ),
         )
+        context["events"] = events
+        context["event_detail"] = True
+        context["detail_event"] = events[0]
+        event_ids = [event.pk for event in events]
 
         upcoming_events = [e for e in events if not e.is_past]
         past_events = [e for e in events if e.is_past]
@@ -351,7 +526,14 @@ class OutreachEventListView(
                 # student signs up for individual shifts, not whole events.
                 student_signups = list(
                     OutreachSignup.objects.for_organization(org)
-                    .filter(student=student, shift__event__program=self.program)
+                    .filter(
+                        student=student,
+                        student__organization=org,
+                        shift__organization=org,
+                        shift__event__organization=org,
+                        shift__event__program=self.program,
+                        shift__event_id__in=event_ids,
+                    )
                     .select_related("shift", "shift__event")
                 )
 
@@ -410,7 +592,11 @@ class OutreachEventListView(
                 OutreachMentorSignup.objects.for_organization(org)
                 .filter(
                     adult=user.adult_profile,
+                    adult__organization=org,
+                    shift__organization=org,
                     shift__event__program=self.program,
+                    shift__event__organization=org,
+                    shift__event_id__in=event_ids,
                 )
                 .values_list("shift_id", flat=True)
             )

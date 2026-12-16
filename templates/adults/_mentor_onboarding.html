@@ -1,0 +1,51 @@
+<div class="card shadow-sm border-0 rounded-3 mb-4">
+  <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center gap-2">
+    <h2 class="h6 mb-0 fw-bold">Mentor onboarding</h2>
+    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} complete</span>
+  </div>
+  <div class="card-body">
+    <p class="text-muted small">Checklist progress does not add access or mentoring restrictions. Existing agreement requirements continue to follow their current portal policy.</p>
+    <div class="list-group list-group-flush">
+      {% for step in adult.onboarding_steps %}
+        <div class="list-group-item px-0">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div class="flex-grow-1">
+              <div class="fw-semibold">{{ step.title }}</div>
+              {% if step.description %}<div class="text-muted small mt-1">{{ step.description }}</div>{% endif %}
+              {% if step.completed_by %}
+                <div class="text-muted small mt-1">Completed by {{ step.completed_by.get_full_name|default:step.completed_by.username }}{% if step.completed_at %} on {{ step.completed_at|date:"M j, Y" }}{% endif %}</div>
+              {% elif step.completed_at %}
+                <div class="text-muted small mt-1">Completed {{ step.completed_at|date:"M j, Y" }}</div>
+              {% endif %}
+              {% if step.kind == "clearances" and not step.is_complete and can_edit_adult %}
+                <a class="small" href="{% url 'adult_edit' adult.pk %}?next={{ request.path|urlencode }}">Update clearance records</a>
+              {% elif step.kind == "agreements" and not step.is_complete and role == "Mentor" %}
+                <a class="small" href="{% url 'mentor_agreement' %}">Review organization agreements</a>
+              {% endif %}
+            </div>
+            <div class="text-nowrap">
+              {% if step.is_complete %}
+                <span class="badge bg-success">Complete</span>
+              {% else %}
+                <span class="badge bg-secondary">Incomplete</span>
+              {% endif %}
+              {% if step.can_confirm_manually %}
+                <form method="post" action="{% url 'mentor_onboarding_application_approval' adult.pk %}" class="mt-2 text-end">
+                  {% csrf_token %}
+                  <input type="hidden" name="confirmed" value="{% if step.is_complete %}false{% else %}true{% endif %}">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">{% if step.is_complete %}Undo confirmation{% else %}Confirm approval{% endif %}</button>
+                </form>
+              {% elif step.kind == "custom" and step.can_update %}
+                <form method="post" action="{% url 'mentor_onboarding_step' adult.pk step.step.pk %}" class="mt-2 text-end">
+                  {% csrf_token %}
+                  <input type="hidden" name="completed" value="{% if step.is_complete %}false{% else %}true{% endif %}">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">{% if step.is_complete %}Mark incomplete{% else %}Mark complete{% endif %}</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>

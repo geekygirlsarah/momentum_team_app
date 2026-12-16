@@ -110,14 +110,16 @@ class StaleTravelApprovalTests(TestCase):
             departure=self.departure,
         )
         self.signup.cost_items.add(self.cost)
-        self.list_url = reverse("travel:event_list", args=[self.program.pk])
+        self.detail_url = reverse(
+            "travel:event_detail", args=[self.program.pk, self.event.pk]
+        )
         self.approve_url = reverse(
             "travel:signup_approve", args=[self.program.pk, self.signup.pk]
         )
         self.client.force_login(self.guardian)
 
     def load_token(self, *expected_details):
-        response = self.client.get(self.list_url)
+        response = self.client.get(self.detail_url)
         self.assertEqual(response.status_code, 200)
         for detail in expected_details:
             self.assertContains(response, detail)
@@ -224,7 +226,7 @@ class StaleTravelApprovalTests(TestCase):
         self.event.start_date = timezone.localdate() - timedelta(days=10)
         self.event.end_date = timezone.localdate() - timedelta(days=8)
         self.event.save(update_fields=["start_date", "end_date"])
-        token = self.load_token("Past trips", "First bus", "Hotel", "$50.00")
+        token = self.load_token("Past trip", "First bus", "Hotel", "$50.00")
         response = self.post_approval(token)
         self.assertEqual(response.status_code, 302)
         self.assert_approved("50.00")

@@ -5,7 +5,7 @@ import os
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import ValidationError
-from django.db.models import Prefetch, Value
+from django.db.models import Exists, OuterRef, Prefetch, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -20,15 +20,17 @@ from organizations.models import UserOrganizationMembership
 
 from ..constants import RELATIONSHIP_CHOICES
 from ..forms import AdultForm, ParentMergeForm
+from ..mentor_onboarding import populate_mentor_onboarding_progress
 from ..models import (
     Adult,
     AdultStudentRelationship,
     EmailDeliveryEvent,
     Enrollment,
+    MentorOnboardingApprovalConfirmation,
     Program,
     Student,
 )
-from ..models.adults import BackgroundCheck, get_active_background_check_types
+from ..models.adults import BackgroundCheck
 from ..permission_views import (
     LeadMentorRequiredMixin,
     PassUserToFormMixin,
@@ -265,17 +267,51 @@ class MentorListView(LoginRequiredMixin, SortableListViewMixin, ListView):
         return qs
 
     def get_queryset(self):
+        organization = getattr(self.request, "organization", None)
+        if organization is None:
+            return Adult.objects.none()
+        from applications.models import Application
+
         qs = (
-            Adult.objects.for_organization(getattr(self.request, "organization", None))
+            Adult.objects.for_organization(organization)
             .filter(is_mentor=True)
-            .select_related("organization")
+            .select_related("organization", "user")
             .annotate(
                 sort_first=Coalesce(
                     NullIf("preferred_first_name", Value("")), "legal_first_name"
                 )
             )
-            .prefetch_related(
-                "background_checks__check_type",
+            .annotate(
+                onboarding_application_linked=Exists(
+                    Application.objects.for_organization(organization).filter(
+                        organization=organization,
+                        applicant_type=Application.Type.MENTOR,
+                        converted_mentor_adult_id=OuterRef("pk"),
+                        converted_mentor_adult__organization=organization,
+                    )
+                ),
+                onboarding_application_approved=Exists(
+                    Application.objects.for_organization(organization).filter(
+                        organization=organization,
+                        applicant_type=Application.Type.MENTOR,
+                        status__in=(
+                            Application.Status.APPROVED,
+                            Application.Status.APPROVED_SIGNED,
+                            Application.Status.CONVERTED,
+                        ),
+                        converted_mentor_adult_id=OuterRef("pk"),
+                        converted_mentor_adult__organization=organization,
+                    )
+                ),
+                onboarding_approval_confirmed=Exists(
+                    MentorOnboardingApprovalConfirmation.objects.for_organization(
+                        organization
+                    ).filter(
+                        organization=organization,
+                        adult_id=OuterRef("pk"),
+                        adult__organization=organization,
+                    )
+                ),
             )
         )
         program_id = self.kwargs.get("program_id")
@@ -295,14 +331,26 @@ class MentorListView(LoginRequiredMixin, SortableListViewMixin, ListView):
         # its prefetches once per section.
         mentors = list(ctx.get("mentors") or ctx.get("object_list") or [])
         org = getattr(self.request, "organization", None)
-        active_types = get_active_background_check_types(org)
+        role = get_user_role(self.request.user, org=org)
+        is_lead = role == "LeadMentor"
+        ctx["role"] = role
+        ctx["can_view_all_onboarding"] = is_lead
+        visible_mentors = []
+        for mentor in mentors:
+            mentor.onboarding_visible = is_lead or (
+                role == "Mentor" and mentor.user_id == self.request.user.pk
+            )
+            if mentor.onboarding_visible:
+                visible_mentors.append(mentor)
+        populate_mentor_onboarding_progress(visible_mentors, org)
         ctx["active_mentors"] = [m for m in mentors if m.mentor_active]
         ctx["inactive_mentors"] = [m for m in mentors if not m.mentor_active]
         ctx["active_mentors_count"] = len(ctx["active_mentors"])
         ctx["inactive_mentors_count"] = len(ctx["inactive_mentors"])
-        ctx["bg_checks_needed_count"] = sum(
-            1 for m in mentors if m.needs_background_check(active_types=active_types)
-        )
+        if is_lead:
+            ctx["bg_checks_needed_count"] = sum(
+                1 for m in visible_mentors if m.onboarding_clearance_incomplete
+            )
         return ctx
 
 
@@ -419,30 +467,34 @@ class AdultDetailView(
                 "student", "adult", "application__program", "trusted_mapping"
             )
         )
-        return Adult.objects.for_organization(organization).prefetch_related(
-            Prefetch(
-                "students",
-                queryset=Student.objects.for_organization(organization),
-            ),
-            Prefetch(
-                "adultstudentrelationship_set",
-                queryset=AdultStudentRelationship.objects.for_organization(
-                    organization
-                ).filter(
-                    adult__organization=organization,
-                    student__organization=organization,
+        return (
+            Adult.objects.for_organization(organization)
+            .select_related("user", "organization")
+            .prefetch_related(
+                Prefetch(
+                    "students",
+                    queryset=Student.objects.for_organization(organization),
                 ),
-            ),
-            Prefetch(
-                "background_checks",
-                queryset=BackgroundCheck.objects.for_organization(organization)
-                .filter(
-                    adult__organization=organization,
-                    check_type__organization=organization,
-                )
-                .select_related("check_type"),
-            ),
-            Prefetch("email_delivery_events", queryset=email_delivery_events),
+                Prefetch(
+                    "adultstudentrelationship_set",
+                    queryset=AdultStudentRelationship.objects.for_organization(
+                        organization
+                    ).filter(
+                        adult__organization=organization,
+                        student__organization=organization,
+                    ),
+                ),
+                Prefetch(
+                    "background_checks",
+                    queryset=BackgroundCheck.objects.for_organization(organization)
+                    .filter(
+                        adult__organization=organization,
+                        check_type__organization=organization,
+                    )
+                    .select_related("check_type"),
+                ),
+                Prefetch("email_delivery_events", queryset=email_delivery_events),
+            )
         )
 
     def get_object(self, queryset=None):
@@ -454,8 +506,27 @@ class AdultDetailView(
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-
-        ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
+        role = get_user_role(self.request.user, org=self.request.organization)
+        ctx["role"] = role
+        adult = ctx["adult"]
+        is_lead = role == "LeadMentor"
+        is_own_mentor = role == "Mentor" and adult.user_id == self.request.user.pk
+        ctx["can_view_onboarding"] = bool(
+            adult.is_mentor and (is_lead or is_own_mentor)
+        )
+        if ctx["can_view_onboarding"]:
+            populate_mentor_onboarding_progress([adult], self.request.organization)
+            for step in adult.onboarding_steps:
+                step["can_update"] = is_lead or (
+                    is_own_mentor
+                    and step["kind"] == "custom"
+                    and step.get("mentor_can_complete", False)
+                )
+                step["can_confirm_manually"] = bool(
+                    is_lead
+                    and step["kind"] == "application"
+                    and step["can_confirm_manually"]
+                )
         return ctx
 
 

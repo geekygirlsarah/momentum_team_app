@@ -87,7 +87,7 @@ class OutreachEventListTest(TestCase):
 
     def test_address_and_map_link_present(self):
         self.client.login(username="student", password="password")  # nosec B106
-        url = reverse("outreach:event_list", args=[self.program.id])
+        url = reverse("outreach:event_detail", args=[self.program.id, self.upcoming.pk])
         resp = self.client.get(url)
 
         self.assertContains(resp, "123 Future St")
@@ -95,6 +95,18 @@ class OutreachEventListTest(TestCase):
         self.assertContains(
             resp, "google.com/maps/search/?api=1&query=123%20Future%20St"
         )
+
+    def test_event_list_uses_compact_cards_with_detail_links(self):
+        self.client.login(username="student", password="password")  # nosec B106
+        resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
+
+        self.assertContains(
+            resp,
+            reverse("outreach:event_detail", args=[self.program.id, self.upcoming.pk]),
+        )
+        self.assertContains(resp, "Future Loc")
+        self.assertNotContains(resp, "123 Future St")
+        self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
 
     def test_accordion_present_when_past_events_exist(self):
         self.client.login(username="student", password="password")  # nosec B106

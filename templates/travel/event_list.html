@@ -1,20 +1,30 @@
 {% extends "base.html" %}
 {% load form_tags travel_tags tz static %}
 
-{% block title %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
+{% block title %}{% if event_detail %}{{ detail_event.name }} - {% endif %}Travel &amp; Competitions - {{ program.name }}{% endblock %}
 
 {% block content %}
 <div class="container my-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
+            {% if event_detail %}
+            <h1 class="h3 fw-bold mb-1"><i class="bi bi-airplane me-2 text-primary"></i>{{ detail_event.name }}</h1>
+            <p class="text-muted mb-0">Travel details for {{ program.name }}</p>
+            {% else %}
             <h1 class="h3 fw-bold mb-1"><i class="bi bi-airplane me-2 text-primary"></i>Travel &amp; Competitions</h1>
             <p class="text-muted mb-0">Trips and competitions for {{ program.name }}</p>
+            {% endif %}
         </div>
+        <div class="d-flex flex-wrap gap-2">
+        {% if event_detail %}
+        <a href="{% url 'travel:event_list' program.id %}" class="btn btn-outline-secondary">Back to travel events</a>
+        {% endif %}
         {% if can_add %}
         <a href="{% url 'travel:event_create' program.id %}" class="btn btn-primary">
             <i class="bi bi-plus-lg me-1"></i>Add Event
         </a>
         {% endif %}
+        </div>
     </div>
 
     {% if parent_has_pending %}
@@ -26,13 +36,16 @@
 
     {% if past_trip_attention_count %}
     <div class="alert alert-warning shadow-sm py-2">
-        <strong>Past trip follow-up:</strong> follow-up is needed on {{ past_trip_attention_count }} trip{{ past_trip_attention_count|pluralize }}. Open Past trips below to review.
+        <strong>Past trip follow-up:</strong> follow-up is needed on {{ past_trip_attention_count }} trip{{ past_trip_attention_count|pluralize }}.
+        {% if event_detail %}Review this trip below.{% else %}Open Past trips below to review.{% endif %}
     </div>
     {% endif %}
 
     {% if upcoming_events %}
     <div class="mb-4">
+        {% if not event_detail %}
         <h2 class="h5 fw-semibold text-uppercase text-muted">Upcoming Events</h2>
+        {% endif %}
         {% for event in upcoming_events %}
         <div class="card mb-3 shadow-sm border-0 border-top border-3 border-primary rounded-3">
             <div class="card-body p-4">
@@ -106,8 +119,8 @@
                 </div>
                 {% endif %}
 
-                <details class="travel-event-details mt-3">
-                    <summary class="fw-semibold text-primary">Trip details and actions</summary>
+                <section class="travel-event-details mt-3" aria-label="Trip details and actions for {{ event.name }}">
+                    <h4 class="h6 fw-semibold text-primary mb-0">Trip details and actions</h4>
                     <div class="pt-3">
 
                 {% if event.description %}
@@ -1069,16 +1082,19 @@
                 {% endif %}
                 {% endwith %}
                     </div>
-                </details>
+                </section>
             </div>
         </div>
         {% endfor %}
     </div>
     {% else %}
+    {% if not event_detail %}
     <div class="alert alert-light border shadow-sm">No upcoming events have been posted yet. Check back soon!</div>
+    {% endif %}
     {% endif %}
 
     {% if past_events %}
+    {% if not event_detail %}
     <section class="mb-4" aria-labelledby="past-trips-heading">
         <h2 class="h5 fw-semibold text-uppercase text-muted mb-2" id="past-trips-heading">Travel History</h2>
         <details class="past-trips-disclosure">
@@ -1086,28 +1102,36 @@
                 Past trips ({{ past_events|length }})
                 {% if past_trip_attention_count %}<span class="badge bg-warning text-dark ms-2">{{ past_trip_attention_count }} need follow-up</span>{% endif %}
             </summary>
-            <div class="list-group mt-2 mb-4">
+    {% endif %}
+            <div class="d-grid gap-3 mt-3 mb-4">
         {% for event in past_events %}
-        <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center">
-            <div>
-                <strong>{{ event.name }}</strong>
-                <span class="text-muted small ms-2">{{ event.start_date|date:"N j, Y" }}{% if event.end_date and event.end_date != event.start_date %} &ndash; {{ event.end_date|date:"N j, Y" }}{% endif %}{% if event.start_time %} {{ event.start_time|time:"g:i A" }}{% if event.end_time %} &ndash; {{ event.end_time|time:"g:i A" }}, organization local time{% endif %}{% endif %}</span>
-                {% if event.location_name %}<span class="text-muted small ms-2">{{ event.location_name }}</span>{% endif %}
-                {% if event.viewer_past_trip_needs_attention %}<span class="badge bg-warning text-dark ms-2">Follow-up needed</span>{% endif %}
-            </div>
+        <article class="card shadow-sm border-0 border-top border-3 border-secondary rounded-3" id="past-trip-{{ event.pk }}">
+            <div class="card-body p-3 p-md-4">
+                <header class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <h3 class="h5 fw-bold mb-0">{{ event.name }}</h3>
+                            {% if event.is_competition %}<span class="badge bg-info text-dark rounded-pill">Competition</span>{% endif %}
+                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill">Past trip</span>
+                            {% if event.viewer_past_trip_needs_attention %}<span class="badge bg-warning text-dark rounded-pill">Follow-up needed</span>{% endif %}
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mt-2 text-muted small">
+                            <span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>{{ event.start_date|date:"N j, Y" }}{% if event.end_date and event.end_date != event.start_date %} &ndash; {{ event.end_date|date:"N j, Y" }}{% endif %}{% if event.start_time %}, {{ event.start_time|time:"g:i A" }}{% if event.end_time %} &ndash; {{ event.end_time|time:"g:i A" }}, organization local time{% endif %}{% endif %}</span>
+                            {% if event.location_name %}<span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ event.location_name }}</span>{% endif %}
+                        </div>
+                    </div>
             {% if can_edit or can_manage %}
-            <div class="d-flex gap-2">
+                    <div class="d-flex flex-wrap gap-2">
                 {% if can_edit %}<a href="{% url 'travel:event_edit' program.id event.id %}" class="btn btn-sm btn-outline-primary">Edit</a>{% endif %}
-                {% if can_manage %}
-                <a href="{% url 'travel:event_delete' program.id event.id %}" class="btn btn-sm btn-outline-danger">Delete</a>
-                {% endif %}
-            </div>
+                {% if can_manage %}<a href="{% url 'travel:event_delete' program.id event.id %}" class="btn btn-sm btn-outline-danger">Delete</a>{% endif %}
+                    </div>
             {% endif %}
+                </header>
             {% if can_manage %}
-            <div class="w-100 mt-2">
-                <div class="small border-bottom pb-2 mb-2">
-                    <strong>Travel readiness:</strong> {{ event.travel_ready_signup_count }} ready of {{ event.travel_active_signup_count }} active sign-up{% if event.travel_active_signup_count != 1 %}s{% endif %}.
-                    This tracks guardian approval, a current required signed form, and required departure only; payment is not included.
+            <section class="mt-3" aria-label="Travel readiness for {{ event.name }}">
+                <div class="travel-history-readiness border rounded-3 bg-light p-3" id="past-trip-readiness-{{ event.pk }}">
+                    <h4 class="h6 fw-semibold mb-1">Travel readiness</h4>
+                    <p class="small mb-0">{{ event.travel_ready_signup_count }} ready of {{ event.travel_active_signup_count }} active sign-up{% if event.travel_active_signup_count != 1 %}s{% endif %}. This tracks guardian approval, a current required signed form, and required departure only; payment is not included.</p>
                     {% if event.travel_outstanding_signups %}
                     <ul class="mb-0 mt-1">
                         {% for outstanding_signup in event.travel_outstanding_signups %}
@@ -1118,12 +1142,12 @@
                 </div>
                 {% for signup in event.signups.all %}
                 {% if signup.can_be_withdrawn %}
-                <div class="border-top pt-2 mt-2 small" id="travel-signup-{{ signup.pk }}">
-                    <strong>{{ signup.student.display_name }}</strong>
+                <section class="border rounded-3 p-3 mt-2 small" id="travel-signup-{{ signup.pk }}" aria-label="Travel readiness for {{ signup.student.display_name }}">
+                    <h5 class="h6 fw-semibold mb-2">{{ signup.student.display_name }}</h5>
                     {% include "travel/_readiness_status.html" with signup=signup %}
                     {% if signup.readiness_action_labels %}
-                    <div><strong>Outstanding trip requirements</strong></div>
-                    <ul>
+                    <div class="fw-semibold mt-2">Outstanding trip requirements</div>
+                    <ul class="mb-2">
                         {% for label in signup.readiness_action_labels %}<li>{{ label }}</li>{% endfor %}
                     </ul>
                     {% else %}<div>No outstanding tracked trip requirements</div>{% endif %}
@@ -1131,70 +1155,91 @@
                     {% with signed_form=signup.current_signed_permission_form %}
                     {% if signed_form %}<a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download signed permission form</a>{% endif %}
                     {% endwith %}
-                    <form action="{% url 'travel:signup_signed_form_upload' program.id signup.id %}" method="post" enctype="multipart/form-data">
+                    <form action="{% url 'travel:signup_signed_form_upload' program.id signup.id %}" method="post" enctype="multipart/form-data" class="mt-3">
                         {% csrf_token %}
                         <input type="hidden" name="form_version" value="{{ event.permission_form_version }}">
-                        <label for="signed_past_staff_{{ signup.id }}">Upload signed permission form (PDF, JPEG or PNG; max 10 MB)</label>
+                        <label class="form-label small" for="signed_past_staff_{{ signup.id }}">Upload signed permission form (PDF, JPEG or PNG; max 10 MB)</label>
                         <input class="form-control form-control-sm" type="file" name="file" id="signed_past_staff_{{ signup.id }}" accept=".pdf,.jpg,.jpeg,.png" required>
-                        <button class="btn btn-sm btn-outline-primary mt-1" type="submit">Upload signed form</button>
+                        <button class="btn btn-sm btn-outline-primary mt-2" type="submit">Upload signed form</button>
                     </form>
                     {% endif %}
-                </div>
+                </section>
                 {% endif %}
                 {% endfor %}
-            </div>
+            </section>
             {% endif %}
             {% if viewer_is_parent %}
             {% for row in parent_rows %}
             {% with parent_signup=row.signup_by_event|get_item:event.id %}
             {% if parent_signup and parent_signup.can_be_withdrawn %}
-            <div class="w-100 border-top pt-2 mt-2 small">
-                <strong>{{ row.student.display_name }}</strong> &mdash; {{ parent_signup.get_status_display }}
+            <section class="card shadow-sm mt-3" id="past-trip-parent-signup-{{ parent_signup.pk }}" aria-label="{{ row.student.display_name }} past trip details">
+                <div class="card-body p-3">
+                    <header class="d-flex flex-wrap align-items-center gap-2">
+                        <h4 class="h6 fw-semibold mb-0">{{ row.student.display_name }}</h4>
+                        <span class="badge {% if parent_signup.status == 'approved' %}bg-success{% elif parent_signup.status == 'interested' %}bg-warning text-dark{% else %}bg-secondary{% endif %} rounded-pill">{{ parent_signup.get_status_display }}</span>
+                    </header>
                 {% include "travel/_readiness_status.html" with signup=parent_signup %}
-                {% if event.location_address %}<div>{{ event.location_address }}</div>{% endif %}
-                {% if event.description %}<div>{{ event.description|travel_description }}</div>{% endif %}
-                <div>Current trip cost: ${{ parent_signup.total_cost|floatformat:2 }}</div>
-                <div>Included costs: {% for cost in parent_signup.approval_costs %}{{ cost.name }} (${{ cost.amount|floatformat:2 }}){% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</div>
-                {% if parent_signup.departure %}<div>Departure: {{ parent_signup.departure.display_label }}</div>{% endif %}
-                {% if not parent_signup.departure and event.departure_required_for_travel %}<div>Departure selection outstanding</div>{% endif %}
+                {% if event.location_address or event.description %}
+                <section class="border rounded-3 bg-light p-3 mt-3" aria-label="Trip information for {{ row.student.display_name }}">
+                    <h5 class="h6 fw-semibold">Trip information</h5>
+                    {% if event.location_address %}<div>{{ event.location_address }}</div>{% endif %}
+                    {% if event.description %}<div>{{ event.description|travel_description }}</div>{% endif %}
+                </section>
+                {% endif %}
+                <section class="border rounded-3 p-3 mt-3" aria-label="Trip choices and cost for {{ row.student.display_name }}">
+                    <h5 class="h6 fw-semibold">Trip choices and cost</h5>
+                    <div>Current trip cost: <strong>${{ parent_signup.total_cost|floatformat:2 }}</strong></div>
+                    <div>Included costs: {% for cost in parent_signup.approval_costs %}{{ cost.name }} (${{ cost.amount|floatformat:2 }}){% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</div>
+                    {% if parent_signup.departure %}<div>Departure: {{ parent_signup.departure.display_label }}</div>{% endif %}
+                    {% if not parent_signup.departure and event.departure_required_for_travel %}<div class="text-warning">Departure selection outstanding</div>{% endif %}
+                </section>
+                <section class="border rounded-3 bg-light p-3 mt-3" aria-label="Permission form for {{ row.student.display_name }}">
+                    <h5 class="h6 fw-semibold">Permission form</h5>
                 {% if event.requires_permission_form %}
-                <div>The signed permission form documents permission to attend. Portal approval confirms the trip choices and current costs. Uploading a form does not submit or replace portal approval.</div>
-                <a href="{{ event.permission_form.url }}" target="_blank" rel="noopener">Review permission form</a>
+                    <p class="small">The signed permission form documents permission to attend. Portal approval confirms the trip choices and current costs. Uploading a form does not submit or replace portal approval.</p>
+                    <p><a href="{{ event.permission_form.url }}" target="_blank" rel="noopener">Review permission form</a></p>
                 {% with signed_form=parent_signup.current_signed_permission_form %}
                 {% if signed_form %}
-                <div>This signed form is current.</div>
-                <a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download signed permission form</a>
+                    <p class="small">This signed form is current.</p>
+                    <p><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download signed permission form</a></p>
                 {% elif parent_signup.has_outdated_signed_permission_form %}
-                <div>The permission form has changed since this was uploaded. Review the current form and upload a newly signed copy.</div>
+                    <p class="small">The permission form has changed since this was uploaded. Review the current form and upload a newly signed copy.</p>
                 {% else %}
-                <div>A signed permission form is required for this trip. Uploading it records permission to attend; it does not approve trip choices or costs.</div>
+                    <p class="small">A signed permission form is required for this trip. Uploading it records permission to attend; it does not approve trip choices or costs.</p>
                 {% endif %}
                 {% endwith %}
-                <form action="{% url 'travel:signup_signed_form_upload' program.id parent_signup.id %}" method="post" enctype="multipart/form-data">
+                    <form action="{% url 'travel:signup_signed_form_upload' program.id parent_signup.id %}" method="post" enctype="multipart/form-data" class="mt-3">
                     {% csrf_token %}
                     <input type="hidden" name="form_version" value="{{ event.permission_form_version }}">
-                    <label for="signed_past_parent_{{ parent_signup.id }}">Upload signed permission form (PDF, JPEG or PNG; max 10 MB)</label>
+                    <label class="form-label" for="signed_past_parent_{{ parent_signup.id }}">Upload signed permission form (PDF, JPEG or PNG; max 10 MB)</label>
                     <input class="form-control form-control-sm" type="file" name="file" id="signed_past_parent_{{ parent_signup.id }}" accept=".pdf,.jpg,.jpeg,.png" required>
-                    <button class="btn btn-sm btn-outline-primary mt-1" type="submit">Upload signed form</button>
-                </form>
+                    <button class="btn btn-sm btn-outline-primary mt-2" type="submit">Upload signed form</button>
+                    </form>
                 {% else %}
-                <div>No signed permission form is required. Portal approval confirms the trip choices and current costs.</div>
+                    <p class="small mb-0">No signed permission form is required. Portal approval confirms the trip choices and current costs.</p>
                 {% endif %}
+                </section>
                 {% if parent_signup.status == 'interested' %}
-                <form action="{% url 'travel:signup_approve' program.id parent_signup.id %}" method="post" class="mt-2">
+                <section class="border rounded-3 p-3 mt-3" aria-label="Approval for {{ row.student.display_name }}">
+                    <h5 class="h6 fw-semibold">Review and approve</h5>
+                    <div class="d-flex flex-wrap gap-2">
+                <form action="{% url 'travel:signup_approve' program.id parent_signup.id %}" method="post" class="mb-0">
                     {% csrf_token %}
                     <input type="hidden" name="approval_token" value="{{ parent_signup.approval_token }}">
                     {% if parent_signup.needs_permission_acknowledgment %}
-                    <label><input type="checkbox" name="permission_acknowledged" value="1" required> I reviewed the permission form and approve my child attending this trip, including any listed costs.</label>
+                    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="permission_acknowledged" value="1" id="past_trip_ack_{{ parent_signup.pk }}" required><label class="form-check-label" for="past_trip_ack_{{ parent_signup.pk }}">I reviewed the permission form and approve my child attending this trip, including any listed costs.</label></div>
                     {% endif %}
                     <button type="submit" class="btn btn-sm btn-success">Approve trip</button>
                 </form>
-                <form action="{% url 'travel:signup_decline' program.id parent_signup.id %}" method="post" class="mt-1">
+                <form action="{% url 'travel:signup_decline' program.id parent_signup.id %}" method="post" class="mb-0">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-danger">Decline trip</button>
                 </form>
+                    </div>
+                </section>
                 {% endif %}
-            </div>
+                </div>
+            </section>
             {% endif %}
             {% endwith %}
             {% endfor %}
@@ -1202,23 +1247,36 @@
             {% if user_role == 'Student' %}
             {% with past_student_signup=signup_by_event|get_item:event.id %}
             {% if past_student_signup and past_student_signup.can_be_withdrawn %}
-            <div class="w-100 border-top pt-2 mt-2 small">
-                <strong>Your sign-up</strong> &mdash; {{ past_student_signup.get_status_display }}
+            <section class="card shadow-sm mt-3" id="past-trip-student-signup-{{ past_student_signup.pk }}" aria-label="Your sign-up for {{ event.name }}">
+                <div class="card-body p-3">
+                    <header class="d-flex flex-wrap align-items-center gap-2">
+                        <h4 class="h6 fw-semibold mb-0">Your sign-up</h4>
+                        <span class="badge {% if past_student_signup.status == 'approved' %}bg-success{% elif past_student_signup.status == 'interested' %}bg-warning text-dark{% else %}bg-secondary{% endif %} rounded-pill">{{ past_student_signup.get_status_display }}</span>
+                    </header>
                 {% include "travel/_readiness_status.html" with signup=past_student_signup %}
                 {% if event.requires_permission_form %}
                 {% with signed_form=past_student_signup.current_signed_permission_form %}
-                {% if signed_form %}<div><a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download your signed permission form</a></div>{% endif %}
+                {% if signed_form %}
+                    <section class="border rounded-3 bg-light p-3 mt-3" aria-label="Permission form for your sign-up">
+                        <h5 class="h6 fw-semibold">Permission form</h5>
+                        <a href="{% url 'travel:signup_signed_form_download' program.id signed_form.id %}">Download your signed permission form</a>
+                    </section>
+                {% endif %}
                 {% endwith %}
                 {% endif %}
-            </div>
+                </div>
+            </section>
             {% endif %}
             {% endwith %}
             {% endif %}
-        </div>
+            </div>
+        </article>
         {% endfor %}
             </div>
+    {% if not event_detail %}
         </details>
     </section>
+    {% endif %}
     {% endif %}
 </div>
 {% endblock %}

@@ -6,6 +6,7 @@ app_name = "travel"
 
 urlpatterns = [
     path("", views.TravelEventListView.as_view(), name="event_list"),
+    path("<int:pk>/", views.TravelEventDetailView.as_view(), name="event_detail"),
     path("create/", views.TravelEventCreateView.as_view(), name="event_create"),
     path("<int:pk>/edit/", views.TravelEventUpdateView.as_view(), name="event_edit"),
     path(

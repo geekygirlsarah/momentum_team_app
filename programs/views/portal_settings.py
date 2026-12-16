@@ -39,6 +39,7 @@ from organizations.utils import (
 from programs.constants import TEAM_TYPES
 from programs.forms import (
     MentorAgreementForm,
+    MentorOnboardingStepForm,
     OrganizationTimeZoneForm,
     PaymentInstructionsForm,
     ProfileRateLimitSettingsForm,
@@ -49,6 +50,7 @@ from programs.models import (
     Enrollment,
     Group,
     MentorAgreement,
+    MentorOnboardingStep,
     Program,
     RolePermission,
     SlidingScale,
@@ -333,6 +335,11 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 ),
             }
         )
+        mentor_onboarding_steps = (
+            MentorOnboardingStep.objects.for_organization(org)
+            .filter(organization=org)
+            .order_by("display_order", "title", "pk")
+        )
 
         context = {
             "grouped_permissions": grouped_permissions,
@@ -355,6 +362,8 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 "slug", flat=True
             ).distinct(),
             "background_check_types": bg_types,
+            "mentor_onboarding_steps": mentor_onboarding_steps,
+            "mentor_onboarding_step_form": MentorOnboardingStepForm(),
             "lead_mentor_memberships": lead_mentor_memberships,
             "eligible_lead_mentor_users": eligible_lead_mentor_users,
             "pending_lead_mentor_invitations": pending_lead_mentor_invitations,
@@ -1375,6 +1384,49 @@ def _parse_cutoff_date(post_data, min_age):
         except ValueError:
             return date(2000, 9, 1)
     return date(2000, 9, 1)
+
+
+class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
+    """Manage organization-scoped manual mentor onboarding steps."""
+
+    def post(self, request):
+        organization = _request_organization(request)
+        steps = MentorOnboardingStep.objects.for_organization(organization).filter(
+            organization=organization
+        )
+        action = request.POST.get("action")
+
+        if action == "add_step":
+            form = MentorOnboardingStepForm(request.POST)
+            if form.is_valid():
+                step = form.save(commit=False)
+                step.organization = organization
+                step.save()
+                messages.success(request, f"Onboarding step '{step.title}' created.")
+            else:
+                messages.error(request, "Please correct the onboarding step details.")
+            return redirect("/programs/settings/?tab=onboarding")
+
+        if action == "update_step":
+            step = get_object_or_404(steps, pk=request.POST.get("step_id"))
+            form = MentorOnboardingStepForm(request.POST, instance=step)
+            if form.is_valid():
+                form.save()
+                messages.success(request, f"Onboarding step '{step.title}' updated.")
+            else:
+                messages.error(request, "Please correct the onboarding step details.")
+            return redirect("/programs/settings/?tab=onboarding")
+
+        if action == "toggle_step":
+            step = get_object_or_404(steps, pk=request.POST.get("step_id"))
+            step.is_active = not step.is_active
+            step.save(update_fields=["is_active"])
+            state = "activated" if step.is_active else "deactivated"
+            messages.success(request, f"Onboarding step '{step.title}' {state}.")
+            return redirect("/programs/settings/?tab=onboarding")
+
+        messages.error(request, "Choose a valid onboarding step action.")
+        return redirect("/programs/settings/?tab=onboarding")
 
 
 class PortalBackgroundCheckTypeView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
