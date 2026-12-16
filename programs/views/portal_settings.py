@@ -340,6 +340,19 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             .filter(organization=org)
             .order_by("display_order", "title", "pk")
         )
+        mentor_onboarding_step_forms = getattr(
+            request, "_mentor_onboarding_step_forms", None
+        )
+        if mentor_onboarding_step_forms is None:
+            mentor_onboarding_step_forms = [
+                {
+                    "step": step,
+                    "form": MentorOnboardingStepForm(
+                        instance=step, prefix=f"step-{step.pk}"
+                    ),
+                }
+                for step in mentor_onboarding_steps
+            ]
 
         context = {
             "grouped_permissions": grouped_permissions,
@@ -363,6 +376,7 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             ).distinct(),
             "background_check_types": bg_types,
             "mentor_onboarding_steps": mentor_onboarding_steps,
+            "mentor_onboarding_step_forms": mentor_onboarding_step_forms,
             "mentor_onboarding_step_form": MentorOnboardingStepForm(),
             "lead_mentor_memberships": lead_mentor_memberships,
             "eligible_lead_mentor_users": eligible_lead_mentor_users,
@@ -1389,6 +1403,12 @@ def _parse_cutoff_date(post_data, min_age):
 class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
     """Manage organization-scoped manual mentor onboarding steps."""
 
+    def _render_batch_edit_errors(self, request, step_forms):
+        request._mentor_onboarding_step_forms = step_forms
+        request.GET = request.GET.copy()
+        request.GET["tab"] = "onboarding"
+        return PortalSettingsView().get(request)
+
     def post(self, request):
         organization = _request_organization(request)
         steps = MentorOnboardingStep.objects.for_organization(organization).filter(
@@ -1415,6 +1435,43 @@ class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin
                 messages.success(request, f"Onboarding step '{step.title}' updated.")
             else:
                 messages.error(request, "Please correct the onboarding step details.")
+            return redirect("/programs/settings/?tab=onboarding")
+
+        if action == "update_steps":
+            submitted_ids = request.POST.getlist("step_ids")
+            try:
+                step_ids = [int(step_id) for step_id in submitted_ids]
+            except (TypeError, ValueError):
+                raise Http404
+            if not step_ids or len(step_ids) != len(set(step_ids)):
+                raise Http404
+
+            scoped_steps = {step.pk: step for step in steps.filter(pk__in=step_ids)}
+            if len(scoped_steps) != len(step_ids):
+                raise Http404
+
+            step_forms = [
+                {
+                    "step": scoped_steps[step_id],
+                    "form": MentorOnboardingStepForm(
+                        request.POST,
+                        instance=scoped_steps[step_id],
+                        prefix=f"step-{step_id}",
+                    ),
+                }
+                for step_id in step_ids
+            ]
+            form_results = [item["form"].is_valid() for item in step_forms]
+            if not all(form_results):
+                return self._render_batch_edit_errors(request, step_forms)
+
+            changed_forms = [
+                item["form"] for item in step_forms if item["form"].has_changed()
+            ]
+            with transaction.atomic():
+                for form in changed_forms:
+                    form.save()
+            messages.success(request, "Onboarding steps saved.")
             return redirect("/programs/settings/?tab=onboarding")
 
         if action == "toggle_step":

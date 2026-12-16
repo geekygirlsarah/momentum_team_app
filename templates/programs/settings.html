@@ -1313,47 +1313,49 @@
                         <button type="submit" class="btn btn-primary btn-sm mt-3">Add onboarding step</button>
                     </form>
 
-                    {% if mentor_onboarding_steps %}
-                        <div class="d-flex flex-column gap-3">
-                            {% for step in mentor_onboarding_steps %}
-                                <div class="border rounded-3 p-3">
-                                    <form method="post" action="{% url 'portal_onboarding_steps' %}">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="action" value="update_step">
-                                        <input type="hidden" name="step_id" value="{{ step.pk }}">
+                    {% if mentor_onboarding_step_forms %}
+                        <form method="post" action="{% url 'portal_onboarding_steps' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="update_steps">
+                            <div class="d-flex flex-column gap-3">
+                                {% for item in mentor_onboarding_step_forms %}
+                                    {% with step=item.step step_form=item.form %}
+                                    <div class="border rounded-3 p-3">
+                                        <input type="hidden" name="step_ids" value="{{ step.pk }}">
+                                        {{ step_form.non_field_errors }}
                                         <div class="row g-3">
                                             <div class="col-md-6">
-                                                <label class="form-label" for="step-title-{{ step.pk }}">Title</label>
-                                                <input class="form-control" id="step-title-{{ step.pk }}" name="title" maxlength="255" value="{{ step.title }}" required>
+                                                <label class="form-label" for="{{ step_form.title.id_for_label }}">Title</label>
+                                                {{ step_form.title }}
+                                                {% for error in step_form.title.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-md-2">
-                                                <label class="form-label" for="step-order-{{ step.pk }}">Order</label>
-                                                <input class="form-control" id="step-order-{{ step.pk }}" name="display_order" type="number" min="0" value="{{ step.display_order }}">
+                                                <label class="form-label" for="{{ step_form.display_order.id_for_label }}">Order</label>
+                                                {{ step_form.display_order }}
+                                                {% for error in step_form.display_order.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-12">
-                                                <label class="form-label" for="step-description-{{ step.pk }}">Description</label>
-                                                <textarea class="form-control" id="step-description-{{ step.pk }}" name="description" rows="2">{{ step.description }}</textarea>
+                                                <label class="form-label" for="{{ step_form.description.id_for_label }}">Description</label>
+                                                {{ step_form.description }}
+                                                {% for error in step_form.description.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-md-5 form-check ms-2">
-                                                <input class="form-check-input" id="step-mentor-can-complete-{{ step.pk }}" name="mentor_can_complete" type="checkbox" {% if step.mentor_can_complete %}checked{% endif %}>
-                                                <label class="form-check-label" for="step-mentor-can-complete-{{ step.pk }}">Mentors may complete their own step</label>
+                                                {{ step_form.mentor_can_complete }}
+                                                <label class="form-check-label" for="{{ step_form.mentor_can_complete.id_for_label }}">Mentors may complete their own step</label>
+                                                {% for error in step_form.mentor_can_complete.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-md-3 form-check ms-2">
-                                                <input class="form-check-input" id="step-active-{{ step.pk }}" name="is_active" type="checkbox" {% if step.is_active %}checked{% endif %}>
-                                                <label class="form-check-label" for="step-active-{{ step.pk }}">Active</label>
+                                                {{ step_form.is_active }}
+                                                <label class="form-check-label" for="{{ step_form.is_active.id_for_label }}">Active</label>
+                                                {% for error in step_form.is_active.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                         </div>
-                                        <button type="submit" class="btn btn-outline-primary btn-sm mt-3">Save step</button>
-                                    </form>
-                                    <form method="post" action="{% url 'portal_onboarding_steps' %}" class="mt-2">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="action" value="toggle_step">
-                                        <input type="hidden" name="step_id" value="{{ step.pk }}">
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary">{% if step.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
-                                    </form>
-                                </div>
-                            {% endfor %}
-                        </div>
+                                    </div>
+                                    {% endwith %}
+                                {% endfor %}
+                            </div>
+                            <button type="submit" class="btn btn-primary mt-3">Save onboarding steps</button>
+                        </form>
                     {% else %}
                         <p class="text-muted mb-0">No custom onboarding steps have been configured.</p>
                     {% endif %}

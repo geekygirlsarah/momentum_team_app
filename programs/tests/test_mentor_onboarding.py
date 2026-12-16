@@ -77,6 +77,20 @@ class MentorOnboardingTests(TestCase):
         defaults.update(overrides)
         return MentorOnboardingStep.objects.create(**defaults)
 
+    def step_update_payload(self, steps):
+        payload = {"action": "update_steps", "step_ids": []}
+        for step in steps:
+            prefix = f"step-{step.pk}"
+            payload["step_ids"].append(str(step.pk))
+            payload[f"{prefix}-title"] = step.title
+            payload[f"{prefix}-description"] = step.description
+            payload[f"{prefix}-display_order"] = str(step.display_order)
+            if step.mentor_can_complete:
+                payload[f"{prefix}-mentor_can_complete"] = "on"
+            if step.is_active:
+                payload[f"{prefix}-is_active"] = "on"
+        return payload
+
     def assert_denied(self, response):
         self.assertIn(
             response.status_code,
@@ -413,6 +427,101 @@ class MentorOnboardingTests(TestCase):
         self.assert_denied(response)
         step.refresh_from_db()
         self.assertTrue(step.is_active)
+
+    def test_lead_can_update_multiple_onboarding_steps_with_one_submission(self):
+        first_step = self.create_step()
+        second_step = self.create_step(
+            title="Create an organization email",
+            display_order=2,
+            mentor_can_complete=False,
+        )
+        payload = self.step_update_payload([first_step, second_step])
+        payload.update(
+            {
+                f"step-{first_step.pk}-title": "Read the updated handbook",
+                f"step-{first_step.pk}-description": "Read the new handbook.",
+                f"step-{first_step.pk}-display_order": "3",
+                f"step-{second_step.pk}-title": "Set up the organization email",
+                f"step-{second_step.pk}-mentor_can_complete": "on",
+                f"step-{second_step.pk}-is_active": "on",
+            }
+        )
+        payload.pop(f"step-{first_step.pk}-is_active")
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assertEqual(response.status_code, 302)
+        first_step.refresh_from_db()
+        second_step.refresh_from_db()
+        self.assertEqual(first_step.title, "Read the updated handbook")
+        self.assertEqual(first_step.description, "Read the new handbook.")
+        self.assertEqual(first_step.display_order, 3)
+        self.assertFalse(first_step.is_active)
+        self.assertEqual(second_step.title, "Set up the organization email")
+        self.assertTrue(second_step.mentor_can_complete)
+        self.assertTrue(second_step.is_active)
+
+    def test_invalid_step_edit_does_not_partially_save_and_redisplays_errors(self):
+        first_step = self.create_step()
+        second_step = self.create_step(
+            title="Create an organization email", display_order=2
+        )
+        payload = self.step_update_payload([first_step, second_step])
+        payload[f"step-{first_step.pk}-title"] = "   "
+        payload[f"step-{second_step.pk}-title"] = "Updated email setup"
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This field is required.")
+        self.assertContains(response, "Updated email setup")
+        first_step.refresh_from_db()
+        second_step.refresh_from_db()
+        self.assertEqual(first_step.title, "Read the mentor handbook")
+        self.assertEqual(second_step.title, "Create an organization email")
+
+    def test_batch_step_edit_rejects_duplicate_and_foreign_step_ids(self):
+        local_step = self.create_step()
+        foreign_step = self.create_step(
+            organization=self.other_organization,
+            title="Foreign onboarding step",
+        )
+        payload = self.step_update_payload([local_step])
+        payload["step_ids"].append(str(foreign_step.pk))
+        payload[f"step-{local_step.pk}-title"] = "Should not be saved"
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        local_step.refresh_from_db()
+        self.assertEqual(local_step.title, "Read the mentor handbook")
+
+        payload["step_ids"] = [str(local_step.pk), str(local_step.pk)]
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        local_step.refresh_from_db()
+        self.assertEqual(local_step.title, "Read the mentor handbook")
+
+    def test_only_leads_can_submit_batch_step_edits(self):
+        step = self.create_step()
+        payload = self.step_update_payload([step])
+        payload[f"step-{step.pk}-title"] = "Should not be saved"
+        self.client.force_login(self.mentor_user)
+
+        response = self.client.post(reverse("portal_onboarding_steps"), payload)
+
+        self.assert_denied(response)
+        step.refresh_from_db()
+        self.assertEqual(step.title, "Read the mentor handbook")
+
+    def test_settings_page_has_one_save_button_for_existing_steps(self):
+        self.create_step()
+        response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Save onboarding steps")
+        self.assertNotContains(response, "Save step")
 
     def test_application_approval_confirmation_is_not_available_for_linked_application(
         self,
