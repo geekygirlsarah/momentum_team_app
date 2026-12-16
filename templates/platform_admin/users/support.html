@@ -10,6 +10,7 @@
     </div>
     <div class="card-body bg-light border-bottom py-3">
         <form method="get" class="row g-2 align-items-center">
+            {% if request.GET.account_id %}<input type="hidden" name="account_id" value="{{ request.GET.account_id }}">{% endif %}
             <div class="col-md-4">
                 {{ search_form.q }}
             </div>
@@ -26,6 +27,11 @@
                 <button type="submit" class="btn btn-dark w-100">Filter</button>
             </div>
         </form>
+        {% if request.GET.account_id %}
+        <div class="small mt-2">Showing account ID {{ request.GET.account_id }}.
+            <a href="{% url 'platform_admin:user_support' %}">Clear account filter</a>
+        </div>
+        {% endif %}
     </div>
 
     <div class="table-responsive">

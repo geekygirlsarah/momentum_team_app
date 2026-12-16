@@ -1,0 +1,55 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Account Transition Readiness</h4>
+        <p class="text-muted mb-0">{{ total_findings }} findings; accounts may appear more than once.</p>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            Read-only review. These findings are not proof of identity or mailbox control.
+            Review ownership, addresses, and any changes independently using the
+            account transition procedure. This page does not assign accounts or grant access.
+        </div>
+        <form method="get" class="d-flex flex-wrap gap-2 mb-3">
+            <label for="kind" class="visually-hidden">Finding type</label>
+            <select id="kind" name="kind" class="form-select w-auto">
+                <option value="">All finding types</option>
+                {% for kind in finding_types %}
+                <option value="{{ kind }}"{% if kind == selected_kind %} selected{% endif %}>{{ kind }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-dark">Filter</button>
+        </form>
+        {% if selected_guidance %}<p class="text-muted">{{ selected_guidance }}</p>{% endif %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Finding</th><th>IDs and scope</th><th>Review</th></tr></thead>
+                <tbody>
+                {% for finding in findings %}
+                <tr>
+                    <td><code>{{ finding.code }}</code></td>
+                    <td><code>{{ finding.details }}</code></td>
+                    <td>
+                        {% for user_id in finding.user_ids %}
+                        <a href="{% url 'platform_admin:user_support' %}?account_id={{ user_id }}">User {{ user_id }}</a>{% if not forloop.last %}, {% endif %}
+                        {% empty %}<span class="text-muted">See IDs</span>{% endfor %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="3" class="text-muted">No findings match this filter.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if is_paginated %}
+        <nav aria-label="Finding pages" class="d-flex gap-3">
+            {% if page_obj.has_previous %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

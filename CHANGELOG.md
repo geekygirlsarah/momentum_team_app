@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-16
+
+### Added
+- Platform administrators can review and filter tenant-account readiness findings and open referenced accounts in User Support.
+
 ## 2026-12-15
 
 ### Changed
