@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Mentor roster onboarding progress now appears in its own column for active and inactive mentors.
 - Mentor roster progress uses clear completion indicators and is visible only to Lead Mentors and each mentor for their own profile.
 - Lead Mentors can edit all configured onboarding steps and save them together from the settings page.
+- Lead Mentors can reorder onboarding steps, and mentor profiles and roster entries show visual progress bars.
 
 ## 2026-12-14
 

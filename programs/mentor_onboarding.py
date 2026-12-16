@@ -424,6 +424,11 @@ def populate_mentor_onboarding_progress(adults, organization):
         adult.onboarding_steps = rows
         adult.onboarding_total = len(rows)
         adult.onboarding_completed = sum(row["is_complete"] for row in rows)
+        adult.onboarding_percent = (
+            adult.onboarding_completed * 100 // adult.onboarding_total
+            if adult.onboarding_total
+            else 0
+        )
         adult.onboarding_clearance_incomplete = clearance_incomplete
 
     return adults

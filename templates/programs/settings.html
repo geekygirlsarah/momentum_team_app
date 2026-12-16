@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Settings | {{ organization_name }} Portal{% endblock %}
 
@@ -1317,12 +1318,16 @@
                         <form method="post" action="{% url 'portal_onboarding_steps' %}">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="update_steps">
-                            <div class="d-flex flex-column gap-3">
+                            <div class="d-flex flex-column gap-3" data-mentor-onboarding-step-list>
                                 {% for item in mentor_onboarding_step_forms %}
                                     {% with step=item.step step_form=item.form %}
-                                    <div class="border rounded-3 p-3">
+                                    <div class="border rounded-3 p-3" data-mentor-onboarding-step>
                                         <input type="hidden" name="step_ids" value="{{ step.pk }}">
                                         {{ step_form.non_field_errors }}
+                                        <div class="d-flex justify-content-end gap-2 mb-3">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="up" aria-label="Move {{ step.title }} up" hidden>Move up</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="down" aria-label="Move {{ step.title }} down" hidden>Move down</button>
+                                        </div>
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label" for="{{ step_form.title.id_for_label }}">Title</label>
@@ -2263,6 +2268,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{% static 'js/mentor_onboarding_order.js' %}" nonce="{{ csp_nonce }}"></script>
 <script nonce="{{ csp_nonce }}">
     // Maintain tab state after POST
     var activeTab = "{{ active_tab|escapejs }}";
