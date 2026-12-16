@@ -57,6 +57,14 @@ the account login address when both profile addresses are blank; the recipient
 is skipped and a warning identifies the profile and organization by ID so an
 operator can correct the contact details. Other communication paths still
 require the same review. Account-security messages continue to use login email.
+Mentor weekly digests include an onboarding summary only while the mentor has
+incomplete onboarding: completed/total progress, a visual progress indicator,
+and the number of pending agreements or custom steps the mentor may complete.
+Checklist step names and other mentors' progress are not included. The summary
+links to the mentor's own profile only when the organization has a canonical
+portal URL. Incomplete onboarding makes the digest eligible even when there is
+no other digest content; a complete checklist adds no digest item or separate
+email. Existing agreement and clearance reminders remain in place.
 Outreach signup, reminder, and cancellation notices follow the same profile
 contact rule and refuse notifications when their ownership chain is inconsistent.
 Travel student, mentor, and chaperone notifications also use profile contacts;

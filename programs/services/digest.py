@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from django.db.models import F, Prefetch, Q, Sum
+from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
@@ -723,10 +724,40 @@ def collect_parent_digest_data(
     }
 
 
+def _mentor_onboarding_summary(
+    adult: Adult, onboarding_preloaded: bool = False
+) -> Dict[str, Any]:
+    if (
+        not onboarding_preloaded or not hasattr(adult, "onboarding_steps")
+    ) and adult.organization_id:
+        from programs.mentor_onboarding import populate_mentor_onboarding_progress
+
+        populate_mentor_onboarding_progress([adult], adult.organization)
+
+    rows = getattr(adult, "onboarding_steps", [])
+    incomplete_rows = [row for row in rows if not row["is_complete"]]
+    mentor_remaining = sum(
+        row["kind"] == "agreements"
+        or (row["kind"] == "custom" and row.get("mentor_can_complete", False))
+        for row in incomplete_rows
+    )
+    total = getattr(adult, "onboarding_total", len(rows))
+    completed = getattr(adult, "onboarding_completed", 0)
+    return {
+        "completed": completed,
+        "total": total,
+        "percent": getattr(adult, "onboarding_percent", 0),
+        "mentor_remaining": mentor_remaining,
+        "has_incomplete": bool(incomplete_rows),
+        "profile_path": reverse("adult_detail", args=[adult.pk]),
+    }
+
+
 def collect_mentor_digest_data(
     adult: Adult,
     days_ahead: int = 7,
     reference_date: Optional[datetime.date] = None,
+    onboarding_preloaded: bool = False,
 ) -> Dict[str, Any]:
     """Collect mentor commitments, shifts needing support, attendance stats, calendar events, and action items."""
     organization = adult.organization
@@ -941,11 +972,14 @@ def collect_mentor_digest_data(
     except Exception:
         needs_bg = False
 
+    onboarding = _mentor_onboarding_summary(adult, onboarding_preloaded)
     action_items = {
         "has_pending_agreements": bool(pending_agreements),
         "pending_agreements": pending_agreements,
         "needs_background_check": needs_bg,
-        "has_action_items": bool(pending_agreements or needs_bg),
+        "has_action_items": bool(
+            pending_agreements or needs_bg or onboarding["has_incomplete"]
+        ),
     }
 
     has_content = bool(
@@ -969,6 +1003,7 @@ def collect_mentor_digest_data(
         "travel_highlights": travel_highlights,
         "calendar_events": calendar_events,
         "action_items": action_items,
+        "onboarding": onboarding,
         "has_content": has_content,
     }
 
@@ -1066,26 +1101,42 @@ def get_weekly_digest_recipients(
             )
             .select_related("user", "organization__organization_settings")
         )
+        mentor_candidates = []
+        mentors_by_organization = {}
         for m in mentors:
             email = profile_contact_email(m)
             if email:
-                data = collect_mentor_digest_data(
-                    m, days_ahead=days_ahead, reference_date=ref_date
-                )
-                targets.append(
-                    {
-                        "role": "mentor",
-                        "user": m.user,
-                        "recipient_obj": m,
-                        "email": email,
-                        "data": data,
-                    }
-                )
+                mentor_candidates.append((m, email))
+                mentors_by_organization.setdefault(m.organization_id, []).append(m)
             else:
                 logger.warning(
                     "Weekly digest skipped: mentor profile %s in organization %s has no contact email.",
                     m.pk,
                     m.organization_id,
                 )
+
+        from programs.mentor_onboarding import populate_mentor_onboarding_progress
+
+        for organization_id, organization_mentors in mentors_by_organization.items():
+            populate_mentor_onboarding_progress(
+                organization_mentors, organization_mentors[0].organization
+            )
+
+        for m, email in mentor_candidates:
+            data = collect_mentor_digest_data(
+                m,
+                days_ahead=days_ahead,
+                reference_date=ref_date,
+                onboarding_preloaded=True,
+            )
+            targets.append(
+                {
+                    "role": "mentor",
+                    "user": m.user,
+                    "recipient_obj": m,
+                    "email": email,
+                    "data": data,
+                }
+            )
 
     return targets

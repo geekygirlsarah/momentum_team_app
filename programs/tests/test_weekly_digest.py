@@ -11,6 +11,7 @@ from django.core.management import call_command
 from django.db.models.signals import post_init
 from django.template.loader import render_to_string
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
@@ -40,10 +41,14 @@ from outreach.models import (
 from programs.models import (
     Adult,
     AdultStudentRelationship,
+    BackgroundCheckType,
     Enrollment,
     Fee,
     MentorAgreement,
     MentorAgreementAcceptance,
+    MentorOnboardingApprovalConfirmation,
+    MentorOnboardingStep,
+    MentorOnboardingStepCompletion,
     Program,
     ProgramDocument,
     ProgramFeature,
@@ -279,6 +284,190 @@ class WeeklyDigestServiceTests(TestCase):
 
         # shift2 needs a mentor (0 signed up)
         self.assertGreaterEqual(len(data["needs_support_shifts"]), 1)
+
+    def test_mentor_digest_includes_onboarding_progress_and_personal_actions(self):
+        organization = self.mentor.organization
+        BackgroundCheckType.objects.filter(organization=organization).update(
+            is_active=False
+        )
+        MentorOnboardingApprovalConfirmation.objects.create(
+            organization=organization, adult=self.mentor
+        )
+        MentorAgreement.objects.create(
+            organization=organization,
+            slug="mentor-digest-agreement",
+            title="Mentor Digest Agreement",
+            version=1,
+            effective_date=self.today,
+            is_active=True,
+            content="Agreement text",
+        )
+        self_step = MentorOnboardingStep.objects.create(
+            organization=organization,
+            title="Read the handbook",
+            display_order=1,
+            mentor_can_complete=True,
+        )
+        lead_step = MentorOnboardingStep.objects.create(
+            organization=organization,
+            title="Create an organization email",
+            display_order=2,
+            mentor_can_complete=False,
+        )
+        MentorOnboardingStepCompletion.objects.create(
+            organization=organization,
+            adult=self.mentor,
+            step=lead_step,
+        )
+
+        data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+
+        self.assertEqual(
+            data["onboarding"],
+            {
+                "completed": 2,
+                "total": 4,
+                "percent": 50,
+                "mentor_remaining": 2,
+                "has_incomplete": True,
+                "profile_path": reverse("adult_detail", args=[self.mentor.pk]),
+            },
+        )
+        self.assertTrue(data["has_content"])
+        email_settings = get_organization_email_settings(organization)
+        rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **data,
+                "org_email_settings": email_settings,
+            },
+        )
+        self.assertIn("2 of 4 steps done", rendered)
+        self.assertIn("2 steps left for you to complete", rendered)
+        self.assertIn('aria-valuenow="50"', rendered)
+        self.assertNotIn(self_step.title, rendered)
+        self.assertNotIn(lead_step.title, rendered)
+        if email_settings["portal_url"]:
+            self.assertIn(
+                f'href="{email_settings["portal_url"]}{data["onboarding"]["profile_path"]}"',
+                rendered,
+            )
+
+    def test_mentor_digest_omits_complete_onboarding_and_mentions_lead_follow_up(self):
+        organization = self.mentor.organization
+        BackgroundCheckType.objects.filter(organization=organization).update(
+            is_active=False
+        )
+        MentorOnboardingApprovalConfirmation.objects.create(
+            organization=organization, adult=self.mentor
+        )
+        agreement = MentorAgreement.objects.create(
+            organization=organization,
+            slug="mentor-digest-complete-agreement",
+            title="Mentor Digest Agreement",
+            version=1,
+            effective_date=self.today,
+            is_active=True,
+            content="Agreement text",
+        )
+        MentorAgreementAcceptance.objects.create(
+            organization=organization, adult=self.mentor, agreement=agreement
+        )
+        lead_step = MentorOnboardingStep.objects.create(
+            organization=organization,
+            title="Lead-only step",
+            display_order=1,
+            mentor_can_complete=False,
+        )
+        data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        self.assertEqual(data["onboarding"]["mentor_remaining"], 0)
+        self.assertTrue(data["onboarding"]["has_incomplete"])
+
+        rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **data,
+                "org_email_settings": get_organization_email_settings(organization),
+            },
+        )
+        self.assertIn("No steps are currently marked for you to complete", rendered)
+        self.assertNotIn(lead_step.title, rendered)
+
+        MentorOnboardingStepCompletion.objects.create(
+            organization=organization,
+            adult=self.mentor,
+            step=lead_step,
+        )
+        complete_data = collect_mentor_digest_data(
+            self.mentor, days_ahead=7, reference_date=self.today
+        )
+        self.assertEqual(complete_data["onboarding"]["completed"], 3)
+        self.assertEqual(complete_data["onboarding"]["total"], 3)
+        self.assertFalse(complete_data["onboarding"]["has_incomplete"])
+        complete_rendered = render_to_string(
+            "programs/emails/weekly_digest_mentor.html",
+            {
+                **complete_data,
+                "org_email_settings": get_organization_email_settings(organization),
+            },
+        )
+        self.assertNotIn("Mentor Onboarding", complete_rendered)
+
+    def test_mentor_digest_onboarding_progress_is_batched_per_organization(self):
+        from programs.mentor_onboarding import populate_mentor_onboarding_progress
+
+        second_user = User.objects.create_user(
+            username="mentor2", email="mentor2@example.com"
+        )
+        Adult.objects.create(
+            organization=self.mentor.organization,
+            legal_first_name="Second",
+            last_name="Mentor",
+            is_mentor=True,
+            mentor_active=True,
+            personal_email="mentor2@example.com",
+            user=second_user,
+        )
+
+        with patch(
+            "programs.mentor_onboarding.populate_mentor_onboarding_progress",
+            wraps=populate_mentor_onboarding_progress,
+        ) as populate:
+            recipients = get_weekly_digest_recipients(role="mentor")
+
+        self.assertEqual(len(recipients), 2)
+        self.assertEqual(populate.call_count, 1)
+        self.assertEqual(len(populate.call_args.args[0]), 2)
+
+    def test_incomplete_onboarding_prevents_an_empty_mentor_digest(self):
+        self.program.active = False
+        self.program.save(update_fields=["active"])
+        organization = self.mentor.organization
+        BackgroundCheckType.objects.filter(organization=organization).update(
+            is_active=False
+        )
+
+        with patch.object(self.mentor, "needs_background_check", return_value=False):
+            data = collect_mentor_digest_data(
+                self.mentor, days_ahead=7, reference_date=self.today
+            )
+        self.assertEqual(data["onboarding"]["total"], 1)
+        self.assertTrue(data["onboarding"]["has_incomplete"])
+        self.assertTrue(data["has_content"])
+
+        MentorOnboardingApprovalConfirmation.objects.create(
+            organization=organization, adult=self.mentor
+        )
+        with patch.object(self.mentor, "needs_background_check", return_value=False):
+            complete_data = collect_mentor_digest_data(
+                self.mentor, days_ahead=7, reference_date=self.today
+            )
+        self.assertFalse(complete_data["onboarding"]["has_incomplete"])
+        self.assertFalse(complete_data["has_content"])
 
     def test_mentor_digest_shows_remaining_outreach_support_counts(self):
         OutreachMentorSignup.objects.create(adult=self.mentor, shift=self.shift1)
@@ -1693,6 +1882,38 @@ class SendWeeklyDigestCommandTests(TestCase):
         OutreachSignup.objects.create(
             student=self.student, shift=self.shift, role=OutreachSignup.HELPER
         )
+
+    def test_command_sends_incomplete_onboarding_and_skips_it_when_complete(self):
+        self.program.active = False
+        self.program.save(update_fields=["active"])
+        organization = self.mentor.organization
+        BackgroundCheckType.objects.filter(organization=organization).update(
+            is_active=False
+        )
+        MentorAgreement.objects.filter(organization=organization).update(
+            is_active=False
+        )
+        MentorOnboardingStep.objects.filter(organization=organization).update(
+            is_active=False
+        )
+
+        with patch.object(Adult, "needs_background_check", return_value=False):
+            call_command("send_weekly_digest", role="mentor", stdout=self.out)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["mentor@example.com"])
+        self.assertIn("Mentor Onboarding", mail.outbox[0].body)
+        self.assertIn("0 of 1 step done", mail.outbox[0].body)
+
+        mail.outbox.clear()
+        MentorOnboardingApprovalConfirmation.objects.create(
+            organization=organization, adult=self.mentor
+        )
+        with patch.object(Adult, "needs_background_check", return_value=False):
+            call_command("send_weekly_digest", role="mentor", stdout=self.out)
+
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertIn("No emails to send.", self.out.getvalue())
 
     def test_command_dry_run_does_not_send_email(self):
         mail.outbox.clear()

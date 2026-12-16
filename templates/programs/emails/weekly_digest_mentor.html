@@ -24,6 +24,22 @@
             <strong>Clearances Required:</strong> Your PA background clearances are due or missing. Please ensure your clearances are updated.
         </li>
         {% endif %}
+        {% if onboarding.has_incomplete %}
+        <li>
+            <strong>Mentor Onboarding:</strong> {{ onboarding.completed }} of {{ onboarding.total }} step{{ onboarding.total|pluralize }} done.
+            {% if onboarding.mentor_remaining %}
+            {{ onboarding.mentor_remaining }} step{{ onboarding.mentor_remaining|pluralize }} left for you to complete.
+            {% else %}
+            No steps are currently marked for you to complete; the remaining steps may need lead mentor follow-up.
+            {% endif %}
+            <div role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ onboarding.percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ onboarding.completed }} of {{ onboarding.total }} steps complete" style="background-color: #e9ecef; border-radius: 4px; height: 10px; margin-top: 8px; max-width: 360px;">
+                <div style="background-color: {% if onboarding.percent == 100 %}#198754{% else %}#0d6efd{% endif %}; border-radius: 4px; height: 10px; width: {{ onboarding.percent }}%;"></div>
+            </div>
+            {% if org_email_settings.portal_url %}
+            <div style="margin-top: 6px;">View your <a href="{{ org_email_settings.portal_url }}{{ onboarding.profile_path }}">onboarding checklist in the portal</a>.</div>
+            {% endif %}
+        </li>
+        {% endif %}
     </ul>
 </div>
 {% endif %}
