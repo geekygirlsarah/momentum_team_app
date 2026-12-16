@@ -91,6 +91,16 @@ urlpatterns = [
         TemplateView.as_view(template_name="non_discrimination.html"),
         name="non_discrimination_policy",
     ),
+    path(
+        "features/",
+        TemplateView.as_view(template_name="marketing/features.html"),
+        name="marketing_features",
+    ),
+    path(
+        "pricing/",
+        TemplateView.as_view(template_name="marketing/pricing.html"),
+        name="marketing_pricing",
+    ),
     path("landing/", portal_views.landing, name="landing"),
     path("about/", portal_views.landing, name="about"),
     # Root URL (Marketing landing page for root platform; redirect to dashboard/login for tenant sites)

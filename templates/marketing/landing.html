@@ -30,8 +30,11 @@
                     <a href="#teams" class="btn btn-primary btn-lg px-4 fw-semibold shadow-sm">
                         <i class="bi bi-door-open me-2"></i> Access Your Team Portal
                     </a>
-                    <a href="#features" class="btn btn-light btn-lg px-4 fw-bold text-dark shadow-sm">
+                    <a href="{% url 'marketing_features' %}" class="btn btn-light btn-lg px-4 fw-bold text-dark shadow-sm">
                         <i class="bi bi-grid-3x3-gap me-2"></i> Explore Features
+                    </a>
+                    <a href="{% url 'marketing_pricing' %}" class="btn btn-outline-light btn-lg px-4 fw-semibold">
+                        View Proposed Pricing
                     </a>
                 </div>
             </div>
@@ -89,7 +92,7 @@
                     </div>
                     <h4 class="fw-bold mb-2 text-dark">Parents as Partners, Not the Unpaid Finance Dept</h4>
                     <p class="text-secondary mb-0">
-                        Automated monthly balance statements, sliding-scale financial aid, and payment recording eliminate constant &ldquo;how much do I owe?&rdquo; emails.
+                        Review program fees and balances, record payments, and invite families to apply for sliding-scale assistance. Payments are handled outside Momentum.
                     </p>
                 </div>
             </div>
@@ -100,7 +103,7 @@
                     </div>
                     <h4 class="fw-bold mb-2 text-dark">Attendance Hours are Real Data, Not Vibes</h4>
                     <p class="text-secondary mb-0">
-                        Kiosk and RFID check-ins, digital sign-outs, and visual hours charts deliver the exact verified data mentors need for lettering and awards.
+                        Kiosk and RFID check-ins, guardian sign-out where enabled, and hours reports help leaders review recorded participation.
                     </p>
                 </div>
             </div>
@@ -111,7 +114,7 @@
                     </div>
                     <h4 class="fw-bold mb-2 text-dark">Orders & Procurement Deserve a System</h4>
                     <p class="text-secondary mb-0">
-                        Student parts request pool &rarr; grouped vendor orders (AndyMark, McMaster, REV) &rarr; shipping and delivery tracking. No more ghost orders.
+                        Collect purchase requests, group items by vendor, and record order and delivery status in one place. Team staff update delivery status; shipment tracking is not live.
                     </p>
                 </div>
             </div>
@@ -122,7 +125,7 @@
                     </div>
                     <h4 class="fw-bold mb-2 text-dark">Mentor Coverage: Visible, Not Tribal</h4>
                     <p class="text-secondary mb-0">
-                        Outreach shift caps, mentor sign-ups with real capacity math, and phone-first event check-ins ensure no demo or workshop is left understaffed.
+                        Set outreach shift capacity, coordinate student and mentor sign-ups, and record participation at events.
                     </p>
                 </div>
             </div>
@@ -131,9 +134,9 @@
                     <div class="d-inline-flex p-3 rounded-3 bg-secondary bg-opacity-10 text-secondary mb-3 align-self-start">
                         <i class="bi bi-shield-lock fs-3"></i>
                     </div>
-                    <h4 class="fw-bold mb-2 text-dark">Secure & Multi-Tenant Isolation</h4>
+                    <h4 class="fw-bold mb-2 text-dark">Organization-Aware Access</h4>
                     <p class="text-secondary mb-0">
-                        Each organization operates in its own isolated workspace with custom subdomains, granular role permissions, encrypted records, and immutable audit logs.
+                        Organization-aware routing, role permissions, and selected activity history help teams manage access. Available domains and features depend on setup; encryption applies to specific data, not every record.
                     </p>
                 </div>
             </div>
@@ -160,10 +163,10 @@
                         </div>
                         <h5 class="fw-bold mb-2 text-dark">Public Application Wizard</h5>
                         <p class="text-secondary mb-2">
-                            Multi-step, resumable public application workflow (<code class="text-dark">/apply/</code>) with email OTP authentication, guardian contact collection, and demographic tracking.
+                            Multi-step, resumable public application workflow (<code class="text-dark">/apply/</code>) with email verification, guardian contact collection, and program-specific questions.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Staff review pipeline with direct applicant messaging and automated conversion to student and financial records.
+                            <strong>Key highlight:</strong> Staff can review applications, request documents, and record decisions; approved student applications can be finalized into program records.
                         </p>
                     </div>
                 </div>
@@ -178,10 +181,10 @@
                         </div>
                         <h5 class="fw-bold mb-2 text-dark">Kiosk Attendance & Hours Dashboard</h5>
                         <p class="text-secondary mb-2">
-                            Fast tablet and RFID check-in/out, digital sign-out waivers with guardian signatures, daily presence tracking, and open session monitoring.
+                            Check students and adults in or out by name or RFID, record visitor sessions, and see who is currently present. Guardian digital sign-out is available where configured.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Visual student hours dashboard with weekly averages, date/day-of-week filters, and exportable PNG charts for varsity lettering.
+                            <strong>Key highlight:</strong> Review attendance hours and export supported reports; totals reflect recorded check-ins and may require staff review.
                         </p>
                     </div>
                 </div>
@@ -196,10 +199,10 @@
                         </div>
                         <h5 class="fw-bold mb-2 text-dark">Fees, Balance Sheets & Sliding Scale</h5>
                         <p class="text-secondary mb-2">
-                            Per-program fee structures and custom student assignments with itemized balance sheets, payment tracking, and automated monthly balance statements.
+                            Set program fees, assign charges, record payments, review balances, and share monthly statements with families.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Integrated sliding-scale financial aid questionnaire with household size/AGI discounts and structured lead mentor approval.
+                            <strong>Key highlight:</strong> Families can apply for sliding-scale assistance and team leads can review applications. Momentum records payments but does not process them.
                         </p>
                     </div>
                 </div>
@@ -217,7 +220,7 @@
                             Students and mentors submit parts requests from robotics suppliers (AndyMark, McMaster-Carr, REV Robotics, WestCoast Products, and more).
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Group unassigned items into vendor purchase orders, log carrier tracking numbers, and export budget CSV/XLSX spreadsheets.
+                            <strong>Key highlight:</strong> Group requests by vendor, track costs and order status, and export details. Shipment status is maintained by team staff.
                         </p>
                     </div>
                 </div>
@@ -250,10 +253,10 @@
                         </div>
                         <h5 class="fw-bold mb-2 text-dark">Communications & Calendar Feeds</h5>
                         <p class="text-secondary mb-2">
-                            Organization-branded responsive email templates, rich visual editor with image embedding, and automated weekly digests tailored per role.
+                            Send organization-branded messages to selected audiences, publish announcements, and assign action items with due dates and completion tracking.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Auto-synced outreach and travel calendar feeds (ICS) with personal tokenized subscriptions for Google Calendar and Apple Calendar.
+                            <strong>Key highlight:</strong> Subscribe to iCalendar feeds that include supported outreach and travel events; feeds are read-only, not two-way calendar sync.
                         </p>
                     </div>
                 </div>
@@ -268,10 +271,10 @@
                         </div>
                         <h5 class="fw-bold mb-2 text-dark">Skill Badges & Progression</h5>
                         <p class="text-secondary mb-2">
-                            Define safety test requirements, technical milestones, machine tool sign-offs, and leadership badges for your robotics students.
+                            Define student badges with categories, skill levels, skills, and prerequisites.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Mentors verify prerequisites and sign off directly in the portal, giving students a visual progression map.
+                            <strong>Key highlight:</strong> Staff award or revoke badges and retain a record of who made the award and when. Prerequisites are informational.
                         </p>
                     </div>
                 </div>
@@ -289,7 +292,7 @@
                             Fine-grained, per-section read and write permission toggles for Lead Mentors, Mentors, Student Leaders, Students, and Parents.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Keep financial and emergency data securely scoped while delegating kiosk or order management to student leads.
+                            <strong>Key highlight:</strong> Configure role permissions for supported sections and delegate selected program tasks to other team members.
                         </p>
                     </div>
                 </div>
@@ -302,12 +305,12 @@
                         <div class="d-inline-flex p-3 rounded-3 bg-dark bg-opacity-10 text-dark mb-3">
                             <i class="bi bi-file-earmark-lock2 fs-3"></i>
                         </div>
-                        <h5 class="fw-bold mb-2 text-dark">Integrity & Immutable Audit Logs</h5>
+                        <h5 class="fw-bold mb-2 text-dark">Selected Audit Activity & Data Protections</h5>
                         <p class="text-secondary mb-2">
-                            Immutable audit trail capturing model changes, deletions, and administrative actions with full snapshot diffs and user attribution.
+                            Authorized leads can search attributed activity records, including the actor, event, target, outcome, and sanitized snapshots. Audit coverage is not a complete or tamper-proof record of every action.
                         </p>
                         <p class="small text-muted mb-0">
-                            <strong>Key highlight:</strong> Field-level encryption for sensitive health, clearance, and financial records with complete tenant data isolation.
+                            <strong>Key highlight:</strong> Encryption protects specific documented sensitive fields and files; it does not mean all information is encrypted or imply a security certification.
                         </p>
                     </div>
                 </div>
@@ -346,7 +349,7 @@
                         </h2>
                         <div id="faqCollapseTwo" class="accordion-collapse collapse" aria-labelledby="faqHeadingTwo" data-bs-parent="#marketingFaq">
                             <div class="accordion-body text-secondary">
-                                Yes! Parents have self-serve balance visibility for linked students, automated monthly itemized statements, and payment recording. Teams can also configure sliding-scale fee assistance questionnaires with automatic discount calculations.
+                                Parents and guardians can view balances for linked students, and teams can record payments and share statements. Momentum does not process payments. Families may apply for sliding-scale assistance for a team lead to review; discounts are not automatically decided.
                             </div>
                         </div>
                     </div>
@@ -359,7 +362,7 @@
                         </h2>
                         <div id="faqCollapseThree" class="accordion-collapse collapse" aria-labelledby="faqHeadingThree" data-bs-parent="#marketingFaq">
                             <div class="accordion-body text-secondary">
-                                Momentum is engineered specifically for build season volume: kiosk and RFID check-in for rapid shop arrivals, digital guardian sign-outs, real-time presence monitoring, batch application approvals, and automated reminders keep operations fast and friction-free.
+                                Teams can use kiosk or RFID check-in, review who is currently present, and manage applications. Guardian digital sign-out depends on station setup and program settings; reminders require configuration and scheduling.
                             </div>
                         </div>
                     </div>
@@ -372,7 +375,7 @@
                         </h2>
                         <div id="faqCollapseFour" class="accordion-collapse collapse" aria-labelledby="faqHeadingFour" data-bs-parent="#marketingFaq">
                             <div class="accordion-body text-secondary">
-                                Migration follows a structured, phased path: import or populate your student roster, assign program fee structures, launch attendance check-ins, and open your public application wizard for the upcoming season. You can transition off spreadsheets in a single weekend.
+                                Student roster import is available, and onboarding help is a proposed service. Migration steps and timing depend on your team's data, setup needs, and pilot availability; contact us to discuss options.
                             </div>
                         </div>
                     </div>
@@ -385,7 +388,7 @@
                         </h2>
                         <div id="faqCollapseFive" class="accordion-collapse collapse" aria-labelledby="faqHeadingFive" data-bs-parent="#marketingFaq">
                             <div class="accordion-body text-secondary">
-                                Absolutely. Each organization's data is fully isolated at the tenant level. All attendance hours, order records, student rosters, and financial balance sheets can be exported to CSV or XLSX formats at any time.
+                                The portal uses organization-scoped access patterns and role permissions. Export options depend on the record type; ask us which exports are available for your team's workflows.
                             </div>
                         </div>
                     </div>
@@ -489,7 +492,7 @@
                             <strong class="text-white small">Interested in Momentum for your team?</strong>
                         </div>
                         <p class="text-white-50 small mb-0">
-                            Multi-team onboarding is rolling out in upcoming phases. Contact us to learn more or join our pilot program.
+                            Multi-team onboarding is rolling out in upcoming phases. <a class="text-info" href="mailto:hello@momentumteam.app">Contact us</a> to learn more or ask about pilot access.
                         </p>
                     </div>
                 </div>

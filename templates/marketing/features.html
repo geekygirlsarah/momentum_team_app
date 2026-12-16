@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Momentum Features | Operations for Robotics Teams{% endblock %}
+
+{% block content %}
+<main class="marketing-page">
+    <section class="p-4 p-md-5 mb-5 bg-dark text-white rounded-4 shadow-sm">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-8">
+                <span class="badge bg-primary rounded-pill px-3 py-2 mb-3">Built for robotics programs</span>
+                <h1 class="display-5 fw-bold text-white">More time for students. Fewer disconnected tools.</h1>
+                <p class="lead text-light mb-4">
+                    Momentum brings the operational work of a robotics program into one place, from applications and attendance to travel and family communication.
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-primary btn-lg" href="{% url 'marketing_pricing' %}">View proposed pricing</a>
+                    <a class="btn btn-outline-light btn-lg" href="{% url 'landing' %}">Back to Momentum home</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="row g-4 mb-5">
+        <section class="col-lg-6" aria-labelledby="run-program">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Organize the season</span>
+                    <h2 class="h3 fw-bold mt-2" id="run-program">Run your program</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Set up programs, dates, grade ranges, application windows, teams, and groups.</li>
+                        <li class="mb-2">Keep student, family, mentor, and alumni records connected to program participation.</li>
+                        <li class="mb-2">Collect resumable student, guardian, and mentor applications, including guardian handoff and program-specific questions.</li>
+                        <li class="mb-2">Review applications, request required documents, and record approval decisions.</li>
+                        <li class="mb-2">Record attendance with kiosk or RFID check-in, see current presence, and review hours reports.</li>
+                        <li>Track mentor onboarding steps, agreements, and clearance expiration dates.</li>
+                    </ul>
+                    <p class="small text-muted mt-3 mb-0">Attendance depends on check-in records; RFID and guardian sign-out workflows require the appropriate station setup and may be enabled per program.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="keep-connected">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Keep people in the loop</span>
+                    <h2 class="h3 fw-bold mt-2" id="keep-connected">Keep everyone connected</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Offer role-specific views for program leaders, mentors, students, parents, and alumni.</li>
+                        <li class="mb-2">Send messages to selected audiences, teams, or groups, and publish announcements.</li>
+                        <li class="mb-2">Assign action items with due dates and track completion.</li>
+                        <li class="mb-2">Publish recurring events and include outreach and travel events in calendar feeds.</li>
+                        <li>Let participants subscribe to calendars using iCalendar feeds.</li>
+                    </ul>
+                    <p class="small text-muted mt-3 mb-0">Calendar subscriptions are read-only, not two-way Google or Outlook sync. Reminder and digest emails depend on configuration and scheduling.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="make-activities">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Coordinate beyond the workshop</span>
+                    <h2 class="h3 fw-bold mt-2" id="make-activities">Make activities happen</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Create outreach events and shifts, set capacity, and coordinate student and mentor signups.</li>
+                        <li class="mb-2">Track outreach participation and hours without double-counting overlapping time.</li>
+                        <li class="mb-2">Coordinate competition responses, departure details, guardian approvals, trip costs, chaperones, and room assignments.</li>
+                        <li class="mb-2">Collect purchase requests, group items by vendor, track order and delivery status, and export order details.</li>
+                        <li>Let guests submit participant and emergency-contact details and signed forms without creating an account.</li>
+                    </ul>
+                    <p class="small text-muted mt-3 mb-0">Order and delivery statuses are maintained by team staff; carrier links do not provide live shipment tracking. Outreach and travel reminders require scheduling.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="support-families">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Help families participate</span>
+                    <h2 class="h3 fw-bold mt-2" id="support-families">Support families and recognize students</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Set program fees, record payments, view balances, and share organization-specific payment instructions.</li>
+                        <li class="mb-2">Invite families to apply for sliding-scale assistance and review their applications.</li>
+                        <li class="mb-2">Define student badges with categories, skill levels, and prerequisites, then award or revoke them.</li>
+                        <li>Import and export roster information to support team recordkeeping.</li>
+                    </ul>
+                    <p class="small text-muted mt-3 mb-0">Payments are recorded in Momentum, but Momentum does not process payments. Badge awards are made by staff; prerequisites are informational, not automatically enforced.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="alert alert-info border-0 rounded-4 p-4 mb-5" aria-labelledby="availability-note">
+        <h2 class="h5 fw-bold" id="availability-note">Pilot access and setup</h2>
+        <p class="mb-2">Momentum is currently in pilot access. Some features require organization setup, compatible station hardware, or scheduled email tasks.</p>
+        <p class="mb-0">Have a question about bringing Momentum to your team? <a href="mailto:hello@momentumteam.app">Contact the Momentum team</a>.</p>
+    </section>
+</main>
+{% endblock %}

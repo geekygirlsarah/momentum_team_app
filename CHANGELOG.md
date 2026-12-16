@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Platform administrators can review and filter tenant-account readiness findings and open referenced accounts in User Support.
+- Added public Momentum feature and proposed pricing pages, navbar links, and clear pilot, service, and subscription-billing qualifications.
+
+### Changed
+- Public marketing and privacy pages now use hello@momentumteam.app as their contact address.
 
 ## 2026-12-15
 
