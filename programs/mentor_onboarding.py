@@ -330,6 +330,7 @@ def populate_mentor_onboarding_progress(adults, organization):
             if (
                 check.organization_id == organization.pk
                 and check.adult_id in adult_ids
+                and check.student_id is None
                 and check.check_type.organization_id == organization.pk
                 and check.is_valid
             ):

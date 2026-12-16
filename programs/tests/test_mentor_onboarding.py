@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -85,6 +86,13 @@ class MentorOnboardingTests(TestCase):
 
     def test_profile_and_mentor_list_show_tracking_only_progress(self):
         self.create_step()
+        Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Inactive",
+            last_name="Mentor",
+            is_mentor=True,
+            mentor_active=False,
+        )
 
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         self.assertEqual(profile.status_code, 200)
@@ -97,6 +105,114 @@ class MentorOnboardingTests(TestCase):
         self.assertEqual(roster.status_code, 200)
         self.assertContains(roster, "0 of 2 complete")
         self.assertContains(roster, reverse("adult_detail", args=[self.mentor.pk]))
+        self.assertContains(roster, "Onboarding")
+        self.assertContains(
+            roster,
+            'aria-label="Incomplete: 0 of 2 onboarding steps"',
+            count=2,
+        )
+        self.assertContains(roster, "bi-exclamation-circle-fill", count=2)
+
+    def test_completed_onboarding_has_a_checkmark_in_the_roster(self):
+        step = self.create_step()
+        self.client.post(
+            reverse(
+                "mentor_onboarding_step",
+                kwargs={"pk": self.mentor.pk, "step_pk": step.pk},
+            ),
+            {"completed": "true"},
+        )
+        self.client.post(
+            reverse("mentor_onboarding_application_approval", args=[self.mentor.pk]),
+            {"confirmed": "true"},
+        )
+
+        roster = self.client.get(reverse("mentor_list"))
+
+        self.assertContains(roster, "2 of 2 complete")
+        self.assertContains(roster, 'aria-label="Complete: 2 of 2 onboarding steps"')
+        self.assertContains(roster, "bi-check-circle-fill")
+
+    def test_mentor_roster_shows_only_the_mentors_own_onboarding(self):
+        self.create_step()
+        BackgroundCheckType.objects.create(
+            organization=self.organization,
+            name="Mentor clearance",
+            applies_to_mentors=True,
+            applies_to_lead_mentors=False,
+        )
+        another_mentor_user = get_user_model().objects.create_user(
+            username="another-onboarding-mentor"
+        )
+        UserOrganizationMembership.objects.create(
+            user=another_mentor_user,
+            organization=self.organization,
+            role="Mentor",
+        )
+        another_mentor = Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Another",
+            last_name="Mentor",
+            is_mentor=True,
+            user=another_mentor_user,
+        )
+        Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Inactive",
+            last_name="Mentor",
+            is_mentor=True,
+            mentor_active=False,
+        )
+
+        self.client.force_login(self.mentor_user)
+        roster = self.client.get(reverse("mentor_list"))
+
+        self.assertEqual(roster.status_code, 200)
+        self.assertContains(roster, "0 of 3 complete", count=1)
+        self.assertContains(
+            roster,
+            'aria-label="Onboarding status unavailable"',
+            count=2,
+        )
+        self.assertContains(roster, "BG Check Needed", count=1)
+        self.assertNotContains(roster, "Clearances Needed")
+
+        own_profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        self.assertEqual(own_profile.status_code, 200)
+        self.assertTrue(own_profile.context["can_view_onboarding"])
+        self.assertContains(own_profile, "Mentor onboarding")
+
+        another_profile = self.client.get(
+            reverse("adult_detail", args=[another_mentor.pk])
+        )
+        self.assert_denied(another_profile)
+
+    def test_lead_role_in_another_organization_does_not_show_roster_progress(self):
+        self.create_step()
+        outside_lead = get_user_model().objects.create_user(
+            username="outside-onboarding-lead"
+        )
+        UserOrganizationMembership.objects.create(
+            user=outside_lead,
+            organization=self.organization,
+            role="Mentor",
+        )
+        UserOrganizationMembership.objects.create(
+            user=outside_lead,
+            organization=self.other_organization,
+            role="LeadMentor",
+        )
+
+        self.client.force_login(outside_lead)
+        roster = self.client.get(reverse("mentor_list"), HTTP_HOST="gos.localhost")
+
+        self.assertEqual(roster.status_code, 200)
+        self.assertNotContains(roster, "0 of 2 complete")
+        self.assertNotContains(roster, "Clearances Needed")
+        self.assertContains(
+            roster,
+            'aria-label="Onboarding status unavailable"',
+        )
 
     def test_clearance_step_is_conditional_and_expires_with_its_record(self):
         check_type = BackgroundCheckType.objects.create(
@@ -133,6 +249,14 @@ class MentorOnboardingTests(TestCase):
             effective_date=date.today(),
             is_active=True,
         )
+        newer_agreement = MentorAgreement.objects.create(
+            organization=self.organization,
+            slug="data-agreement",
+            version=2,
+            title="Updated mentor data agreement",
+            effective_date=date.today(),
+            is_active=True,
+        )
 
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         self.assertEqual(profile.context["adult"].onboarding_total, 2)
@@ -143,6 +267,14 @@ class MentorOnboardingTests(TestCase):
             organization=self.organization,
             adult=self.mentor,
             agreement=agreement,
+        )
+        profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        self.assertEqual(profile.context["adult"].onboarding_completed, 0)
+
+        MentorAgreementAcceptance.objects.create(
+            organization=self.organization,
+            adult=self.mentor,
+            agreement=newer_agreement,
         )
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         self.assertEqual(profile.context["adult"].onboarding_completed, 1)
@@ -200,8 +332,6 @@ class MentorOnboardingTests(TestCase):
 
     def test_mentor_cannot_complete_a_lead_only_step(self):
         step = self.create_step(mentor_can_complete=False)
-        self.client.force_login(self.mentor_user)
-
         response = self.client.post(
             reverse(
                 "mentor_onboarding_step",
@@ -209,9 +339,27 @@ class MentorOnboardingTests(TestCase):
             ),
             {"completed": "true"},
         )
+        self.assertEqual(response.status_code, 302)
+        completion = MentorOnboardingStepCompletion.objects.get(
+            adult=self.mentor, step=step
+        )
+        self.assertEqual(completion.completed_by, self.lead)
+
+        self.client.force_login(self.mentor_user)
+        response = self.client.post(
+            reverse(
+                "mentor_onboarding_step",
+                kwargs={"pk": self.mentor.pk, "step_pk": step.pk},
+            ),
+            {"completed": "false"},
+        )
 
         self.assert_denied(response)
-        self.assertFalse(MentorOnboardingStepCompletion.objects.exists())
+        self.assertTrue(
+            MentorOnboardingStepCompletion.objects.filter(
+                adult=self.mentor, step=step, completed_by=self.lead
+            ).exists()
+        )
 
     def test_foreign_organization_cannot_read_or_manage_onboarding(self):
         step = self.create_step()
@@ -287,3 +435,14 @@ class MentorOnboardingTests(TestCase):
             ).exists()
         )
         self.assertEqual(application.converted_mentor_adult, self.mentor)
+
+    def test_only_mentor_applications_can_link_mentor_profiles(self):
+        application = Application(
+            organization=self.organization,
+            applicant_type=Application.Type.STUDENT,
+            email="ada@example.org",
+            converted_mentor_adult=self.mentor,
+        )
+
+        with self.assertRaises(ValidationError):
+            application.save()

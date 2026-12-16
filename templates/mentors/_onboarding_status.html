@@ -1,0 +1,17 @@
+{% if mentor.onboarding_visible %}
+  <td class="small text-nowrap">
+    {% if mentor.onboarding_total and mentor.onboarding_completed == mentor.onboarding_total %}
+      <span class="text-success fw-semibold" aria-label="Complete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} onboarding steps" title="All onboarding steps complete">
+        <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} complete
+      </span>
+    {% else %}
+      <span class="text-warning-emphasis fw-semibold" aria-label="Incomplete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} onboarding steps" title="Onboarding steps remain">
+        <i class="bi bi-exclamation-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} complete
+      </span>
+    {% endif %}
+  </td>
+{% else %}
+  <td class="text-muted small text-nowrap">
+    <span aria-label="Onboarding status unavailable" title="Onboarding status is private">&mdash;</span>
+  </td>
+{% endif %}

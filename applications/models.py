@@ -338,6 +338,15 @@ class Application(models.Model):
     def _validate_profile_link_organizations(self):
         from programs.models import Adult, Student
 
+        if self.converted_mentor_adult_id and self.applicant_type != self.Type.MENTOR:
+            raise ValidationError(
+                {
+                    "converted_mentor_adult": (
+                        "Only mentor applications can link a converted mentor profile."
+                    )
+                }
+            )
+
         links = (
             ("student_profile", Student, self.student_profile_id),
             ("primary_guardian_profile", Adult, self.primary_guardian_profile_id),

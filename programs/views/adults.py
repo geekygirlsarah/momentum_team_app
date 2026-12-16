@@ -331,14 +331,26 @@ class MentorListView(LoginRequiredMixin, SortableListViewMixin, ListView):
         # its prefetches once per section.
         mentors = list(ctx.get("mentors") or ctx.get("object_list") or [])
         org = getattr(self.request, "organization", None)
-        populate_mentor_onboarding_progress(mentors, org)
+        role = get_user_role(self.request.user, org=org)
+        is_lead = role == "LeadMentor"
+        ctx["role"] = role
+        ctx["can_view_all_onboarding"] = is_lead
+        visible_mentors = []
+        for mentor in mentors:
+            mentor.onboarding_visible = is_lead or (
+                role == "Mentor" and mentor.user_id == self.request.user.pk
+            )
+            if mentor.onboarding_visible:
+                visible_mentors.append(mentor)
+        populate_mentor_onboarding_progress(visible_mentors, org)
         ctx["active_mentors"] = [m for m in mentors if m.mentor_active]
         ctx["inactive_mentors"] = [m for m in mentors if not m.mentor_active]
         ctx["active_mentors_count"] = len(ctx["active_mentors"])
         ctx["inactive_mentors_count"] = len(ctx["inactive_mentors"])
-        ctx["bg_checks_needed_count"] = sum(
-            1 for m in mentors if m.onboarding_clearance_incomplete
-        )
+        if is_lead:
+            ctx["bg_checks_needed_count"] = sum(
+                1 for m in visible_mentors if m.onboarding_clearance_incomplete
+            )
         return ctx
 
 
