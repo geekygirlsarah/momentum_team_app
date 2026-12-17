@@ -58,6 +58,8 @@ notices are skipped until the underlying data is corrected.
   - **Pending Hours**: Upcoming signups + past signups not yet finalized.
   - Overlapping finalized or scheduled intervals contribute only their union to completed and pending hours.
 - The student stats modal also reports **Overlap Hours**: the union of finalized outreach check-in intervals that intersect kiosk attendance sessions from any program in the same organization. The attendance hours chart shows the same career-to-date value when the viewer can read outreach. Overlap is informational, does not reduce credited hours, and an open kiosk session is counted through the current time.
+- Mentors and Lead Mentors with organization-scoped outreach read access can open a student's detailed outreach hours from the student stats list and filter shifts by event name. The detail page scopes active students, signups, shifts, and events to the selected program and organization; its completed and pending totals use the same overlap-deduplicated calculation as the stats modal. Students with a linked profile can open their own detail page from the outreach event list, and cannot choose another student's record.
+- The student detail table reports individual shift hours alongside unique completed and pending totals. Individual shift hours may add up to more than those totals when shifts overlap.
 - Closed-session overlap calculations are cached per organization, program, and student using fingerprints of the signup and attendance timestamps plus signup finalization state. The interval rows are re-read in bulk to detect corrections and bulk edits; open-session results are not cached because the overlap changes with the current time.
 
 ---

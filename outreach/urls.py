@@ -65,6 +65,16 @@ urlpatterns = [
         name="shift_check_in",
     ),
     path(
+        "student-stats/me/",
+        views.OutreachMyStudentStatsView.as_view(),
+        name="my_student_stats",
+    ),
+    path(
+        "student-stats/<int:student_id>/",
+        views.OutreachStudentDetailStatsView.as_view(),
+        name="student_stats_detail",
+    ),
+    path(
         "student-stats/",
         views.OutreachStudentStatsView.as_view(),
         name="student_stats",

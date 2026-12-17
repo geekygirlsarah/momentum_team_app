@@ -35,10 +35,11 @@ from outreach.utils import (
     compute_outreach_stats,
     get_attendance_overlap_hours_by_student,
 )
-from programs.models import Program
+from programs.models import Program, Student
 from programs.permission_views import (
     LeadMentorRequiredMixin,
     can_user_delete,
+    can_user_read,
     can_user_write,
     get_user_role,
     user_is_mentor_or_lead,
@@ -1137,6 +1138,7 @@ class OutreachStudentStatsView(
             stats = compute_outreach_stats(signups)
             student_stats.append(
                 {
+                    "student_id": student.pk,
                     "name": student.full_name,
                     "championed": stats["championed_count"],
                     "hours": stats["total_outreach_hours"],
@@ -1153,6 +1155,121 @@ class OutreachStudentStatsView(
                 "student_stats": student_stats,
                 "program": self.program,
             },
+        )
+
+
+def _render_outreach_student_stats_detail(
+    request, program, student, organization, *, is_self_view=False
+):
+    event_name = request.GET.get("event_name", "").strip()
+    signups = (
+        OutreachSignup.objects.for_organization(organization)
+        .filter(
+            organization=organization,
+            student=student,
+            student__organization=organization,
+            shift__organization=organization,
+            shift__event__organization=organization,
+            shift__event__program=program,
+        )
+        .select_related("shift", "shift__event")
+    )
+    if event_name:
+        signups = signups.filter(shift__event__name__icontains=event_name)
+
+    signups = list(
+        signups.order_by("-shift__date", "-shift__start_time", "shift__event__name")
+    )
+    stats = compute_outreach_stats(signups)
+    entries = []
+    for signup in signups:
+        is_completed = signup.is_finalized
+        entries.append(
+            {
+                "signup": signup,
+                "is_completed": is_completed,
+                "is_past": signup.shift.is_past,
+                "hours": (
+                    signup.attended_hours
+                    if is_completed and signup.attended_hours
+                    else signup.shift.duration_hours
+                ),
+            }
+        )
+
+    return render(
+        request,
+        "outreach/student_stats_detail.html",
+        {
+            "program": program,
+            "student": student,
+            "entries": entries,
+            "event_name": event_name,
+            "completed_hours": stats["total_outreach_hours"],
+            "pending_hours": stats["pending_outreach_hours"],
+            "total_hours": (
+                stats["total_outreach_hours"] + stats["pending_outreach_hours"]
+            ),
+            "unconfirmed_count": stats["unconfirmed_count"],
+            "is_self_view": is_self_view,
+        },
+    )
+
+
+class OutreachStudentDetailStatsView(LoginRequiredMixin, OutreachProgramMixin, View):
+    def get(self, request, program_id, student_id):
+        from programs.utils import active_students_in_program
+
+        organization = request.organization or self.program.organization
+        if not user_is_mentor_or_lead(
+            request.user, org=organization
+        ) or not can_user_read(
+            request.user, "outreach", obj=self.program, org=organization
+        ):
+            messages.error(request, "You do not have permission to view student hours.")
+            return redirect("home")
+
+        student = get_object_or_404(
+            active_students_in_program(self.program, organization=organization)
+            .filter(organization=organization)
+            .distinct(),
+            pk=student_id,
+        )
+        if not can_user_read(request.user, "outreach", obj=student, org=organization):
+            messages.error(request, "You do not have permission to view student hours.")
+            return redirect("home")
+
+        return _render_outreach_student_stats_detail(
+            request, self.program, student, organization
+        )
+
+
+class OutreachMyStudentStatsView(LoginRequiredMixin, OutreachProgramMixin, View):
+    def get(self, request, program_id):
+        from programs.utils import active_students_in_program
+
+        organization = request.organization or self.program.organization
+        try:
+            student = request.user.student_profile
+        except (Student.DoesNotExist, AttributeError):
+            raise Http404
+
+        if student.organization_id != organization.pk:
+            raise Http404
+        if (
+            not active_students_in_program(self.program, organization=organization)
+            .filter(pk=student.pk, organization=organization)
+            .exists()
+        ):
+            raise Http404
+        if not can_user_read(
+            request.user, "outreach", obj=self.program, org=organization
+        ) or not can_user_read(request.user, "outreach", obj=student, org=organization):
+            messages.error(request, "You do not have permission to view student hours.")
+            return redirect("home")
+
+        return _render_outreach_student_stats_detail(
+            request, self.program, student, organization, is_self_view=True
         )
 
 

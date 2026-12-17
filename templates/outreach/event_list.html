@@ -17,6 +17,11 @@
             <p class="text-muted mb-0">{% if event_detail %}Event details, shifts, and sign-ups.{% else %}Community events, robotics workshops, and student volunteer shifts.{% endif %}</p>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
+            {% if user_role == 'Student' and user.student_profile %}
+            <a href="{% url 'outreach:my_student_stats' program.id %}" class="btn btn-outline-secondary">
+                <i class="bi bi-clock-history me-1"></i>My Outreach Hours
+            </a>
+            {% endif %}
             {% if event_detail %}
             <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Back to outreach events</a>
             {% endif %}

@@ -18,7 +18,7 @@
             <tbody>
                 {% for stat in student_stats %}
                 <tr>
-                    <td>{{ stat.name }}</td>
+                    <td><a href="{% url 'outreach:student_stats_detail' program.id stat.student_id %}">{{ stat.name }}</a></td>
                     <td class="text-center">
                         <span class="badge {% if stat.championed > 0 %}bg-primary{% else %}bg-secondary{% endif %} rounded-pill">
                             {{ stat.championed }}
