@@ -504,13 +504,25 @@ class MarketingHomePageTests(TestCase):
                     response, "slidingscale@girlsofsteelrobotics.org"
                 )
 
-    def test_marketing_navigation_is_available_for_all_visitors_and_hosts(self):
+    def test_marketing_navigation_is_only_available_on_the_platform_site(self):
+        now = timezone.now()
+        OrganizationDomain.objects.create(
+            organization=self.gos,
+            hostname="gos.example.org",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=now,
+            activated_at=now,
+            activated_by=self.user,
+        )
         routes = (
-            ("momentumteam.app", "landing"),
-            ("momentumteam.app", "marketing_features"),
-            ("momentumteam.app", "marketing_pricing"),
-            ("gos.momentumteam.app", "marketing_features"),
-            ("gos.momentumteam.app", "marketing_pricing"),
+            ("momentumteam.app", "landing", True),
+            ("momentumteam.app", "marketing_features", True),
+            ("momentumteam.app", "marketing_pricing", True),
+            ("www.momentumteam.app", "marketing_features", True),
+            ("gos.momentumteam.app", "marketing_features", False),
+            ("gos.momentumteam.app", "marketing_pricing", False),
+            ("gos.example.org", "marketing_features", False),
+            ("gos.example.org", "marketing_pricing", False),
         )
 
         for authenticated in (False, True):
@@ -519,7 +531,7 @@ class MarketingHomePageTests(TestCase):
             else:
                 self.client.logout()
 
-            for host, url_name in routes:
+            for host, url_name, show_marketing_links in routes:
                 with self.subTest(authenticated=authenticated, host=host, url=url_name):
                     response = self.client.get(reverse(url_name), HTTP_HOST=host)
                     navbar = (
@@ -529,6 +541,12 @@ class MarketingHomePageTests(TestCase):
                     )
 
                     self.assertEqual(response.status_code, 200)
+                    organization = (
+                        None
+                        if host in ("momentumteam.app", "www.momentumteam.app")
+                        else self.gos
+                    )
+                    self.assertEqual(response.wsgi_request.organization, organization)
                     self.assertIn(
                         'data-bs-target="#mainNavbar" aria-controls="mainNavbar"',
                         navbar,
@@ -540,11 +558,14 @@ class MarketingHomePageTests(TestCase):
                         active = url_name == nav_name
                         link_class = "nav-link active" if active else "nav-link"
                         aria_current = ' aria-current="page"' if active else ""
-                        self.assertIn(
+                        link = (
                             f'<a class="{link_class}" href="{reverse(nav_name)}"'
-                            f"{aria_current}>{label}</a>",
-                            navbar,
+                            f"{aria_current}>{label}</a>"
                         )
+                        if show_marketing_links:
+                            self.assertIn(link, navbar)
+                        else:
+                            self.assertNotIn(link, navbar)
 
                     if authenticated:
                         self.assertIn('href="/accounts/logout/"', navbar)
@@ -555,10 +576,26 @@ class MarketingHomePageTests(TestCase):
                         self.assertIn('href="/accounts/login/"', navbar)
                         self.assertIn("Team Log In", navbar)
                         self.assertNotIn("Apply to the Program", navbar)
-                    else:
+                    elif organization:
                         self.assertIn('href="/accounts/login/"', navbar)
                         self.assertIn("Apply to the Program", navbar)
                         self.assertIn(">Log In</a>", navbar)
+
+            if authenticated:
+                for host in ("gos.momentumteam.app", "gos.example.org"):
+                    with self.subTest(authenticated=True, host=host, url="dashboard"):
+                        response = self.client.get(
+                            reverse("profile_dashboard"), HTTP_HOST=host
+                        )
+                        navbar = (
+                            response.content.decode()
+                            .split("<nav", 1)[1]
+                            .split("</nav>", 1)[0]
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.wsgi_request.organization, self.gos)
+                        self.assertNotIn(">Features</a>", navbar)
+                        self.assertNotIn(">Pricing</a>", navbar)
 
     def test_feature_page_groups_supported_workflows_and_qualifies_limits(self):
         response = self.client.get(
