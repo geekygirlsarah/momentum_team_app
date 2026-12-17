@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-17
 
+### Added
+- A Help pane for private team or portal support requests, replies, and administrator queues.
+- Email notices for support replies that direct requesters to log into the portal to read them.
+- Open-request count badges beside My help requests and administrator support queues.
+- Unread support-reply badges that remain until requesters view each conversation, including closed requests.
+
 ### Changed
 - The account menu now shows the user's first name and, when available, their organization-scoped protected profile photo.
 

@@ -1,0 +1,12 @@
+{% extends "programs/emails/base_notification.html" %}
+
+{% block title %}A reply to your support request{% endblock %}
+
+{% block content %}
+    <p>Your support request has a new reply. Log in to the portal to read it.</p>
+    {% if cta_url %}
+        <p><a href="{{ cta_url }}">View your help request</a></p>
+    {% else %}
+        <p>Sign in to your organization’s portal and open Help to read the reply.</p>
+    {% endif %}
+{% endblock %}

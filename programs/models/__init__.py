@@ -71,6 +71,7 @@ from .students import (
     _student_document_upload_to,
     _student_photo_upload_to,
 )
+from .support import SupportMessage, SupportTicket
 
 __all__ = [
     "ActionItem",
@@ -120,6 +121,8 @@ __all__ = [
     "Student",
     "StudentDocument",
     "StudentPhotoRetentionInventory",
+    "SupportMessage",
+    "SupportTicket",
     "TaxForm",
     "Team",
     "UserNotificationStatus",

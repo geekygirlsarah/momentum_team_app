@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block title %}Help request #{{ ticket.pk }}{% endblock %}
+{% block content %}
+<h1>Help request #{{ ticket.pk }}</h1>
+<p>{{ ticket.get_ticket_type_display }} &middot; {{ ticket.get_status_display }}{% if support_view %} &middot; {{ ticket.organization.name }}{% endif %}</p>
+{% if support_view %}<p>Requested by: {{ requester_name|default:'Deleted account' }}</p>{% endif %}
+{% for support_message in support_messages %}
+<div class="card mb-3">
+    <div class="card-header">{{ support_message.get_sender_type_display }} &middot; {{ support_message.created_at }}</div>
+    <div class="card-body">{{ support_message.body|linebreaks }}</div>
+</div>
+{% endfor %}
+{{ form.non_field_errors }}
+{% if can_reply %}
+<form method="post" class="mb-3">
+    {% csrf_token %}
+    <div class="mb-3">
+        <label class="form-label" for="{{ form.message.id_for_label }}">Reply{% if ticket.status == 'closed' %} (reopens this request){% endif %}</label>
+        {{ form.message }}
+        {{ form.message.errors }}
+    </div>
+    <button class="btn btn-primary" type="submit" name="action" value="reply">Send reply</button>
+</form>
+{% endif %}
+{% if ticket.status == 'open' %}
+<form method="post">
+    {% csrf_token %}
+    <button class="btn btn-outline-secondary" type="submit" name="action" value="close">Close request</button>
+</form>
+{% endif %}
+{% endblock %}

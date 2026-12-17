@@ -129,6 +129,15 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
   deleted; the delete email reads the title and recipients from the live
   object before the row is removed.
 
+Support replies from team or portal administrators send a generic email notice
+to the requester's validated contact on an unambiguous, complete profile in the
+ticket's organization. Login addresses and foreign or ambiguous profiles are
+not used. The notice is dispatched only after the reply transaction commits,
+contains no question or reply text, and links to the request using the
+organization's canonical portal URL when one is available. If no canonical
+URL exists, it asks the requester to sign in and open Help. Email delivery
+failures do not undo the saved reply.
+
 ---
 
 ## Email Compose Pipeline & Tiptap Editor

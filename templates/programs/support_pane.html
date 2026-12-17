@@ -1,0 +1,35 @@
+<div class="offcanvas offcanvas-end" tabindex="-1" id="helpPane" aria-labelledby="helpPaneLabel">
+    <div class="offcanvas-header">
+        <h2 class="offcanvas-title h4" id="helpPaneLabel">Need help?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        {% if navbar_can_request_support %}
+        <p>Send a question to your team, or tell the portal team about a bug or idea.</p>
+        <p class="small text-muted">Please avoid sharing sensitive personal information in your request.</p>
+        <form method="post" action="{% url 'support_ticket_create' %}">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label class="form-label" for="helpTicketType">Who can help?</label>
+                <select class="form-select" id="helpTicketType" name="ticket_type" required>
+                    <option value="team">Team support</option>
+                    <option value="portal">Portal issue or suggestion</option>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="helpQuestion">How can we help?</label>
+                <textarea class="form-control" id="helpQuestion" name="question" rows="5" maxlength="5000" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Send request</button>
+        </form>
+        <hr>
+        <p><a href="{% url 'support_home' %}">View my help requests{% if support_my_queue_count %} <span class="badge rounded-pill text-bg-warning ms-1" aria-label="{{ support_my_queue_count }} open requests">{{ support_my_queue_count }}</span>{% endif %}{% if support_unread_ticket_count %} <span class="badge rounded-pill text-bg-info ms-1" aria-label="{{ support_unread_ticket_count }} requests with unread replies">{{ support_unread_ticket_count }}</span>{% endif %}</a></p>
+        {% endif %}
+        {% if navbar_can_manage_team_support %}
+        <p><a href="{% url 'support_team_queue' %}">Team support queue{% if support_team_queue_count %} <span class="badge rounded-pill text-bg-warning ms-1" aria-label="{{ support_team_queue_count }} open requests">{{ support_team_queue_count }}</span>{% endif %}</a></p>
+        {% endif %}
+        {% if navbar_can_manage_platform_support %}
+        <p><a href="{% url 'platform_admin:support_queue' %}">Portal support queue{% if support_portal_queue_count %} <span class="badge rounded-pill text-bg-warning ms-1" aria-label="{{ support_portal_queue_count }} open requests">{{ support_portal_queue_count }}</span>{% endif %}</a></p>
+        {% endif %}
+    </div>
+</div>

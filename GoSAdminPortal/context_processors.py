@@ -269,6 +269,52 @@ def navbar_context(request):
     navbar_is_parent = "Parent" in roles
     navbar_is_mentor = "Mentor" in roles
     navbar_is_alumni = "Alumni" in roles
+    navbar_can_request_support = bool(org and roles and request.user.is_active)
+    navbar_can_manage_team_support = bool(
+        org and "LeadMentor" in roles and request.user.is_active
+    )
+    navbar_can_manage_platform_support = bool(
+        not org and request.user.is_active and request.user.is_superuser
+    )
+    support_queue_count = 0
+    support_my_queue_count = 0
+    support_team_queue_count = 0
+    support_portal_queue_count = 0
+    support_unread_ticket_count = 0
+    if (
+        navbar_can_request_support
+        or navbar_can_manage_team_support
+        or navbar_can_manage_platform_support
+    ):
+        from programs.models import SupportMessage, SupportTicket
+
+        if navbar_can_request_support:
+            requester_tickets = SupportTicket.objects.for_organization(org).filter(
+                created_by=request.user
+            )
+            support_my_queue_count = requester_tickets.filter(
+                status=SupportTicket.OPEN
+            ).count()
+            support_unread_ticket_count = (
+                requester_tickets.filter(
+                    messages__sender_type=SupportMessage.SUPPORT,
+                    messages__requester_read_at__isnull=True,
+                )
+                .distinct()
+                .count()
+            )
+        if navbar_can_manage_team_support:
+            support_team_queue_count = (
+                SupportTicket.objects.for_organization(org)
+                .filter(ticket_type=SupportTicket.TEAM, status=SupportTicket.OPEN)
+                .count()
+            )
+            support_queue_count = support_team_queue_count
+        elif navbar_can_manage_platform_support:
+            support_portal_queue_count = SupportTicket.objects.filter(
+                ticket_type=SupportTicket.PORTAL, status=SupportTicket.OPEN
+            ).count()
+            support_queue_count = support_portal_queue_count
     # Students resolve their profile from the role rather than hitting
     # ``user.student_profile`` here (and in templates), which would otherwise
     # cost a query on every page for users who aren't students.
@@ -356,6 +402,14 @@ def navbar_context(request):
         "navbar_role": role,
         "navbar_user_first_name": navbar_user_first_name,
         "navbar_user_photo_url": navbar_user_photo_url,
+        "navbar_can_request_support": navbar_can_request_support,
+        "navbar_can_manage_team_support": navbar_can_manage_team_support,
+        "navbar_can_manage_platform_support": navbar_can_manage_platform_support,
+        "support_queue_count": support_queue_count,
+        "support_my_queue_count": support_my_queue_count,
+        "support_team_queue_count": support_team_queue_count,
+        "support_portal_queue_count": support_portal_queue_count,
+        "support_unread_ticket_count": support_unread_ticket_count,
         "student_outreach_programs": student_outreach_programs,
         "student_orders_programs": student_orders_programs,
         "student_travel_programs": student_travel_programs,

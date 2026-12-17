@@ -10,6 +10,7 @@ from programs.views.notifications import (
     PlatformNotificationMarkAsReadView,
     PlatformNotificationWithdrawView,
 )
+from programs.views.support import PlatformSupportQueueView, PlatformSupportTicketView
 
 from . import platform_views as views
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
@@ -179,5 +180,11 @@ urlpatterns = [
         "email-delivery-quarantine/",
         views.PlatformEmailDeliveryQuarantineView.as_view(),
         name="email_delivery_quarantine",
+    ),
+    path("support/", PlatformSupportQueueView.as_view(), name="support_queue"),
+    path(
+        "support/<int:pk>/",
+        PlatformSupportTicketView.as_view(),
+        name="support_ticket",
     ),
 ]

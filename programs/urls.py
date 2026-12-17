@@ -144,8 +144,32 @@ from .views.org_emails import (
     andrew_id_management_view,
     org_email_management_view,
 )
+from .views.support import (
+    RequesterSupportTicketDetailView,
+    SupportHomeView,
+    SupportTicketCreateView,
+    TeamSupportQueueView,
+    TeamSupportTicketView,
+)
 
 urlpatterns = [
+    path("support/", SupportHomeView.as_view(), name="support_home"),
+    path(
+        "support/new/",
+        SupportTicketCreateView.as_view(),
+        name="support_ticket_create",
+    ),
+    path(
+        "support/tickets/<int:pk>/",
+        RequesterSupportTicketDetailView.as_view(),
+        name="support_ticket_detail",
+    ),
+    path("support/team/", TeamSupportQueueView.as_view(), name="support_team_queue"),
+    path(
+        "support/team/<int:pk>/",
+        TeamSupportTicketView.as_view(),
+        name="support_team_ticket",
+    ),
     path("announcements/", NotificationListView.as_view(), name="notification_list"),
     path(
         "announcements/unread-count/",
