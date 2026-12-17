@@ -166,7 +166,14 @@ def _verify_challenge(request, challenge_id, code):
         ).filter(Exists(memberships))
     # This attempt has already been counted, including when it is the last one.
     selected = selected.filter(attempts__lte=MAX_ATTEMPTS)
-    if selected.update(consumed_at=timezone.now()) != 1:
+    if (
+        ScopedLoginChallenge.objects.filter(
+            pk=challenge_id,
+            consumed_at__isnull=True,
+            pk__in=selected.values("pk"),
+        ).update(consumed_at=timezone.now())
+        != 1
+    ):
         return None
     return VerifiedChallenge(
         user=owner.user,
