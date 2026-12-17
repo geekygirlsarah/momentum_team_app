@@ -429,8 +429,8 @@
                 {% endif %}
             </div>
             <div class="col-md-6 text-center text-md-end">
-                <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-white-50 me-3">Privacy Policy</a>
-                <a href="{% url 'non_discrimination_policy' %}" class="text-decoration-none text-white-50">Non-Discrimination Policy</a>
+                <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-white-50 me-3" {% if request.organization %}target="_blank" rel="noopener" aria-label="Privacy Policy (opens in a new tab)"{% endif %}>Privacy Policy</a>
+                <a href="{% url 'terms_of_service' %}" class="text-decoration-none text-white-50" {% if request.organization %}target="_blank" rel="noopener" aria-label="Terms of Service (opens in a new tab)"{% endif %}>Terms of Service</a>
             </div>
         </div>
         <div class="row mt-2">

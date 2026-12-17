@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Momentum Terms of Service{% endblock %}
+
+{% block content %}
+<article class="row">
+    <div class="col-lg-9 mx-auto">
+        <h1 class="mb-3">Momentum Terms of Service</h1>
+        <p class="lead">These terms apply to use of the Momentum software portal. An organization may provide additional policies for its own program, but those do not replace these platform terms.</p>
+        <p><strong>Last updated:</strong> December 16, 2026</p>
+
+        <h2 class="h4 mt-4">Using the portal</h2>
+        <p>Momentum provides online tools for organizations to administer programs and communicate with participants. Features and access depend on an organization’s configuration and your assigned role. By accessing the portal, you agree to use it only as permitted by these terms, your organization’s applicable policies, and the law. If you use it for an organization, you must be authorized to do so.</p>
+        <p>Keep account credentials and verification codes private, provide accurate information when asked, and promptly notify your organization or Momentum if you believe an account has been accessed without authorization. Do not access records you are not authorized to view, interfere with the service, or submit information you do not have authority to provide.</p>
+
+        <h2 class="h4 mt-4">Organization responsibilities</h2>
+        <p>Each organization is responsible for its program, the accounts and roles it authorizes, the information it enters or requests, and its use of that information. This includes providing any notices and obtaining any permissions or parental consent required for students, families, mentors, or guests. Organizations should publish any additional program policies that participants need to understand.</p>
+        <p>Momentum operates the software and provides configured tools; it does not decide an organization’s program eligibility, attendance decisions, fees, or participant communications. Use of an application handoff, email verification, or electronic form does not by itself establish legally required parental consent.</p>
+
+        <h2 class="h4 mt-4">Children’s privacy</h2>
+        <p>Some organizations serve children under 13. Where COPPA or another children’s privacy law applies, the parties must determine and meet their respective legal obligations before collecting or using a child’s information. The portal is not a COPPA compliance certification and does not provide a general verified-parental-consent workflow. See the <a href="{% url 'privacy_policy' %}">Momentum Privacy Policy</a> and the <a href="https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions">FTC’s COPPA guidance</a>.</p>
+
+        <h2 class="h4 mt-4">Information and privacy</h2>
+        <p>The <a href="{% url 'privacy_policy' %}">Momentum Privacy Policy</a> explains the platform’s information practices and the distinction between Momentum’s service operations and an organization’s collection and use of program records. Organizations may publish separate privacy notices for their programs.</p>
+
+        <h2 class="h4 mt-4">Payments and pricing</h2>
+        <p>The portal can display fees, balances, payment instructions, and external payment links, and organizations may record payments. The portal does not process card payments or subscription billing. A proposed price or service description is informational and is not a purchase or subscription offer. External payment services are governed by their own terms.</p>
+
+        <h2 class="h4 mt-4">Service changes and availability</h2>
+        <p>Features may change as the platform is maintained and developed. Momentum does not promise that every feature will always be available, uninterrupted, or error-free. Do not rely on the portal as the only copy of records that your organization must preserve.</p>
+
+        <h2 class="h4 mt-4">Misuse and access</h2>
+        <p>Do not use the portal to violate another person’s rights, submit unlawful or unauthorized information, attempt to bypass access controls, or disrupt the service. An organization may change a user’s access to its workspace. Momentum may restrict access when reasonably needed to protect the service, users, or legal rights, or to comply with law.</p>
+
+        <h2 class="h4 mt-4">Disclaimers and changes to these terms</h2>
+        <p>Except where the law requires otherwise, the portal is provided on an “as available” basis without a promise of uninterrupted operation. Nothing in these terms limits a right or remedy that cannot lawfully be limited. Momentum may update these terms by posting a revised version with a new date; where required, additional notice will be provided.</p>
+
+        <h2 class="h4 mt-4">Contact</h2>
+        <p>Questions about these terms or the platform may be sent to <a href="mailto:hello@momentumteam.app">hello@momentumteam.app</a>. Questions about an organization’s program should also be directed to that organization.</p>
+    </div>
+</article>
+{% endblock %}

@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Public marketing and privacy pages now use hello@momentumteam.app as their contact address.
+- Replaced the team-specific public privacy notice with a Momentum platform policy, added public Terms of Service, and updated the shared footer links.
+- Privacy and Terms footer links open in a new tab when followed from an organization portal.
 
 ## 2026-12-15
 

@@ -19,6 +19,18 @@ from applications.rate_limiting import (
 
 logger = logging.getLogger(__name__)
 
+PUBLIC_POLICY_URL_NAMES = frozenset({"privacy_policy", "terms_of_service"})
+
+
+def _is_public_policy_path(path):
+    for candidate in (path, path + "/"):
+        try:
+            if resolve(candidate).view_name in PUBLIC_POLICY_URL_NAMES:
+                return True
+        except Resolver404:
+            continue
+    return False
+
 
 def _default_organization():
     """Return the configured default organization, or ``None`` when unset."""
@@ -68,6 +80,7 @@ EXEMPT_URL_NAMES = {
     "account_confirm_email",
     "admin:login",
     "privacy_policy",
+    "terms_of_service",
     "non_discrimination_policy",
     "health",
     "mentor_agreement",
@@ -177,6 +190,8 @@ class TenantMembershipGuardMiddleware:
         "account_confirm_password_reset_code",
         "account_complete_password_reset",
         "account_password_reset_completed",
+        "privacy_policy",
+        "terms_of_service",
         "organizations:accept_invitation",
         "organizations:support_impersonation_handoff",
         "organizations:support_impersonation_redeem",
@@ -298,6 +313,7 @@ class RootDomainGuardMiddleware:
             getattr(request, "organization", None) is None
             and path != "/"
             and not path.startswith(self.ALLOWED_PREFIXES)
+            and not _is_public_policy_path(path)
             and not is_static_or_media
         ):
             return redirect("home")
@@ -359,6 +375,8 @@ class MentorAgreementMiddleware:
         for prefix in EXEMPT_PATH_PREFIXES:
             if prefix and request.path.startswith(prefix):
                 return self.get_response(request)
+        if _is_public_policy_path(request.path):
+            return self.get_response(request)
         if request.path.startswith("/organizations/support-impersonation/"):
             try:
                 if resolve(request.path).view_name in {
