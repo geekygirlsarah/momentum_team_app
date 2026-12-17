@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-17
+
+### Changed
+- The account menu now shows the user's first name and, when available, their organization-scoped protected profile photo.
+
 ## 2026-12-16
 
 ### Added

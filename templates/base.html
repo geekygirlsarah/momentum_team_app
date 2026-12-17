@@ -378,8 +378,9 @@
             {% if user.is_authenticated %}
             {# ── Desktop account dropdown ── #}
             <div class="dropdown d-none d-xl-block">
-                <button class="btn btn-outline-light dropdown-toggle" type="button" id="accountMenuDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                    {{ user.get_full_name|default:user.email|default:user.username }}
+                <button class="btn btn-outline-light dropdown-toggle d-inline-flex align-items-center" type="button" id="accountMenuDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                    {% if navbar_user_photo_url %}<img src="{{ navbar_user_photo_url }}" alt="" aria-hidden="true" width="28" height="28" class="rounded-circle me-2 object-fit-cover">{% endif %}
+                    <span>{{ navbar_user_first_name|default:user.email|default:user.username }}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="accountMenuDropdown">
                     {% if is_platform_admin %}

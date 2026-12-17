@@ -4,6 +4,7 @@ from datetime import date
 
 from django.conf import settings
 from django.db.models import Prefetch
+from django.urls import reverse
 
 from organizations.models import UserOrganizationMembership
 from programs.models import (
@@ -31,8 +32,23 @@ def wizard_context(request):
 
 def _navbar_profile(request, name):
     org = getattr(request, "organization", None)
-    profile = getattr(request.user, name, None) if org else None
-    return profile if profile and profile.organization_id == org.pk else None
+    if not org:
+        return None
+
+    profiles = getattr(request, "_navbar_profiles", None)
+    if profiles is None:
+        profiles = {}
+        request._navbar_profiles = profiles
+    if name not in profiles:
+        profile = getattr(request.user, name, None)
+        profiles[name] = (
+            profile
+            if profile
+            and profile.organization_id == org.pk
+            and not profile.is_incomplete_application_profile
+            else None
+        )
+    return profiles[name]
 
 
 def _navbar_children(request):
@@ -231,11 +247,25 @@ def navbar_context(request):
         )
     )
 
-    adult = (
-        _navbar_profile(request, "adult_profile")
-        if role in {"Parent", "Alumni"}
+    navbar_profile_name = (
+        "student_profile" if role == "Student" else "adult_profile" if role else None
+    )
+    navbar_profile = (
+        _navbar_profile(request, navbar_profile_name)
+        if navbar_profile_name and (roles or request.user.is_superuser)
         else None
     )
+    adult = navbar_profile if role in {"Parent", "Alumni"} else None
+    profile_first_name = (
+        navbar_profile.preferred_first_name or navbar_profile.legal_first_name
+        if navbar_profile
+        else ""
+    )
+    navbar_user_first_name = profile_first_name or request.user.first_name
+    navbar_user_photo_url = None
+    if navbar_profile and navbar_profile.photo:
+        photo_route = "student_photo" if role == "Student" else "adult_photo"
+        navbar_user_photo_url = reverse(photo_route, kwargs={"pk": navbar_profile.pk})
     navbar_is_parent = "Parent" in roles
     navbar_is_mentor = "Mentor" in roles
     navbar_is_alumni = "Alumni" in roles
@@ -324,6 +354,8 @@ def navbar_context(request):
         "current_program_has_orders": "orders" in program_feature_keys,
         "current_program_has_travel": "travel" in program_feature_keys,
         "navbar_role": role,
+        "navbar_user_first_name": navbar_user_first_name,
+        "navbar_user_photo_url": navbar_user_photo_url,
         "student_outreach_programs": student_outreach_programs,
         "student_orders_programs": student_orders_programs,
         "student_travel_programs": student_travel_programs,
