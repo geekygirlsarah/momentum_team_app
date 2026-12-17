@@ -1150,7 +1150,7 @@ class OutreachStudentStatsView(
 
         return render(
             request,
-            "outreach/_student_stats_modal_content.html",
+            "outreach/student_stats.html",
             {
                 "student_stats": student_stats,
                 "program": self.program,

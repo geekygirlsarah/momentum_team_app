@@ -69,6 +69,10 @@ class Phase3OutreachUITests(TestCase):
         self.assertContains(resp, "Events Championed")
         self.assertContains(resp, "Completed Hours")
         self.assertContains(resp, "Pending Hours")
+        self.assertContains(
+            resp,
+            "Scheduled hours for upcoming shifts and past shifts awaiting confirmation.",
+        )
 
         # Event card details
         self.assertContains(resp, "STEM Festival")
@@ -86,6 +90,10 @@ class Phase3OutreachUITests(TestCase):
         resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
         self.assertEqual(resp.status_code, 200)
 
-        # Mentor action buttons
-        self.assertContains(resp, 'id="studentStatsBtn"')
+        # Mentor action links
+        self.assertContains(
+            resp,
+            f'href="{reverse("outreach:student_stats", args=[self.program.id])}"',
+        )
+        self.assertNotContains(resp, 'id="studentStatsBtn"')
         self.assertContains(resp, "Add Event")

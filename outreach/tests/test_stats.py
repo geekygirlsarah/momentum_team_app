@@ -269,17 +269,37 @@ class OutreachStatsTest(TestCase):
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(
+            resp,
+            f'href="{reverse("outreach:student_stats", args=[self.program.id])}"',
+        )
         self.assertContains(resp, "Student Stats")
 
-    def test_mentor_student_stats_modal_content(self):
+    def test_mentor_student_stats_page_content(self):
         self.client.login(username="mentor", password="password")  # nosec B106
         url = reverse("outreach:student_stats", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         # Check alphabetization and columns
+        self.assertContains(resp, "Student Outreach Stats")
         self.assertContains(resp, "Alice Zuberg")
         self.assertContains(resp, "1")  # Championed
         self.assertContains(resp, "5")  # Hours
+        self.assertContains(resp, "<strong>Completed hours</strong>")
+        self.assertContains(
+            resp,
+            "use recorded check-in and check-out times for past shifts.",
+        )
+        self.assertContains(resp, "<strong>Pending hours</strong>")
+        self.assertContains(
+            resp,
+            "use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.",
+        )
+        self.assertContains(resp, "<strong>Overlapping time</strong>")
+        self.assertContains(
+            resp,
+            "is counted once in completed totals first.",
+        )
         self.assertContains(
             resp,
             reverse(
@@ -331,7 +351,12 @@ class OutreachStatsTest(TestCase):
         self.assertContains(unfiltered, "Event 1")
         self.assertContains(unfiltered, "Event 2")
         self.assertContains(unfiltered, "Youth Robotics")
-        self.assertContains(unfiltered, "Totals count overlapping shifts once")
+        self.assertContains(unfiltered, "<strong>Overlapping time</strong>")
+        self.assertContains(unfiltered, "is counted once in completed totals first.")
+        self.assertContains(
+            unfiltered,
+            "use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.",
+        )
         self.assertEqual(unfiltered.context["completed_hours"], 8.0)
         self.assertEqual(unfiltered.context["pending_hours"], 0.0)
         self.assertEqual(unfiltered.context["total_hours"], 8.0)
@@ -438,6 +463,8 @@ class OutreachStatsTest(TestCase):
         self.assertEqual(own_detail.context["student"], self.student)
         self.assertEqual(own_detail.context["completed_hours"], 5.0)
         self.assertContains(own_detail, "Event 1")
+        self.assertContains(own_detail, "<strong>Completed hours</strong>")
+        self.assertContains(own_detail, "<strong>Pending hours</strong>")
         self.assertNotContains(own_detail, "Other Student Only Event")
 
         mentor_detail = self.client.get(
@@ -448,7 +475,7 @@ class OutreachStatsTest(TestCase):
         )
         self.assertNotEqual(mentor_detail.status_code, 200)
 
-    def test_stats_modal_uses_bulk_same_organization_sessions_across_programs(self):
+    def test_stats_page_uses_bulk_same_organization_sessions_across_programs(self):
         organization = self.program.organization
         attendance_program = Program.objects.create(
             name="Attendance Program", organization=organization

@@ -42,6 +42,15 @@
         </div>
     </div>
 
+    <div class="alert alert-info mb-4" role="note">
+        <h2 class="h6 fw-bold">How outreach hours are counted</h2>
+        <ul class="mb-0">
+            <li><strong>Completed hours</strong> use recorded check-in and check-out times for past shifts.</li>
+            <li><strong>Pending hours</strong> use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.</li>
+            <li><strong>Overlapping time</strong> is counted once in completed totals first. Individual shift hours can add up to more than the totals when shifts overlap.</li>
+        </ul>
+    </div>
+
     <div class="card shadow-sm border-0">
         <div class="card-header bg-white">
             <form method="get" class="row g-2 align-items-end">
@@ -94,7 +103,7 @@
             </table>
         </div>
         <div class="card-body">
-            <p class="small text-muted mb-0">Totals count overlapping shifts once. Individual shift hours may add up to more than the total when shifts overlap. Past shifts without recorded check-in and check-out are pending until confirmed{% if unconfirmed_count %} ({{ unconfirmed_count }} awaiting confirmation){% endif %}.</p>
+            <p class="small text-muted mb-0">Past shifts missing either check-in or check-out remain pending until both are recorded{% if unconfirmed_count %} ({{ unconfirmed_count }} awaiting confirmation){% endif %}.</p>
         </div>
     </div>
 </div>

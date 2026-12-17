@@ -1,62 +1,50 @@
-<div class="modal-header">
-    <h5 class="modal-title" id="studentStatsModalLabel">Student Outreach Stats - {{ program.name }}</h5>
-    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-</div>
-<div class="modal-body">
-    <div class="table-responsive">
-        <table class="table table-striped table-hover align-middle">
-            <thead class="table-light">
-                <tr>
-                    <th>Student Name</th>
-                    <th class="text-center">Events Championed</th>
-                    <th class="text-center">Completed Hours</th>
-                    <th class="text-center">Attendance Overlap Hours</th>
-                    <th class="text-center">Pending Hours</th>
-                    <th class="text-center">Unconfirmed</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for stat in student_stats %}
-                <tr>
-                    <td><a href="{% url 'outreach:student_stats_detail' program.id stat.student_id %}">{{ stat.name }}</a></td>
-                    <td class="text-center">
-                        <span class="badge {% if stat.championed > 0 %}bg-primary{% else %}bg-secondary{% endif %} rounded-pill">
-                            {{ stat.championed }}
-                        </span>
-                    </td>
-                    <td class="text-center fw-bold text-primary">
-                        {{ stat.hours|floatformat:1 }}
-                    </td>
-                    <td class="text-center">
-                        {{ stat.overlap_hours|floatformat:1 }}
-                    </td>
-                    <td class="text-center text-muted">
-                        {{ stat.pending_hours|floatformat:1 }}
-                    </td>
-                    <td class="text-center">
-                        {% if stat.unconfirmed_count > 0 %}
-                        <span class="badge bg-warning text-dark rounded-pill" title="Past shifts without recorded attendance">
-                            {{ stat.unconfirmed_count }}
-                        </span>
-                        {% else %}
-                        <span class="text-muted">&mdash;</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="6" class="text-center text-muted py-4">
-                        No active students found in this program.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    <p class="small text-muted mb-0">
-        Attendance overlap hours are informational and are not subtracted from completed hours. Open kiosk sessions are counted through the current time.
-    </p>
-</div>
-<div class="modal-footer">
-    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+<div class="table-responsive">
+    <table class="table table-striped table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th scope="col">Student Name</th>
+                <th scope="col" class="text-center">Events Championed</th>
+                <th scope="col" class="text-center">Completed Hours</th>
+                <th scope="col" class="text-center">Attendance Overlap Hours</th>
+                <th scope="col" class="text-center">Pending Hours</th>
+                <th scope="col" class="text-center">Unconfirmed events</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for stat in student_stats %}
+            <tr>
+                <td><a href="{% url 'outreach:student_stats_detail' program.id stat.student_id %}">{{ stat.name }}</a></td>
+                <td class="text-center">
+                    <span class="badge {% if stat.championed > 0 %}bg-primary{% else %}bg-secondary{% endif %} rounded-pill">
+                        {{ stat.championed }}
+                    </span>
+                </td>
+                <td class="text-center fw-bold text-primary">
+                    {{ stat.hours|floatformat:1 }}
+                </td>
+                <td class="text-center">
+                    {{ stat.overlap_hours|floatformat:1 }}
+                </td>
+                <td class="text-center text-muted">
+                    {{ stat.pending_hours|floatformat:1 }}
+                </td>
+                <td class="text-center">
+                    {% if stat.unconfirmed_count > 0 %}
+                    <span class="badge bg-warning text-dark rounded-pill" title="Past shifts missing check-in or check-out">
+                        {{ stat.unconfirmed_count }}
+                    </span>
+                    {% else %}
+                    <span class="text-muted">&mdash;</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="text-center text-muted py-4">
+                    No active students found in this program.
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
 </div>
