@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}Proposed Pricing | Momentum for Robotics Teams{% endblock %}
+
+{% block content %}
+<main class="marketing-page">
+    <section class="p-4 p-md-5 mb-5 bg-dark text-white rounded-4 shadow-sm">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-8">
+                <span class="badge bg-warning text-dark rounded-pill px-3 py-2 mb-3">Pricing proposal</span>
+                <h1 class="display-5 fw-bold text-white">One platform. Every feature. Pricing that grows with your team.</h1>
+                <p class="lead text-light mb-4">
+                    These suggested prices are for discussion while Momentum is in pilot access. They are not an active subscription or billing offer.
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-primary btn-lg" href="mailto:hello@momentumteam.app">Ask about the proposal</a>
+                    <a class="btn btn-outline-light btn-lg" href="{% url 'marketing_features' %}">Explore features</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="mb-5" aria-labelledby="proposed-plans">
+        <div class="mb-4">
+            <span class="text-primary text-uppercase fw-bold small">Simple monthly tiers</span>
+            <h2 class="h2 fw-bold mt-1" id="proposed-plans">Proposed pricing</h2>
+            <p class="text-secondary mb-0">Every proposed plan includes the full platform, standard support, and data export.</p>
+        </div>
+        <div class="table-responsive rounded-4 shadow-sm">
+            <table class="table table-striped table-hover align-middle mb-0">
+                <caption class="visually-hidden">Proposed monthly plans, student ranges, and overage allowances</caption>
+                <thead class="table-dark">
+                    <tr>
+                        <th scope="col">Plan</th>
+                        <th scope="col">Standard tier cap</th>
+                        <th scope="col">Suggested price</th>
+                        <th scope="col">Proposed monthly count band</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th scope="row">Small</th>
+                        <td>Up to 30 students</td>
+                        <td>$30/month</td>
+                        <td>Up to 32 students</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Medium</th>
+                        <td>31–75 students</td>
+                        <td>$50/month</td>
+                        <td>33–82 students</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Large</th>
+                        <td>76–150 students</td>
+                        <td>$80/month</td>
+                        <td>83–164 students</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Larger organizations</th>
+                        <td>More than 150 students</td>
+                        <td>By discussion</td>
+                        <td>165+ students</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="small text-muted mt-3 mb-0">The standard caps are 30, 75, and 150 students. With a strict less-than-10% allowance, counts up to 32 stay in the Small price band, 33–82 fall in Medium, 83–164 fall in Large, and 165 or more need discussion. Reaching exactly 10% above a cap (33, 83, or 165 students) moves up.</p>
+    </section>
+
+    <section class="mb-5" aria-labelledby="counting-students">
+        <div class="card border-0 shadow-sm rounded-4">
+            <div class="card-body p-4 p-lg-5">
+                <span class="text-primary text-uppercase fw-bold small">A clear monthly count</span>
+                <h2 class="h3 fw-bold mt-2" id="counting-students">How the proposal counts students</h2>
+                <ul class="text-secondary mb-3">
+                    <li class="mb-2">Count each distinct student once if they have an active enrollment on any day of the calendar month.</li>
+                    <li class="mb-2">Multiple enrollments for one student still count as one student.</li>
+                    <li class="mb-2">A student who leaves during the month still counts for that month; the next month is counted separately.</li>
+                    <li>Applicants without an active enrollment are not included.</li>
+                </ul>
+                <p class="mb-0">Under the proposed thresholds, the monthly count bands would be <strong>Up to 32 students</strong> at $30, <strong>33–82 students</strong> at $50, <strong>83–164 students</strong> at $80, and <strong>165+ students</strong> by discussion.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="mb-5" aria-labelledby="optional-services">
+        <div class="mb-4">
+            <span class="text-primary text-uppercase fw-bold small">Optional help</span>
+            <h2 class="h2 fw-bold mt-1" id="optional-services">Possible one-time and support services</h2>
+            <p class="text-secondary">These are estimates only; final scope, availability, and terms would be agreed in advance.</p>
+        </div>
+        <div class="row g-4">
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <h3 class="h5 fw-bold">Partner Support</h3>
+                        <p class="text-primary fw-bold fs-4 mb-2">About $25/month</p>
+                        <p class="text-secondary mb-0">A proposed option for faster responses, a quarterly roadmap conversation, and a capped amount of administrative help. Specific response expectations and limits are not yet defined.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <h3 class="h5 fw-bold">Onboarding and migration</h3>
+                        <p class="text-primary fw-bold fs-4 mb-2">About $100–250 one-time</p>
+                        <p class="text-secondary mb-0">Potential help with spreadsheet roster imports, initial program or form setup, and a training session for team leads, depending on scope.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <h3 class="h5 fw-bold">Sponsored features</h3>
+                        <p class="text-primary fw-bold fs-4 mb-2">About $100–300 per feature</p>
+                        <p class="text-secondary mb-0">A possible shared-cost arrangement for a specifically scoped feature; completed work would be made available to everyone.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="alert alert-warning border-0 rounded-4 p-4 mb-5" aria-labelledby="proposal-status">
+        <h2 class="h5 fw-bold" id="proposal-status">Important: proposed, not implemented</h2>
+        <p class="mb-2">Subscription billing is not implemented. This page describes a pricing proposal, not a way to purchase or subscribe today.</p>
+        <p class="mb-2">The current enrollment model uses an active status flag rather than dated enrollment periods. Enrollment history and billing rules would need to be developed before these monthly counts could be calculated reliably.</p>
+        <p class="mb-0">Prices, tier definitions, services, and availability may change. Contact <a href="mailto:hello@momentumteam.app">hello@momentumteam.app</a> to ask about the proposal or pilot access.</p>
+    </section>
+
+    <p class="text-center mb-5"><a href="{% url 'landing' %}">Back to Momentum home</a></p>
+</main>
+{% endblock %}

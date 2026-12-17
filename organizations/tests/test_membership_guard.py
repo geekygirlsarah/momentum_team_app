@@ -127,6 +127,18 @@ class TenantMembershipGuardTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response["Location"])
 
+    def test_policy_pages_are_public_to_nonmembers_but_tenant_data_is_not(self):
+        self.membership(organization=self.other)
+        self.client.force_login(self.user)
+        for path in ("/privacy/", "/terms/"):
+            with self.subTest(path=path):
+                response = self.tenant_get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.wsgi_request.organization, self.organization)
+                self.assertNotContains(response, self.other.name)
+
+        self.assertEqual(self.tenant_get().status_code, 403)
+
     def test_nonmember_can_reach_authentication_and_accept_invitation(self):
         invitation = OrganizationInvitation.objects.create(
             organization=self.organization, email=self.user.email, role="Student"

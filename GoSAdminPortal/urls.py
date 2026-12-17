@@ -87,9 +87,24 @@ urlpatterns = [
         name="privacy_policy",
     ),
     path(
+        "terms/",
+        TemplateView.as_view(template_name="terms.html"),
+        name="terms_of_service",
+    ),
+    path(
         "non-discrimination/",
         TemplateView.as_view(template_name="non_discrimination.html"),
         name="non_discrimination_policy",
+    ),
+    path(
+        "features/",
+        TemplateView.as_view(template_name="marketing/features.html"),
+        name="marketing_features",
+    ),
+    path(
+        "pricing/",
+        TemplateView.as_view(template_name="marketing/pricing.html"),
+        name="marketing_pricing",
     ),
     path("landing/", portal_views.landing, name="landing"),
     path("about/", portal_views.landing, name="about"),

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Student Outreach Stats - {{ program.name }}{% endblock %}
+
+{% block content %}
+<div class="container my-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-1">Student Outreach Stats</h1>
+            <p class="text-muted mb-0">{{ program.name }}</p>
+        </div>
+        <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Back to outreach events</a>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <h2 class="h5 fw-bold">How outreach hours are counted</h2>
+            <ul class="mb-3">
+                <li><strong>Completed hours</strong> use recorded check-in and check-out times for past shifts.</li>
+                <li><strong>Pending hours</strong> use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.</li>
+                <li><strong>Unconfirmed events</strong>: past shifts that are still missing a check-in or check-out; those scheduled hours remain pending until both are recorded.</li>
+                <li><strong>Overlapping time</strong> is counted once in completed totals first. Individual shift hours can add up to more than the totals when shifts overlap.</li>
+            </ul>
+            <p class="small text-muted mb-0"><strong>Attendance overlap hours</strong> show time when finalized outreach attendance overlaps kiosk attendance. They are informational and are not subtracted from completed hours; open kiosk sessions count through the current time.</p>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            {% include "outreach/_student_stats_modal_content.html" %}
+        </div>
+    </div>
+</div>
+{% endblock %}

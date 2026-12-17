@@ -272,6 +272,14 @@ class OutreachManagementTenantIsolationTests(TestCase):
         paths = (
             reverse("outreach:event_list", args=[self.beta_program.pk]),
             reverse("outreach:student_stats", args=[self.beta_program.pk]),
+            reverse(
+                "outreach:student_stats_detail",
+                args=[self.beta_program.pk, self.beta_student.pk],
+            ),
+            reverse(
+                "outreach:student_stats_detail",
+                args=[self.alpha_program.pk, self.beta_student.pk],
+            ),
         )
         for path in paths:
             with self.subTest(path=path):

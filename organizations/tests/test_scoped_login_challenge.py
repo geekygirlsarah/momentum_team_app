@@ -3,7 +3,9 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
@@ -66,6 +68,35 @@ class ScopedLoginChallengeTests(TransactionTestCase):
         self.assertIsNone(
             verify_challenge(self.request(), issued.challenge_id, issued.code)
         )
+
+    def test_consumption_update_rechecks_unconsumed_state_outside_eligibility_query(
+        self,
+    ):
+        issued = self.issue()
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(
+                verify_challenge(self.request(), issued.challenge_id, issued.code),
+                self.user,
+            )
+
+        consumption_updates = []
+        for query in queries:
+            sql = query["sql"].lower()
+            if (
+                not sql.startswith("update ")
+                or " set " not in sql
+                or " where " not in sql
+            ):
+                continue
+            assignments = sql.split(" set ", 1)[1].split(" where ", 1)[0]
+            if "consumed_at" in assignments:
+                consumption_updates.append(sql)
+
+        self.assertEqual(len(consumption_updates), 1)
+        where_clause = consumption_updates[0].split(" where ", 1)[1]
+        outer_where = where_clause.split(" in (select", 1)[0]
+        self.assertIn("consumed_at", outer_where)
+        self.assertIn("is null", outer_where)
 
     def test_expired_code_and_attempt_limit_fail_closed(self):
         issued = self.issue()

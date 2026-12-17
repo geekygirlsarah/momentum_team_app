@@ -269,19 +269,213 @@ class OutreachStatsTest(TestCase):
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(
+            resp,
+            f'href="{reverse("outreach:student_stats", args=[self.program.id])}"',
+        )
         self.assertContains(resp, "Student Stats")
 
-    def test_mentor_student_stats_modal_content(self):
+    def test_mentor_student_stats_page_content(self):
         self.client.login(username="mentor", password="password")  # nosec B106
         url = reverse("outreach:student_stats", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         # Check alphabetization and columns
+        self.assertContains(resp, "Student Outreach Stats")
         self.assertContains(resp, "Alice Zuberg")
         self.assertContains(resp, "1")  # Championed
         self.assertContains(resp, "5")  # Hours
+        self.assertContains(resp, "<strong>Completed hours</strong>")
+        self.assertContains(
+            resp,
+            "use recorded check-in and check-out times for past shifts.",
+        )
+        self.assertContains(resp, "<strong>Pending hours</strong>")
+        self.assertContains(
+            resp,
+            "use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.",
+        )
+        self.assertContains(resp, "<strong>Overlapping time</strong>")
+        self.assertContains(
+            resp,
+            "is counted once in completed totals first.",
+        )
+        self.assertContains(
+            resp,
+            reverse(
+                "outreach:student_stats_detail",
+                args=[self.program.pk, self.student.pk],
+            ),
+        )
 
-    def test_stats_modal_uses_bulk_same_organization_sessions_across_programs(self):
+    def test_mentor_can_filter_student_detail_by_event_name(self):
+        robotics_event = create_outreach_event(
+            program=self.program,
+            name="Youth Robotics",
+            location_name="Loc 3",
+            location_address="Addr 3",
+            start_date=date(2026, 8, 3),
+            start_time=time(10, 0),
+            end_time=time(12, 0),
+        )
+        robotics_signup = OutreachSignup.objects.create(
+            student=self.student,
+            shift=robotics_event.shifts.first(),
+            role=OutreachSignup.HELPER,
+        )
+        record_full_attendance(robotics_signup, robotics_event.shifts.first())
+        overlap_event = create_outreach_event(
+            program=self.program,
+            name="Overlapping Workshop",
+            location_name="Loc 4",
+            location_address="Addr 4",
+            start_date=date(2026, 8, 1),
+            start_time=time(11, 0),
+            end_time=time(13, 0),
+        )
+        overlap_signup = OutreachSignup.objects.create(
+            student=self.student,
+            shift=overlap_event.shifts.first(),
+            role=OutreachSignup.HELPER,
+        )
+        record_full_attendance(overlap_signup, overlap_event.shifts.first())
+
+        self.client.login(username="mentor", password="password")  # nosec B106
+        url = reverse(
+            "outreach:student_stats_detail",
+            args=[self.program.pk, self.student.pk],
+        )
+
+        unfiltered = self.client.get(url)
+        self.assertEqual(unfiltered.status_code, 200)
+        self.assertContains(unfiltered, "Event 1")
+        self.assertContains(unfiltered, "Event 2")
+        self.assertContains(unfiltered, "Youth Robotics")
+        self.assertContains(unfiltered, "<strong>Overlapping time</strong>")
+        self.assertContains(unfiltered, "is counted once in completed totals first.")
+        self.assertContains(
+            unfiltered,
+            "use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.",
+        )
+        self.assertEqual(unfiltered.context["completed_hours"], 8.0)
+        self.assertEqual(unfiltered.context["pending_hours"], 0.0)
+        self.assertEqual(unfiltered.context["total_hours"], 8.0)
+        self.assertEqual(
+            sum(entry["hours"] for entry in unfiltered.context["entries"]), 9.0
+        )
+
+        filtered = self.client.get(url, {"event_name": "rObOtIcS"})
+        self.assertEqual(filtered.status_code, 200)
+        self.assertContains(filtered, "Youth Robotics")
+        self.assertNotContains(filtered, "Event 1")
+        self.assertNotContains(filtered, "Event 2")
+        self.assertEqual(filtered.context["completed_hours"], 2.0)
+        self.assertEqual(filtered.context["pending_hours"], 0.0)
+
+        empty = self.client.get(url, {"event_name": "no matching event"})
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.context["entries"], [])
+        self.assertEqual(empty.context["total_hours"], 0.0)
+        self.assertContains(empty, "No outreach shifts match this filter.")
+
+    def test_student_detail_separates_completed_pending_and_unconfirmed_hours(self):
+        today = timezone.localdate()
+        unconfirmed_event = create_outreach_event(
+            program=self.program,
+            name="Unconfirmed Workshop",
+            location_name="Loc 3",
+            location_address="Addr 3",
+            start_date=today - timedelta(days=2),
+            start_time=time(10, 0),
+            end_time=time(12, 0),
+        )
+        OutreachSignup.objects.create(
+            student=self.student,
+            shift=unconfirmed_event.shifts.first(),
+            role=OutreachSignup.HELPER,
+        )
+        upcoming_event = create_outreach_event(
+            program=self.program,
+            name="Upcoming Workshop",
+            location_name="Loc 4",
+            location_address="Addr 4",
+            start_date=today + timedelta(days=2),
+            start_time=time(10, 0),
+            end_time=time(13, 0),
+        )
+        OutreachSignup.objects.create(
+            student=self.student,
+            shift=upcoming_event.shifts.first(),
+            role=OutreachSignup.HELPER,
+        )
+
+        self.client.login(username="mentor", password="password")  # nosec B106
+        response = self.client.get(
+            reverse(
+                "outreach:student_stats_detail",
+                args=[self.program.pk, self.student.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["completed_hours"], 5.0)
+        self.assertEqual(response.context["pending_hours"], 5.0)
+        self.assertEqual(response.context["unconfirmed_count"], 1)
+        self.assertContains(response, "Awaiting confirmation")
+        self.assertContains(response, "Upcoming")
+
+    def test_student_can_open_only_their_own_outreach_detail(self):
+        other_student = Student.objects.create(
+            legal_first_name="Bob",
+            last_name="Private",
+            school=self.school,
+            graduation_year=2027,
+        )
+        Enrollment.objects.create(
+            student=other_student, program=self.program, active=True
+        )
+        other_event = create_outreach_event(
+            program=self.program,
+            name="Other Student Only Event",
+            location_name="Loc 3",
+            location_address="Addr 3",
+            start_date=timezone.localdate() + timedelta(days=2),
+            start_time=time(10, 0),
+            end_time=time(12, 0),
+        )
+        OutreachSignup.objects.create(
+            student=other_student,
+            shift=other_event.shifts.first(),
+            role=OutreachSignup.HELPER,
+        )
+
+        self.client.login(username="student1", password="password")  # nosec B106
+        event_list = self.client.get(
+            reverse("outreach:event_list", args=[self.program.pk])
+        )
+        self.assertEqual(event_list.status_code, 200)
+        self.assertContains(event_list, "My Outreach Hours")
+
+        own_detail = self.client.get(
+            reverse("outreach:my_student_stats", args=[self.program.pk])
+        )
+        self.assertEqual(own_detail.status_code, 200)
+        self.assertEqual(own_detail.context["student"], self.student)
+        self.assertEqual(own_detail.context["completed_hours"], 5.0)
+        self.assertContains(own_detail, "Event 1")
+        self.assertContains(own_detail, "<strong>Completed hours</strong>")
+        self.assertContains(own_detail, "<strong>Pending hours</strong>")
+        self.assertNotContains(own_detail, "Other Student Only Event")
+
+        mentor_detail = self.client.get(
+            reverse(
+                "outreach:student_stats_detail",
+                args=[self.program.pk, self.student.pk],
+            )
+        )
+        self.assertNotEqual(mentor_detail.status_code, 200)
+
+    def test_stats_page_uses_bulk_same_organization_sessions_across_programs(self):
         organization = self.program.organization
         attendance_program = Program.objects.create(
             name="Attendance Program", organization=organization

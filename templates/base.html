@@ -67,6 +67,12 @@
             <div class="collapse navbar-collapse" id="mainNavbar">
                 <ul class="navbar-nav me-auto mb-2 mb-xl-0">
                     <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_features' %} active{% endif %}" href="{% url 'marketing_features' %}"{% if request.resolver_match.view_name == 'marketing_features' %} aria-current="page"{% endif %}>Features</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link px-2{% if 'notifications' in request.path or 'announcements' in request.path %} active{% endif %}" href="{% if is_platform_admin or not request.organization and request.user.is_authenticated and request.user.is_active and request.user.is_superuser %}{% url 'platform_admin:notification_list' %}{% else %}{% url 'notification_list' %}{% endif %}" aria-label="Announcements{% if unread_notification_count %}, {{ unread_notification_count }} unread{% endif %}" title="Announcements{% if unread_notification_count %} ({{ unread_notification_count }} unread){% endif %}">
                             <i class="bi bi-bell" aria-hidden="true"></i>
                             {% if unread_notification_count %}<span class="badge rounded-pill text-bg-warning" aria-hidden="true">{{ unread_notification_count }}</span>{% endif %}
@@ -333,9 +339,30 @@
                     <a class="btn btn-outline-light w-100 text-start" href="/accounts/logout/">Logout</a>
                 </div>
             </div>
+        {% else %}
+            <div class="collapse navbar-collapse" id="mainNavbar">
+                <ul class="navbar-nav me-auto mb-2 mb-xl-0">
+                    <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_features' %} active{% endif %}" href="{% url 'marketing_features' %}"{% if request.resolver_match.view_name == 'marketing_features' %} aria-current="page"{% endif %}>Features</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
+                    </li>
+                </ul>
+                <div class="d-xl-none border-top border-secondary mt-2 pt-2">
+                    {% if "/apply" not in request.path %}
+                    {% if request.organization %}
+                    <a class="btn btn-warning w-100 mb-1 text-start" href="/apply/">Apply to the Program</a>
+                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="/accounts/login/">Log In</a>
+                    {% else %}
+                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="/accounts/login/">Team Log In</a>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
         {% endif %}
 
-        <div class="navbar-account d-flex gap-2 align-items-center">
+        <div class="navbar-account d-none d-xl-flex gap-2 align-items-center">
             {% if not user.is_authenticated and "/apply" not in request.path %}
             {% if request.organization %}
             <a class="btn btn-warning" href="/apply/">Apply to the Program</a>
@@ -373,11 +400,9 @@
             </div>
             {% endif %}
         </div>
-        {% if user.is_authenticated %}
-            <button class="navbar-toggler ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-        {% endif %}
+        <button class="navbar-toggler ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
     </div>
 </nav>
 
@@ -404,8 +429,8 @@
                 {% endif %}
             </div>
             <div class="col-md-6 text-center text-md-end">
-                <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-white-50 me-3">Privacy Policy</a>
-                <a href="{% url 'non_discrimination_policy' %}" class="text-decoration-none text-white-50">Non-Discrimination Policy</a>
+                <a href="{% url 'privacy_policy' %}" class="text-decoration-none text-white-50 me-3" {% if request.organization %}target="_blank" rel="noopener" aria-label="Privacy Policy (opens in a new tab)"{% endif %}>Privacy Policy</a>
+                <a href="{% url 'terms_of_service' %}" class="text-decoration-none text-white-50" {% if request.organization %}target="_blank" rel="noopener" aria-label="Terms of Service (opens in a new tab)"{% endif %}>Terms of Service</a>
             </div>
         </div>
         <div class="row mt-2">

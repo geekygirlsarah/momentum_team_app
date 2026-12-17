@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_self_view %}My{% else %}{{ student.full_name }}'s{% endif %} Outreach Hours - {{ program.name }}{% endblock %}
+
+{% block content %}
+<div class="container my-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-1">{% if is_self_view %}My Outreach Hours{% else %}{{ student.full_name }}'s Outreach Hours{% endif %}</h1>
+            <p class="text-muted mb-0">{{ program.name }}</p>
+        </div>
+        <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Back to outreach events</a>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-lg-4">
+            <div class="card shadow-sm h-100 border-0 bg-light">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">Total Hours</div>
+                    <div class="h3 fw-bold mt-2 mb-0">{{ total_hours|floatformat:1 }} hrs</div>
+                    <div class="text-muted small">Completed and pending hours for the matching events</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card shadow-sm h-100 border-0 bg-light">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">Completed Hours</div>
+                    <div class="h3 fw-bold text-success mt-2 mb-0">{{ completed_hours|floatformat:1 }} hrs</div>
+                    <div class="text-muted small">Verified attendance on past shifts</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="card shadow-sm h-100 border-0 bg-light">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">Pending Hours</div>
+                    <div class="h3 fw-bold text-primary mt-2 mb-0">{{ pending_hours|floatformat:1 }} hrs</div>
+                    <div class="text-muted small">Upcoming shifts and past shifts awaiting confirmation</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-info mb-4" role="note">
+        <h2 class="h6 fw-bold">How outreach hours are counted</h2>
+        <ul class="mb-0">
+            <li><strong>Completed hours</strong> use recorded check-in and check-out times for past shifts.</li>
+            <li><strong>Pending hours</strong> use scheduled shift time for upcoming shifts and past shifts missing either check-in or check-out.</li>
+            <li><strong>Overlapping time</strong> is counted once in completed totals first. Individual shift hours can add up to more than the totals when shifts overlap.</li>
+        </ul>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-sm-8 col-md-6">
+                    <label for="eventNameFilter" class="form-label mb-1">Filter by event name</label>
+                    <input type="search" class="form-control" id="eventNameFilter" name="event_name" value="{{ event_name }}" placeholder="Search event names">
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary">Filter</button>
+                    {% if event_name %}<a href="{{ request.path }}" class="btn btn-outline-secondary">Clear</a>{% endif %}
+                </div>
+            </form>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Event</th>
+                        <th scope="col">Shift</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="text-end">Hours</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                    <tr>
+                        <td>{{ entry.signup.shift.date|date:"M j, Y" }}</td>
+                        <td class="fw-semibold">{{ entry.signup.shift.event.name }}</td>
+                        <td>{{ entry.signup.shift.start_time|time:"g:i A" }}–{{ entry.signup.shift.end_time|time:"g:i A" }}</td>
+                        <td>{{ entry.signup.get_role_display }}</td>
+                        <td>
+                            {% if entry.is_completed %}
+                            <span class="badge bg-success">Completed</span>
+                            {% elif entry.is_past %}
+                            <span class="badge bg-warning text-dark">Awaiting confirmation</span>
+                            {% else %}
+                            <span class="badge bg-info text-dark">Upcoming</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">{{ entry.hours|floatformat:1 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">No outreach shifts match this filter.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body">
+            <p class="small text-muted mb-0">Past shifts missing either check-in or check-out remain pending until both are recorded{% if unconfirmed_count %} ({{ unconfirmed_count }} awaiting confirmation){% endif %}.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

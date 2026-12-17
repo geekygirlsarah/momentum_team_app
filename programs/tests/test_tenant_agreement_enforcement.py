@@ -81,6 +81,16 @@ class TenantAgreementEnforcementTests(TestCase):
         self.assertContains(response, "Alpha terms")
         self.assertNotContains(response, "Beta terms")
 
+    def test_public_platform_policies_bypass_unaccepted_mentor_agreements(self):
+        for path in ("/privacy/", "/terms/"):
+            with self.subTest(path=path):
+                response = self.client.get(path, HTTP_HOST=self.alpha_host)
+                self.assertEqual(response.status_code, 200)
+
+        response = self.client.get(reverse("student_list"), HTTP_HOST=self.alpha_host)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith("/mentor-agreement/"))
+
     def test_signed_in_nonmember_cannot_view_or_accept(self):
         UserOrganizationMembership.objects.filter(
             user=self.user, organization=self.alpha

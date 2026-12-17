@@ -338,3 +338,274 @@ class MarketingHomePageTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Girls of Steel Portal")
+
+    def test_marketing_pages_are_public_on_root_and_tenant_hosts(self):
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(self.user)
+            else:
+                self.client.logout()
+
+            for host, organization in (
+                ("momentumteam.app", None),
+                ("gos.momentumteam.app", self.gos),
+            ):
+                for url_name in (
+                    "marketing_features",
+                    "marketing_pricing",
+                    "privacy_policy",
+                    "terms_of_service",
+                ):
+                    with self.subTest(
+                        authenticated=authenticated, host=host, url_name=url_name
+                    ):
+                        path = (
+                            reverse(url_name)
+                            if url_name != "terms_of_service"
+                            else "/terms/"
+                        )
+                        response = self.client.get(path, HTTP_HOST=host)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(
+                            response.wsgi_request.organization, organization
+                        )
+
+    def test_platform_policies_and_footer_are_team_independent(self):
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(self.user)
+            else:
+                self.client.logout()
+
+            for host in ("momentumteam.app", "gos.momentumteam.app"):
+                with self.subTest(authenticated=authenticated, host=host):
+                    privacy = self.client.get("/privacy/", HTTP_HOST=host)
+                    terms = self.client.get("/terms/", HTTP_HOST=host)
+
+                    self.assertEqual(privacy.status_code, 200)
+                    self.assertEqual(terms.status_code, 200)
+                    self.assertContains(privacy, "Momentum Privacy Policy")
+                    self.assertContains(privacy, "COPPA")
+                    self.assertContains(
+                        privacy, "An organization decides what information to collect"
+                    )
+                    self.assertContains(
+                        privacy, "Momentum uses information to operate accounts"
+                    )
+                    self.assertContains(
+                        privacy, "Outgoing email history is retained for 30 days"
+                    )
+                    self.assertContains(privacy, "hello@momentumteam.app")
+                    self.assertContains(terms, "Momentum Terms of Service")
+                    self.assertContains(terms, "hello@momentumteam.app")
+
+                    for response in (privacy, terms):
+                        footer = response.content.decode().split("<footer", 1)[1]
+                        self.assertIn(f'href="{reverse("privacy_policy")}"', footer)
+                        self.assertIn('href="/terms/"', footer)
+                        self.assertNotIn(reverse("non_discrimination_policy"), footer)
+                        article = (
+                            response.content.decode()
+                            .split("<article", 1)[1]
+                            .split("</article>", 1)[0]
+                        )
+                        self.assertNotIn("Girls of Steel", article)
+                        self.assertNotIn("girlsofsteelrobotics.org", article)
+                        self.assertNotIn("Transact Campus", article)
+
+    def test_policy_footer_links_open_new_tabs_only_on_organization_hosts(self):
+        now = timezone.now()
+        OrganizationDomain.objects.create(
+            organization=self.gos,
+            hostname="gos.example.org",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=now,
+            activated_at=now,
+            activated_by=self.user,
+        )
+
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(self.user)
+            else:
+                self.client.logout()
+
+            for host, organization in (
+                ("momentumteam.app", None),
+                ("gos.momentumteam.app", self.gos),
+                ("gos.example.org", self.gos),
+            ):
+                with self.subTest(authenticated=authenticated, host=host):
+                    response = self.client.get("/features/", HTTP_HOST=host)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.wsgi_request.organization, organization)
+
+                    footer = response.content.decode().split("<footer", 1)[1]
+                    for url_name, label in (
+                        ("privacy_policy", "Privacy Policy"),
+                        ("terms_of_service", "Terms of Service"),
+                    ):
+                        href = reverse(url_name)
+                        link = next(
+                            line.strip()
+                            for line in footer.splitlines()
+                            if f'href="{href}"' in line
+                        )
+                        if organization:
+                            self.assertIn('target="_blank"', link)
+                            self.assertIn('rel="noopener"', link)
+                            self.assertIn(
+                                f'aria-label="{label} (opens in a new tab)"', link
+                            )
+                        else:
+                            self.assertNotIn('target="_blank"', link)
+                            self.assertNotIn("aria-label=", link)
+
+    def test_policy_pages_are_not_served_on_unknown_hosts(self):
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(self.user)
+            else:
+                self.client.logout()
+
+            for path in ("/privacy/", "/terms/"):
+                with self.subTest(authenticated=authenticated, path=path):
+                    response = self.client.get(
+                        path, HTTP_HOST="unknown.momentumteam.app"
+                    )
+                    self.assertEqual(response.status_code, 404)
+
+    def test_marketing_home_links_to_feature_and_pricing_pages(self):
+        response = self.client.get("/", HTTP_HOST="momentumteam.app")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'href="{reverse("marketing_features")}"')
+        self.assertContains(response, f'href="{reverse("marketing_pricing")}"')
+
+    def test_public_pages_use_momentum_contact_email(self):
+        public_pages = (
+            ("momentumteam.app", "landing"),
+            ("momentumteam.app", "marketing_features"),
+            ("momentumteam.app", "marketing_pricing"),
+            ("gos.momentumteam.app", "marketing_features"),
+            ("gos.momentumteam.app", "marketing_pricing"),
+            ("gos.momentumteam.app", "privacy_policy"),
+        )
+
+        for host, url_name in public_pages:
+            with self.subTest(host=host, url_name=url_name):
+                response = self.client.get(reverse(url_name), HTTP_HOST=host)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "mailto:hello@momentumteam.app")
+                self.assertContains(response, "hello@momentumteam.app")
+                self.assertNotContains(response, "leads@girlsofsteelrobotics.org")
+                self.assertNotContains(
+                    response, "slidingscale@girlsofsteelrobotics.org"
+                )
+
+    def test_marketing_navigation_is_available_for_all_visitors_and_hosts(self):
+        routes = (
+            ("momentumteam.app", "landing"),
+            ("momentumteam.app", "marketing_features"),
+            ("momentumteam.app", "marketing_pricing"),
+            ("gos.momentumteam.app", "marketing_features"),
+            ("gos.momentumteam.app", "marketing_pricing"),
+        )
+
+        for authenticated in (False, True):
+            if authenticated:
+                self.client.force_login(self.user)
+            else:
+                self.client.logout()
+
+            for host, url_name in routes:
+                with self.subTest(authenticated=authenticated, host=host, url=url_name):
+                    response = self.client.get(reverse(url_name), HTTP_HOST=host)
+                    navbar = (
+                        response.content.decode()
+                        .split("<nav", 1)[1]
+                        .split("</nav>", 1)[0]
+                    )
+
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(
+                        'data-bs-target="#mainNavbar" aria-controls="mainNavbar"',
+                        navbar,
+                    )
+                    for nav_name, label in (
+                        ("marketing_features", "Features"),
+                        ("marketing_pricing", "Pricing"),
+                    ):
+                        active = url_name == nav_name
+                        link_class = "nav-link active" if active else "nav-link"
+                        aria_current = ' aria-current="page"' if active else ""
+                        self.assertIn(
+                            f'<a class="{link_class}" href="{reverse(nav_name)}"'
+                            f"{aria_current}>{label}</a>",
+                            navbar,
+                        )
+
+                    if authenticated:
+                        self.assertIn('href="/accounts/logout/"', navbar)
+                        self.assertIn(">My Profile</a>", navbar)
+                        self.assertNotIn('href="/accounts/login/"', navbar)
+                        self.assertNotIn("Apply to the Program", navbar)
+                    elif host == "momentumteam.app":
+                        self.assertIn('href="/accounts/login/"', navbar)
+                        self.assertIn("Team Log In", navbar)
+                        self.assertNotIn("Apply to the Program", navbar)
+                    else:
+                        self.assertIn('href="/accounts/login/"', navbar)
+                        self.assertIn("Apply to the Program", navbar)
+                        self.assertIn(">Log In</a>", navbar)
+
+    def test_feature_page_groups_supported_workflows_and_qualifies_limits(self):
+        response = self.client.get(
+            reverse("marketing_features"), HTTP_HOST="momentumteam.app"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        for category in (
+            "Run your program",
+            "Keep everyone connected",
+            "Make activities happen",
+            "Support families and recognize students",
+        ):
+            self.assertContains(response, category)
+        self.assertContains(response, "does not process payments")
+        self.assertContains(response, "Calendar subscriptions are read-only")
+        self.assertContains(response, "mailto:hello@momentumteam.app")
+
+    def test_pricing_page_discloses_proposed_tiers_boundaries_and_counting(self):
+        response = self.client.get(
+            reverse("marketing_pricing"), HTTP_HOST="momentumteam.app"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        for pricing_detail in (
+            "Proposed pricing",
+            "$30",
+            "$50",
+            "$80",
+            "Up to 32 students",
+            "33–82 students",
+            "83–164 students",
+            "165+ students",
+            "distinct student",
+            "active enrollment on any day",
+            "Applicants without an active enrollment are not included",
+            "Subscription billing is not implemented",
+        ):
+            self.assertContains(response, pricing_detail)
+
+        rendered = response.content.decode()
+        for plan_row in (
+            r'<th scope="row">Small</th>\s*<td>Up to 30 students</td>\s*'
+            r"<td>\$30/month</td>\s*<td>Up to 32 students</td>",
+            r'<th scope="row">Medium</th>\s*<td>31–75 students</td>\s*'
+            r"<td>\$50/month</td>\s*<td>33–82 students</td>",
+            r'<th scope="row">Large</th>\s*<td>76–150 students</td>\s*'
+            r"<td>\$80/month</td>\s*<td>83–164 students</td>",
+        ):
+            self.assertRegex(rendered, plan_row)

@@ -17,13 +17,18 @@
             <p class="text-muted mb-0">{% if event_detail %}Event details, shifts, and sign-ups.{% else %}Community events, robotics workshops, and student volunteer shifts.{% endif %}</p>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
+            {% if user_role == 'Student' and user.student_profile %}
+            <a href="{% url 'outreach:my_student_stats' program.id %}" class="btn btn-outline-secondary">
+                <i class="bi bi-clock-history me-1"></i>My Outreach Hours
+            </a>
+            {% endif %}
             {% if event_detail %}
             <a href="{% url 'outreach:event_list' program.id %}" class="btn btn-outline-secondary">Back to outreach events</a>
             {% endif %}
             {% if user_role == 'LeadMentor' or user_role == 'Mentor' %}
-            <button class="btn btn-outline-secondary" id="studentStatsBtn" data-url="{% url 'outreach:student_stats' program.id %}">
+            <a href="{% url 'outreach:student_stats' program.id %}" class="btn btn-outline-secondary">
                 <i class="bi bi-bar-chart-line me-1"></i>Student Stats
-            </button>
+            </a>
             <a href="{% url 'outreach:location_list' program.id %}" class="btn btn-outline-secondary">
                 <i class="bi bi-geo-alt me-1"></i>Saved Locations
             </a>
@@ -78,7 +83,7 @@
                         </div>
                     </div>
                     <h3 class="h4 mb-0 fw-bold mt-2">{{ pending_outreach_hours|floatformat:1|default:"0.0" }} hrs</h3>
-                    <div class="text-muted small">Upcoming signups awaiting completion</div>
+                    <div class="text-muted small">Scheduled hours for upcoming shifts and past shifts awaiting confirmation.</div>
                 </div>
             </div>
         </div>
@@ -258,18 +263,6 @@
         </div>
     </div>
 
-    <!-- Student Stats Modal -->
-    <div class="modal fade" id="studentStatsModal" tabindex="-1" aria-labelledby="studentStatsModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content border-0 shadow" id="studentStatsModalContent">
-                <div class="modal-body text-center py-5">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
 </div>
 {% endblock %}
 
@@ -280,33 +273,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const manageSignupsModal = new bootstrap.Modal(document.getElementById('manageSignupsModal'));
     const modalContent = document.getElementById('manageSignupsModalContent');
     const defaultContent = modalContent.innerHTML;
-
-    const studentStatsModal = new bootstrap.Modal(document.getElementById('studentStatsModal'));
-    const studentStatsContent = document.getElementById('studentStatsModalContent');
-    const studentStatsDefault = studentStatsContent.innerHTML;
-
-    document.getElementById('studentStatsBtn')?.addEventListener('click', function() {
-        const url = this.getAttribute('data-url');
-        studentStatsContent.innerHTML = studentStatsDefault;
-        studentStatsModal.show();
-
-        fetch(url)
-            .then(response => response.text())
-            .then(html => {
-                studentStatsContent.innerHTML = html;
-            })
-            .catch(err => {
-                studentStatsContent.innerHTML = `
-                    <div class="modal-header">
-                        <h5 class="modal-title">Error</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="alert alert-danger">Failed to load student stats. Please try again.</div>
-                    </div>
-                `;
-            });
-    });
 
     // Shared handler for the manage-signups and manage-mentor-signups buttons.
     function openManageSignups(url) {
