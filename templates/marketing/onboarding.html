@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}Getting Started | Momentum for Robotics Teams{% endblock %}
+
+{% block content %}
+<main class="marketing-page">
+    <section class="p-4 p-md-5 mb-5 bg-dark text-white rounded-4 shadow-sm">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-9">
+                <span class="badge bg-primary rounded-pill px-3 py-2 mb-3">A practical pilot-preparation guide</span>
+                <h1 class="display-5 fw-bold text-white">Get your team ready for Momentum</h1>
+                <p class="lead text-light mb-4">
+                    A little preparation helps us understand how your robotics program works and what would make setup useful for your team. Use this checklist to start a conversation; you do not need to have everything ready.
+                </p>
+                <a class="btn btn-primary btn-lg" href="mailto:hello@momentumteam.app">Ask about pilot access</a>
+            </div>
+        </div>
+    </section>
+
+    <div class="row g-4 mb-5">
+        <section class="col-lg-6" aria-labelledby="organization-details">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Start with the basics</span>
+                    <h2 class="h3 fw-bold mt-2" id="organization-details">Organization details</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Your organization's public name and a primary contact for setup questions.</li>
+                        <li class="mb-2">The time zone your team uses, plus a preferred portal name or URL if you have one.</li>
+                        <li>Optional branding such as a logo, theme color, or public contact information.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="programs-season">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Map your program</span>
+                    <h2 class="h3 fw-bold mt-2" id="programs-season">Programs and season</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Program names, competition levels, team or group names, and approximate participant counts.</li>
+                        <li class="mb-2">Season dates, regular meeting times, and important application or enrollment windows.</li>
+                        <li>Application questions and documents you need to collect, plus any program-specific requirements.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="people-roles">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Plan who will use it</span>
+                    <h2 class="h3 fw-bold mt-2" id="people-roles">People and roles</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Who will serve as the initial Lead Mentor or primary administrator?</li>
+                        <li class="mb-2">Which mentors, students, parents or guardians, and alumni may need accounts?</li>
+                        <li>Whether your organization expects some roles to use school or organization email addresses.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="existing-records">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Know what you already have</span>
+                    <h2 class="h3 fw-bold mt-2" id="existing-records">Existing records</h2>
+                    <ul class="text-secondary mb-0">
+                        <li class="mb-2">Make an inventory of current rosters, applications, attendance, fees, and schedules.</li>
+                        <li class="mb-2">Note where those records live and which ones your team wants to keep current.</li>
+                        <li>If discussing migration, bring a blank or redacted example with column headings only; migration help is subject to scope and availability.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-12" aria-labelledby="workflows-policies">
+            <div class="card border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Choose what matters first</span>
+                    <h2 class="h3 fw-bold mt-2" id="workflows-policies">Workflows and policies</h2>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <p class="text-secondary mb-0">Think about how you handle attendance, applications, mentor agreements and clearances, family communications, and the calendar.</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p class="text-secondary mb-0">If relevant, outline how you manage fees and outside payment instructions, sliding-scale assistance, travel, outreach, and purchase requests.</p>
+                        </div>
+                    </div>
+                    <p class="small text-muted mt-3 mb-0">You can start with one program or a few workflows and expand later. Some features require organization setup, compatible station hardware, or scheduled email tasks.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="alert alert-warning border-0 rounded-4 p-4 mb-4" aria-labelledby="participant-data">
+        <h2 class="h5 fw-bold" id="participant-data">Keep participant information private</h2>
+        <p class="mb-0">Do not email student, family, health, financial, or identity information. Start with an inventory or redacted sample; contact us first if you need to discuss handling actual records.</p>
+    </section>
+
+    <section class="alert alert-info border-0 rounded-4 p-4 mb-5" aria-labelledby="pilot-access">
+        <h2 class="h5 fw-bold" id="pilot-access">What to expect</h2>
+        <p class="mb-2">Momentum is currently in pilot access, not open self-service signup. Contact us to discuss your organization, the setup you have in mind, and whether a pilot is a fit.</p>
+        <p class="mb-0">You can begin with your organization's name, the programs you run, and your hoped-for start date—no participant records needed.</p>
+    </section>
+</main>
+{% endblock %}

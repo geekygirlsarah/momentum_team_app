@@ -88,6 +88,7 @@ EXEMPT_URL_NAMES = {
     "api_tosend_webhook",
     "marketing_features",
     "marketing_pricing",
+    "marketing_onboarding",
     "landing",
     "about",
     "organizations:support_impersonation_handoff",
@@ -276,6 +277,7 @@ class RootDomainGuardMiddleware:
         "/about/",
         "/features/",
         "/pricing/",
+        "/getting-started/",
     )
 
     def __init__(self, get_response):
