@@ -109,3 +109,27 @@ class OrganizationRequiredTests(TestCase):
         Order.objects.create(status="pending", organization=org)
         with self.assertRaises(ProtectedError):
             org.delete()
+
+    def test_org_with_support_tickets_cannot_be_deleted(self):
+        from django.db.models import ProtectedError
+
+        from programs.models.support import SupportMessage, SupportTicket
+
+        organization = Organization.objects.create(
+            name="Support Org", slug="support-org"
+        )
+        ticket = SupportTicket.objects.create(
+            organization=organization, ticket_type=SupportTicket.PORTAL
+        )
+        message = SupportMessage.objects.create(
+            ticket=ticket,
+            sender_type=SupportMessage.REQUESTER,
+            body="Please help with a portal issue.",
+        )
+
+        with self.assertRaises(ProtectedError):
+            organization.delete()
+
+        self.assertTrue(Organization.objects.filter(pk=organization.pk).exists())
+        self.assertTrue(SupportTicket.objects.filter(pk=ticket.pk).exists())
+        self.assertTrue(SupportMessage.objects.filter(pk=message.pk).exists())

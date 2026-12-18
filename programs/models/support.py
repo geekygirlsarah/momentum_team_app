@@ -21,7 +21,7 @@ class SupportTicket(models.Model):
 
     organization = models.ForeignKey(
         "organizations.Organization",
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="support_tickets",
     )
     created_by = models.ForeignKey(
