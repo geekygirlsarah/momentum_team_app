@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ queue_label }}{% endblock %}
+{% block content %}
+<h1>{{ queue_label }}</h1>
+<p>
+    <a href="?status=open"{% if selected_status == 'open' %} aria-current="page"{% endif %}>Open</a> &middot;
+    <a href="?status=closed"{% if selected_status == 'closed' %} aria-current="page"{% endif %}>Closed</a>
+</p>
+<div class="list-group">
+    {% for ticket in tickets %}
+    <a class="list-group-item list-group-item-action" href="{% url ticket_url_name ticket.pk %}">
+        Request #{{ ticket.pk }} &middot; {{ ticket.organization.name }} &middot; {{ ticket.get_status_display }}
+        <span class="d-block">{{ ticket.question_preview|truncatechars:160 }}</span>
+        <small class="d-block text-muted">Updated {{ ticket.updated_at }}</small>
+    </a>
+    {% empty %}
+    <p>No {{ selected_status }} help requests.</p>
+    {% endfor %}
+</div>
+{% endblock %}

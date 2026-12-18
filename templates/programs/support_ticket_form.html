@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+
+{% block title %}Send a help request{% endblock %}
+{% block content %}
+<h1>Send a help request</h1>
+<p>Choose your team for team questions, or the portal team for bugs and suggestions.</p>
+<p class="text-muted">Please avoid sharing sensitive personal information in your request.</p>
+<form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <div class="mb-3">
+        {{ field.label_tag }}
+        {{ field }}
+        {{ field.errors }}
+    </div>
+    {% endfor %}
+    <button class="btn btn-primary" type="submit">Send request</button>
+</form>
+{% endblock %}

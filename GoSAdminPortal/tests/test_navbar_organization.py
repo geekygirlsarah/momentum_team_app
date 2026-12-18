@@ -331,21 +331,185 @@ class NavbarOrganizationTests(TestCase):
                 self.context()["navbar_role"], get_user_role(self.user, org=self.org)
             )
 
-    def test_multi_role_rendered_navigation_reflects_revocation(self):
+    def test_navbar_uses_adult_first_name_and_protected_photo(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Legal",
+            preferred_first_name="Preferred",
+            last_name="Test",
+            photo="private/adult-avatar.jpg",
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_user_first_name"], "Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
+    def test_navbar_uses_student_photo_for_student_role(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Student"
+        )
+        student = self.student(self.org, self.user)
+        student.preferred_first_name = "Student Preferred"
+        student.photo = "private/student-avatar.jpg"
+        student.save(update_fields=["preferred_first_name", "photo"])
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_user_first_name"], "Student Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("student_photo", kwargs={"pk": student.pk}),
+        )
+
+    def test_alumni_navbar_uses_adult_photo_not_linked_student_photo(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Alumni"
+        )
+        student = self.student(self.org, self.user)
+        student.photo = "private/historical-student-avatar.jpg"
+        student.save(update_fields=["photo"])
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Alumni Adult",
+            last_name="Test",
+            is_alumni=True,
+            student_record=student,
+            photo="private/alumni-avatar.jpg",
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_user_first_name"], "Alumni Adult")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
+    def test_navbar_falls_back_to_account_first_name_without_profile_photo(self):
+        self.user.first_name = "Account"
+        self.user.save(update_fields=["first_name"])
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent"
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_user_first_name"], "Account")
+        self.assertIsNone(context["navbar_user_photo_url"])
+
+    def test_navbar_hides_photo_for_incomplete_or_foreign_profiles(self):
+        self.user.first_name = "Account"
+        self.user.save(update_fields=["first_name"])
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent"
+        )
+        incomplete_profile = Adult(
+            organization=self.org,
+            legal_first_name="Incomplete",
+            last_name="Test",
+            is_incomplete_application_profile=True,
+            photo="private/incomplete-avatar.jpg",
+        )
+        request = RequestFactory().get("/")
+        request.user = User.objects.get(pk=self.user.pk)
+        # The database forbids linking incomplete profiles; simulate a stale cache.
+        request.user._state.fields_cache["adult_profile"] = incomplete_profile
+        request.organization = self.org
+        incomplete = navbar_context(request)
+        self.assertEqual(incomplete["navbar_user_first_name"], "Account")
+        self.assertIsNone(incomplete["navbar_user_photo_url"])
+
+        Adult.objects.create(
+            organization=self.other,
+            user=self.user,
+            legal_first_name="Foreign",
+            last_name="Test",
+            photo="private/foreign-avatar.jpg",
+        )
+        self.user.first_name = "Account"
+        self.user.save(update_fields=["first_name"])
+        foreign = self.context()
+        self.assertEqual(foreign["navbar_user_first_name"], "Account")
+        self.assertIsNone(foreign["navbar_user_photo_url"])
+
+    def test_navbar_hides_photo_without_organization_membership_or_organization(self):
+        self.user.first_name = "Account"
+        self.user.save(update_fields=["first_name"])
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent", is_active=False
+        )
         Adult.objects.create(
             organization=self.org,
             user=self.user,
+            legal_first_name="Parent",
+            last_name="Test",
+            photo="private/adult-avatar.jpg",
+        )
+        self.user.first_name = "Account"
+        self.user.save(update_fields=["first_name"])
+
+        without_membership = self.context()
+        without_organization = self.context(organization=False)
+
+        self.assertIsNone(without_membership["navbar_user_photo_url"])
+        self.assertIsNone(without_organization["navbar_user_photo_url"])
+        self.assertEqual(without_membership["navbar_user_first_name"], "Account")
+
+    def test_superuser_can_use_a_local_adult_photo_without_membership(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Platform Admin",
+            last_name="Test",
+            photo="private/admin-avatar.jpg",
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_role"], "LeadMentor")
+        self.assertEqual(context["navbar_user_first_name"], "Platform Admin")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
+    def test_multi_role_rendered_navigation_reflects_revocation(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
             legal_first_name="Multi-role",
+            preferred_first_name="Multi",
             last_name="Test",
             is_parent=True,
             is_mentor=True,
             mentor_active=True,
             is_alumni=True,
+            photo="private/navbar-avatar.jpg",
         )
         self.client.force_login(self.user)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertContains(response, f'href="{reverse("parent_payments")}"')
         self.assertContains(response, 'id="attendanceDropdown"')
+        self.assertContains(response, "Multi")
+        self.assertContains(
+            response,
+            f'<img src="{reverse("adult_photo", kwargs={"pk": adult.pk})}"',
+            html=False,
+        )
 
         UserOrganizationMembership.objects.filter(
             user=self.user, organization=self.org, role="Parent"

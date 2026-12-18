@@ -4,6 +4,7 @@ from datetime import date
 
 from django.conf import settings
 from django.db.models import Prefetch
+from django.urls import reverse
 
 from organizations.models import UserOrganizationMembership
 from programs.models import (
@@ -31,8 +32,23 @@ def wizard_context(request):
 
 def _navbar_profile(request, name):
     org = getattr(request, "organization", None)
-    profile = getattr(request.user, name, None) if org else None
-    return profile if profile and profile.organization_id == org.pk else None
+    if not org:
+        return None
+
+    profiles = getattr(request, "_navbar_profiles", None)
+    if profiles is None:
+        profiles = {}
+        request._navbar_profiles = profiles
+    if name not in profiles:
+        profile = getattr(request.user, name, None)
+        profiles[name] = (
+            profile
+            if profile
+            and profile.organization_id == org.pk
+            and not profile.is_incomplete_application_profile
+            else None
+        )
+    return profiles[name]
 
 
 def _navbar_children(request):
@@ -231,14 +247,74 @@ def navbar_context(request):
         )
     )
 
-    adult = (
-        _navbar_profile(request, "adult_profile")
-        if role in {"Parent", "Alumni"}
+    navbar_profile_name = (
+        "student_profile" if role == "Student" else "adult_profile" if role else None
+    )
+    navbar_profile = (
+        _navbar_profile(request, navbar_profile_name)
+        if navbar_profile_name and (roles or request.user.is_superuser)
         else None
     )
+    adult = navbar_profile if role in {"Parent", "Alumni"} else None
+    profile_first_name = (
+        navbar_profile.preferred_first_name or navbar_profile.legal_first_name
+        if navbar_profile
+        else ""
+    )
+    navbar_user_first_name = profile_first_name or request.user.first_name
+    navbar_user_photo_url = None
+    if navbar_profile and navbar_profile.photo:
+        photo_route = "student_photo" if role == "Student" else "adult_photo"
+        navbar_user_photo_url = reverse(photo_route, kwargs={"pk": navbar_profile.pk})
     navbar_is_parent = "Parent" in roles
     navbar_is_mentor = "Mentor" in roles
     navbar_is_alumni = "Alumni" in roles
+    navbar_can_request_support = bool(org and roles and request.user.is_active)
+    navbar_can_manage_team_support = bool(
+        org and "LeadMentor" in roles and request.user.is_active
+    )
+    navbar_can_manage_platform_support = bool(
+        not org and request.user.is_active and request.user.is_superuser
+    )
+    support_queue_count = 0
+    support_my_queue_count = 0
+    support_team_queue_count = 0
+    support_portal_queue_count = 0
+    support_unread_ticket_count = 0
+    if (
+        navbar_can_request_support
+        or navbar_can_manage_team_support
+        or navbar_can_manage_platform_support
+    ):
+        from programs.models import SupportMessage, SupportTicket
+
+        if navbar_can_request_support:
+            requester_tickets = SupportTicket.objects.for_organization(org).filter(
+                created_by=request.user
+            )
+            support_my_queue_count = requester_tickets.filter(
+                status=SupportTicket.OPEN
+            ).count()
+            support_unread_ticket_count = (
+                requester_tickets.filter(
+                    messages__sender_type=SupportMessage.SUPPORT,
+                    messages__requester_read_at__isnull=True,
+                )
+                .distinct()
+                .count()
+            )
+        if navbar_can_manage_team_support:
+            support_team_queue_count = (
+                SupportTicket.objects.for_organization(org)
+                .filter(ticket_type=SupportTicket.TEAM, status=SupportTicket.OPEN)
+                .count()
+            )
+            support_queue_count = support_team_queue_count
+        elif navbar_can_manage_platform_support:
+            support_portal_queue_count = SupportTicket.objects.filter(
+                ticket_type=SupportTicket.PORTAL, status=SupportTicket.OPEN
+            ).count()
+            support_queue_count = support_portal_queue_count
     # Students resolve their profile from the role rather than hitting
     # ``user.student_profile`` here (and in templates), which would otherwise
     # cost a query on every page for users who aren't students.
@@ -324,6 +400,16 @@ def navbar_context(request):
         "current_program_has_orders": "orders" in program_feature_keys,
         "current_program_has_travel": "travel" in program_feature_keys,
         "navbar_role": role,
+        "navbar_user_first_name": navbar_user_first_name,
+        "navbar_user_photo_url": navbar_user_photo_url,
+        "navbar_can_request_support": navbar_can_request_support,
+        "navbar_can_manage_team_support": navbar_can_manage_team_support,
+        "navbar_can_manage_platform_support": navbar_can_manage_platform_support,
+        "support_queue_count": support_queue_count,
+        "support_my_queue_count": support_my_queue_count,
+        "support_team_queue_count": support_team_queue_count,
+        "support_portal_queue_count": support_portal_queue_count,
+        "support_unread_ticket_count": support_unread_ticket_count,
         "student_outreach_programs": student_outreach_programs,
         "student_orders_programs": student_orders_programs,
         "student_travel_programs": student_travel_programs,

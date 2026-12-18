@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+
+{% block title %}My help requests{% endblock %}
+{% block content %}
+<h1>My help requests</h1>
+<p><a class="btn btn-primary" href="{% url 'support_ticket_create' %}">New request</a></p>
+<div class="list-group">
+    {% for ticket in tickets %}
+    <a class="list-group-item list-group-item-action" href="{% url 'support_ticket_detail' ticket.pk %}">
+        Request #{{ ticket.pk }} &middot; {{ ticket.get_ticket_type_display }} &middot; {{ ticket.get_status_display }}
+        {% if ticket.has_unread_support_reply %}<span class="badge rounded-pill text-bg-info ms-1" aria-label="New reply">New reply</span>{% endif %}
+        <small class="d-block text-muted">Updated {{ ticket.updated_at }}</small>
+    </a>
+    {% empty %}
+    <p>You have not sent any help requests yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}

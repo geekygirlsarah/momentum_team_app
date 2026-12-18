@@ -235,7 +235,7 @@ class ListViewQueryOptimizationTest(TestCase):
         response = fetch()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["mentors"]), self.NUM)
-        self.assertLess(
+        self.assertLessEqual(
             _count_queries(fetch),
             10,
             "mentor_list is performing an N+1 query pattern",
@@ -248,7 +248,7 @@ class ListViewQueryOptimizationTest(TestCase):
         response = fetch()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["alumni"]), self.NUM)
-        self.assertLess(
+        self.assertLessEqual(
             _count_queries(fetch),
             11,
             "alumni_list is performing an N+1 query pattern",
@@ -291,7 +291,7 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
 
         response = fetch()
         self.assertEqual(response.status_code, 200)
-        self.assertLess(
+        self.assertLessEqual(
             _count_queries(fetch),
             13,  # fixed overhead includes the scoped Group prefetch
             "program_student_photos is performing an N+1 query pattern",

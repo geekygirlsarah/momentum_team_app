@@ -22,6 +22,17 @@ Never run development seed commands or test-data anonymization against productio
 data. Do not use `--fix`, `--execute`, or `--force` until the proposed changes
 have been reviewed.
 
+## Support request retention
+
+Closed help requests and their replies are eligible for deletion one year after
+closure. Open requests are not removed. A reply from the requester reopens a
+closed request and resets the retention clock when it is closed again. Operators
+must configure and monitor a daily scheduler independently; no automatic cleanup
+occurs until that is done. Run `python manage.py cleanup_support_tickets --dry-run`
+first, then, after the operational approvals and backup review above,
+`python manage.py cleanup_support_tickets --execute`. Backups follow their own
+retention schedule and may retain deleted requests longer.
+
 ## Tenant account transition readiness
 
 The proposed separate-account-per-organization transition is not yet active.
