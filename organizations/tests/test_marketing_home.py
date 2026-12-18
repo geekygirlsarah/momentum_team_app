@@ -1,5 +1,7 @@
 """Tests for the Momentum root marketing home page and tenant routing."""
 
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase, override_settings
@@ -460,6 +462,43 @@ class MarketingHomePageTests(TestCase):
                         else:
                             self.assertNotIn('target="_blank"', link)
                             self.assertNotIn("aria-label=", link)
+
+    @override_settings(SITE_URL="https://momentumteam.app")
+    def test_organization_footer_uses_portal_title_and_links_to_momentum(self):
+        self.gos.settings["portal_title"] = "Girls of Steel Portal"
+        self.gos.settings["footer_tagline"] = "Legacy footer tagline"
+        self.gos.save(update_fields=["settings"])
+
+        response = self.client.get("/features/", HTTP_HOST="gos.momentumteam.app")
+
+        self.assertEqual(response.status_code, 200)
+        footer = response.content.decode().split("<footer", 1)[1]
+        self.assertIn("Girls of Steel Portal", footer)
+        self.assertIn('href="https://momentumteam.app"', footer)
+        self.assertIn('target="_blank"', footer)
+        self.assertIn('rel="noopener"', footer)
+        self.assertIn(">Powered by Momentum</a>", footer)
+        self.assertNotIn("Legacy footer tagline", footer)
+
+    @override_settings(
+        MOMENTUM_ROOT_DOMAIN="localhost",
+        SITE_URL="http://gos.localhost:8000",
+    )
+    def test_organization_footer_links_to_root_domain_from_local_subdomain(self):
+        response = self.client.get("/features/", HTTP_HOST="gos.localhost:8000")
+
+        self.assertEqual(response.status_code, 200)
+        footer = response.content.decode().split("<footer", 1)[1]
+        self.assertIn('href="http://localhost:8000"', footer)
+        self.assertNotIn('href="http://gos.localhost:8000"', footer)
+
+    def test_organization_footer_uses_root_domain_without_site_url(self):
+        with patch("organizations.utils.get_site_base_url", return_value=""):
+            response = self.client.get("/features/", HTTP_HOST="gos.momentumteam.app")
+
+        self.assertEqual(response.status_code, 200)
+        footer = response.content.decode().split("<footer", 1)[1]
+        self.assertIn('href="http://momentumteam.app"', footer)
 
     def test_policy_pages_are_not_served_on_unknown_hosts(self):
         for authenticated in (False, True):

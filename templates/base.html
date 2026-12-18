@@ -437,7 +437,7 @@
         <div class="row">
             <div class="col-md-6 text-center text-md-start">
                 {% if request.organization %}
-                {% if organization_footer_tagline %}<span class="text-white-50 me-3">{{ organization_name }} {{ organization_footer_tagline }}</span>{% endif %}
+                <span class="text-white-50 me-3">{{ organization_portal_title|default:organization_name }} &mdash; <a href="{{ momentum_root_url|default:'/' }}" class="text-decoration-none text-white-50" target="_blank" rel="noopener" aria-label="Powered by Momentum (opens in a new tab)">Powered by Momentum</a></span>
                 {% else %}
                 <span class="text-white-50 me-3">Momentum &mdash; The operations platform for FIRST&reg; robotics teams.</span>
                 {% endif %}

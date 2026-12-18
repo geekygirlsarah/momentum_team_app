@@ -180,6 +180,33 @@ def get_site_base_url() -> str:
     return ""
 
 
+def get_momentum_root_url(request=None) -> str:
+    """Return the platform root URL, excluding any organization subdomain."""
+    root_domain = _configured_root_domain()
+    if not root_domain:
+        return ""
+
+    site_base_url = get_site_base_url()
+    parsed_site_url = urlsplit(site_base_url)
+    if _normalize_hostname(parsed_site_url.hostname) == root_domain:
+        return site_base_url.rstrip("/")
+
+    request_url = urlsplit(f"//{request.get_host()}") if request else None
+    request_hostname = _normalize_hostname(request_url.hostname if request_url else "")
+    scheme = getattr(request, "scheme", "") or parsed_site_url.scheme or "https"
+    port = (
+        request_url.port
+        if request_url
+        and (
+            request_hostname == root_domain
+            or request_hostname.endswith(f".{root_domain}")
+        )
+        else None
+    )
+    authority = root_domain + (f":{port}" if port else "")
+    return f"{scheme}://{authority}"
+
+
 def _resolve_portal_url(raw_cfg: Dict[str, Any], org: Optional[Organization]) -> str:
     """Use the organization's canonical portal, not legacy email overrides."""
     return get_organization_url(org) if org else ""
