@@ -60,13 +60,24 @@ review remain cutover concerns.
 `OrganizationInvitation.matches_user()` and `OrganizationInvitation.accept()`
 require a verified, normalized `AccountOwnership.login_email` for the exact
 invitation organization. They do not use `User.email`, allauth email records,
-or profile contacts, and acceptance does not create a user or ownership row.
-An invitation is not proof of account ownership: identity assignment remains
-independently reviewed and the initial login address remains unusable until
-verified by code. Unauthenticated invitations retain their path as the login
-continuation and target `/tenant-login/` only when
-`SCOPED_AUTH_ROUTES_ENABLED` is true; otherwise they continue to use the live
-allauth login. These checks do not make the live allauth login tenant-scoped.
+or profile contacts. With scoped routes disabled, anonymous users continue to
+the live allauth login. When scoped routes are enabled, a valid Lead Mentor
+invitation from an active local Lead Mentor or platform superuser can bootstrap
+a **new** tenant-owned account after a code sent to the invitation address is
+verified. No second invitation reviewer is required. The code is bound to the
+invitation, host and browser session; acceptance, identity verification,
+membership and audit records are transactional. An existing account is never
+linked by email: an existing tenant account must instead sign in and accept.
+Other invitation roles continue through scoped login. These staged checks do
+not make live allauth login tenant-scoped.
+
+Invitation verification challenges store hashed codes and session bindings,
+the request host, and a reference to the invitation. Codes expire after ten
+minutes and permit five attempts. Like other staged login challenges, records
+are not automatically purged; deleting an invitation cascades to its
+challenges. Challenge metadata may therefore remain indefinitely while its
+invitation is retained. Rate limits use the staged trusted client-IP resolver
+and still require deployed-path ingress verification.
 
 `organizations.scoped_auth_views` provides separate tenant and platform login
 and logout controllers. Tenant login is available only on an active tenant host;
@@ -455,7 +466,7 @@ Manages onboarding workflows for new members:
 - Uses secure, tokenized invitation links.
 - Associates an existing verified scoped account with the invited organization and role upon acceptance.
 - Requires the verified scoped login address to match the invitation in that exact organization; global and profile email values are not identity evidence.
-- Does not provision users or ownership. New-account ownership and initial login-address assignment require the separately reviewed workflow, followed by code verification.
+- With scoped routes enabled, an authorized Lead Mentor invitation can instead provision a new tenant-owned account after address verification, as described above. Other initial ownership assignments require the separately reviewed workflow.
 
 ### `OrganizationDomain`
 Stores custom portal hostnames separately from free-form organization settings:

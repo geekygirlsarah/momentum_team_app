@@ -20,7 +20,28 @@
                     </p>
                     {% endif %}
 
-                    {% if not email_matches %}
+                    {% if bootstrap %}
+                    <div class="alert alert-info text-start">
+                        Accepting grants Lead Mentor administrative access to this organization.
+                        A verification code will be sent to the invitation address.
+                        If you already have an account for this organization, sign in instead.
+                    </div>
+                    {% if has_pending_code %}
+                    <form method="post" class="d-grid gap-2 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_code">
+                        <label for="invitation-code">Verification code</label>
+                        <input id="invitation-code" name="code" class="form-control" autocomplete="one-time-code" inputmode="numeric" maxlength="6" required>
+                        <button type="submit" class="btn btn-primary">Verify and accept invitation</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" class="d-grid gap-2 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_code">
+                        <button type="submit" class="btn btn-outline-primary">{% if has_pending_code %}Send another code{% else %}Send verification code{% endif %}</button>
+                    </form>
+                    <a href="{{ login_continuation_url }}">Sign in to an existing organization account</a>
+                    {% elif not email_matches %}
                     <div class="alert alert-warning text-start mb-4">
                         <div class="d-flex gap-2">
                             <i class="bi bi-exclamation-triangle-fill fs-4 text-warning flex-shrink-0"></i>

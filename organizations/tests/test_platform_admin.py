@@ -1,6 +1,7 @@
 """Tests for Platform Administration Dashboard, Org Health, Metrics, Impersonation, and Support Tools."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.http import Http404
@@ -23,6 +24,7 @@ from organizations.platform_views import (
     PlatformMetricsView,
     PlatformOrganizationListView,
 )
+from organizations.scoped_auth_session import bind_authenticated_session
 from programs.models import (
     Adult,
     BackgroundCheck,
@@ -532,6 +534,148 @@ class PlatformOrganizationManagementTests(TestCase):
         ).first()
         self.assertIsNotNone(membership)
         self.assertEqual(membership.role, "LeadMentor")
+
+    @override_settings(
+        SCOPED_AUTH_ROUTES_ENABLED=True,
+        MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+        ALLOWED_HOSTS=[".momentumteam.app"],
+    )
+    def test_scoped_organization_creation_invites_without_matching_global_email(self):
+        AccountOwnership.objects.create(
+            user=self.superuser,
+            login_email="platform@example.test",
+            login_email_key="platform@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        existing = User.objects.create_user(username="other", email="lead@example.test")
+        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
+        request.organization = None
+        request._is_platform_domain = True
+        request.user = self.superuser
+        request.session = self.client.session
+        bind_authenticated_session(request)
+        request.session.save()
+        data = {
+            "name": "Invited Team",
+            "slug": "invited-team",
+            "subdomain": "invited-team",
+            "is_active": True,
+            "initial_lead_mentor_email": "lead@example.test",
+            "time_zone": "America/New_York",
+            "theme_color": "#0056b3",
+        }
+        with patch(
+            "organizations.services.send_invitation_email", return_value=True
+        ) as send:
+            response = self.client.post(
+                reverse("platform_admin:organization_create"),
+                data,
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertEqual(response.status_code, 302)
+        org = Organization.objects.get(slug="invited-team")
+        invitation = OrganizationInvitation.objects.get(organization=org)
+        self.assertEqual(invitation.role, "LeadMentor")
+        self.assertEqual(invitation.invited_by, self.superuser)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=existing, organization=org
+            ).exists()
+        )
+        send.assert_called_once()
+
+    @override_settings(
+        SCOPED_AUTH_ROUTES_ENABLED=True,
+        MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+        ALLOWED_HOSTS=[".momentumteam.app"],
+    )
+    def test_failed_initial_invitation_can_be_resent_by_platform_admin(self):
+        AccountOwnership.objects.create(
+            user=self.superuser,
+            login_email="platform@example.test",
+            login_email_key="platform@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
+        request.organization = None
+        request._is_platform_domain = True
+        request.user = self.superuser
+        request.session = self.client.session
+        bind_authenticated_session(request)
+        request.session.save()
+        data = {
+            "name": "Retry Team",
+            "slug": "retry-team",
+            "subdomain": "retry-team",
+            "is_active": True,
+            "initial_lead_mentor_email": "lead@example.test",
+            "time_zone": "America/New_York",
+            "theme_color": "#0056b3",
+        }
+        with patch("organizations.services.send_invitation_email", return_value=False):
+            response = self.client.post(
+                reverse("platform_admin:organization_create"),
+                data,
+                HTTP_HOST="momentumteam.app",
+            )
+        org = Organization.objects.get(slug="retry-team")
+        invitation = OrganizationInvitation.objects.get(organization=org)
+        self.assertEqual(response.status_code, 302)
+        url = reverse("platform_admin:organization_detail", kwargs={"pk": org.pk})
+        page = self.client.get(url, HTTP_HOST="momentumteam.app")
+        self.assertContains(page, "could not be sent")
+        self.assertContains(page, "Resend")
+        with patch(
+            "organizations.services.send_invitation_email", return_value=True
+        ) as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertEqual(response.status_code, 302)
+        send.assert_called_once()
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.superuser,
+                event=AuditEvent.ROLE_CHANGED,
+                resource_type="OrganizationInvitation",
+                resource_id=str(invitation.pk),
+            ).exists()
+        )
+        other = Organization.objects.create(name="Other", slug="other-retry")
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                reverse("platform_admin:organization_detail", kwargs={"pk": other.pk}),
+                {"invitation_id": invitation.pk},
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/")
+        send.assert_not_called()
+        invitation.status = OrganizationInvitation.STATUS_ACCEPTED
+        invitation.save(update_fields=["status"])
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/")
+        send.assert_not_called()
+        invitation.status = OrganizationInvitation.STATUS_PENDING
+        invitation.save(update_fields=["status"])
+        self.client.logout()
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertIn(response.status_code, (302, 403))
+        send.assert_not_called()
+        self.client.force_login(User.objects.create_user(username="not-admin"))
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertIn(response.status_code, (302, 403))
+        send.assert_not_called()
 
     def test_create_organization_with_unregistered_lead_mentor_invites(self):
         """Creating an organization with unknown email generates an invitation."""

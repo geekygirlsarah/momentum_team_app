@@ -127,6 +127,20 @@ independently reviewed account map, and the end-to-end security review have
 passed their release checks. The allauth routes at `/accounts/` remain live;
 adding the separate routes does not complete tenant isolation.
 
+When scoped routes are enabled, a Lead Mentor invitation may create a new
+tenant-owned account after verification at the invitation address. An existing
+tenant-owned identity must sign in instead; email matches never link existing
+accounts. This exception to independent initial-account review applies only to
+the invited Lead Mentor bootstrap, not the existing-account transition or
+staff-assisted recovery. Verification codes expire after ten minutes, but
+challenge records are retained until their invitation is deleted; backups
+follow their own retention schedule. If initial invitation delivery fails, a
+platform administrator can retry the pending Lead Mentor invitation from the
+organization's Invitations tab after correcting delivery settings. Retrying
+refreshes the expiration and records the administrator as the inviter.
+The cutover and second-organization onboarding remain
+blocked by the other release gates.
+
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They
 report user, organization, and profile IDs, including inactive accounts and

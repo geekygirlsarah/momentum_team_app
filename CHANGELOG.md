@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-17
 
 ### Added
+- Staged Lead Mentor invitation verification can create a separate tenant account after email-code verification; the flow remains disabled until the authentication cutover.
 - A Help pane for private team or portal support requests, replies, and administrator queues.
 - Email notices for support replies that direct requesters to log into the portal to read them.
 - Open-request count badges beside My help requests and administrator support queues.

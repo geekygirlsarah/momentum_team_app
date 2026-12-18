@@ -390,7 +390,27 @@ class PlatformOrganizationCreateView(SuperuserRequiredMixin, CreateView):
 
         # Handle initial lead mentor if specified
         lead_email = form.cleaned_data.get("initial_lead_mentor_email", "").strip()
-        if lead_email:
+        if lead_email and settings.SCOPED_AUTH_ROUTES_ENABLED:
+            from organizations.services import send_invitation_email
+
+            invitation = OrganizationInvitation.objects.create(
+                organization=org,
+                email=lead_email,
+                role="LeadMentor",
+                invited_by=self.request.user,
+                expires_at=timezone.now() + timedelta(days=14),
+            )
+            if send_invitation_email(invitation, request=self.request):
+                messages.success(
+                    self.request,
+                    f"Organization '{org.name}' created and Lead Mentor invitation sent.",
+                )
+            else:
+                messages.error(
+                    self.request,
+                    f"Organization '{org.name}' was created, but the Lead Mentor invitation could not be sent.",
+                )
+        elif lead_email:
             user = User.objects.filter(email__iexact=lead_email).first()
             if user:
                 UserOrganizationMembership.objects.get_or_create(
@@ -437,6 +457,53 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
     template_name = "platform_admin/organizations/detail.html"
     context_object_name = "organization"
 
+    def post(self, request, pk):
+        if not settings.SCOPED_AUTH_ROUTES_ENABLED:
+            raise Http404
+        try:
+            invitation_id = int(request.POST.get("invitation_id", ""))
+        except ValueError:
+            raise Http404
+        from organizations.services import send_invitation_email
+
+        with transaction.atomic():
+            invitation = get_object_or_404(
+                OrganizationInvitation.objects.select_for_update(),
+                pk=invitation_id,
+                organization_id=pk,
+                role="LeadMentor",
+                status=OrganizationInvitation.STATUS_PENDING,
+            )
+            organization = get_object_or_404(
+                Organization.objects.select_for_update(), pk=pk, is_active=True
+            )
+            invitation.organization = organization
+            invitation.invited_by = request.user
+            invitation.expires_at = timezone.now() + timedelta(days=14)
+            invitation.save(update_fields=["invited_by", "expires_at"])
+            if (
+                log_event(
+                    request=request,
+                    event=AuditEvent.ROLE_CHANGED,
+                    resource=invitation,
+                    organization=organization,
+                    notes="Refreshed a pending Lead Mentor invitation for delivery.",
+                )
+                is None
+            ):
+                raise RuntimeError("Invitation audit logging failed.")
+        if send_invitation_email(invitation, request=request):
+            messages.success(request, "Lead Mentor invitation sent.")
+        else:
+            messages.error(
+                request,
+                "The invitation was saved but could not be sent. Check email and portal settings, then retry.",
+            )
+        return redirect(
+            reverse("platform_admin:organization_detail", kwargs={"pk": pk})
+            + "#invitations"
+        )
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         org = self.object
@@ -458,7 +525,7 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
             .order_by("-created_at")
         )
 
-        settings = getattr(org, "settings", None)
+        org_settings = getattr(org, "settings", None)
 
         context.update(
             {
@@ -474,7 +541,8 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                     .filter(status=OrganizationDomainRecovery.STATUS_PENDING)
                     .select_related("original_organization")
                 ),
-                "settings": settings,
+                "settings": org_settings,
+                "scoped_invitation_resend_enabled": settings.SCOPED_AUTH_ROUTES_ENABLED,
                 "member_form": PlatformMemberForm(organization=org),
             }
         )

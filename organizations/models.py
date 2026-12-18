@@ -1063,6 +1063,20 @@ class OrganizationInvitation(models.Model):
             return membership
 
 
+class InvitationVerificationChallenge(models.Model):
+    """One-use verification for a tenant Lead Mentor invitation."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    invitation = models.ForeignKey(OrganizationInvitation, on_delete=models.CASCADE)
+    host = models.CharField(max_length=255)
+    session_digest = models.CharField(max_length=64)
+    invitation_digest = models.CharField(max_length=64)
+    code_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True)
+
+
 class OrganizationDomain(models.Model):
     """A tenant-owned hostname with explicit DNS and operator activation states."""
 

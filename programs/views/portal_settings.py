@@ -4,6 +4,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
@@ -1801,14 +1802,41 @@ class PortalLeadMentorView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
             target_name = organization_user_display_name(target_user, org.pk)
 
-            if not target_user.email or "@" not in target_user.email:
+            if settings.SCOPED_AUTH_ROUTES_ENABLED:
+                from organizations.login_identity import find_organization_identity
+                from organizations.models import AccountOwnership
+
+                ownership = AccountOwnership.objects.filter(
+                    user=target_user,
+                    organization=org,
+                    login_email_verified_at__isnull=False,
+                ).first()
+                target_email = ""
+                if ownership:
+                    try:
+                        matched_user = find_organization_identity(
+                            ownership.login_email, org
+                        )
+                    except ValidationError:
+                        matched_user = None
+                    if matched_user and matched_user.pk == target_user.pk:
+                        target_email = ownership.login_email
+            else:
+                target_email = target_user.email
+            if not target_email or "@" not in target_email:
                 messages.error(
                     request,
-                    f"Selected user '{target_name}' does not have a valid email address configured.",
+                    (
+                        f"Selected user '{target_name}' does not have a valid verified login address configured."
+                        if settings.SCOPED_AUTH_ROUTES_ENABLED
+                        else f"Selected user '{target_name}' does not have a valid email address configured."
+                    ),
                 )
                 return redirect("/programs/settings/?tab=lead_mentors")
 
-            email = target_user.email.strip().lower()
+            email = target_email.strip()
+            if not settings.SCOPED_AUTH_ROUTES_ENABLED:
+                email = email.lower()
 
             # Check if this user is already an active Lead Mentor in this organization
             active_lead = UserOrganizationMembership.objects.filter(
@@ -1925,18 +1953,34 @@ class PortalLeadMentorView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             return redirect("/programs/settings/?tab=lead_mentors")
 
         elif action == "invite_lead_mentor":
-            email = (request.POST.get("email") or "").strip().lower()
+            email = (request.POST.get("email") or "").strip()
+            if not settings.SCOPED_AUTH_ROUTES_ENABLED:
+                email = email.lower()
             if not email or "@" not in email:
                 messages.error(request, "Please enter a valid email address.")
                 return redirect("/programs/settings/?tab=lead_mentors")
 
             # Check if this user is already an active Lead Mentor in this organization
-            active_lead = UserOrganizationMembership.objects.filter(
+            active_leads = UserOrganizationMembership.objects.filter(
                 organization=org,
                 role="LeadMentor",
                 is_active=True,
-                user__email__iexact=email,
-            ).first()
+            )
+            if settings.SCOPED_AUTH_ROUTES_ENABLED:
+                from organizations.login_identity import normalize_login_email
+
+                try:
+                    email_key = normalize_login_email(email)
+                except ValidationError:
+                    messages.error(request, "Please enter a valid email address.")
+                    return redirect("/programs/settings/?tab=lead_mentors")
+                active_lead = active_leads.filter(
+                    user__account_ownership__organization=org,
+                    user__account_ownership__login_email_key=email_key,
+                    user__account_ownership__login_email_verified_at__isnull=False,
+                ).first()
+            else:
+                active_lead = active_leads.filter(user__email__iexact=email).first()
             if active_lead:
                 messages.error(
                     request,

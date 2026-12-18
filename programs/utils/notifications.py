@@ -224,6 +224,7 @@ def send_templated_notification(
     history_category="notification",
     initiated_by=None,
     retain_history_body=False,
+    return_delivery_count=False,
 ):
     """
     Renders an HTML template and sends it as an email with a plain-text fallback
@@ -305,4 +306,6 @@ def send_templated_notification(
 
     from programs.utils.email_history import send_messages_with_history
 
-    send_messages_with_history(messages)
+    sent_count = send_messages_with_history(messages)
+    if return_delivery_count:
+        return sent_count

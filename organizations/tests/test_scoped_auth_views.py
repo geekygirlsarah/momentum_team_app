@@ -1,24 +1,408 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY, get_user_model
-from django.test import Client, TransactionTestCase, override_settings
+from django.contrib.auth.models import AnonymousUser
+from django.contrib.sessions.backends.db import SessionStore
+from django.db import OperationalError, close_old_connections, connection
+from django.test import Client, RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
+from audit.events import AuditEvent
+from audit.models import AuditLog, LoginAddressAuditDetail
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
     AccountOwnership,
+    InvitationVerificationChallenge,
     Organization,
     OrganizationInvitation,
     UserOrganizationMembership,
 )
-from organizations.scoped_auth_session import SESSION_BINDING_KEY
+from organizations.scoped_auth_session import (
+    SESSION_BINDING_KEY,
+    bind_authenticated_session,
+)
 from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY
 
 User = get_user_model()
 ROOT_DOMAIN = "momentumteam.app"
+
+
+@override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+    MOMENTUM_ROOT_DOMAIN=ROOT_DOMAIN,
+    ALLOWED_HOSTS=[".momentumteam.app"],
+    SCOPED_AUTH_ROUTES_ENABLED=True,
+    SECURE_SSL_REDIRECT=False,
+)
+class InvitedLeadMentorBootstrapTests(TransactionTestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Inviting Team", slug="invite-alpha", subdomain="invite-alpha"
+        )
+        self.other = Organization.objects.create(
+            name="Other Team", slug="invite-beta", subdomain="invite-beta"
+        )
+        self.inviter = User.objects.create_user(username="inviting-lead")
+        UserOrganizationMembership.objects.create(
+            user=self.inviter, organization=self.org, role="LeadMentor"
+        )
+        self.invitation = OrganizationInvitation.objects.create(
+            organization=self.org,
+            email="invited@example.test",
+            role="LeadMentor",
+            invited_by=self.inviter,
+        )
+        self.url = reverse(
+            "organizations:accept_invitation", args=[self.invitation.token]
+        )
+        self.host = "invite-alpha.momentumteam.app"
+
+    def request_code(self):
+        with patch(
+            "organizations.invitation_bootstrap.send_otp_email", return_value=1
+        ) as send:
+            response = self.client.post(
+                self.url,
+                {"action": "request_code"},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.8",
+            )
+        return response, send.call_args.args[1] if send.called else None
+
+    def verify(self, code, host=None):
+        return self.client.post(
+            self.url,
+            {"action": "verify_code", "code": code},
+            HTTP_HOST=host or self.host,
+        )
+
+    def test_new_account_is_verified_and_bound_without_linking_existing_email(self):
+        existing = User.objects.create_user(
+            username="existing-other-account", email=self.invitation.email
+        )
+        AccountOwnership.objects.create(
+            user=existing,
+            organization=self.other,
+            login_email=self.invitation.email,
+            login_email_key=self.invitation.email,
+        )
+        response, code = self.request_code()
+        self.assertEqual(response.status_code, 302)
+        response = self.verify(code)
+        self.assertEqual(response.status_code, 302)
+        self.invitation.refresh_from_db()
+        user = self.invitation.accepted_by
+        self.assertNotEqual(user.pk, existing.pk)
+        owner = user.account_ownership
+        self.assertEqual(owner.organization_id, self.org.pk)
+        self.assertEqual(owner.login_email, self.invitation.email)
+        self.assertIsNotNone(owner.login_email_verified_at)
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user=user, organization=self.org, role="LeadMentor", is_active=True
+            ).exists()
+        )
+        self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
+        self.assertEqual(
+            self.client.session[SESSION_BINDING_KEY]["organization_id"], self.org.pk
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditEvent.ACCOUNT_CREATED).exists()
+        )
+        audit = AuditLog.objects.get(event=AuditEvent.LOGIN_ADDRESS_VERIFIED)
+        self.assertEqual(
+            LoginAddressAuditDetail.objects.get(audit_log=audit).new_address,
+            self.invitation.email,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("profile_dashboard"), HTTP_HOST=self.host
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("portal_settings"), HTTP_HOST=self.host
+            ).status_code,
+            200,
+        )
+        self.verify(code)
+        self.invitation.refresh_from_db()
+        self.assertEqual(self.invitation.accepted_by_id, user.pk)
+        self.assertEqual(
+            AccountOwnership.objects.filter(organization=self.org).count(), 1
+        )
+
+    def test_wrong_code_and_revoked_invitation_do_not_create_account(self):
+        _, code = self.request_code()
+        wrong = "000000" if code != "000000" else "111111"
+        self.verify(wrong)
+        self.invitation.refresh_from_db()
+        self.assertEqual(self.invitation.status, OrganizationInvitation.STATUS_PENDING)
+        self.invitation.status = OrganizationInvitation.STATUS_DECLINED
+        self.invitation.save(update_fields=["status"])
+        self.verify(code)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_expired_code_and_attempt_limit_do_not_create_account(self):
+        _, code = self.request_code()
+        challenge = InvitationVerificationChallenge.objects.get(
+            pk=self.client.session["invitation_verification_challenge"]
+        )
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.verify(wrong)
+        self.verify(code)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+        _, code = self.request_code()
+        challenge = InvitationVerificationChallenge.objects.get(
+            pk=self.client.session["invitation_verification_challenge"]
+        )
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+        self.verify(code)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_verification_is_bound_to_session_and_invitation_snapshot(self):
+        _, code = self.request_code()
+        other_client = Client()
+        session = other_client.session
+        session["invitation_verification_challenge"] = self.client.session[
+            "invitation_verification_challenge"
+        ]
+        session.save()
+        other_client.post(
+            self.url, {"action": "verify_code", "code": code}, HTTP_HOST=self.host
+        )
+        self.invitation.email = "replacement@example.test"
+        self.invitation.save(update_fields=["email"])
+        self.verify(code)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_audit_failure_rolls_back_creation(self):
+        _, code = self.request_code()
+        with patch("organizations.invitation_bootstrap.log_event", return_value=None):
+            with self.assertRaisesMessage(RuntimeError, "audit"):
+                self.verify(code)
+        self.invitation.refresh_from_db()
+        self.assertEqual(self.invitation.status, OrganizationInvitation.STATUS_PENDING)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_revoked_inviter_and_missing_client_ip_fail_closed(self):
+        response = self.client.post(
+            self.url, {"action": "request_code"}, HTTP_HOST=self.host
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(InvitationVerificationChallenge.objects.exists())
+        _, code = self.request_code()
+        UserOrganizationMembership.objects.filter(user=self.inviter).update(
+            is_active=False
+        )
+        self.verify(code)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_only_authorized_lead_invitations_can_bootstrap(self):
+        UserOrganizationMembership.objects.filter(user=self.inviter).update(
+            role="Mentor"
+        )
+        _, code = self.request_code()
+        self.assertIsNone(code)
+        self.assertFalse(InvitationVerificationChallenge.objects.exists())
+        self.invitation.role = "Student"
+        self.invitation.save(update_fields=["role"])
+        response = self.client.post(
+            self.url,
+            {"action": "request_code"},
+            HTTP_HOST=self.host,
+            HTTP_CF_CONNECTING_IP="203.0.113.8",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_bootstrap_requires_csrf_and_disables_referrers(self):
+        client = Client(enforce_csrf_checks=True)
+        response = client.get(self.url, HTTP_HOST=self.host)
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+        self.assertIn("no-store", response["Cache-Control"])
+        response = client.post(
+            self.url,
+            {"action": "request_code"},
+            HTTP_HOST=self.host,
+            HTTP_CF_CONNECTING_IP="203.0.113.8",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(InvitationVerificationChallenge.objects.exists())
+
+    def test_failed_delivery_invalidates_challenge(self):
+        with patch("organizations.invitation_bootstrap.send_otp_email", return_value=0):
+            self.client.post(
+                self.url,
+                {"action": "request_code"},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.8",
+            )
+        challenge = InvitationVerificationChallenge.objects.get()
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertNotIn("invitation_verification_challenge", self.client.session)
+
+    def test_competing_verifications_create_at_most_one_account(self):
+        from organizations.invitation_bootstrap import complete_invitation
+
+        _, code = self.request_code()
+        session_key = self.client.session.session_key
+        challenge = self.client.session["invitation_verification_challenge"]
+        barrier = Barrier(2)
+
+        def verify(_):
+            close_old_connections()
+            try:
+                request = RequestFactory().post(self.url, HTTP_HOST=self.host)
+                request.organization = self.org
+                request.user = AnonymousUser()
+                request.session = SessionStore(session_key=session_key)
+                barrier.wait(timeout=10)
+                return complete_invitation(request, self.invitation, challenge, code)
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                    raise
+                return False
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(verify, range(2)))
+        self.assertLessEqual(results.count(True), 1)
+        if connection.vendor == "postgresql":
+            self.assertEqual(results.count(True), 1)
+        self.assertEqual(
+            AccountOwnership.objects.filter(organization=self.org).count(),
+            results.count(True),
+        )
+
+    def test_existing_member_invitation_uses_only_verified_scoped_address(self):
+        AccountOwnership.objects.create(
+            user=self.inviter,
+            organization=self.org,
+            login_email="inviter@example.test",
+            login_email_key="inviter@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        member = User.objects.create_user(
+            username="invited-member", email="global@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            user=member, organization=self.org, role="Mentor"
+        )
+        member_owner = AccountOwnership.objects.create(
+            user=member,
+            organization=self.org,
+            login_email="scoped@example.test",
+            login_email_key="scoped@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        self.client.force_login(self.inviter)
+        session = self.client.session
+        request = RequestFactory().get("/", HTTP_HOST=self.host)
+        request.user = self.inviter
+        request.organization = self.org
+        request.session = session
+        bind_authenticated_session(request)
+        session.save()
+        with patch("organizations.services.send_invitation_email", return_value=True):
+            response = self.client.post(
+                reverse("portal_lead_mentors"),
+                {"action": "add_lead_mentor", "user_id": member.pk},
+                HTTP_HOST=self.host,
+            )
+        self.assertEqual(response.status_code, 302)
+        invitation = OrganizationInvitation.objects.get(email="scoped@example.test")
+        self.assertEqual(invitation.organization, self.org)
+        self.assertFalse(
+            OrganizationInvitation.objects.filter(email="global@example.test").exists()
+        )
+        member_owner.login_email_verified_at = None
+        member_owner.save(update_fields=["login_email_verified_at"])
+        with patch("organizations.services.send_invitation_email") as send:
+            self.client.post(
+                reverse("portal_lead_mentors"),
+                {"action": "add_lead_mentor", "user_id": member.pk},
+                HTTP_HOST=self.host,
+            )
+        send.assert_not_called()
+        AccountOwnership.objects.filter(pk=member_owner.pk).update(
+            login_email="different@example.test", login_email_verified_at=timezone.now()
+        )
+        with patch("organizations.services.send_invitation_email") as send:
+            self.client.post(
+                reverse("portal_lead_mentors"),
+                {"action": "add_lead_mentor", "user_id": member.pk},
+                HTTP_HOST=self.host,
+            )
+        send.assert_not_called()
+        self.assertFalse(
+            OrganizationInvitation.objects.filter(
+                email="different@example.test"
+            ).exists()
+        )
+
+    def test_existing_tenant_identity_is_not_taken_over(self):
+        existing = User.objects.create_user(username="existing-tenant")
+        AccountOwnership.objects.create(
+            user=existing,
+            organization=self.org,
+            login_email=self.invitation.email,
+            login_email_key=self.invitation.email,
+        )
+        _, code = self.request_code()
+        self.verify(code)
+        self.invitation.refresh_from_db()
+        self.assertEqual(self.invitation.status, OrganizationInvitation.STATUS_PENDING)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=existing, role="LeadMentor"
+            ).exists()
+        )
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_feature_disabled_and_foreign_host_cannot_bootstrap(self):
+        with override_settings(SCOPED_AUTH_ROUTES_ENABLED=False):
+            response = self.client.post(
+                self.url,
+                {"action": "request_code"},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.8",
+            )
+        self.assertNotIn(SESSION_KEY, self.client.session)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+        _, code = self.request_code()
+        self.verify(code, host="invite-beta.momentumteam.app")
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
 
 
 @override_settings(
@@ -302,7 +686,10 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             f"{invitation_path}?source=mail",
             HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
         )
-        continuation = parse_qs(urlsplit(invitation_response.url).query)["next"][0]
+        self.assertEqual(invitation_response.status_code, 200)
+        continuation = parse_qs(
+            urlsplit(invitation_response.context["login_continuation_url"]).query
+        )["next"][0]
 
         with patch(
             "organizations.scoped_login_delivery.send_otp_email", return_value=1
