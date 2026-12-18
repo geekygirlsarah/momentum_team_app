@@ -207,7 +207,7 @@ class AccountAdapterOrganizationTests(TestCase):
             )
         html = mail.outbox[0].alternatives[0][0]
         self.assertIn("Robots Portal", html)
-        self.assertNotIn('href="https://', html)
+        self.assertIn('href="https://momentumteam.app/about/"', html)
         self.assertNotIn("gos.momentumteam.app", html)
 
     @override_settings(

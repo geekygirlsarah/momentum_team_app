@@ -23,6 +23,7 @@ from organizations.models import Organization, OrganizationDomain, OrganizationS
 from programs.utils.notifications import send_otp_email as send_prog_otp_email
 
 
+@override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class TemplatedOtpEmailsTests(TestCase):
     def test_application_otp_email_is_templated_with_html_and_text(self):
         app = Application.objects.create(email="applicant@example.com")
@@ -46,6 +47,7 @@ class TemplatedOtpEmailsTests(TestCase):
         self.assertIn("123456", html_body)
         self.assertIn("Thanks for starting an application", html_body)
         self.assertIn(app.application_id, html_body)
+        self.assertIn('href="https://momentumteam.app/about/"', html_body)
 
     def test_programs_otp_email_is_templated_with_html_and_text(self):
         with patch("django.template.base.logger") as template_logger:
@@ -86,6 +88,8 @@ class TemplatedOtpEmailsTests(TestCase):
         html_body, mime = sent.alternatives[0]
         self.assertEqual(mime, "text/html")
         self.assertIn("789012", html_body)
+        self.assertIn('href="https://momentumteam.app/about/"', html_body)
+        self.assertIn("Powered by <a", html_body)
 
     def test_template_rendering_custom_subject(self):
         rendered_subject = render_to_string(
