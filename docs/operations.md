@@ -123,16 +123,17 @@ or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
 header. Do not treat this support response as live-path verification: confirm
 the behavior through the deployed request path before enabling scoped
 authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
-independently reviewed account map, and the end-to-end security review have
+reviewed account map, and the independent end-to-end security review have
 passed their release checks. The allauth routes at `/accounts/` remain live;
 adding the separate routes does not complete tenant isolation.
 
 When scoped routes are enabled, a Lead Mentor invitation may create a new
 tenant-owned account after verification at the invitation address. An existing
 tenant-owned identity must sign in instead; email matches never link existing
-accounts. This exception to independent initial-account review applies only to
-the invited Lead Mentor bootstrap, not the existing-account transition or
-staff-assisted recovery. Verification codes expire after ten minutes, but
+accounts. A second reviewer is not required for this invited Lead Mentor
+bootstrap. The requested first-login workflow for other roles is not yet
+implemented. Staff-assisted recovery retains its separate review requirements.
+Verification codes expire after ten minutes, but
 challenge records are retained until their invitation is deleted; backups
 follow their own retention schedule. If initial invitation delivery fails, a
 platform administrator can retry the pending Lead Mentor invitation from the
@@ -169,7 +170,8 @@ and any linked Adult and Student profiles must also belong to it. An account
 without a membership, a cross-organization account, or an account with a
 conflicting existing owner is rejected; no email matching is used. Already
 matching ownership is left unchanged.
-After independently confirming the person's identity and intended login address,
+After confirming the person's identity and intended login address using
+evidence other than an email match,
 `--login-email` may assign that address as the initial scoped identity. The
 address is never inferred from User or profile email, is omitted from command
 output and audit details, and remains pending until verified by login code.
@@ -194,9 +196,11 @@ release code in the approved environment, then prepare an access-restricted,
 ID-only mapping for individual review. Record the source user ID, platform
 superuser status, every active and inactive membership with organization and
 role, linked profile IDs and organizations, any existing ownership scope and
-login-verification state, proposed disposition, evidence reference, independent
-reviewer, approval date, and rollback action. Do not copy login addresses,
-profile contact details, names, or other personal data into the mapping; address
+login-verification state, proposed disposition, evidence reference, reviewing
+platform administrator, review date, and rollback action. A second reviewer is
+not required for individual existing-account ownership assignments. Do not
+copy login addresses, profile contact details, names, or other personal data
+into the mapping; address
 selection belongs in the separately controlled identity-review and assignment
 workflow. Restrict access to the report and mapping because IDs and role
 associations are sensitive operational data.
@@ -240,7 +244,8 @@ on each request; plan for the database load before using it on a large dataset.
 
 Keep the following evidence in access-restricted operational storage, not in
 the repository. Record the release commit, environment, observation time,
-operator, independent reviewer, result, and evidence reference for each gate.
+operator, result, and evidence reference for each gate, plus the independent
+reviewer for the end-to-end security review.
 Recheck evidence after a relevant deployment, DNS, ingress, or account change.
 Do not enable scoped routes or onboard a second organization on the strength
 of local tests or this checklist alone.
@@ -249,9 +254,9 @@ of local tests or this checklist alone.
    on the reviewed release to identify findings. Findings can overlap and are
    not a count of distinct people. Build the restricted per-account map above,
    including proposed no-change or deferred dispositions where appropriate.
-   A different authorized reviewer must review the intended scope, initial
-   address evidence, and rollback for each account; unresolved accounts must
-   not be assigned by inference. Reconcile all accounts needed at cutover,
+   A platform superuser must review the intended scope, initial address
+   evidence, and rollback for each account; unresolved accounts must not be
+   assigned by inference. Reconcile all accounts needed at cutover,
    including a separate platform superuser and tenant accounts. Verify a
    backup, access recovery, and a fail-closed rollback plan. The existing
    assignment command cannot create platform ownership, split combined or
