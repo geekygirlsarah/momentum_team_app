@@ -236,6 +236,61 @@ or address IDs. This page does not create the reviewed transition map, assign
 ownership, link profiles, or approve any changes. Its full report is recomputed
 on each request; plan for the database load before using it on a large dataset.
 
+### Cutover evidence checklist
+
+Keep the following evidence in access-restricted operational storage, not in
+the repository. Record the release commit, environment, observation time,
+operator, independent reviewer, result, and evidence reference for each gate.
+Recheck evidence after a relevant deployment, DNS, ingress, or account change.
+Do not enable scoped routes or onboard a second organization on the strength
+of local tests or this checklist alone.
+
+1. **Account map and recovery.** Use the readiness page or the ID-only report
+   on the reviewed release to identify findings. Findings can overlap and are
+   not a count of distinct people. Build the restricted per-account map above,
+   including proposed no-change or deferred dispositions where appropriate.
+   A different authorized reviewer must review the intended scope, initial
+   address evidence, and rollback for each account; unresolved accounts must
+   not be assigned by inference. Reconcile all accounts needed at cutover,
+   including a separate platform superuser and tenant accounts. Verify a
+   backup, access recovery, and a fail-closed rollback plan. The existing
+   assignment command cannot create platform ownership, split combined or
+   cross-organization accounts, or link profiles; those cases need a separately
+   reviewed and approved procedure. Do not execute it against shared data
+   without the separate operational approval described above.
+2. **Deployed ingress.** With the hosting operator, inventory every public,
+   custom-domain, direct-origin, and private path to the application. Obtain
+   provider configuration or confirmation that untrusted clients cannot
+   bypass the trusted boundary, and that each public path supplies one genuine
+   client `CF-Connecting-IP` rather than accepting a client-chosen value.
+   Verify through each deployed path using an approved, access-controlled
+   observation method: compare a request from a known test client with requests
+   supplying a different valid address and malformed or duplicate headers.
+   A spoofed value must be rejected before reaching the app or replaced by the
+   actual client address; it must never be accepted as the resolved address.
+   Confirm that private or missing-header paths cannot issue codes. If the
+   application-side header cannot be observed safely, this gate remains open;
+   a successful HTTP response alone is not evidence. Do not expose a public
+   diagnostic endpoint or record raw headers, addresses, tokens, or real user
+   data in the evidence. Coordinate any instrumentation or deployment changes
+   under separate approval.
+3. **Domains and isolation.** Verify DNS and valid HTTPS certificates for the
+   platform, intended tenant hosts, and any custom domains, plus host admission
+   and rejection of unrecognized hosts. A DNS TXT proof alone is insufficient.
+   In an approved isolated environment with synthetic test accounts, verify
+   root-versus-tenant routing, same-email separate identities, cross-tenant
+   access denial, host-only cookies, and rejection of unbound or copied sessions.
+   Confirm the actual deployment configuration and certificates separately;
+   synthetic tests do not establish production isolation.
+4. **Independent security review and release.** Have an independent reviewer
+   examine the exact release and evidence across authentication, invitations,
+   recovery, sessions, impersonation, rate limiting, tenant isolation, and
+   rollback. Resolve findings and record sign-off before the coordinated
+   cutover. Confirm required migrations are deployed and that release-specific
+   validation and rollback preparations are complete. Production migration,
+   account modification, deployment, and configuration changes require their
+   own approvals; never restore globally scoped login as a rollback.
+
 ### Lead Mentor notification contacts
 
 Before deploying the profile-contact change for sliding-scale reviewer notices,
