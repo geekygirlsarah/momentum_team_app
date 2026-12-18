@@ -73,6 +73,9 @@
                     <li class="nav-item">
                         <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'about' %} active{% endif %}" href="{% url 'about' %}"{% if request.resolver_match.view_name == 'about' %} aria-current="page"{% endif %}>About</a>
+                    </li>
                     {% endif %}
                     <li class="nav-item">
                         <a class="nav-link px-2{% if 'notifications' in request.path or 'announcements' in request.path %} active{% endif %}" href="{% if is_platform_admin or not request.organization and request.user.is_authenticated and request.user.is_active and request.user.is_superuser %}{% url 'platform_admin:notification_list' %}{% else %}{% url 'notification_list' %}{% endif %}" aria-label="Announcements{% if unread_notification_count %}, {{ unread_notification_count }} unread{% endif %}" title="Announcements{% if unread_notification_count %} ({{ unread_notification_count }} unread){% endif %}">
@@ -351,6 +354,9 @@
                     <li class="nav-item">
                         <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link{% if request.resolver_match.view_name == 'about' %} active{% endif %}" href="{% url 'about' %}"{% if request.resolver_match.view_name == 'about' %} aria-current="page"{% endif %}>About</a>
+                    </li>
                     {% endif %}
                 </ul>
                 <div class="d-xl-none border-top border-secondary mt-2 pt-2">
@@ -449,7 +455,7 @@
         </div>
         <div class="row mt-2">
             <div class="col-12 text-center">
-                <a href="https://github.com/geekygirlsarah/gos_admin_portal" class="text-decoration-none text-white-50" target="_blank" rel="noopener">
+                <a href="{% url 'about' %}" class="text-decoration-none text-white-50">
                     Made with <span class="text-danger">&#9829;</span> by a woman in STEM
                 </a>
             </div>

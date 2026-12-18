@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}About Momentum | Built for Robotics Teams{% endblock %}
+
+{% block content %}
+<main class="marketing-page">
+    <section class="p-4 p-md-5 mb-5 bg-dark text-white rounded-4 shadow-sm">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-9">
+                <span class="badge bg-primary rounded-pill px-3 py-2 mb-3">A tool built from the team experience</span>
+                <h1 class="display-5 fw-bold text-white">More room for robotics. Less time spent keeping it all together.</h1>
+                <p class="lead text-light mb-0">
+                    Momentum is an operations platform for robotics programs, created to make the work behind a great student experience easier to manage and easier to understand.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <div class="row g-4 mb-5">
+        <section class="col-lg-7" aria-labelledby="why-momentum">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">Why Momentum exists</span>
+                    <h2 class="h3 fw-bold mt-2" id="why-momentum">A side project for robotics teams</h2>
+                    <p class="text-secondary">
+                        I started Momentum as a side project to make the behind-the-scenes work of running our FIRST teams more manageable. Our lead mentors were supporting six FLL Challenge teams, four FTC teams, and one FRC team, with applications, attendance, schedules, fees, travel, and family communication spread across spreadsheets, forms, inboxes, and conversations.
+                    </p>
+                    <p class="text-secondary mb-3">
+                        I built a shared place for those everyday tasks to reduce administrative burden and make important information easier for students and parents to find.
+                    </p>
+                    <p class="text-secondary mb-0">
+                        After using it with our teams for about a year and a half, I saw that other programs faced similar coordination challenges, too. That led me to broaden Momentum from a tool for one team to a platform that other schools and organizations can use to manage their own work.
+                    </p>
+                    <p class="text-secondary mb-0 mt-3">
+                        Momentum is an independent project I created based on my experience mentoring robotics teams, including at Girls of Steel Robotics. It is not affiliated with, sponsored by, or endorsed by FIRST or Girls of Steel Robotics; references to those organizations describe my experience, not an organizational endorsement.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-5" aria-labelledby="built-for-people">
+            <div class="card h-100 border-0 shadow-sm rounded-4">
+                <div class="card-body p-4 p-lg-5">
+                    <span class="text-primary text-uppercase fw-bold small">The goals</span>
+                    <h2 class="h3 fw-bold mt-2" id="built-for-people">Tools should support the people doing the work</h2>
+                    <p class="text-secondary">
+                        Momentum is built around three practical goals:
+                    </p>
+                    <ol class="text-secondary ps-3 mb-3">
+                        <li>Reduce repetitive administrative work by bringing common tasks into one place and automating where it helps.</li>
+                        <li>Make program information clearer and easier to access for students, parents, and mentors.</li>
+                        <li>Keep participant information more consistent, reliable, and secure.</li>
+                    </ol>
+                    <p class="text-secondary mb-0">
+                        Robotics programs depend on students, families, mentors, and volunteers. The aim is to make coordination easier so they can spend more time working with students.
+                    </p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="mb-5" aria-labelledby="about-sarah">
+        <div class="card border-0 shadow-sm rounded-4 bg-light">
+            <div class="card-body p-4 p-lg-5">
+                <div class="row align-items-center g-4">
+                    <div class="col-lg-3">
+                        <span class="text-primary text-uppercase fw-bold small">Meet the creator</span>
+                        <h2 class="h3 fw-bold mt-2 mb-0" id="about-sarah">Sarah Withee</h2>
+                    </div>
+                    <div class="col-lg-9">
+                        <p class="text-secondary mb-0">
+                            I’m a software engineer and software engineering manager, and a lead mentor for Girls of Steel Robotics (FRC 3504, FTC 9820/9821/9981/9982). I’ve worked with Girls of Steel since 2019, mentored FIRST teams since 2011, and volunteered at FIRST events since 2012. I’ve loved working with computers and technology since I was a kid, and share that interest through mentoring, teaching workshops, and speaking at conferences.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="alert alert-info border-0 rounded-4 p-4 mb-5" aria-labelledby="learn-more">
+        <h2 class="h5 fw-bold" id="learn-more">See what Momentum can do</h2>
+        <p class="mb-3">Momentum is currently in pilot access. Explore the platform and proposed pricing to learn more.</p>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="{% url 'marketing_features' %}">Explore features</a>
+            <a class="btn btn-outline-primary" href="{% url 'marketing_pricing' %}">View proposed pricing</a>
+        </div>
+    </section>
+</main>
+{% endblock %}

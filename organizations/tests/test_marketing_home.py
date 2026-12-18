@@ -125,7 +125,7 @@ class MarketingHomePageTests(TestCase):
             is_active=False,
         )
 
-        for path in ("/", reverse("landing"), reverse("about")):
+        for path in ("/", reverse("landing")):
             with self.subTest(path=path):
                 response = self.client.get(path, HTTP_HOST="momentumteam.app")
                 self.assertEqual(response.status_code, 200)
@@ -295,12 +295,27 @@ class MarketingHomePageTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith("/accounts/login/"))
 
-    def test_explicit_landing_and_about_urls(self):
-        """Explicit /landing/ and /about/ routes render the marketing landing page."""
-        for url_name in ("landing", "about"):
-            response = self.client.get(reverse(url_name), HTTP_HOST="momentumteam.app")
-            self.assertEqual(response.status_code, 200)
-            self.assertTemplateUsed(response, "marketing/landing.html")
+    def test_explicit_landing_url_renders_marketing_landing_page(self):
+        response = self.client.get(reverse("landing"), HTTP_HOST="momentumteam.app")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "marketing/landing.html")
+
+    def test_about_page_describes_momentum_and_its_creator(self):
+        response = self.client.get(reverse("about"), HTTP_HOST="momentumteam.app")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "marketing/about.html")
+        self.assertContains(response, "A side project for robotics teams")
+        self.assertContains(response, "administrative burden")
+        self.assertContains(response, "students and parents")
+        self.assertContains(response, "Sarah Withee")
+        self.assertContains(response, "software engineer")
+        self.assertContains(response, "lead mentor for Girls of Steel Robotics")
+        self.assertContains(
+            response, "not affiliated with, sponsored by, or endorsed by FIRST"
+        )
+        self.assertContains(response, 'href="/about/" aria-current="page">About</a>')
 
     def test_gos_subdomain_anonymous_redirects_to_login(self):
         """Anonymous request to gos.momentumteam.app redirects to login."""
@@ -355,6 +370,7 @@ class MarketingHomePageTests(TestCase):
                 for url_name in (
                     "marketing_features",
                     "marketing_pricing",
+                    "about",
                     "privacy_policy",
                     "terms_of_service",
                 ):
@@ -362,9 +378,9 @@ class MarketingHomePageTests(TestCase):
                         authenticated=authenticated, host=host, url_name=url_name
                     ):
                         path = (
-                            reverse(url_name)
-                            if url_name != "terms_of_service"
-                            else "/terms/"
+                            "/terms/"
+                            if url_name == "terms_of_service"
+                            else reverse(url_name)
                         )
                         response = self.client.get(path, HTTP_HOST=host)
                         self.assertEqual(response.status_code, 200)
