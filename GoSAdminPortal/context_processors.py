@@ -198,11 +198,13 @@ def navbar_context(request):
     - site_base_url: primary domain base URL (e.g. https://momentumteam.app)
     """
     try:
-        from organizations.utils import get_site_base_url
+        from organizations.utils import get_momentum_root_url, get_site_base_url
 
         site_base_url = get_site_base_url()
+        momentum_root_url = get_momentum_root_url(request)
     except Exception:
         site_base_url = ""
+        momentum_root_url = ""
 
     is_platform_admin = bool(
         (
@@ -215,6 +217,7 @@ def navbar_context(request):
     if not hasattr(request, "user") or not request.user.is_authenticated:
         return {
             "site_base_url": site_base_url,
+            "momentum_root_url": momentum_root_url,
             "is_platform_admin": is_platform_admin,
         }
 
@@ -427,6 +430,7 @@ def navbar_context(request):
         "navbar_is_student": navbar_is_student,
         "is_platform_admin": is_platform_admin,
         "site_base_url": site_base_url,
+        "momentum_root_url": momentum_root_url,
     }
 
 
@@ -501,10 +505,14 @@ def organization_context(request):
     organization_footer_tagline = (
         get_organization_setting(org, "footer_tagline", "") if org else ""
     )
+    organization_portal_title = (
+        get_organization_setting(org, "portal_title", "") if org else ""
+    )
 
     return {
         "organization": org,
         "organization_name": org.name if org else "Momentum",
+        "organization_portal_title": organization_portal_title,
         "organization_email_name": email_cfg.get("organization_name", "Momentum"),
         "organization_logo_url": email_cfg.get("logo_url", ""),
         "organization_wordmark_url": email_cfg.get("wordmark_url")

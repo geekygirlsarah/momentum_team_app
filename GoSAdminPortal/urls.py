@@ -107,7 +107,11 @@ urlpatterns = [
         name="marketing_pricing",
     ),
     path("landing/", portal_views.landing, name="landing"),
-    path("about/", portal_views.landing, name="about"),
+    path(
+        "about/",
+        TemplateView.as_view(template_name="marketing/about.html"),
+        name="about",
+    ),
     # Root URL (Marketing landing page for root platform; redirect to dashboard/login for tenant sites)
     path(
         "",

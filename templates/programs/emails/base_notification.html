@@ -128,6 +128,11 @@
         {% if org_email_settings.footer_text %}
         <div class="mt-2 text-muted" style="font-size: 12px;">{{ org_email_settings.footer_text }}</div>
         {% endif %}
+        {% if momentum_about_url %}
+        <div class="mt-2 text-muted" style="font-size: 12px;">
+            Powered by <a href="{{ momentum_about_url }}" style="color: {{ org_email_settings.primary_color|default:'#334155' }}; text-decoration: underline;">Momentum</a>
+        </div>
+        {% endif %}
     </div>
 </div>
 </body>

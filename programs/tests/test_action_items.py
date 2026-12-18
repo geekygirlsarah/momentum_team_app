@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from organizations.models import Organization, UserOrganizationMembership
@@ -1121,6 +1121,7 @@ class VisibleActionItemsForUserTests(TestCase):
         self.assertEqual([item.pk for item in visible], [self.action_item.pk])
 
 
+@override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class SendNoticeEmailTests(TestCase):
     def setUp(self):
         mail.outbox = []
@@ -1159,6 +1160,11 @@ class SendNoticeEmailTests(TestCase):
             self.assertIn(
                 "An action item has been assigned to you.", message.alternatives[0][0]
             )
+            html_message = message.alternatives[0][0]
+            self.assertIn("Robotics One Portal", html_message)
+            self.assertIn("Sent on", html_message)
+            self.assertIn('<a href="https://momentumteam.app/about/"', html_message)
+            self.assertIn("Powered by <a", html_message)
 
         self.action_item.refresh_from_db()
         self.assertIsNotNone(self.action_item.email_sent_at)
