@@ -235,10 +235,17 @@ Platform Administration's **Account Readiness** page displays the same ID-only
 findings as the report, with finding-type filters and links to User Support for
 referenced users. It is read-only and available to active platform superusers
 on the platform host. Findings can overlap and are not identity evidence.
-Findings without a user ID require investigation using their profile, ownership,
-or address IDs. This page does not create the reviewed transition map, assign
-ownership, link profiles, or approve any changes. Its full report is recomputed
-on each request; plan for the database load before using it on a large dataset.
+Profile findings link to a read-only profile inspection page. User Support's
+**Review ownership** action uses the same single-account assignment checks as
+the command above, including the requirement to stop account, profile,
+membership, and identity writers. The administrator must confirm the person's
+identity and intended organization; the initial login address is entered
+explicitly and remains unverified until the code is checked. Neither page
+infers ownership from contact email or creates or links a user. Superusers cannot
+be assigned to a tenant through this action. Production use requires the
+separate operational approval described above. The full readiness report is
+recomputed on each request; plan for database load before using it on a large
+dataset.
 
 ### Cutover evidence checklist
 

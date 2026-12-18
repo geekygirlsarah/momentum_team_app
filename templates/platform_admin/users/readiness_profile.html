@@ -1,0 +1,32 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Review {{ profile_type }} profile</h4>
+        <p class="text-muted mb-0">Profile #{{ profile.pk }}</p>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            Read-only. A contact address or name does not prove account ownership.
+            An unlinked profile does not necessarily need an account.
+        </div>
+        <dl class="row">
+            <dt class="col-sm-3">Name</dt><dd class="col-sm-9">{{ profile.display_name }}</dd>
+            <dt class="col-sm-3">Organization</dt><dd class="col-sm-9">{{ profile.organization.name|default:"Unassigned" }}</dd>
+            <dt class="col-sm-3">Personal email</dt><dd class="col-sm-9">{{ profile.personal_email|default:"Not provided" }}</dd>
+            <dt class="col-sm-3">Organization email</dt><dd class="col-sm-9">{{ profile.org_email|default:"Not provided" }}</dd>
+            <dt class="col-sm-3">Account</dt>
+            <dd class="col-sm-9">
+                {% if profile.user_id %}
+                <a href="{% url 'platform_admin:user_support' %}?account_id={{ profile.user_id }}">User {{ profile.user_id }}</a>
+                {% else %}Not linked{% endif %}
+            </dd>
+        </dl>
+        {% if profile.is_incomplete_application_profile %}
+        <p class="text-muted">This is an incomplete application profile.</p>
+        {% endif %}
+        <a href="{% url 'platform_admin:account_readiness' %}">Back to account readiness</a>
+    </div>
+</div>
+{% endblock %}

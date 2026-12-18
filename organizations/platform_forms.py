@@ -20,6 +20,27 @@ from organizations.utils import (
 from programs.models import ProgramFeature
 
 
+class PlatformAccountOwnershipForm(forms.Form):
+    organization = forms.ModelChoiceField(queryset=Organization.objects.none())
+    login_email = forms.EmailField(
+        required=False,
+        label="Initial login address",
+        help_text="Optional; must be verified by code before scoped login.",
+    )
+    confirmed_identity = forms.BooleanField(
+        label="I confirmed the person's identity and intended organization."
+    )
+    confirmed_quiescent = forms.BooleanField(
+        label="Account, profile, membership, and identity writers are stopped."
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].queryset = Organization.objects.filter(
+            memberships__user=user
+        ).distinct()
+
+
 class PlatformOrganizationForm(forms.ModelForm):
     """Form to create and edit organizations along with their OrganizationSettings."""
 

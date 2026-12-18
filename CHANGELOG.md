@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-18
 
 ### Added
+- Platform administrators can inspect readiness profiles and prepare reviewed tenant ownership for existing accounts.
 - A public Getting Started guide with an organization onboarding preparation checklist and pilot-access expectations.
 
 ## 2026-12-17

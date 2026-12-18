@@ -30,7 +30,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--login-email",
             help=(
-                "Initial login address selected after independent identity review; "
+                "Initial login address selected after identity review; "
                 "it must be verified by code before login."
             ),
         )
@@ -75,6 +75,28 @@ class Command(BaseCommand):
                 raise CommandError("Organization not found.")
 
             existing = AccountOwnership.objects.filter(user=user).first()
+            if existing is not None and existing.organization_id != organization.pk:
+                raise CommandError("Account already has a different owner.")
+
+            membership_orgs = set(
+                UserOrganizationMembership.objects.filter(user=user).values_list(
+                    "organization_id", flat=True
+                )
+            )
+            profile_orgs = set()
+            for model in (Adult, Student):
+                profile_orgs.update(
+                    model.all_objects.filter(user=user).values_list(
+                        "organization_id", flat=True
+                    )
+                )
+            if membership_orgs != {organization.pk}:
+                raise CommandError(
+                    "Account must have memberships in exactly the selected organization."
+                )
+            if profile_orgs - {organization.pk}:
+                raise CommandError("Account has a profile in another organization.")
+
             if login_email_key is not None:
                 owners = AccountOwnership.objects.filter(
                     organization=organization, login_email_key=login_email_key
@@ -92,8 +114,6 @@ class Command(BaseCommand):
                         "in this organization."
                     )
             if existing is not None:
-                if existing.organization_id != organization.pk:
-                    raise CommandError("Account already has a different owner.")
                 if login_email is not None:
                     if existing.login_email is not None:
                         raise CommandError(
@@ -144,25 +164,6 @@ class Command(BaseCommand):
                     return
                 self.stdout.write("Account is already assigned to this organization.")
                 return
-
-            membership_orgs = set(
-                UserOrganizationMembership.objects.filter(user=user).values_list(
-                    "organization_id", flat=True
-                )
-            )
-            profile_orgs = set()
-            for model in (Adult, Student):
-                profile_orgs.update(
-                    model.all_objects.filter(user=user).values_list(
-                        "organization_id", flat=True
-                    )
-                )
-            if membership_orgs != {organization.pk}:
-                raise CommandError(
-                    "Account must have memberships in exactly the selected organization."
-                )
-            if profile_orgs - {organization.pk}:
-                raise CommandError("Account has a profile in another organization.")
 
             if not options["execute"]:
                 identity_status = (

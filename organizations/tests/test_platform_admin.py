@@ -130,6 +130,201 @@ class PlatformAccountReadinessTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.is_active)
 
+    def test_unlinked_profile_can_be_inspected_from_findings(self):
+        profile = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Guardian",
+            personal_email="guardian@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["adult", profile.pk])
+        report = self.client.get(
+            self.url, {"kind": "UNLINKED_PROFILE"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertContains(report, url)
+        self.assertNotContains(report, "guardian@example.test")
+        response = self.client.get(url, HTTP_HOST="momentumteam.app")
+        self.assertContains(response, "Example Guardian")
+        self.assertContains(response, "guardian@example.test")
+        self.assertContains(response, "Not linked")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.admin,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource_id=str(profile.pk),
+                resource_type="Adult",
+            ).exists()
+        )
+        self.assertEqual(
+            self.client.post(url, HTTP_HOST="momentumteam.app").status_code, 405
+        )
+        profile.refresh_from_db()
+        self.assertIsNone(profile.user_id)
+
+    def test_profile_review_requires_platform_superuser_and_recognized_type(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+        self.assertEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="review-team.momentumteam.app").status_code,
+            200,
+        )
+        invalid_url = reverse(
+            "platform_admin:readiness_profile", args=["invalid", profile.pk]
+        )
+        self.assertNotEqual(
+            self.client.get(invalid_url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.client.force_login(self.user)
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.client.logout()
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+
+    def test_profile_review_fails_closed_when_audit_logging_fails(self):
+        profile = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Guardian",
+            personal_email="guardian@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["adult", profile.pk])
+        with patch("organizations.platform_views.log_event", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "audit logging failed"):
+                self.client.get(url, HTTP_HOST="momentumteam.app")
+
+    def test_platform_superuser_can_prepare_verified_later_ownership(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        response = self.client.post(
+            url,
+            {
+                "organization": self.org.pk,
+                "login_email": "selected@example.test",
+                "confirmed_identity": "on",
+                "confirmed_quiescent": "on",
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(response.status_code, 302)
+        owner = AccountOwnership.objects.get(user=self.user)
+        self.assertEqual(owner.organization, self.org)
+        self.assertEqual(owner.login_email, "selected@example.test")
+        self.assertIsNone(owner.login_email_verified_at)
+        self.assertTrue(AuditLog.objects.filter(actor=self.admin).exists())
+        self.assertNotEqual(owner.login_email, self.user.email)
+
+    def test_ownership_requires_confirmation_scope_and_platform_superuser(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        other = Organization.objects.create(name="Other", slug="assignment-other")
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        data = {
+            "organization": self.org.pk,
+            "login_email": "selected@example.test",
+            "confirmed_identity": "on",
+        }
+        response = self.client.post(url, data, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        data["confirmed_quiescent"] = "on"
+        data["organization"] = other.pk
+        response = self.client.post(url, data, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        data["organization"] = self.org.pk
+        self.client.post(url, data, HTTP_HOST="review-team.momentumteam.app")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        self.client.force_login(self.user)
+        self.assertNotEqual(
+            self.client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 302
+        )
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_reports_audit_failure_without_assigning(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        with patch(
+            "programs.management.commands.assign_account_ownership.log_event",
+            return_value=None,
+        ):
+            response = self.client.post(
+                url,
+                {
+                    "organization": self.org.pk,
+                    "login_email": "selected@example.test",
+                    "confirmed_identity": "on",
+                    "confirmed_quiescent": "on",
+                },
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertContains(response, "Audit logging failed")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_rejects_superuser_target_and_requires_csrf(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        data = {
+            "organization": self.org.pk,
+            "login_email": "selected@example.test",
+            "confirmed_identity": "on",
+            "confirmed_quiescent": "on",
+        }
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        self.assertEqual(
+            client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 403
+        )
+        superuser_url = reverse(
+            "platform_admin:account_ownership", args=[self.admin.pk]
+        )
+        self.assertNotEqual(
+            self.client.get(superuser_url, HTTP_HOST="momentumteam.app").status_code,
+            200,
+        )
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_denies_local_address_conflicts(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        other = User.objects.create_user(username="other-owner")
+        AccountOwnership.objects.create(
+            user=other,
+            organization=self.org,
+            login_email="taken@example.test",
+            login_email_key="taken@example.test",
+        )
+        response = self.client.post(
+            reverse("platform_admin:account_ownership", args=[self.user.pk]),
+            {
+                "organization": self.org.pk,
+                "login_email": "TAKEN@example.test",
+                "confirmed_identity": "on",
+                "confirmed_quiescent": "on",
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertContains(response, "conflicts with an existing identity")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
 
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",

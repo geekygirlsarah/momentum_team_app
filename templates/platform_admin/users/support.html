@@ -96,6 +96,7 @@
                     <td class="text-end">
                         <div class="btn-group btn-group-sm">
                             {% if not u.is_superuser %}
+                            <a class="btn btn-outline-primary" href="{% url 'platform_admin:account_ownership' u.pk %}">Review ownership</a>
                             {% if u.is_active %}
                             <div class="d-flex flex-column align-items-end gap-1">
                                 {% for organization in u.support_organizations %}

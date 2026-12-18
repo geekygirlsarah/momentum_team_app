@@ -1,0 +1,24 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Review account ownership</h4>
+        <p class="text-muted mb-0">Account #{{ target_user.pk }}: {{ target_user.get_full_name|default:target_user.username }}</p>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            This prepares a scoped identity; it does not enable scoped login.
+            Do not choose an address or link a person based solely on a matching email.
+            Stop all account, profile, membership, and identity writers before saving.
+            Existing login addresses cannot be replaced here.
+        </div>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-primary">Save reviewed ownership</button>
+            <a href="{% url 'platform_admin:user_support' %}?account_id={{ target_user.pk }}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

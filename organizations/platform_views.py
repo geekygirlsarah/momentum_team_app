@@ -5,6 +5,7 @@ import logging
 import secrets
 import uuid
 from datetime import timedelta
+from io import StringIO
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -14,6 +15,8 @@ from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.db.models import Count, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse
@@ -25,6 +28,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import (
     CreateView,
     DetailView,
@@ -48,6 +52,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.platform_forms import (
+    PlatformAccountOwnershipForm,
     PlatformAuditLogFilterForm,
     PlatformMemberForm,
     PlatformOrganizationForm,
@@ -1023,6 +1028,75 @@ class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
             selected_guidance=self.guidance.get(self.selected_kind),
         )
         return context
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformReadinessProfileView(SuperuserRequiredMixin, View):
+    """Inspect one profile referenced by the account readiness report."""
+
+    def get(self, request, profile_type, pk):
+        model = {"adult": Adult, "student": Student}.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization", "user"), pk=pk
+        )
+        if (
+            log_event(
+                request=request,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource=profile,
+                notes="Platform account readiness profile review.",
+            )
+            is None
+        ):
+            raise RuntimeError("Profile review audit logging failed.")
+        return render(
+            request,
+            "platform_admin/users/readiness_profile.html",
+            {"profile": profile, "profile_type": profile_type},
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformAccountOwnershipView(SuperuserRequiredMixin, View):
+    """Prepare a reviewed tenant identity for an existing account."""
+
+    template_name = "platform_admin/users/account_ownership.html"
+
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk, is_superuser=False)
+        return render(
+            request,
+            self.template_name,
+            {"target_user": user, "form": PlatformAccountOwnershipForm(user=user)},
+        )
+
+    @method_decorator(sensitive_post_parameters("login_email"))
+    def post(self, request, pk):
+        user = get_object_or_404(User, pk=pk, is_superuser=False)
+        form = PlatformAccountOwnershipForm(request.POST, user=user)
+        if form.is_valid():
+            output = StringIO()
+            try:
+                call_command(
+                    "assign_account_ownership",
+                    user_id=user.pk,
+                    organization_id=form.cleaned_data["organization"].pk,
+                    actor_id=request.user.pk,
+                    login_email=form.cleaned_data["login_email"] or None,
+                    execute=True,
+                    confirm_quiescent=True,
+                    stdout=output,
+                )
+            except CommandError as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, output.getvalue().strip())
+                return redirect(
+                    reverse("platform_admin:user_support") + f"?account_id={user.pk}"
+                )
+        return render(request, self.template_name, {"target_user": user, "form": form})
 
 
 class PlatformUserSupportView(SuperuserRequiredMixin, ListView):

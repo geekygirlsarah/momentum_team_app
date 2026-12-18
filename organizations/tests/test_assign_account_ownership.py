@@ -133,6 +133,16 @@ class AssignAccountOwnershipTests(TestCase):
         owner.refresh_from_db()
         self.assertEqual(owner.login_email, "initial@example.test")
 
+    def test_existing_owner_with_foreign_association_cannot_get_login_address(self):
+        owner = AccountOwnership.objects.create(user=self.user, organization=self.org)
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.other, role="Parent", is_active=False
+        )
+        with self.assertRaises(CommandError):
+            self.run_command(execute=True, login_email="initial@example.test")
+        owner.refresh_from_db()
+        self.assertIsNone(owner.login_email)
+
     def test_invalid_initial_login_address_does_not_assign_ownership(self):
         with self.assertRaises(CommandError):
             self.run_command(execute=True, login_email="invalid address")

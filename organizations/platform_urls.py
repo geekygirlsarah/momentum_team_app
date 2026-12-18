@@ -154,6 +154,16 @@ urlpatterns = [
         name="account_readiness",
     ),
     path(
+        "users/account-readiness/profiles/<str:profile_type>/<int:pk>/",
+        views.PlatformReadinessProfileView.as_view(),
+        name="readiness_profile",
+    ),
+    path(
+        "users/<int:pk>/ownership/",
+        views.PlatformAccountOwnershipView.as_view(),
+        name="account_ownership",
+    ),
+    path(
         "users/<int:pk>/toggle-status/",
         views.PlatformUserToggleStatusView.as_view(),
         name="user_toggle_status",
