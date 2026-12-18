@@ -41,7 +41,10 @@ def send_notice_email(
     if not addresses:
         return 0
 
-    from organizations.utils import get_organization_email_settings
+    from organizations.utils import (
+        get_momentum_root_url,
+        get_organization_email_settings,
+    )
 
     org_cfg = get_organization_email_settings(organization)
     connection, from_email, reply_to = get_sender_connection(
@@ -52,6 +55,10 @@ def send_notice_email(
     ctx.setdefault("organization", organization)
     ctx.setdefault("org_email_settings", org_cfg)
     ctx.setdefault("subject", subject)
+    momentum_root_url = get_momentum_root_url()
+    ctx["momentum_about_url"] = (
+        f"{momentum_root_url}/about/" if momentum_root_url else ""
+    )
 
     html_message = render_to_string(template_name, ctx)
     try:
