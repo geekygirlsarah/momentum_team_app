@@ -327,6 +327,30 @@ of local tests or this checklist alone.
    diagnostic endpoint or record raw headers, addresses, tokens, or real user
    data in the evidence. Coordinate any instrumentation or deployment changes
    under separate approval.
+
+   For an approved check, the temporary
+   `/platform-admin/ingress-ip-probe/` page can compare the `CF-Connecting-IP`
+   received by Django with the operator's independently determined public IP.
+   It is disabled by default; setting `INGRESS_IP_PROBE_ENABLED=true` and
+   restarting the web service enables it only on the platform root host for
+   active superusers. It uses CSRF protection and non-cacheable responses.
+   Enter the public IP of the browser running the check; the page sends a
+   baseline request followed by a request containing the reserved test address
+   `203.0.113.42`. Only comparison results are returned, not IP addresses;
+   the application does not persist or deliberately log the submitted or
+   received values. Hosting access logs remain subject to provider settings.
+   Do not include your IP, cookies, headers, or browser request exports in
+   shared evidence. Confirm in the browser's Network panel that the second
+   request actually sent the test header. A normal result of `matches_expected`
+   for both requests is consistent with the header being replaced; a
+   `matches_test_value` result is a failure. A different, missing, invalid,
+   blocked, or failed result is inconclusive and requires investigation; an
+   HTTP rejection alone does not establish which layer rejected the request.
+   The probe tests only its root host and route and does not by itself prove
+   behavior on custom domains, direct-origin paths, or duplicate headers.
+   Set `INGRESS_IP_PROBE_ENABLED=false` or remove it and restart/redeploy
+   immediately after the check. The independent reviewer must assess the
+   remaining deployed paths and evidence before cutover.
 3. **Domains and isolation.** Verify DNS and valid HTTPS certificates for the
    platform, intended tenant hosts, and any custom domains, plus host admission
    and rejection of unrecognized hosts. A DNS TXT proof alone is insufficient.

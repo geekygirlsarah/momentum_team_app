@@ -13,6 +13,7 @@ from programs.views.notifications import (
 from programs.views.support import PlatformSupportQueueView, PlatformSupportTicketView
 
 from . import platform_views as views
+from .ingress_ip_probe import IngressIPProbeView
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
 from .platform_account_transition_views import (
     ConvertTenantAccountView,
@@ -150,6 +151,7 @@ urlpatterns = [
     # Metrics & Health
     path("metrics/", views.PlatformMetricsView.as_view(), name="metrics"),
     path("health/", views.PlatformHealthCheckView.as_view(), name="health"),
+    path("ingress-ip-probe/", IngressIPProbeView.as_view(), name="ingress_ip_probe"),
     # Support Tools & Users
     path("users/", views.PlatformUserSupportView.as_view(), name="user_support"),
     path(

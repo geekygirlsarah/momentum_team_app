@@ -56,6 +56,11 @@ MAINTENANCE_MODE = os.getenv("MAINTENANCE_MODE", "False").lower() in [
     "true",
     "yes",
 ]
+INGRESS_IP_PROBE_ENABLED = os.getenv("INGRESS_IP_PROBE_ENABLED", "False").lower() in [
+    "1",
+    "true",
+    "yes",
+]
 
 # Security settings for deployment
 # https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/

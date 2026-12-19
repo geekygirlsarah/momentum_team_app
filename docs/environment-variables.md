@@ -19,6 +19,7 @@ This document catalogues all environment variables supported by Momentum (Girls 
 | `MOMENTUM_ROOT_DOMAIN` | Optional | `localhost` | Base domain for tenant subdomain routing |
 | `MENTOR_AGREEMENT_ENABLED` | Optional | `True` | Enforces mentor agreement signing before access |
 | `MAINTENANCE_MODE` | Optional | `False` | Returns a temporary `503` page for application requests |
+| `INGRESS_IP_PROBE_ENABLED` | Optional | `False` | Enables the temporary superuser-only ingress IP comparison on the root host |
 | `LOG_LEVEL` | Optional | `INFO` | Root logging level |
 
 ---
@@ -259,6 +260,11 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 - **Purpose**: Returns a non-cacheable `503 Service Unavailable` page for application, API, and webhook requests before sessions, tenant routing, or views run. Authenticated users, including superusers, receive the same page.
 - **Exceptions**: WhiteNoise-served static assets and `/health` remain available. The health endpoint continues to report the real database and email status; it does not report healthy merely because maintenance mode is enabled.
 - **Operations**: Set this variable on every web service instance and restart/redeploy those processes. Set it to `false` (or remove it) and restart/redeploy to restore the application. Confirm API clients and webhook senders retry `503` responses as needed. This does not stop background workers, scheduled jobs, or external services, and it cannot serve a page if the application process fails to start.
+
+### `INGRESS_IP_PROBE_ENABLED`
+- **Default**: `False`.
+- **Values**: `1`, `true`, or `yes` (case-insensitive) enables the temporary ingress comparison; other values disable it.
+- **Operations**: Enable only for the approved ingress check, then disable or remove the variable and restart/redeploy. See the ingress checklist in `docs/operations.md`. This does not enable scoped authentication.
 
 ---
 

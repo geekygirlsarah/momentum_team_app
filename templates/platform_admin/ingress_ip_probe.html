@@ -1,0 +1,32 @@
+{% extends "platform_admin/_base.html" %}
+{% load static %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-0">Temporary ingress IP check</h4>
+    </div>
+    <div class="card-body">
+        <p>Enter the public IP address of this browser's connection, obtained independently
+           from your network or an IP-checking service. Do not enter a private network address.</p>
+        <p>The check sends one normal request and one with the test address
+           <code>{{ test_ip }}</code> in <code>CF-Connecting-IP</code>. It displays
+           comparisons only; do not share your actual IP address.</p>
+        <form id="ingress-ip-probe" method="post" data-test-ip="{{ test_ip }}">
+            {% csrf_token %}
+            <label for="expected-ip" class="form-label">Your current public IP address</label>
+            <input id="expected-ip" name="expected_ip" type="text" class="form-control mb-3"
+                   autocomplete="off" maxlength="64" required>
+            <button type="submit" class="btn btn-primary">Run comparison</button>
+        </form>
+        <div id="probe-results" class="mt-3" aria-live="polite"></div>
+        <p class="mt-3 text-muted">Check the browser's Network panel to confirm the
+           second request actually included the test header. A blocked request alone
+           does not identify which layer rejected it. This checks only this host and path.</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/ingress_ip_probe.js' %}" nonce="{{ csp_nonce }}" defer></script>
+{% endblock %}
