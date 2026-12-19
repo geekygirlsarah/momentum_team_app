@@ -247,7 +247,13 @@ Platform Administration's **Account Readiness** page displays the same ID-only
 findings as the report, with finding-type filters and links to User Support for
 referenced users. It is read-only and available to active platform superusers
 on the platform host. Findings can overlap and are not identity evidence.
-Profile findings link to a read-only profile inspection page. User Support's
+Profile findings link to a profile inspection page where a platform superuser
+can correct personal and organization contact emails, including clearing a
+shared address. Validation remains organization-scoped; profile edits do not
+change existing login identities, recovery requests, or User email. An edit
+records the changed field names, but not the addresses, in the audit event.
+Unlinked profiles remain unlinked; their updated contact addresses can affect
+eligibility for the staged first-login verification flow. User Support's
 **Review ownership** action uses the same single-account assignment checks as
 the command above, including the requirement to stop account, profile,
 membership, and identity writers. The administrator must confirm the person's
@@ -258,6 +264,28 @@ be assigned to a tenant through this action. Production use requires the
 separate operational approval described above. The full readiness report is
 recomputed on each request; plan for database load before using it on a large
 dataset.
+
+For an individually reviewed combined platform/team superuser, **Prepare
+separate platform account** creates a new platform-owned superuser with an
+unusable password and a separately entered, unverified login address. It does
+not alter the existing account or enable login. No address is inferred from
+another account or profile. After the approved scoped cutover, the new platform
+account must verify that address and establish a root-host-bound session.
+Only that separate authenticated platform account can use **Review
+conversion** to preserve the original user and team references while removing
+its superuser and Django staff flags and assigning an explicitly entered,
+unverified tenant login address. The existing Lead Mentor permission group is
+added if needed to preserve that role's Django permissions. Conversion is
+unavailable while scoped authentication is disabled. It requires an active
+local Lead Mentor membership, no other-organization memberships or profiles, no direct
+permissions or non-role groups, and confirmation that account, profile,
+membership, and identity writers are stopped. This confirmation is an
+operator assertion, not a maintenance lock. Both operations are
+transactional and fail closed if audit logging fails. They do not split
+cross-organization records, revoke arbitrary direct database privileges, or
+replace a reviewed backup, account map, and fail-closed rollback procedure.
+Production use requires separate operational approval; preparing an account
+does not pass the cutover or onboarding gates.
 
 ### Cutover evidence checklist
 
@@ -279,9 +307,10 @@ of local tests or this checklist alone.
    including a separate platform superuser and tenant accounts. Verify a
    backup, access recovery, and a fail-closed rollback plan. The existing
    assignment command cannot create platform ownership, split combined or
-   cross-organization accounts, or link profiles; those cases need a separately
-   reviewed and approved procedure. Do not execute it against shared data
-   without the separate operational approval described above.
+   cross-organization accounts, or link profiles. The separate platform-account
+   and combined-account tools above still require an individually reviewed
+   disposition and an approved operational procedure. Do not execute them or
+   the command against shared data without separate operational approval.
 2. **Deployed ingress.** With the hosting operator, inventory every public,
    custom-domain, direct-origin, and private path to the application. Obtain
    provider configuration or confirmation that untrusted clients cannot

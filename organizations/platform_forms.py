@@ -41,6 +41,39 @@ class PlatformAccountOwnershipForm(forms.Form):
         ).distinct()
 
 
+class PlatformProfileContactEmailForm(forms.Form):
+    """Edit profile contact addresses without changing login identity."""
+
+    personal_email = forms.EmailField(
+        required=False,
+        max_length=254,
+        widget=forms.EmailInput(attrs={"class": "form-control"}),
+    )
+    org_email = forms.EmailField(
+        required=False,
+        max_length=254,
+        widget=forms.EmailInput(attrs={"class": "form-control"}),
+    )
+    profile_revision = forms.IntegerField(widget=forms.HiddenInput)
+
+    def __init__(self, *args, profile=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if profile is not None and not self.is_bound:
+            self.initial.update(
+                personal_email=profile.personal_email or "",
+                org_email=profile.org_email or "",
+                profile_revision=profile.profile_revision,
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.is_bound:
+            for field in ("personal_email", "org_email", "profile_revision"):
+                if field not in self.data:
+                    self.add_error(field, "Submit all profile contact fields.")
+        return cleaned_data
+
+
 class PlatformOrganizationForm(forms.ModelForm):
     """Form to create and edit organizations along with their OrganizationSettings."""
 

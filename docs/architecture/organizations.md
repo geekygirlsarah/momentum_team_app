@@ -95,6 +95,16 @@ tenant with Python casefolding to detect Unicode-equivalent addresses; account
 issuance remains rate-limited. Existing scoped challenge retention and session
 expiry apply.
 
+Platform readiness tools can correct profile contact emails without modifying
+existing account ownership, login addresses, or recovery. A separate staged
+tool prepares a new platform-owned superuser with an unverified initial login
+address. Converting a combined superuser into a tenant account preserves the
+original user and team references and requires scoped authentication, a
+separate verified platform session, explicitly reviewed inputs, a single
+organization's memberships and profiles, and a quiescence confirmation. It
+removes Django staff and superuser status and never moves references by email.
+Both steps are audited and do not establish cutover readiness.
+
 Invitation verification challenges store hashed codes and session bindings,
 the request host, and a reference to the invitation. Codes expire after ten
 minutes and permit five attempts. Like other staged login challenges, records

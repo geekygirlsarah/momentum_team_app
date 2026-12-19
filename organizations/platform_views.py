@@ -14,7 +14,7 @@ from django.contrib.auth import login as auth_login
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.models import User
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection, transaction
@@ -56,6 +56,7 @@ from organizations.platform_forms import (
     PlatformAuditLogFilterForm,
     PlatformMemberForm,
     PlatformOrganizationForm,
+    PlatformProfileContactEmailForm,
     PlatformUserSearchForm,
 )
 from organizations.scoped_auth_session import (
@@ -76,6 +77,7 @@ from programs.models import (
     Program,
     Student,
 )
+from programs.utils.email_coordination import claim_profile_emails
 from programs.utils.tenant_account_readiness import TenantAccountReadiness
 
 logger = logging.getLogger(__name__)
@@ -1032,7 +1034,7 @@ class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
 
 @method_decorator(never_cache, name="dispatch")
 class PlatformReadinessProfileView(SuperuserRequiredMixin, View):
-    """Inspect one profile referenced by the account readiness report."""
+    """Review a readiness profile and correct its contact addresses."""
 
     def get(self, request, profile_type, pk):
         model = {"adult": Adult, "student": Student}.get(profile_type)
@@ -1054,7 +1056,139 @@ class PlatformReadinessProfileView(SuperuserRequiredMixin, View):
         return render(
             request,
             "platform_admin/users/readiness_profile.html",
-            {"profile": profile, "profile_type": profile_type},
+            {
+                "profile": profile,
+                "profile_type": profile_type,
+                "form": PlatformProfileContactEmailForm(profile=profile),
+            },
+        )
+
+    @method_decorator(sensitive_post_parameters("personal_email", "org_email"))
+    def post(self, request, profile_type, pk):
+        model = {"adult": Adult, "student": Student}.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization", "user"), pk=pk
+        )
+        form = PlatformProfileContactEmailForm(request.POST, profile=profile)
+        if not form.is_valid():
+            return render(
+                request,
+                "platform_admin/users/readiness_profile.html",
+                {"profile": profile, "profile_type": profile_type, "form": form},
+            )
+
+        expected_revision = form.cleaned_data["profile_revision"]
+        changed_fields = {}
+        with transaction.atomic():
+            # Acquire the shared email coordination locks before the profile row,
+            # matching the lock order used by other profile-email writers.
+            claim_profile_emails(
+                profile.organization,
+                [
+                    profile.personal_email,
+                    profile.org_email,
+                    form.cleaned_data["personal_email"],
+                    form.cleaned_data["org_email"],
+                ],
+            )
+            profile = get_object_or_404(
+                model.all_objects.select_for_update(of=("self",)).select_related(
+                    "organization", "user"
+                ),
+                pk=pk,
+                organization_id=profile.organization_id,
+            )
+            if profile.profile_revision != expected_revision:
+                form.add_error(
+                    None,
+                    "This profile changed after you opened it. Reload and review the current values.",
+                )
+                return render(
+                    request,
+                    "platform_admin/users/readiness_profile.html",
+                    {"profile": profile, "profile_type": profile_type, "form": form},
+                )
+
+            old_values = {
+                "personal_email": profile.personal_email or "",
+                "org_email": profile.org_email or "",
+            }
+            new_values = {
+                "personal_email": form.cleaned_data["personal_email"],
+                "org_email": form.cleaned_data["org_email"],
+            }
+            changed_fields = {
+                field: value
+                for field, value in new_values.items()
+                if value != old_values[field]
+            }
+            if changed_fields:
+                for field, value in changed_fields.items():
+                    setattr(profile, field, value or None)
+                try:
+                    profile.clean()
+                except ValidationError as exc:
+                    profile.personal_email = old_values["personal_email"] or None
+                    profile.org_email = old_values["org_email"] or None
+                    form.add_error(None, exc)
+                    return render(
+                        request,
+                        "platform_admin/users/readiness_profile.html",
+                        {
+                            "profile": profile,
+                            "profile_type": profile_type,
+                            "form": form,
+                        },
+                    )
+
+                updated = model.all_objects.filter(
+                    pk=profile.pk,
+                    organization_id=profile.organization_id,
+                    profile_revision=expected_revision,
+                ).update(
+                    **{field: value or None for field, value in changed_fields.items()}
+                )
+                if updated != 1:
+                    profile.personal_email = old_values["personal_email"] or None
+                    profile.org_email = old_values["org_email"] or None
+                    form.add_error(
+                        None,
+                        "This profile changed while you were saving. Reload and review the current values.",
+                    )
+                    return render(
+                        request,
+                        "platform_admin/users/readiness_profile.html",
+                        {
+                            "profile": profile,
+                            "profile_type": profile_type,
+                            "form": form,
+                        },
+                    )
+                profile.profile_revision = expected_revision + 1
+                if (
+                    log_event(
+                        request=request,
+                        event=AuditEvent.CONTACT_INFO_UPDATED,
+                        resource=profile,
+                        after={"changed_fields": sorted(changed_fields)},
+                        notes="Platform admin corrected readiness profile contact email.",
+                    )
+                    is None
+                ):
+                    raise RuntimeError("Profile contact email audit logging failed.")
+
+        messages.success(
+            request,
+            (
+                "Profile contact email updated."
+                if changed_fields
+                else "No profile contact email changes were needed."
+            ),
+        )
+        return redirect(
+            reverse("platform_admin:readiness_profile", args=[profile_type, pk])
         )
 
 

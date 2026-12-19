@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Staged tenant first login can create a scoped account for an unambiguous role profile after email verification; scoped routes remain disabled.
 - Platform administrators can inspect readiness profiles and prepare reviewed tenant ownership for existing accounts.
+- Platform superusers can correct Adult and Student profile contact emails from readiness reviews without changing scoped-login identity.
+- Platform superusers can prepare a separate platform account and review a gated conversion of a combined team account.
 - A public Getting Started guide with an organization onboarding preparation checklist and pilot-access expectations.
 
 ## 2026-12-17

@@ -1,0 +1,27 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3"><h4 class="fw-bold mb-0">Convert combined account #{{ target_user.pk }}</h4></div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            This preserves the existing account and team records, removes its
+            platform superuser and Django staff access, and creates a tenant
+            identity requiring email verification. Use only during the approved
+            cutover after a separate platform account has signed in successfully.
+            Review the transition and rollback map and stop account, profile,
+            membership, and identity writers before proceeding.
+        </div>
+        {% if scoped_auth_enabled %}
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-primary">Convert account</button>
+        </form>
+        {% else %}
+        <p>Conversion is unavailable while scoped authentication is disabled.</p>
+        {% endif %}
+        <a href="{% url 'platform_admin:account_readiness' %}" class="btn btn-outline-secondary mt-2">Back to readiness</a>
+    </div>
+</div>
+{% endblock %}

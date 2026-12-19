@@ -14,6 +14,10 @@ from programs.views.support import PlatformSupportQueueView, PlatformSupportTick
 
 from . import platform_views as views
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
+from .platform_account_transition_views import (
+    ConvertTenantAccountView,
+    PreparePlatformAccountView,
+)
 from .platform_auth_views import PlatformLoginView, PlatformLogoutView
 
 app_name = "platform_admin"
@@ -152,6 +156,16 @@ urlpatterns = [
         "users/account-readiness/",
         views.PlatformAccountReadinessView.as_view(),
         name="account_readiness",
+    ),
+    path(
+        "users/account-readiness/platform-account/",
+        PreparePlatformAccountView.as_view(),
+        name="prepare_platform_account",
+    ),
+    path(
+        "users/<int:pk>/convert-tenant/",
+        ConvertTenantAccountView.as_view(),
+        name="convert_tenant_account",
     ),
     path(
         "users/account-readiness/profiles/<str:profile_type>/<int:pk>/",
