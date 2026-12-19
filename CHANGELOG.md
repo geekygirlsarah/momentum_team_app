@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-18
 
 ### Added
+- Staged tenant first login can create a scoped account for an unambiguous role profile after email verification; scoped routes remain disabled.
 - Platform administrators can inspect readiness profiles and prepare reviewed tenant ownership for existing accounts.
 - A public Getting Started guide with an organization onboarding preparation checklist and pilot-access expectations.
 

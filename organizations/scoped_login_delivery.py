@@ -1,4 +1,4 @@
-"""Staged, synchronous login-code delivery; not connected to any route."""
+"""Staged, synchronous scoped login-code delivery."""
 
 import logging
 
@@ -7,7 +7,12 @@ from django.db.transaction import TransactionManagementError
 from django.utils import timezone
 
 from organizations.login_challenge import CHALLENGE_TTL, issue_challenge
+from organizations.login_identity import normalize_login_email
 from organizations.models import ScopedLoginChallenge
+from organizations.profile_bootstrap import (
+    PROFILE_SESSION_KEY,
+    prepare_profile_challenge,
+)
 from programs.utils.notifications import send_otp_email
 
 logger = logging.getLogger(__name__)
@@ -24,12 +29,18 @@ def request_scoped_login_code(request, email, *, client_ip):
         raise TransactionManagementError(
             "Scoped login code requests require database autocommit."
         )
+    request.session.pop(PROFILE_SESSION_KEY, None)
     issued = issue_challenge(request, email, client_ip=client_ip)
-    if issued.recipient is None:
+    recipient = issued.recipient
+    if recipient is None:
+        recipient = prepare_profile_challenge(
+            request, normalize_login_email(email), issued.challenge_id
+        )
+    if recipient is None:
         return issued.challenge_id
     try:
         sent = send_otp_email(
-            issued.recipient,
+            recipient,
             issued.code,
             organization=request.organization,
             expires_in=f"{int(CHALLENGE_TTL.total_seconds() // 60)} minutes",
@@ -37,6 +48,7 @@ def request_scoped_login_code(request, email, *, client_ip):
         if sent != 1:
             raise LoginCodeDeliveryError("Login code delivery was not confirmed.")
     except Exception as exc:
+        request.session.pop(PROFILE_SESSION_KEY, None)
         ScopedLoginChallenge.objects.filter(
             pk=issued.challenge_id, consumed_at__isnull=True
         ).update(consumed_at=timezone.now())

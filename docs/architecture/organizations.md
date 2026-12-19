@@ -71,6 +71,30 @@ linked by email: an existing tenant account must instead sign in and accept.
 Other invitation roles continue through scoped login. These staged checks do
 not make live allauth login tenant-scoped.
 
+The staged tenant login can also bootstrap an account for one complete,
+unlinked student or active parent, mentor, or alumni profile after its
+recorded contact address receives and verifies a code. It does not link an
+existing account by email. A matching address on another local profile,
+including an incomplete or already-linked profile, blocks this bootstrap;
+the same address in a different organization does not. Profile eligibility,
+local address policy, collisions, and the original profile snapshot are
+rechecked before account creation. The resulting scoped identity, membership,
+profile link, and audit records are created transactionally, and the session
+is bound to the tenant host. Disabled, inactive-only, graduated, and draft
+profiles cannot bootstrap.
+
+Migration `organizations.0027_first_login_profile_coordination` installs
+PostgreSQL profile-write coordination triggers, including for bulk and direct
+SQL writes. They operate even while scoped routes are disabled; a first-login
+verification holds an exclusive organization-specific advisory lock, while
+profile writes hold a shared lock. Conflicting transactions may wait or be
+aborted by PostgreSQL's deadlock detector. SQLite uses its database-wide write
+lock instead. This does not resolve historical duplicates, and unsupported
+database engines fail closed. Profile matching scans contact addresses in the
+tenant with Python casefolding to detect Unicode-equivalent addresses; account
+issuance remains rate-limited. Existing scoped challenge retention and session
+expiry apply.
+
 Invitation verification challenges store hashed codes and session bindings,
 the request host, and a reference to the invitation. Codes expire after ten
 minutes and permit five attempts. Like other staged login challenges, records
@@ -83,9 +107,9 @@ and still require deployed-path ingress verification.
 and logout controllers. Tenant login is available only on an active tenant host;
 platform login is available only on the root platform domain and selects
 platform ownership. The controllers use `organizations.scoped_login_forms`,
-`request_scoped_login_code`, and `complete_scoped_login`, so codes and sessions
-are bound to the exact host and account scope. They do not authenticate by
-password, provision users, or use allauth's global OTP stage. Unknown accounts,
+`request_scoped_login_code`, and scoped login completion services, so codes and
+sessions are bound to the exact host and account scope. They do not authenticate
+by password or use allauth's global OTP stage. Unknown accounts,
 cross-scope addresses, and delivery failures receive generic public responses;
 login requests use post/redirect/get, and `next` redirects are limited to the
 current host. Logout is POST-only and can safely end an unbound legacy session.

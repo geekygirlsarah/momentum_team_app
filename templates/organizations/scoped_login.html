@@ -25,7 +25,7 @@
                         <button type="submit" class="btn btn-outline-warning">Sign out</button>
                     </form>
                     {% else %}
-                    <p class="text-muted">Enter the verified login address for this {{ scope_label }} account. We will email a one-time code if an eligible account exists.</p>
+                    <p class="text-muted">Enter your email address for this {{ scope_label }}. We will email a one-time code if you are eligible to sign in.</p>
                     <form method="post" class="mb-4">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="request_code">

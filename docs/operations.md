@@ -131,8 +131,10 @@ When scoped routes are enabled, a Lead Mentor invitation may create a new
 tenant-owned account after verification at the invitation address. An existing
 tenant-owned identity must sign in instead; email matches never link existing
 accounts. A second reviewer is not required for this invited Lead Mentor
-bootstrap. The requested first-login workflow for other roles is not yet
-implemented. Staff-assisted recovery retains its separate review requirements.
+bootstrap. The staged tenant login can also create a new account for one
+eligible unlinked role profile after code verification; shared local profile
+addresses block account creation until corrected. It does not attach existing
+accounts by email. Staff-assisted recovery retains its separate review requirements.
 Verification codes expire after ten minutes, but
 challenge records are retained until their invitation is deleted; backups
 follow their own retention schedule. If initial invitation delivery fails, a
@@ -141,6 +143,16 @@ organization's Invitations tab after correcting delivery settings. Retrying
 refreshes the expiration and records the administrator as the inviter.
 The cutover and second-organization onboarding remain
 blocked by the other release gates.
+
+Migration `organizations.0027_first_login_profile_coordination` adds
+PostgreSQL triggers that coordinate all Adult and Student writes with staged
+first-login verification, even when scoped routes are disabled. They can add
+lock waits and PostgreSQL may abort a transaction on deadlock; review the
+deployment and rollback plan before applying this migration. SQLite uses its
+database-wide write lock. No profile data is changed by the migration. The
+bootstrap scans the tenant's profile contact addresses for casefold-equivalent
+duplicates; assess its cost on the target dataset before enabling routes.
+Test database migrations are not approval to apply it to a shared environment.
 
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They

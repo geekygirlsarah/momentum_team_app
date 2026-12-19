@@ -15,6 +15,7 @@ from django.views.decorators.cache import never_cache
 
 from organizations.login_client_ip import resolve_login_client_ip
 from organizations.login_rate_limit import LoginRateLimitExceeded
+from organizations.profile_bootstrap import PROFILE_SESSION_KEY, complete_profile_login
 from organizations.scoped_login_delivery import (
     LoginCodeDeliveryError,
     request_scoped_login_code,
@@ -151,7 +152,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
         ):
             messages.info(
                 request,
-                "If an eligible account exists, a login code will be sent. "
+                "If you're eligible, a login code will be sent. "
                 "Check your email or try again later.",
             )
             return self.render_login(request, next_url=next_url)
@@ -161,7 +162,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
         request.session.save()
         messages.info(
             request,
-            "If an eligible account exists, a login code will be sent. "
+            "If you're eligible, a login code will be sent. "
             "Check your email or try again later.",
         )
         return redirect(self.login_location(next_url))
@@ -178,9 +179,15 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             return redirect(self.login_location(next_url))
 
         try:
-            completed = complete_scoped_login(
-                request, challenge_id, form.cleaned_data["code"]
-            )
+            profile = request.session.get(PROFILE_SESSION_KEY)
+            if profile and profile[0] == str(challenge_id):
+                completed = complete_profile_login(
+                    request, challenge_id, form.cleaned_data["code"]
+                )
+            else:
+                completed = complete_scoped_login(
+                    request, challenge_id, form.cleaned_data["code"]
+                )
         except PermissionDenied:
             completed = False
         if not completed:
@@ -189,6 +196,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
 
         request.session.pop(CHALLENGE_SESSION_KEY, None)
         request.session.pop(NEXT_SESSION_KEY, None)
+        request.session.pop(PROFILE_SESSION_KEY, None)
         return redirect(next_url)
 
 

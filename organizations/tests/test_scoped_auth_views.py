@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -29,9 +29,474 @@ from organizations.scoped_auth_session import (
     bind_authenticated_session,
 )
 from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY
+from programs.models import Adult, Student
 
 User = get_user_model()
 ROOT_DOMAIN = "momentumteam.app"
+
+
+@override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+    MOMENTUM_ROOT_DOMAIN=ROOT_DOMAIN,
+    ALLOWED_HOSTS=[".momentumteam.app"],
+    SCOPED_AUTH_ROUTES_ENABLED=True,
+    SECURE_SSL_REDIRECT=False,
+)
+class FirstProfileLoginTests(TransactionTestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Profile Team", slug="profile-login", subdomain="profile-login"
+        )
+        self.host = "profile-login.momentumteam.app"
+        self.url = reverse("tenant_login")
+        self.profile = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Guardian",
+            is_parent=True,
+            personal_email="guardian@example.test",
+        )
+
+    def request_code(self, email="guardian@example.test"):
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=1
+        ) as send:
+            response = self.client.post(
+                self.url,
+                {"action": "request_code", "email": email},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.23",
+            )
+        return response, send.call_args.args[1] if send.called else None
+
+    def verify(self, code, host=None):
+        return self.client.post(
+            self.url,
+            {"action": "verify_code", "code": code},
+            HTTP_HOST=host or self.host,
+        )
+
+    def test_verified_profile_creates_one_scoped_account_and_session(self):
+        existing = User.objects.create_user(
+            username="unrelated", email="guardian@example.test"
+        )
+        _, code = self.request_code()
+        self.assertIsNotNone(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(self.profile.user_id)
+        self.assertNotEqual(self.profile.user_id, existing.pk)
+        owner = self.profile.user.account_ownership
+        self.assertEqual(owner.organization_id, self.org.pk)
+        self.assertEqual(owner.login_email_key, "guardian@example.test")
+        self.assertIsNotNone(owner.login_email_verified_at)
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user=self.profile.user,
+                organization=self.org,
+                role="Parent",
+                is_active=True,
+            ).exists()
+        )
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.profile.user_id))
+        self.assertEqual(
+            self.client.session[SESSION_BINDING_KEY]["organization_id"], self.org.pk
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(event=AuditEvent.ACCOUNT_CREATED).exists()
+        )
+        self.assertEqual(
+            AuditLog.objects.filter(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                resource_type="Adult",
+                resource_id=str(self.profile.pk),
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("profile_dashboard"), HTTP_HOST=self.host
+            ).status_code,
+            200,
+        )
+        user_id = self.profile.user_id
+        self.client.logout()
+        _, code = self.request_code()
+        self.verify(code)
+        self.assertEqual(self.client.session[SESSION_KEY], str(user_id))
+        self.assertEqual(
+            AccountOwnership.objects.filter(organization=self.org).count(), 1
+        )
+
+    def test_shared_local_profile_address_fails_closed(self):
+        Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="GUARDIAN@example.test",
+        )
+        _, code = self.request_code()
+        self.assertIsNone(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+
+    def test_profile_change_after_code_denies_creation(self):
+        _, code = self.request_code()
+        self.profile.personal_email = "replacement@example.test"
+        self.profile.save(update_fields=["personal_email"])
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_duplicate_added_after_code_denies_creation(self):
+        _, code = self.request_code()
+        Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="guardian@example.test",
+        )
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+
+    def test_last_permitted_code_attempt_succeeds(self):
+        _, code = self.request_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(4):
+            self.verify(wrong)
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(self.profile.user_id)
+
+    def test_expired_code_and_attempt_limit_deny_creation(self):
+        _, code = self.request_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.verify(wrong)
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        _, code = self.request_code()
+        from organizations.models import ScopedLoginChallenge
+
+        ScopedLoginChallenge.objects.filter(
+            pk=self.client.session[CHALLENGE_SESSION_KEY]
+        ).update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+
+    def test_existing_local_identity_prevents_bootstrap(self):
+        other = User.objects.create_user(username="occupied")
+        AccountOwnership.objects.create(
+            user=other,
+            organization=self.org,
+            login_email="guardian@example.test",
+            login_email_key="guardian@example.test",
+        )
+        _, code = self.request_code()
+        self.assertIsNone(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+
+    def test_other_organization_profile_does_not_block_first_login(self):
+        other = Organization.objects.create(name="Other", slug="profile-other")
+        Adult.objects.create(
+            organization=other,
+            legal_first_name="Other",
+            last_name="Guardian",
+            is_parent=True,
+            personal_email="guardian@example.test",
+        )
+        _, code = self.request_code()
+        self.assertIsNotNone(code)
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(self.profile.user_id)
+
+    def test_incomplete_or_disabled_profile_cannot_bootstrap(self):
+        self.profile.is_incomplete_application_profile = True
+        self.profile.save(update_fields=["is_incomplete_application_profile"])
+        _, code = self.request_code()
+        self.assertIsNone(code)
+        self.profile.is_incomplete_application_profile = False
+        self.profile.login_enabled = False
+        self.profile.save(
+            update_fields=["is_incomplete_application_profile", "login_enabled"]
+        )
+        _, code = self.request_code()
+        self.assertIsNone(code)
+
+    def test_student_and_mentor_profiles_create_corresponding_roles(self):
+        student = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="student@example.test",
+        )
+        _, code = self.request_code("student@example.test")
+        self.verify(code)
+        student.refresh_from_db()
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user_id=student.user_id, organization=self.org, role="Student"
+            ).exists()
+        )
+        self.client.logout()
+        mentor = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Mentor",
+            is_mentor=True,
+            personal_email="mentor@example.test",
+        )
+        _, code = self.request_code("mentor@example.test")
+        self.verify(code)
+        mentor.refresh_from_db()
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user_id=mentor.user_id, organization=self.org, role="Mentor"
+            ).exists()
+        )
+
+    def test_alumni_can_bootstrap_but_graduated_student_cannot(self):
+        student = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Former",
+            last_name="Student",
+            graduated=True,
+            personal_email="former@example.test",
+        )
+        _, code = self.request_code("former@example.test")
+        self.assertIsNone(code)
+        student.refresh_from_db()
+        self.assertIsNone(student.user_id)
+        alumni = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Alumni",
+            is_alumni=True,
+            personal_email="alumni@example.test",
+        )
+        _, code = self.request_code("alumni@example.test")
+        self.verify(code)
+        alumni.refresh_from_db()
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user_id=alumni.user_id, organization=self.org, role="Alumni"
+            ).exists()
+        )
+
+    def test_role_address_policy_is_rechecked_after_code(self):
+        _, code = self.request_code()
+        self.org.settings.update(
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "team.example.test",
+                "force_parent_org_email": True,
+            }
+        )
+        self.org.save(update_fields=["settings"])
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+
+    def test_inactive_mentor_role_does_not_grant_mentor_group(self):
+        self.profile.is_mentor = True
+        self.profile.mentor_active = False
+        self.profile.save(update_fields=["is_mentor", "mentor_active"])
+        _, code = self.request_code()
+        self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertTrue(self.profile.user.groups.filter(name="Parent").exists())
+        self.assertFalse(self.profile.user.groups.filter(name="Mentor").exists())
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.profile.user, role="Mentor", is_active=True
+            ).exists()
+        )
+
+    def test_challenge_cannot_be_used_from_another_browser_session(self):
+        _, code = self.request_code()
+        other_client = Client()
+        other_session = other_client.session
+        original_session = self.client.session
+        other_session[CHALLENGE_SESSION_KEY] = original_session[CHALLENGE_SESSION_KEY]
+        from organizations.profile_bootstrap import PROFILE_SESSION_KEY
+
+        other_session[PROFILE_SESSION_KEY] = original_session[PROFILE_SESSION_KEY]
+        other_session.save()
+        other_client.post(
+            self.url,
+            {"action": "verify_code", "code": code},
+            HTTP_HOST=self.host,
+        )
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.assertNotIn(SESSION_KEY, other_client.session)
+
+    def test_delivery_failure_invalidates_first_login_challenge(self):
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=0
+        ):
+            self.client.post(
+                self.url,
+                {"action": "request_code", "email": "guardian@example.test"},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.23",
+            )
+        from organizations.models import ScopedLoginChallenge
+        from organizations.profile_bootstrap import PROFILE_SESSION_KEY
+
+        challenge = ScopedLoginChallenge.objects.get()
+        self.assertIsNotNone(challenge.consumed_at)
+        self.assertNotIn(PROFILE_SESSION_KEY, self.client.session)
+
+    def test_profile_writer_commits_duplicate_before_verification(self):
+        _, code = self.request_code()
+        if connection.vendor == "sqlite":
+            Student.objects.create(
+                organization=self.org,
+                legal_first_name="Concurrent",
+                last_name="Student",
+                personal_email="guardian@example.test",
+            )
+            self.verify(code)
+        else:
+            from django.db import transaction
+
+            written, release, verifying = Event(), Event(), Event()
+
+            def insert_profile():
+                close_old_connections()
+                try:
+                    with transaction.atomic():
+                        Student.objects.create(
+                            organization_id=self.org.pk,
+                            legal_first_name="Concurrent",
+                            last_name="Student",
+                            personal_email="guardian@example.test",
+                        )
+                        written.set()
+                        if not release.wait(10):
+                            raise TimeoutError("Verification did not release writer.")
+                finally:
+                    close_old_connections()
+
+            def verify_code():
+                close_old_connections()
+                try:
+                    verifying.set()
+                    return self.verify(code)
+                finally:
+                    close_old_connections()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                writer = pool.submit(insert_profile)
+                try:
+                    self.assertTrue(written.wait(10))
+                    verification = pool.submit(verify_code)
+                    self.assertTrue(verifying.wait(10))
+                    self.assertFalse(verification.done())
+                finally:
+                    release.set()
+                writer.result(timeout=10)
+                verification.result(timeout=10)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_competing_verified_challenges_create_at_most_one_account(self):
+        from organizations.profile_bootstrap import complete_profile_login
+
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=1
+        ) as send:
+            challenges = []
+            for client in (Client(), Client()):
+                client.post(
+                    self.url,
+                    {"action": "request_code", "email": "guardian@example.test"},
+                    HTTP_HOST=self.host,
+                    HTTP_CF_CONNECTING_IP="203.0.113.23",
+                )
+                challenges.append(
+                    (
+                        client.session.session_key,
+                        client.session[CHALLENGE_SESSION_KEY],
+                        send.call_args.args[1],
+                    )
+                )
+        barrier = Barrier(2)
+
+        def verify_challenge(details):
+            close_old_connections()
+            try:
+                session_key, challenge_id, code = details
+                request = RequestFactory().post(self.url, HTTP_HOST=self.host)
+                request.organization = self.org
+                request.user = AnonymousUser()
+                request.session = SessionStore(session_key=session_key)
+                barrier.wait(timeout=10)
+                return complete_profile_login(request, challenge_id, code)
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                    raise
+                return False
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(verify_challenge, challenges))
+        self.assertLessEqual(results.count(True), 1)
+        if connection.vendor == "postgresql":
+            self.assertEqual(results.count(True), 1)
+        self.assertEqual(
+            AccountOwnership.objects.filter(organization=self.org).count(),
+            results.count(True),
+        )
+
+    def test_wrong_code_and_foreign_host_do_not_create_account(self):
+        other = Organization.objects.create(
+            name="Other", slug="profile-other", subdomain="profile-other"
+        )
+        _, code = self.request_code()
+        self.verify("000000" if code != "000000" else "111111")
+        self.verify(code, host=f"{other.subdomain}.{ROOT_DOMAIN}")
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_audit_failure_rolls_back_new_account_and_link(self):
+        _, code = self.request_code()
+        with patch("organizations.profile_bootstrap.log_event", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "audit"):
+                self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNone(self.profile.user_id)
+        self.assertFalse(
+            AccountOwnership.objects.filter(organization=self.org).exists()
+        )
+
+    def test_profile_link_audit_is_recorded_if_legacy_signal_fails(self):
+        _, code = self.request_code()
+        with patch("audit.service.log_event", return_value=None):
+            self.verify(code)
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(self.profile.user_id)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                resource_type="Adult",
+                resource_id=str(self.profile.pk),
+            ).exists()
+        )
 
 
 @override_settings(
@@ -617,8 +1082,8 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
 
         self.assertEqual(tenant_unknown.status_code, 200)
         self.assertEqual(platform_unknown.status_code, 200)
-        self.assertContains(tenant_unknown, "If an eligible account exists")
-        self.assertContains(platform_unknown, "If an eligible account exists")
+        self.assertContains(tenant_unknown, "If you&#x27;re eligible")
+        self.assertContains(platform_unknown, "If you&#x27;re eligible")
         self.assertEqual(send_otp_email.call_count, 0)
         self.assertTrue(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
         self.assertTrue(self.platform_client.session.get(CHALLENGE_SESSION_KEY))
@@ -636,7 +1101,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "If an eligible account exists")
+        self.assertContains(response, "If you&#x27;re eligible")
         self.assertNotContains(response, "shared@example.test")
         self.assertNotContains(response, "mail failure")
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
