@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-19
+
+### Changed
+- Organization email domain settings now explain that subdomains are included.
+
 ## 2026-12-18
 
 ### Added

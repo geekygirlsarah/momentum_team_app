@@ -2206,7 +2206,7 @@
                             <div class="col-md-6">
                                 <label for="id_org_email_domain" class="form-label fw-semibold">Organization / School Email Domain</label>
                                 <input type="text" class="form-control" id="id_org_email_domain" name="org_email_domain" value="{{ org_email_domain|default:'' }}" placeholder="e.g. school.example.org, robotics.example.org">
-                                <div class="form-text">Allowed domain(s) for organization accounts. Separate multiple domains with commas.</div>
+                                <div class="form-text">Allowed domain(s) for organization accounts. Each domain also allows all of its subdomains. For example, listing example.edu allows both example.edu and department.example.edu. Separate multiple domains with commas.</div>
                             </div>
                         </div>
 
