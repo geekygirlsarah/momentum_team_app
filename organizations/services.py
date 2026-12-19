@@ -2,6 +2,7 @@
 
 import logging
 
+from django.conf import settings
 from django.urls import reverse
 
 from organizations.models import OrganizationInvitation
@@ -61,13 +62,17 @@ def send_invitation_email(invitation: OrganizationInvitation, request=None) -> b
 
         subject = f"Invitation to join {org.name} as {invitation.get_role_display()}"
 
-        send_templated_notification(
+        sent = send_templated_notification(
             subject=subject,
             template_name="organizations/emails/invitation.html",
             context=context,
             recipient_list=[invitation.email],
             organization=org,
+            return_delivery_count=settings.SCOPED_AUTH_ROUTES_ENABLED,
         )
+        if settings.SCOPED_AUTH_ROUTES_ENABLED and sent != 1:
+            logger.error("Invitation email delivery was not confirmed.")
+            return False
         return True
     except Exception as e:
         logger.error(

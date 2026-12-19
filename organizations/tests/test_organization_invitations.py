@@ -1044,7 +1044,7 @@ class InvitationEmailServiceTests(TestCase):
             kwargs["context"]["invitation_url"], base_url + self.accept_path
         )
 
-    @patch("organizations.services.send_templated_notification")
+    @patch("organizations.services.send_templated_notification", return_value=1)
     def test_active_custom_domain_is_used(self, send_notification):
         self.make_domain(OrganizationDomain.STATUS_ACTIVE)
         request = RequestFactory().get("/", HTTP_HOST="hostile.example.org")
@@ -1055,7 +1055,7 @@ class InvitationEmailServiceTests(TestCase):
             send_notification, "https://robotigers.example.org"
         )
 
-    @patch("organizations.services.send_templated_notification")
+    @patch("organizations.services.send_templated_notification", return_value=1)
     def test_disabled_custom_domain_falls_back_to_safe_tenant_url(
         self, send_notification
     ):
@@ -1066,6 +1066,18 @@ class InvitationEmailServiceTests(TestCase):
         self.assert_invitation_sent_to(
             send_notification, "https://robotigers-team.momentumteam.app"
         )
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    @patch("programs.utils.email_history.send_messages_with_history", return_value=0)
+    def test_delivery_not_confirmed_is_reported_as_failure(self, send_messages):
+        self.assertFalse(send_invitation_email(self.invitation))
+        send_messages.assert_called_once()
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_delivery_reports_backend_acceptance(self):
+        mail.outbox.clear()
+        self.assertTrue(send_invitation_email(self.invitation))
+        self.assertEqual(len(mail.outbox), 1)
 
     @patch("organizations.services.send_templated_notification")
     def test_missing_safe_tenant_url_never_sends(self, send_notification):

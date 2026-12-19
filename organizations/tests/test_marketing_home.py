@@ -317,6 +317,26 @@ class MarketingHomePageTests(TestCase):
         )
         self.assertContains(response, 'href="/about/" aria-current="page">About</a>')
 
+    def test_onboarding_page_shares_a_practical_preparation_checklist(self):
+        response = self.client.get(
+            reverse("marketing_onboarding"), HTTP_HOST="momentumteam.app"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "marketing/onboarding.html")
+        for checklist_section in (
+            "Get your team ready for Momentum",
+            "Organization details",
+            "Programs and season",
+            "People and roles",
+            "Existing records",
+            "Workflows and policies",
+            "Do not email student, family, health, financial, or identity information",
+        ):
+            self.assertContains(response, checklist_section)
+        self.assertContains(response, "mailto:hello@momentumteam.app")
+        self.assertContains(response, f'href="{reverse("marketing_onboarding")}"')
+
     def test_gos_subdomain_anonymous_redirects_to_login(self):
         """Anonymous request to gos.momentumteam.app redirects to login."""
         response = self.client.get("/", HTTP_HOST="gos.momentumteam.app")
@@ -370,6 +390,7 @@ class MarketingHomePageTests(TestCase):
                 for url_name in (
                     "marketing_features",
                     "marketing_pricing",
+                    "marketing_onboarding",
                     "about",
                     "privacy_policy",
                     "terms_of_service",
@@ -530,20 +551,23 @@ class MarketingHomePageTests(TestCase):
                     )
                     self.assertEqual(response.status_code, 404)
 
-    def test_marketing_home_links_to_feature_and_pricing_pages(self):
+    def test_marketing_home_links_to_feature_pricing_and_getting_started_pages(self):
         response = self.client.get("/", HTTP_HOST="momentumteam.app")
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'href="{reverse("marketing_features")}"')
         self.assertContains(response, f'href="{reverse("marketing_pricing")}"')
+        self.assertContains(response, f'href="{reverse("marketing_onboarding")}"')
 
     def test_public_pages_use_momentum_contact_email(self):
         public_pages = (
             ("momentumteam.app", "landing"),
             ("momentumteam.app", "marketing_features"),
             ("momentumteam.app", "marketing_pricing"),
+            ("momentumteam.app", "marketing_onboarding"),
             ("gos.momentumteam.app", "marketing_features"),
             ("gos.momentumteam.app", "marketing_pricing"),
+            ("gos.momentumteam.app", "marketing_onboarding"),
             ("gos.momentumteam.app", "privacy_policy"),
         )
 
@@ -573,11 +597,14 @@ class MarketingHomePageTests(TestCase):
             ("momentumteam.app", "landing", True),
             ("momentumteam.app", "marketing_features", True),
             ("momentumteam.app", "marketing_pricing", True),
+            ("momentumteam.app", "marketing_onboarding", True),
             ("www.momentumteam.app", "marketing_features", True),
             ("gos.momentumteam.app", "marketing_features", False),
             ("gos.momentumteam.app", "marketing_pricing", False),
+            ("gos.momentumteam.app", "marketing_onboarding", False),
             ("gos.example.org", "marketing_features", False),
             ("gos.example.org", "marketing_pricing", False),
+            ("gos.example.org", "marketing_onboarding", False),
         )
 
         for authenticated in (False, True):
@@ -609,6 +636,7 @@ class MarketingHomePageTests(TestCase):
                     for nav_name, label in (
                         ("marketing_features", "Features"),
                         ("marketing_pricing", "Pricing"),
+                        ("marketing_onboarding", "Getting Started"),
                     ):
                         active = url_name == nav_name
                         link_class = "nav-link active" if active else "nav-link"
@@ -651,6 +679,7 @@ class MarketingHomePageTests(TestCase):
                         self.assertEqual(response.wsgi_request.organization, self.gos)
                         self.assertNotIn(">Features</a>", navbar)
                         self.assertNotIn(">Pricing</a>", navbar)
+                        self.assertNotIn(">Getting Started</a>", navbar)
 
     def test_feature_page_groups_supported_workflows_and_qualifies_limits(self):
         response = self.client.get(

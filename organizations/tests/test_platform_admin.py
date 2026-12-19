@@ -1,10 +1,20 @@
 """Tests for Platform Administration Dashboard, Org Health, Metrics, Impersonation, and Support Tools."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.db import close_old_connections, connection
 from django.http import Http404
-from django.test import Client, RequestFactory, TestCase, override_settings
+from django.test import (
+    Client,
+    RequestFactory,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,6 +22,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from organizations.models import (
     AccountOwnership,
+    LoginEmailChangeRequest,
     Organization,
     OrganizationInvitation,
     OrganizationSettings,
@@ -23,6 +34,7 @@ from organizations.platform_views import (
     PlatformMetricsView,
     PlatformOrganizationListView,
 )
+from organizations.scoped_auth_session import bind_authenticated_session
 from programs.models import (
     Adult,
     BackgroundCheck,
@@ -33,6 +45,7 @@ from programs.models import (
     Program,
     Student,
 )
+from programs.utils.email_coordination import claim_profile_emails
 
 
 @override_settings(
@@ -127,6 +140,433 @@ class PlatformAccountReadinessTests(TestCase):
         self.assertEqual(response.status_code, 405)
         self.user.refresh_from_db()
         self.assertTrue(self.user.is_active)
+
+    def test_unlinked_profile_can_be_inspected_from_findings(self):
+        profile = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Guardian",
+            personal_email="guardian@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["adult", profile.pk])
+        report = self.client.get(
+            self.url, {"kind": "UNLINKED_PROFILE"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertContains(report, url)
+        self.assertNotContains(report, "guardian@example.test")
+        response = self.client.get(url, HTTP_HOST="momentumteam.app")
+        self.assertContains(response, "Example Guardian")
+        self.assertContains(response, "guardian@example.test")
+        self.assertContains(response, "Not linked")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.admin,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource_id=str(profile.pk),
+                resource_type="Adult",
+            ).exists()
+        )
+        response = self.client.post(
+            url,
+            {
+                "personal_email": "corrected@example.test",
+                "org_email": "",
+                "profile_revision": profile.profile_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(response.status_code, 302)
+        profile.refresh_from_db()
+        self.assertIsNone(profile.user_id)
+        self.assertEqual(profile.personal_email, "corrected@example.test")
+
+    def test_profile_review_requires_platform_superuser_and_recognized_type(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+        self.assertEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="review-team.momentumteam.app").status_code,
+            200,
+        )
+        tenant_post = self.client.post(
+            url,
+            {
+                "personal_email": "tenant-host@example.test",
+                "org_email": "",
+                "profile_revision": profile.profile_revision,
+            },
+            HTTP_HOST="review-team.momentumteam.app",
+        )
+        self.assertNotEqual(tenant_post.status_code, 200)
+        profile.refresh_from_db()
+        self.assertIsNone(profile.personal_email)
+        invalid_url = reverse(
+            "platform_admin:readiness_profile", args=["invalid", profile.pk]
+        )
+        self.assertNotEqual(
+            self.client.get(invalid_url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.client.force_login(self.user)
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+        self.assertNotEqual(
+            self.client.post(
+                url,
+                {
+                    "personal_email": "changed@example.test",
+                    "org_email": "",
+                    "profile_revision": profile.profile_revision,
+                },
+                HTTP_HOST="momentumteam.app",
+            ).status_code,
+            302,
+        )
+        profile.refresh_from_db()
+        self.assertIsNone(profile.personal_email)
+        self.client.logout()
+        self.assertNotEqual(
+            self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
+        )
+
+    def test_profile_contact_update_preserves_scoped_login_and_recovery(self):
+        user = User.objects.create_user(
+            username="linked-profile", email="legacy-login@example.test"
+        )
+        profile = Adult.objects.create(
+            organization=self.org,
+            user=user,
+            legal_first_name="Linked",
+            last_name="Profile",
+            personal_email="old-contact@example.test",
+        )
+        owner = AccountOwnership.objects.create(
+            user=user,
+            organization=self.org,
+            login_email="scoped-login@example.test",
+            login_email_key="scoped-login@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["adult", profile.pk])
+
+        response = self.client.post(
+            url,
+            {
+                "personal_email": "new-contact@example.test",
+                "org_email": "",
+                "profile_revision": profile.profile_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        profile.refresh_from_db()
+        user.refresh_from_db()
+        owner.refresh_from_db()
+        self.assertEqual(profile.personal_email, "new-contact@example.test")
+        self.assertEqual(user.email, "legacy-login@example.test")
+        self.assertEqual(owner.login_email, "scoped-login@example.test")
+        self.assertEqual(owner.login_email_key, "scoped-login@example.test")
+        self.assertIsNone(owner.login_email_verified_at)
+        self.assertEqual(
+            LoginEmailChangeRequest.objects.filter(ownership=owner).count(), 0
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.admin,
+                event=AuditEvent.CONTACT_INFO_UPDATED,
+                resource_id=str(profile.pk),
+                resource_type="Adult",
+                before__isnull=True,
+                after={"changed_fields": ["personal_email"]},
+            ).exists()
+        )
+
+    def test_profile_contact_update_rolls_back_when_audit_fails(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="old-student@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+        with patch("organizations.platform_views.log_event", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "audit logging failed"):
+                self.client.post(
+                    url,
+                    {
+                        "personal_email": "new-student@example.test",
+                        "org_email": "",
+                        "profile_revision": profile.profile_revision,
+                    },
+                    HTTP_HOST="momentumteam.app",
+                )
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "old-student@example.test")
+
+    def test_profile_contact_update_rejects_invalid_email(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="old-student@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+
+        response = self.client.post(
+            url,
+            {
+                "personal_email": "not-an-email",
+                "org_email": "",
+                "profile_revision": profile.profile_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Enter a valid email address.")
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "old-student@example.test")
+
+    def test_profile_contact_update_reports_missing_revision(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="old-student@example.test",
+        )
+        response = self.client.post(
+            reverse("platform_admin:readiness_profile", args=["student", profile.pk]),
+            {"personal_email": "new-student@example.test", "org_email": ""},
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertContains(response, "Reload the page and try again.")
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "old-student@example.test")
+
+    def test_profile_contact_update_rejects_duplicate_within_org_but_not_other_org(
+        self,
+    ):
+        other_org = Organization.objects.create(
+            name="Other Review", slug="other-review", subdomain="other-review"
+        )
+        conflicting_adult = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Existing",
+            last_name="Guardian",
+            personal_email="shared@example.test",
+        )
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="student@example.test",
+        )
+        other_profile = Student.objects.create(
+            organization=other_org,
+            legal_first_name="Other",
+            last_name="Student",
+            personal_email="other@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+        response = self.client.post(
+            url,
+            {
+                "personal_email": "SHARED@example.test",
+                "org_email": "",
+                "profile_revision": profile.profile_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "already in use by a parent or mentor")
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "student@example.test")
+
+        other_url = reverse(
+            "platform_admin:readiness_profile", args=["student", other_profile.pk]
+        )
+        response = self.client.post(
+            other_url,
+            {
+                "personal_email": "SHARED@example.test",
+                "org_email": "",
+                "profile_revision": other_profile.profile_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(response.status_code, 302)
+        other_profile.refresh_from_db()
+        self.assertEqual(other_profile.personal_email, "SHARED@example.test")
+        self.assertEqual(conflicting_adult.personal_email, "shared@example.test")
+
+    def test_profile_contact_update_rejects_stale_profile_revision(self):
+        profile = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Student",
+            personal_email="original@example.test",
+        )
+        stale_revision = profile.profile_revision
+        Student.objects.filter(pk=profile.pk).update(
+            personal_email="concurrent-change@example.test"
+        )
+        url = reverse("platform_admin:readiness_profile", args=["student", profile.pk])
+
+        response = self.client.post(
+            url,
+            {
+                "personal_email": "stale-edit@example.test",
+                "org_email": "",
+                "profile_revision": stale_revision,
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "changed after you opened it")
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "concurrent-change@example.test")
+
+    def test_profile_review_fails_closed_when_audit_logging_fails(self):
+        profile = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Example",
+            last_name="Guardian",
+            personal_email="guardian@example.test",
+        )
+        url = reverse("platform_admin:readiness_profile", args=["adult", profile.pk])
+        with patch("organizations.platform_views.log_event", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "audit logging failed"):
+                self.client.get(url, HTTP_HOST="momentumteam.app")
+
+    def test_platform_superuser_can_prepare_verified_later_ownership(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        response = self.client.post(
+            url,
+            {
+                "organization": self.org.pk,
+                "login_email": "selected@example.test",
+                "confirmed_identity": "on",
+                "confirmed_quiescent": "on",
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertEqual(response.status_code, 302)
+        owner = AccountOwnership.objects.get(user=self.user)
+        self.assertEqual(owner.organization, self.org)
+        self.assertEqual(owner.login_email, "selected@example.test")
+        self.assertIsNone(owner.login_email_verified_at)
+        self.assertTrue(AuditLog.objects.filter(actor=self.admin).exists())
+        self.assertNotEqual(owner.login_email, self.user.email)
+
+    def test_ownership_requires_confirmation_scope_and_platform_superuser(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        other = Organization.objects.create(name="Other", slug="assignment-other")
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        data = {
+            "organization": self.org.pk,
+            "login_email": "selected@example.test",
+            "confirmed_identity": "on",
+        }
+        response = self.client.post(url, data, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        data["confirmed_quiescent"] = "on"
+        data["organization"] = other.pk
+        response = self.client.post(url, data, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        data["organization"] = self.org.pk
+        self.client.post(url, data, HTTP_HOST="review-team.momentumteam.app")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+        self.client.force_login(self.user)
+        self.assertNotEqual(
+            self.client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 302
+        )
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_reports_audit_failure_without_assigning(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        with patch(
+            "programs.management.commands.assign_account_ownership.log_event",
+            return_value=None,
+        ):
+            response = self.client.post(
+                url,
+                {
+                    "organization": self.org.pk,
+                    "login_email": "selected@example.test",
+                    "confirmed_identity": "on",
+                    "confirmed_quiescent": "on",
+                },
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertContains(response, "Audit logging failed")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_rejects_superuser_target_and_requires_csrf(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        data = {
+            "organization": self.org.pk,
+            "login_email": "selected@example.test",
+            "confirmed_identity": "on",
+            "confirmed_quiescent": "on",
+        }
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        url = reverse("platform_admin:account_ownership", args=[self.user.pk])
+        self.assertEqual(
+            client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 403
+        )
+        superuser_url = reverse(
+            "platform_admin:account_ownership", args=[self.admin.pk]
+        )
+        self.assertNotEqual(
+            self.client.get(superuser_url, HTTP_HOST="momentumteam.app").status_code,
+            200,
+        )
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+    def test_ownership_denies_local_address_conflicts(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Mentor"
+        )
+        other = User.objects.create_user(username="other-owner")
+        AccountOwnership.objects.create(
+            user=other,
+            organization=self.org,
+            login_email="taken@example.test",
+            login_email_key="taken@example.test",
+        )
+        response = self.client.post(
+            reverse("platform_admin:account_ownership", args=[self.user.pk]),
+            {
+                "organization": self.org.pk,
+                "login_email": "TAKEN@example.test",
+                "confirmed_identity": "on",
+                "confirmed_quiescent": "on",
+            },
+            HTTP_HOST="momentumteam.app",
+        )
+        self.assertContains(response, "conflicts with an existing identity")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
 
 
 @override_settings(
@@ -533,6 +973,148 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertIsNotNone(membership)
         self.assertEqual(membership.role, "LeadMentor")
 
+    @override_settings(
+        SCOPED_AUTH_ROUTES_ENABLED=True,
+        MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+        ALLOWED_HOSTS=[".momentumteam.app"],
+    )
+    def test_scoped_organization_creation_invites_without_matching_global_email(self):
+        AccountOwnership.objects.create(
+            user=self.superuser,
+            login_email="platform@example.test",
+            login_email_key="platform@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        existing = User.objects.create_user(username="other", email="lead@example.test")
+        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
+        request.organization = None
+        request._is_platform_domain = True
+        request.user = self.superuser
+        request.session = self.client.session
+        bind_authenticated_session(request)
+        request.session.save()
+        data = {
+            "name": "Invited Team",
+            "slug": "invited-team",
+            "subdomain": "invited-team",
+            "is_active": True,
+            "initial_lead_mentor_email": "lead@example.test",
+            "time_zone": "America/New_York",
+            "theme_color": "#0056b3",
+        }
+        with patch(
+            "organizations.services.send_invitation_email", return_value=True
+        ) as send:
+            response = self.client.post(
+                reverse("platform_admin:organization_create"),
+                data,
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertEqual(response.status_code, 302)
+        org = Organization.objects.get(slug="invited-team")
+        invitation = OrganizationInvitation.objects.get(organization=org)
+        self.assertEqual(invitation.role, "LeadMentor")
+        self.assertEqual(invitation.invited_by, self.superuser)
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=existing, organization=org
+            ).exists()
+        )
+        send.assert_called_once()
+
+    @override_settings(
+        SCOPED_AUTH_ROUTES_ENABLED=True,
+        MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+        ALLOWED_HOSTS=[".momentumteam.app"],
+    )
+    def test_failed_initial_invitation_can_be_resent_by_platform_admin(self):
+        AccountOwnership.objects.create(
+            user=self.superuser,
+            login_email="platform@example.test",
+            login_email_key="platform@example.test",
+            login_email_verified_at=timezone.now(),
+        )
+        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
+        request.organization = None
+        request._is_platform_domain = True
+        request.user = self.superuser
+        request.session = self.client.session
+        bind_authenticated_session(request)
+        request.session.save()
+        data = {
+            "name": "Retry Team",
+            "slug": "retry-team",
+            "subdomain": "retry-team",
+            "is_active": True,
+            "initial_lead_mentor_email": "lead@example.test",
+            "time_zone": "America/New_York",
+            "theme_color": "#0056b3",
+        }
+        with patch("organizations.services.send_invitation_email", return_value=False):
+            response = self.client.post(
+                reverse("platform_admin:organization_create"),
+                data,
+                HTTP_HOST="momentumteam.app",
+            )
+        org = Organization.objects.get(slug="retry-team")
+        invitation = OrganizationInvitation.objects.get(organization=org)
+        self.assertEqual(response.status_code, 302)
+        url = reverse("platform_admin:organization_detail", kwargs={"pk": org.pk})
+        page = self.client.get(url, HTTP_HOST="momentumteam.app")
+        self.assertContains(page, "could not be sent")
+        self.assertContains(page, "Resend")
+        with patch(
+            "organizations.services.send_invitation_email", return_value=True
+        ) as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertEqual(response.status_code, 302)
+        send.assert_called_once()
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.superuser,
+                event=AuditEvent.ROLE_CHANGED,
+                resource_type="OrganizationInvitation",
+                resource_id=str(invitation.pk),
+            ).exists()
+        )
+        other = Organization.objects.create(name="Other", slug="other-retry")
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                reverse("platform_admin:organization_detail", kwargs={"pk": other.pk}),
+                {"invitation_id": invitation.pk},
+                HTTP_HOST="momentumteam.app",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/")
+        send.assert_not_called()
+        invitation.status = OrganizationInvitation.STATUS_ACCEPTED
+        invitation.save(update_fields=["status"])
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/")
+        send.assert_not_called()
+        invitation.status = OrganizationInvitation.STATUS_PENDING
+        invitation.save(update_fields=["status"])
+        self.client.logout()
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertIn(response.status_code, (302, 403))
+        send.assert_not_called()
+        self.client.force_login(User.objects.create_user(username="not-admin"))
+        with patch("organizations.services.send_invitation_email") as send:
+            response = self.client.post(
+                url, {"invitation_id": invitation.pk}, HTTP_HOST="momentumteam.app"
+            )
+        self.assertIn(response.status_code, (302, 403))
+        send.assert_not_called()
+
     def test_create_organization_with_unregistered_lead_mentor_invites(self):
         """Creating an organization with unknown email generates an invitation."""
         data = {
@@ -858,3 +1440,86 @@ class PlatformAuditLogExplorerTests(TestCase):
         # Filter by event
         filtered_resp = self.client.get(url, {"event": AuditEvent.ORGANIZATION_CREATED})
         self.assertEqual(len(filtered_resp.context["logs"]), 1)
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app"],
+)
+class PlatformProfileContactConcurrencyTests(TransactionTestCase):
+    def test_competing_profile_edits_do_not_claim_the_same_local_address(self):
+        admin = User.objects.create_superuser(username="concurrent-review-admin")
+        organization = Organization.objects.create(
+            name="Concurrency team", slug="concurrency-team"
+        )
+        profiles = [
+            Student.objects.create(
+                organization=organization,
+                legal_first_name=name,
+                last_name="Example",
+                personal_email=email,
+            )
+            for name, email in (
+                ("First", "first-old@example.test"),
+                ("Second", "second-old@example.test"),
+            )
+        ]
+        claimed = Event()
+        second_waiting = Event()
+        release = Event()
+
+        def claim_with_pause(org, emails):
+            if "first-old@example.test" in emails:
+                claims = claim_profile_emails(org, emails)
+                claimed.set()
+                if not release.wait(10):
+                    raise TimeoutError("Second edit did not reach email coordination.")
+                return claims
+            second_waiting.set()
+            return claim_profile_emails(org, emails)
+
+        def edit(profile):
+            close_old_connections()
+            try:
+                client = Client()
+                client.force_login(admin)
+                response = client.post(
+                    reverse(
+                        "platform_admin:readiness_profile",
+                        args=["student", profile.pk],
+                    ),
+                    {
+                        "personal_email": "competing@example.test",
+                        "org_email": "",
+                        "profile_revision": profile.profile_revision,
+                    },
+                    HTTP_HOST="momentumteam.app",
+                )
+                return response.status_code
+            finally:
+                close_old_connections()
+
+        if connection.vendor == "postgresql":
+            with patch(
+                "organizations.platform_views.claim_profile_emails",
+                side_effect=claim_with_pause,
+            ):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first = pool.submit(edit, profiles[0])
+                    try:
+                        self.assertTrue(claimed.wait(10))
+                        second = pool.submit(edit, profiles[1])
+                        self.assertTrue(second_waiting.wait(10))
+                    finally:
+                        release.set()
+                    results = [first.result(timeout=15), second.result(timeout=15)]
+        else:
+            results = [edit(profile) for profile in profiles]
+
+        self.assertEqual(sorted(results), [200, 302])
+        self.assertEqual(
+            Student.all_objects.filter(
+                organization=organization, personal_email="competing@example.test"
+            ).count(),
+            1,
+        )

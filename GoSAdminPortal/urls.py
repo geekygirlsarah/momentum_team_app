@@ -106,6 +106,11 @@ urlpatterns = [
         TemplateView.as_view(template_name="marketing/pricing.html"),
         name="marketing_pricing",
     ),
+    path(
+        "getting-started/",
+        TemplateView.as_view(template_name="marketing/onboarding.html"),
+        name="marketing_onboarding",
+    ),
     path("landing/", portal_views.landing, name="landing"),
     path(
         "about/",

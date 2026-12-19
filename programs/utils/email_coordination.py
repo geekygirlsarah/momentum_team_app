@@ -25,13 +25,36 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from django.db import transaction
+from django.db.models import F
 
+from organizations.models import Organization
 from programs.models.email_claims import ProfileEmailClaim
 
 
 def normalize_claim_email(email: str | None) -> str:
     """Normalize an email the same way for every claimant: trim + casefold."""
     return (email or "").strip().casefold()
+
+
+def lock_first_login_profiles(organization_id, *, using=None):
+    """Prevent profile writes during an organization's first-login verification."""
+    using = using or "default"
+    connection = transaction.get_connection(using)
+    if not connection.in_atomic_block:
+        raise RuntimeError("First-login coordination requires transaction.atomic().")
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended('momentum_first_login_profile:' || %s::text, 0))",
+                [organization_id],
+            )
+    elif connection.vendor == "sqlite":
+        Organization.objects.using(using).filter(pk=organization_id).update(
+            name=F("name")
+        )
+    else:
+        raise NotImplementedError("First-login profile coordination is unavailable.")
 
 
 def claim_profile_instance_emails(instance, *, using=None):

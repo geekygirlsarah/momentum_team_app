@@ -13,7 +13,12 @@ from programs.views.notifications import (
 from programs.views.support import PlatformSupportQueueView, PlatformSupportTicketView
 
 from . import platform_views as views
+from .ingress_ip_probe import IngressIPProbeView
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
+from .platform_account_transition_views import (
+    ConvertTenantAccountView,
+    PreparePlatformAccountView,
+)
 from .platform_auth_views import PlatformLoginView, PlatformLogoutView
 
 app_name = "platform_admin"
@@ -146,12 +151,33 @@ urlpatterns = [
     # Metrics & Health
     path("metrics/", views.PlatformMetricsView.as_view(), name="metrics"),
     path("health/", views.PlatformHealthCheckView.as_view(), name="health"),
+    path("ingress-ip-probe/", IngressIPProbeView.as_view(), name="ingress_ip_probe"),
     # Support Tools & Users
     path("users/", views.PlatformUserSupportView.as_view(), name="user_support"),
     path(
         "users/account-readiness/",
         views.PlatformAccountReadinessView.as_view(),
         name="account_readiness",
+    ),
+    path(
+        "users/account-readiness/platform-account/",
+        PreparePlatformAccountView.as_view(),
+        name="prepare_platform_account",
+    ),
+    path(
+        "users/<int:pk>/convert-tenant/",
+        ConvertTenantAccountView.as_view(),
+        name="convert_tenant_account",
+    ),
+    path(
+        "users/account-readiness/profiles/<str:profile_type>/<int:pk>/",
+        views.PlatformReadinessProfileView.as_view(),
+        name="readiness_profile",
+    ),
+    path(
+        "users/<int:pk>/ownership/",
+        views.PlatformAccountOwnershipView.as_view(),
+        name="account_ownership",
     ),
     path(
         "users/<int:pk>/toggle-status/",

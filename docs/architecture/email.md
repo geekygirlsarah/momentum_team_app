@@ -100,6 +100,16 @@ individual-dispatch, background-thread pattern as the bulk email pipeline
 (`send_messages_in_background()`), and stamps the passed-in record's
 `email_sent_at` only when at least one address was actually notified.
 
+Standard branded HTML email templates share
+`templates/programs/emails/base_notification.html`. Authentication, application,
+program-notice, and bulk-message senders remain separate because they have
+different recipient rules, tenant context, scheduling, delivery tracking, and
+custom-body needs; most render through the shared base, and rich-text messages
+use it through `wrap_email_document()`. The common footer builds the linked
+Momentum About attribution from the platform root URL, so individual senders do
+not need to pass attribution context. Custom message content and organization
+branding remain unchanged.
+
 - Tenant Announcements use validated profile contacts from role-matched active
   memberships. Each user must have an unambiguous complete local Adult or
   Student profile. When both are linked locally, an alumni Adult takes

@@ -38,6 +38,21 @@ class ReadinessFinding:
     details: str
     user_ids: tuple[int, ...]
 
+    @property
+    def profile_reference(self):
+        if self.code not in (
+            "UNLINKED_PROFILE",
+            "PROFILE_WITHOUT_MEMBERSHIP",
+            "PROFILE_EMAIL_MISMATCH",
+        ):
+            return None
+        fields = dict(item.split("=", 1) for item in self.details.split())
+        profile_type = fields.get("type")
+        profile_id = fields.get("profile", "")
+        if profile_type not in ("adult", "student") or not profile_id.isdecimal():
+            return None
+        return {"type": profile_type, "id": int(profile_id)}
+
 
 class TenantAccountReadiness:
     def collect(self):

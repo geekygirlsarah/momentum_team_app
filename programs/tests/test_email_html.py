@@ -12,7 +12,7 @@ import base64
 from io import BytesIO
 
 from django.core.mail import EmailMultiAlternatives
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from PIL import Image
 
 from programs.utils.email_html import (
@@ -352,6 +352,13 @@ class HtmlToTextTests(SimpleTestCase):
 
 class WrapEmailDocumentTests(TestCase):
     """Two of the three compose pages emailed a bare HTML fragment."""
+
+    @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
+    def test_wrapper_includes_momentum_attribution(self):
+        out = wrap_email_document("<p>Hi</p>")
+
+        self.assertIn('href="https://momentumteam.app/about/"', out)
+        self.assertIn("Powered by <a", out)
 
     def test_fragment_is_wrapped_in_a_full_document(self):
         out = wrap_email_document("<p>Hi</p>")

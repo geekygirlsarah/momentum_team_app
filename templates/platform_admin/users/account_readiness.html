@@ -9,9 +9,10 @@
     <div class="card-body">
         <div class="alert alert-warning">
             Read-only review. These findings are not proof of identity or mailbox control.
-            Review ownership, addresses, and any changes independently using the
+            Review ownership, addresses, and any changes using the
             account transition procedure. This page does not assign accounts or grant access.
         </div>
+        <a href="{% url 'platform_admin:prepare_platform_account' %}" class="btn btn-outline-primary mb-3">Prepare separate platform account</a>
         <form method="get" class="d-flex flex-wrap gap-2 mb-3">
             <label for="kind" class="visually-hidden">Finding type</label>
             <select id="kind" name="kind" class="form-select w-auto">
@@ -34,7 +35,13 @@
                     <td>
                         {% for user_id in finding.user_ids %}
                         <a href="{% url 'platform_admin:user_support' %}?account_id={{ user_id }}">User {{ user_id }}</a>{% if not forloop.last %}, {% endif %}
+                        {% if finding.code == "PLATFORM_AND_ORGANIZATION" %}
+                        <a href="{% url 'platform_admin:convert_tenant_account' user_id %}">Review conversion</a>
+                        {% endif %}
                         {% empty %}<span class="text-muted">See IDs</span>{% endfor %}
+                        {% if finding.profile_reference %}
+                        <a href="{% url 'platform_admin:readiness_profile' finding.profile_reference.type finding.profile_reference.id %}">Review profile</a>
+                        {% endif %}
                     </td>
                 </tr>
                 {% empty %}

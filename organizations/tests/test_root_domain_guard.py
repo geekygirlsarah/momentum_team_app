@@ -27,7 +27,15 @@ class RootDomainGuardTests(TestCase):
                 self.assertRedirects(response, "/", fetch_redirect_response=False)
 
     def test_marketing_and_platform_paths_reachable_on_root_domain(self):
-        for path in ("/", "/landing/", "/about/", "/health/"):
+        for path in (
+            "/",
+            "/landing/",
+            "/about/",
+            "/features/",
+            "/pricing/",
+            "/getting-started/",
+            "/health/",
+        ):
             with self.subTest(path=path):
                 response = self.client.get(path, HTTP_HOST=ROOT)
                 self.assertEqual(response.status_code, 200)

@@ -5,6 +5,7 @@ import logging
 import secrets
 import uuid
 from datetime import timedelta
+from io import StringIO
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -13,7 +14,9 @@ from django.contrib.auth import login as auth_login
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.models import User
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.db.models import Count, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse
@@ -25,6 +28,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import (
     CreateView,
     DetailView,
@@ -48,9 +52,11 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.platform_forms import (
+    PlatformAccountOwnershipForm,
     PlatformAuditLogFilterForm,
     PlatformMemberForm,
     PlatformOrganizationForm,
+    PlatformProfileContactEmailForm,
     PlatformUserSearchForm,
 )
 from organizations.scoped_auth_session import (
@@ -71,6 +77,7 @@ from programs.models import (
     Program,
     Student,
 )
+from programs.utils.email_coordination import claim_profile_emails
 from programs.utils.tenant_account_readiness import TenantAccountReadiness
 
 logger = logging.getLogger(__name__)
@@ -390,7 +397,27 @@ class PlatformOrganizationCreateView(SuperuserRequiredMixin, CreateView):
 
         # Handle initial lead mentor if specified
         lead_email = form.cleaned_data.get("initial_lead_mentor_email", "").strip()
-        if lead_email:
+        if lead_email and settings.SCOPED_AUTH_ROUTES_ENABLED:
+            from organizations.services import send_invitation_email
+
+            invitation = OrganizationInvitation.objects.create(
+                organization=org,
+                email=lead_email,
+                role="LeadMentor",
+                invited_by=self.request.user,
+                expires_at=timezone.now() + timedelta(days=14),
+            )
+            if send_invitation_email(invitation, request=self.request):
+                messages.success(
+                    self.request,
+                    f"Organization '{org.name}' created and Lead Mentor invitation sent.",
+                )
+            else:
+                messages.error(
+                    self.request,
+                    f"Organization '{org.name}' was created, but the Lead Mentor invitation could not be sent.",
+                )
+        elif lead_email:
             user = User.objects.filter(email__iexact=lead_email).first()
             if user:
                 UserOrganizationMembership.objects.get_or_create(
@@ -437,6 +464,53 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
     template_name = "platform_admin/organizations/detail.html"
     context_object_name = "organization"
 
+    def post(self, request, pk):
+        if not settings.SCOPED_AUTH_ROUTES_ENABLED:
+            raise Http404
+        try:
+            invitation_id = int(request.POST.get("invitation_id", ""))
+        except ValueError:
+            raise Http404
+        from organizations.services import send_invitation_email
+
+        with transaction.atomic():
+            invitation = get_object_or_404(
+                OrganizationInvitation.objects.select_for_update(),
+                pk=invitation_id,
+                organization_id=pk,
+                role="LeadMentor",
+                status=OrganizationInvitation.STATUS_PENDING,
+            )
+            organization = get_object_or_404(
+                Organization.objects.select_for_update(), pk=pk, is_active=True
+            )
+            invitation.organization = organization
+            invitation.invited_by = request.user
+            invitation.expires_at = timezone.now() + timedelta(days=14)
+            invitation.save(update_fields=["invited_by", "expires_at"])
+            if (
+                log_event(
+                    request=request,
+                    event=AuditEvent.ROLE_CHANGED,
+                    resource=invitation,
+                    organization=organization,
+                    notes="Refreshed a pending Lead Mentor invitation for delivery.",
+                )
+                is None
+            ):
+                raise RuntimeError("Invitation audit logging failed.")
+        if send_invitation_email(invitation, request=request):
+            messages.success(request, "Lead Mentor invitation sent.")
+        else:
+            messages.error(
+                request,
+                "The invitation was saved but could not be sent. Check email and portal settings, then retry.",
+            )
+        return redirect(
+            reverse("platform_admin:organization_detail", kwargs={"pk": pk})
+            + "#invitations"
+        )
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         org = self.object
@@ -458,7 +532,7 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
             .order_by("-created_at")
         )
 
-        settings = getattr(org, "settings", None)
+        org_settings = getattr(org, "settings", None)
 
         context.update(
             {
@@ -474,7 +548,8 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                     .filter(status=OrganizationDomainRecovery.STATUS_PENDING)
                     .select_related("original_organization")
                 ),
-                "settings": settings,
+                "settings": org_settings,
+                "scoped_invitation_resend_enabled": settings.SCOPED_AUTH_ROUTES_ENABLED,
                 "member_form": PlatformMemberForm(organization=org),
             }
         )
@@ -955,6 +1030,207 @@ class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
             selected_guidance=self.guidance.get(self.selected_kind),
         )
         return context
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformReadinessProfileView(SuperuserRequiredMixin, View):
+    """Review a readiness profile and correct its contact addresses."""
+
+    def get(self, request, profile_type, pk):
+        model = {"adult": Adult, "student": Student}.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization", "user"), pk=pk
+        )
+        if (
+            log_event(
+                request=request,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource=profile,
+                notes="Platform account readiness profile review.",
+            )
+            is None
+        ):
+            raise RuntimeError("Profile review audit logging failed.")
+        return render(
+            request,
+            "platform_admin/users/readiness_profile.html",
+            {
+                "profile": profile,
+                "profile_type": profile_type,
+                "form": PlatformProfileContactEmailForm(profile=profile),
+            },
+        )
+
+    @method_decorator(sensitive_post_parameters("personal_email", "org_email"))
+    def post(self, request, profile_type, pk):
+        model = {"adult": Adult, "student": Student}.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization", "user"), pk=pk
+        )
+        form = PlatformProfileContactEmailForm(request.POST, profile=profile)
+        if not form.is_valid():
+            return render(
+                request,
+                "platform_admin/users/readiness_profile.html",
+                {"profile": profile, "profile_type": profile_type, "form": form},
+            )
+
+        expected_revision = form.cleaned_data["profile_revision"]
+        changed_fields = {}
+        with transaction.atomic():
+            # Acquire the shared email coordination locks before the profile row,
+            # matching the lock order used by other profile-email writers.
+            claim_profile_emails(
+                profile.organization,
+                [
+                    profile.personal_email,
+                    profile.org_email,
+                    form.cleaned_data["personal_email"],
+                    form.cleaned_data["org_email"],
+                ],
+            )
+            profile = get_object_or_404(
+                model.all_objects.select_for_update(of=("self",)).select_related(
+                    "organization", "user"
+                ),
+                pk=pk,
+                organization_id=profile.organization_id,
+            )
+            if profile.profile_revision != expected_revision:
+                form.add_error(
+                    None,
+                    "This profile changed after you opened it. Reload and review the current values.",
+                )
+                return render(
+                    request,
+                    "platform_admin/users/readiness_profile.html",
+                    {"profile": profile, "profile_type": profile_type, "form": form},
+                )
+
+            old_values = {
+                "personal_email": profile.personal_email or "",
+                "org_email": profile.org_email or "",
+            }
+            new_values = {
+                "personal_email": form.cleaned_data["personal_email"],
+                "org_email": form.cleaned_data["org_email"],
+            }
+            changed_fields = {
+                field: value
+                for field, value in new_values.items()
+                if value != old_values[field]
+            }
+            if changed_fields:
+                for field, value in changed_fields.items():
+                    setattr(profile, field, value or None)
+                try:
+                    profile.clean()
+                except ValidationError as exc:
+                    profile.personal_email = old_values["personal_email"] or None
+                    profile.org_email = old_values["org_email"] or None
+                    form.add_error(None, exc)
+                    return render(
+                        request,
+                        "platform_admin/users/readiness_profile.html",
+                        {
+                            "profile": profile,
+                            "profile_type": profile_type,
+                            "form": form,
+                        },
+                    )
+
+                updated = model.all_objects.filter(
+                    pk=profile.pk,
+                    organization_id=profile.organization_id,
+                    profile_revision=expected_revision,
+                ).update(
+                    **{field: value or None for field, value in changed_fields.items()}
+                )
+                if updated != 1:
+                    profile.personal_email = old_values["personal_email"] or None
+                    profile.org_email = old_values["org_email"] or None
+                    form.add_error(
+                        None,
+                        "This profile changed while you were saving. Reload and review the current values.",
+                    )
+                    return render(
+                        request,
+                        "platform_admin/users/readiness_profile.html",
+                        {
+                            "profile": profile,
+                            "profile_type": profile_type,
+                            "form": form,
+                        },
+                    )
+                profile.profile_revision = expected_revision + 1
+                if (
+                    log_event(
+                        request=request,
+                        event=AuditEvent.CONTACT_INFO_UPDATED,
+                        resource=profile,
+                        after={"changed_fields": sorted(changed_fields)},
+                        notes="Platform admin corrected readiness profile contact email.",
+                    )
+                    is None
+                ):
+                    raise RuntimeError("Profile contact email audit logging failed.")
+
+        messages.success(
+            request,
+            (
+                "Profile contact email updated."
+                if changed_fields
+                else "No profile contact email changes were needed."
+            ),
+        )
+        return redirect(
+            reverse("platform_admin:readiness_profile", args=[profile_type, pk])
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformAccountOwnershipView(SuperuserRequiredMixin, View):
+    """Prepare a reviewed tenant identity for an existing account."""
+
+    template_name = "platform_admin/users/account_ownership.html"
+
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk, is_superuser=False)
+        return render(
+            request,
+            self.template_name,
+            {"target_user": user, "form": PlatformAccountOwnershipForm(user=user)},
+        )
+
+    @method_decorator(sensitive_post_parameters("login_email"))
+    def post(self, request, pk):
+        user = get_object_or_404(User, pk=pk, is_superuser=False)
+        form = PlatformAccountOwnershipForm(request.POST, user=user)
+        if form.is_valid():
+            output = StringIO()
+            try:
+                call_command(
+                    "assign_account_ownership",
+                    user_id=user.pk,
+                    organization_id=form.cleaned_data["organization"].pk,
+                    actor_id=request.user.pk,
+                    login_email=form.cleaned_data["login_email"] or None,
+                    execute=True,
+                    confirm_quiescent=True,
+                    stdout=output,
+                )
+            except CommandError as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, output.getvalue().strip())
+                return redirect(
+                    reverse("platform_admin:user_support") + f"?account_id={user.pk}"
+                )
+        return render(request, self.template_name, {"target_user": user, "form": form})
 
 
 class PlatformUserSupportView(SuperuserRequiredMixin, ListView):

@@ -1,0 +1,21 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3"><h4 class="fw-bold mb-0">Prepare a separate platform account</h4></div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            Review the intended account and address first. This creates a separate
+            platform superuser with no password. Its address remains unverified
+            until a scoped login code is completed. This does not enable scoped
+            login or change the existing account.
+        </div>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-primary">Prepare platform account</button>
+            <a href="{% url 'platform_admin:account_readiness' %}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

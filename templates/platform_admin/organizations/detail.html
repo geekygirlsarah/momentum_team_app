@@ -413,6 +413,7 @@
                             <th>Status</th>
                             <th>Invited By</th>
                             <th>Created</th>
+                            {% if scoped_invitation_resend_enabled %}<th>Actions</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody>
@@ -423,10 +424,21 @@
                             <td><span class="badge bg-info-subtle text-info border border-info-subtle">{{ inv.status }}</span></td>
                             <td class="small text-muted">{{ inv.invited_by.username|default:"System" }}</td>
                             <td class="small text-muted">{{ inv.created_at|date:"M d, Y" }}</td>
+                            {% if scoped_invitation_resend_enabled %}
+                            <td>
+                                {% if inv.status == "pending" and inv.role == "LeadMentor" and organization.is_active %}
+                                <form method="post">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="invitation_id" value="{{ inv.pk }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Resend</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                            {% endif %}
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="5" class="text-center py-4 text-muted">
+                            <td colspan="{% if scoped_invitation_resend_enabled %}6{% else %}5{% endif %}" class="text-center py-4 text-muted">
                                 No invitations recorded for this organization.
                             </td>
                         </tr>

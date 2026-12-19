@@ -1,13 +1,13 @@
 """Tests for the tenant-scoped profile-email coordination lock."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
 from django.db import close_old_connections, connection, connections, transaction
 from django.test import TestCase, TransactionTestCase
 
 from organizations.models import Organization
-from programs.models import Student
+from programs.models import Adult, Student
 from programs.models.email_claims import ProfileEmailClaim
 from programs.utils.email_coordination import (
     claim_profile_emails,
@@ -210,3 +210,166 @@ class ClaimProfileEmailsConcurrencyTests(TransactionTestCase):
             ).count(),
             1,
         )
+
+
+class FirstLoginProfileCoordinationTests(TransactionTestCase):
+    def test_coordination_requires_atomic_transaction(self):
+        from programs.utils.email_coordination import lock_first_login_profiles
+
+        with self.assertRaises(RuntimeError):
+            lock_first_login_profiles(1)
+
+    def test_profile_writes_wait_for_first_login_verification(self):
+        from programs.utils.email_coordination import lock_first_login_profiles
+
+        organization = Organization.objects.create(
+            name="First Login", slug="first-login-coordination"
+        )
+
+        def write_profile(model, profile_id, action, started, finished):
+            close_old_connections()
+            try:
+                started.set()
+                if action == "insert":
+                    model.all_objects.bulk_create(
+                        [
+                            model(
+                                organization_id=organization.pk,
+                                legal_first_name="Other",
+                                last_name="Student",
+                            )
+                        ]
+                    )
+                elif action == "update":
+                    model.all_objects.filter(pk=profile_id).update(
+                        personal_email="new@example.test"
+                    )
+                else:
+                    model.all_objects.filter(pk=profile_id).delete()
+                finished.set()
+            finally:
+                connections.close_all()
+
+        if connection.vendor == "sqlite":
+            with transaction.atomic():
+                lock_first_login_profiles(organization.pk)
+            return
+
+        for model in (Adult, Student):
+            profile = model.objects.create(
+                organization=organization,
+                legal_first_name="Example",
+                last_name="Person",
+                personal_email="person@example.test",
+            )
+            for action in ("insert", "update", "delete"):
+                with (
+                    self.subTest(model=model.__name__, action=action),
+                    ThreadPoolExecutor(max_workers=1) as pool,
+                ):
+                    started, finished = Event(), Event()
+                    with transaction.atomic():
+                        lock_first_login_profiles(organization.pk)
+                        future = pool.submit(
+                            write_profile, model, profile.pk, action, started, finished
+                        )
+                        self.assertTrue(started.wait(5))
+                        self.assertFalse(finished.wait(0.3))
+                    future.result(timeout=10)
+                    self.assertTrue(finished.is_set())
+
+    def test_first_login_does_not_block_another_organization(self):
+        from programs.utils.email_coordination import lock_first_login_profiles
+
+        if connection.vendor == "sqlite":
+            return
+        first = Organization.objects.create(name="First", slug="first-lock-scope")
+        other = Organization.objects.create(name="Other", slug="other-lock-scope")
+
+        def insert_profile():
+            close_old_connections()
+            try:
+                Adult.objects.create(
+                    organization_id=other.pk,
+                    legal_first_name="Other",
+                    last_name="Person",
+                )
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                lock_first_login_profiles(first.pk)
+                pool.submit(insert_profile).result(timeout=10)
+
+    def test_profile_move_locks_the_destination_organization(self):
+        from programs.utils.email_coordination import lock_first_login_profiles
+
+        if connection.vendor == "sqlite":
+            return
+        first = Organization.objects.create(name="First", slug="first-lock-move")
+        other = Organization.objects.create(name="Other", slug="other-lock-move")
+        profile = Adult.objects.create(
+            organization=other, legal_first_name="Example", last_name="Person"
+        )
+        started, finished = Event(), Event()
+
+        def move_profile():
+            close_old_connections()
+            try:
+                started.set()
+                Adult.all_objects.filter(pk=profile.pk).update(organization_id=first.pk)
+                finished.set()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                lock_first_login_profiles(first.pk)
+                future = pool.submit(move_profile)
+                self.assertTrue(started.wait(5))
+                self.assertFalse(finished.wait(0.3))
+            future.result(timeout=10)
+            self.assertTrue(finished.is_set())
+
+
+class FirstLoginCoordinationMigrationTests(TransactionTestCase):
+    def test_schema_can_be_reversed_and_reapplied_without_changing_profiles(self):
+        from django.db.migrations.executor import MigrationExecutor
+
+        organization = Organization.objects.create(
+            name="Migration", slug="first-login-migration"
+        )
+        profile = Adult.objects.create(
+            organization=organization,
+            legal_first_name="Example",
+            last_name="Person",
+            personal_email="person@example.test",
+        )
+
+        def restore_schema():
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+        self.addCleanup(restore_schema)
+        MigrationExecutor(connection).migrate(
+            [("organizations", "0026_invitation_verification_challenge")]
+        )
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_trigger "
+                    "WHERE tgname = 'first_login_profile_write_lock' AND NOT tgisinternal"
+                )
+                self.assertEqual(cursor.fetchone()[0], 0)
+        restore_schema()
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_trigger "
+                    "WHERE tgname = 'first_login_profile_write_lock' AND NOT tgisinternal"
+                )
+                self.assertEqual(cursor.fetchone()[0], 2)
+        profile.refresh_from_db()
+        self.assertEqual(profile.personal_email, "person@example.test")
+        self.assertIsNone(profile.user_id)

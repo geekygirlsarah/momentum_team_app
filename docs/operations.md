@@ -123,9 +123,36 @@ or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
 header. Do not treat this support response as live-path verification: confirm
 the behavior through the deployed request path before enabling scoped
 authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
-independently reviewed account map, and the end-to-end security review have
+reviewed account map, and the independent end-to-end security review have
 passed their release checks. The allauth routes at `/accounts/` remain live;
 adding the separate routes does not complete tenant isolation.
+
+When scoped routes are enabled, a Lead Mentor invitation may create a new
+tenant-owned account after verification at the invitation address. An existing
+tenant-owned identity must sign in instead; email matches never link existing
+accounts. A second reviewer is not required for this invited Lead Mentor
+bootstrap. The staged tenant login can also create a new account for one
+eligible unlinked role profile after code verification; shared local profile
+addresses block account creation until corrected. It does not attach existing
+accounts by email. Staff-assisted recovery retains its separate review requirements.
+Verification codes expire after ten minutes, but
+challenge records are retained until their invitation is deleted; backups
+follow their own retention schedule. If initial invitation delivery fails, a
+platform administrator can retry the pending Lead Mentor invitation from the
+organization's Invitations tab after correcting delivery settings. Retrying
+refreshes the expiration and records the administrator as the inviter.
+The cutover and second-organization onboarding remain
+blocked by the other release gates.
+
+Migration `organizations.0027_first_login_profile_coordination` adds
+PostgreSQL triggers that coordinate all Adult and Student writes with staged
+first-login verification, even when scoped routes are disabled. They can add
+lock waits and PostgreSQL may abort a transaction on deadlock; review the
+deployment and rollback plan before applying this migration. SQLite uses its
+database-wide write lock. No profile data is changed by the migration. The
+bootstrap scans the tenant's profile contact addresses for casefold-equivalent
+duplicates; assess its cost on the target dataset before enabling routes.
+Test database migrations are not approval to apply it to a shared environment.
 
 `AMBIGUOUS_LOCAL_PROFILES` and `ALUMNI_LOCAL_PROFILES` identify a user linked
 to both a complete Adult and Student profile in the same organization. They
@@ -155,7 +182,8 @@ and any linked Adult and Student profiles must also belong to it. An account
 without a membership, a cross-organization account, or an account with a
 conflicting existing owner is rejected; no email matching is used. Already
 matching ownership is left unchanged.
-After independently confirming the person's identity and intended login address,
+After confirming the person's identity and intended login address using
+evidence other than an email match,
 `--login-email` may assign that address as the initial scoped identity. The
 address is never inferred from User or profile email, is omitted from command
 output and audit details, and remains pending until verified by login code.
@@ -180,9 +208,11 @@ release code in the approved environment, then prepare an access-restricted,
 ID-only mapping for individual review. Record the source user ID, platform
 superuser status, every active and inactive membership with organization and
 role, linked profile IDs and organizations, any existing ownership scope and
-login-verification state, proposed disposition, evidence reference, independent
-reviewer, approval date, and rollback action. Do not copy login addresses,
-profile contact details, names, or other personal data into the mapping; address
+login-verification state, proposed disposition, evidence reference, reviewing
+platform administrator, review date, and rollback action. A second reviewer is
+not required for individual existing-account ownership assignments. Do not
+copy login addresses, profile contact details, names, or other personal data
+into the mapping; address
 selection belongs in the separately controlled identity-review and assignment
 workflow. Restrict access to the report and mapping because IDs and role
 associations are sensitive operational data.
@@ -217,10 +247,126 @@ Platform Administration's **Account Readiness** page displays the same ID-only
 findings as the report, with finding-type filters and links to User Support for
 referenced users. It is read-only and available to active platform superusers
 on the platform host. Findings can overlap and are not identity evidence.
-Findings without a user ID require investigation using their profile, ownership,
-or address IDs. This page does not create the reviewed transition map, assign
-ownership, link profiles, or approve any changes. Its full report is recomputed
-on each request; plan for the database load before using it on a large dataset.
+Profile findings link to a profile inspection page where a platform superuser
+can correct personal and organization contact emails, including clearing a
+shared address. Validation remains organization-scoped; profile edits do not
+change existing login identities, recovery requests, or User email. An edit
+records the changed field names, but not the addresses, in the audit event.
+Unlinked profiles remain unlinked; their updated contact addresses can affect
+eligibility for the staged first-login verification flow. User Support's
+**Review ownership** action uses the same single-account assignment checks as
+the command above, including the requirement to stop account, profile,
+membership, and identity writers. The administrator must confirm the person's
+identity and intended organization; the initial login address is entered
+explicitly and remains unverified until the code is checked. Neither page
+infers ownership from contact email or creates or links a user. Superusers cannot
+be assigned to a tenant through this action. Production use requires the
+separate operational approval described above. The full readiness report is
+recomputed on each request; plan for database load before using it on a large
+dataset.
+
+For an individually reviewed combined platform/team superuser, **Prepare
+separate platform account** creates a new platform-owned superuser with an
+unusable password and a separately entered, unverified login address. It does
+not alter the existing account or enable login. No address is inferred from
+another account or profile. After the approved scoped cutover, the new platform
+account must verify that address and establish a root-host-bound session.
+Only that separate authenticated platform account can use **Review
+conversion** to preserve the original user and team references while removing
+its superuser and Django staff flags and assigning an explicitly entered,
+unverified tenant login address. The existing Lead Mentor permission group is
+added if needed to preserve that role's Django permissions. Conversion is
+unavailable while scoped authentication is disabled. It requires an active
+local Lead Mentor membership, no other-organization memberships or profiles, no direct
+permissions or non-role groups, and confirmation that account, profile,
+membership, and identity writers are stopped. This confirmation is an
+operator assertion, not a maintenance lock. Both operations are
+transactional and fail closed if audit logging fails. They do not split
+cross-organization records, revoke arbitrary direct database privileges, or
+replace a reviewed backup, account map, and fail-closed rollback procedure.
+Production use requires separate operational approval; preparing an account
+does not pass the cutover or onboarding gates.
+
+### Cutover evidence checklist
+
+Keep the following evidence in access-restricted operational storage, not in
+the repository. Record the release commit, environment, observation time,
+operator, result, and evidence reference for each gate, plus the independent
+reviewer for the end-to-end security review.
+Recheck evidence after a relevant deployment, DNS, ingress, or account change.
+Do not enable scoped routes or onboard a second organization on the strength
+of local tests or this checklist alone.
+
+1. **Account map and recovery.** Use the readiness page or the ID-only report
+   on the reviewed release to identify findings. Findings can overlap and are
+   not a count of distinct people. Build the restricted per-account map above,
+   including proposed no-change or deferred dispositions where appropriate.
+   A platform superuser must review the intended scope, initial address
+   evidence, and rollback for each account; unresolved accounts must not be
+   assigned by inference. Reconcile all accounts needed at cutover,
+   including a separate platform superuser and tenant accounts. Verify a
+   backup, access recovery, and a fail-closed rollback plan. The existing
+   assignment command cannot create platform ownership, split combined or
+   cross-organization accounts, or link profiles. The separate platform-account
+   and combined-account tools above still require an individually reviewed
+   disposition and an approved operational procedure. Do not execute them or
+   the command against shared data without separate operational approval.
+2. **Deployed ingress.** With the hosting operator, inventory every public,
+   custom-domain, direct-origin, and private path to the application. Obtain
+   provider configuration or confirmation that untrusted clients cannot
+   bypass the trusted boundary, and that each public path supplies one genuine
+   client `CF-Connecting-IP` rather than accepting a client-chosen value.
+   Verify through each deployed path using an approved, access-controlled
+   observation method: compare a request from a known test client with requests
+   supplying a different valid address and malformed or duplicate headers.
+   A spoofed value must be rejected before reaching the app or replaced by the
+   actual client address; it must never be accepted as the resolved address.
+   Confirm that private or missing-header paths cannot issue codes. If the
+   application-side header cannot be observed safely, this gate remains open;
+   a successful HTTP response alone is not evidence. Do not expose a public
+   diagnostic endpoint or record raw headers, addresses, tokens, or real user
+   data in the evidence. Coordinate any instrumentation or deployment changes
+   under separate approval.
+
+   For an approved check, the temporary
+   `/platform-admin/ingress-ip-probe/` page can compare the `CF-Connecting-IP`
+   received by Django with the operator's independently determined public IP.
+   It is disabled by default; setting `INGRESS_IP_PROBE_ENABLED=true` and
+   restarting the web service enables it only on the platform root host for
+   active superusers. It uses CSRF protection and non-cacheable responses.
+   Enter the public IP of the browser running the check; the page sends a
+   baseline request followed by a request containing the reserved test address
+   `203.0.113.42`. Only comparison results are returned, not IP addresses;
+   the application does not persist or deliberately log the submitted or
+   received values. Hosting access logs remain subject to provider settings.
+   Do not include your IP, cookies, headers, or browser request exports in
+   shared evidence. Confirm in the browser's Network panel that the second
+   request actually sent the test header. A normal result of `matches_expected`
+   for both requests is consistent with the header being replaced; a
+   `matches_test_value` result is a failure. A different, missing, invalid,
+   blocked, or failed result is inconclusive and requires investigation; an
+   HTTP rejection alone does not establish which layer rejected the request.
+   The probe tests only its root host and route and does not by itself prove
+   behavior on custom domains, direct-origin paths, or duplicate headers.
+   Set `INGRESS_IP_PROBE_ENABLED=false` or remove it and restart/redeploy
+   immediately after the check. The independent reviewer must assess the
+   remaining deployed paths and evidence before cutover.
+3. **Domains and isolation.** Verify DNS and valid HTTPS certificates for the
+   platform, intended tenant hosts, and any custom domains, plus host admission
+   and rejection of unrecognized hosts. A DNS TXT proof alone is insufficient.
+   In an approved isolated environment with synthetic test accounts, verify
+   root-versus-tenant routing, same-email separate identities, cross-tenant
+   access denial, host-only cookies, and rejection of unbound or copied sessions.
+   Confirm the actual deployment configuration and certificates separately;
+   synthetic tests do not establish production isolation.
+4. **Independent security review and release.** Have an independent reviewer
+   examine the exact release and evidence across authentication, invitations,
+   recovery, sessions, impersonation, rate limiting, tenant isolation, and
+   rollback. Resolve findings and record sign-off before the coordinated
+   cutover. Confirm required migrations are deployed and that release-specific
+   validation and rollback preparations are complete. Production migration,
+   account modification, deployment, and configuration changes require their
+   own approvals; never restore globally scoped login as a rollback.
 
 ### Lead Mentor notification contacts
 

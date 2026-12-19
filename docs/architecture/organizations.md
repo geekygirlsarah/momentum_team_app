@@ -60,21 +60,66 @@ review remain cutover concerns.
 `OrganizationInvitation.matches_user()` and `OrganizationInvitation.accept()`
 require a verified, normalized `AccountOwnership.login_email` for the exact
 invitation organization. They do not use `User.email`, allauth email records,
-or profile contacts, and acceptance does not create a user or ownership row.
-An invitation is not proof of account ownership: identity assignment remains
-independently reviewed and the initial login address remains unusable until
-verified by code. Unauthenticated invitations retain their path as the login
-continuation and target `/tenant-login/` only when
-`SCOPED_AUTH_ROUTES_ENABLED` is true; otherwise they continue to use the live
-allauth login. These checks do not make the live allauth login tenant-scoped.
+or profile contacts. With scoped routes disabled, anonymous users continue to
+the live allauth login. When scoped routes are enabled, a valid Lead Mentor
+invitation from an active local Lead Mentor or platform superuser can bootstrap
+a **new** tenant-owned account after a code sent to the invitation address is
+verified. No second invitation reviewer is required. The code is bound to the
+invitation, host and browser session; acceptance, identity verification,
+membership and audit records are transactional. An existing account is never
+linked by email: an existing tenant account must instead sign in and accept.
+Other invitation roles continue through scoped login. These staged checks do
+not make live allauth login tenant-scoped.
+
+The staged tenant login can also bootstrap an account for one complete,
+unlinked student or active parent, mentor, or alumni profile after its
+recorded contact address receives and verifies a code. It does not link an
+existing account by email. A matching address on another local profile,
+including an incomplete or already-linked profile, blocks this bootstrap;
+the same address in a different organization does not. Profile eligibility,
+local address policy, collisions, and the original profile snapshot are
+rechecked before account creation. The resulting scoped identity, membership,
+profile link, and audit records are created transactionally, and the session
+is bound to the tenant host. Disabled, inactive-only, graduated, and draft
+profiles cannot bootstrap.
+
+Migration `organizations.0027_first_login_profile_coordination` installs
+PostgreSQL profile-write coordination triggers, including for bulk and direct
+SQL writes. They operate even while scoped routes are disabled; a first-login
+verification holds an exclusive organization-specific advisory lock, while
+profile writes hold a shared lock. Conflicting transactions may wait or be
+aborted by PostgreSQL's deadlock detector. SQLite uses its database-wide write
+lock instead. This does not resolve historical duplicates, and unsupported
+database engines fail closed. Profile matching scans contact addresses in the
+tenant with Python casefolding to detect Unicode-equivalent addresses; account
+issuance remains rate-limited. Existing scoped challenge retention and session
+expiry apply.
+
+Platform readiness tools can correct profile contact emails without modifying
+existing account ownership, login addresses, or recovery. A separate staged
+tool prepares a new platform-owned superuser with an unverified initial login
+address. Converting a combined superuser into a tenant account preserves the
+original user and team references and requires scoped authentication, a
+separate verified platform session, explicitly reviewed inputs, a single
+organization's memberships and profiles, and a quiescence confirmation. It
+removes Django staff and superuser status and never moves references by email.
+Both steps are audited and do not establish cutover readiness.
+
+Invitation verification challenges store hashed codes and session bindings,
+the request host, and a reference to the invitation. Codes expire after ten
+minutes and permit five attempts. Like other staged login challenges, records
+are not automatically purged; deleting an invitation cascades to its
+challenges. Challenge metadata may therefore remain indefinitely while its
+invitation is retained. Rate limits use the staged trusted client-IP resolver
+and still require deployed-path ingress verification.
 
 `organizations.scoped_auth_views` provides separate tenant and platform login
 and logout controllers. Tenant login is available only on an active tenant host;
 platform login is available only on the root platform domain and selects
 platform ownership. The controllers use `organizations.scoped_login_forms`,
-`request_scoped_login_code`, and `complete_scoped_login`, so codes and sessions
-are bound to the exact host and account scope. They do not authenticate by
-password, provision users, or use allauth's global OTP stage. Unknown accounts,
+`request_scoped_login_code`, and scoped login completion services, so codes and
+sessions are bound to the exact host and account scope. They do not authenticate
+by password or use allauth's global OTP stage. Unknown accounts,
 cross-scope addresses, and delivery failures receive generic public responses;
 login requests use post/redirect/get, and `next` redirects are limited to the
 current host. Logout is POST-only and can safely end an unbound legacy session.
@@ -455,7 +500,7 @@ Manages onboarding workflows for new members:
 - Uses secure, tokenized invitation links.
 - Associates an existing verified scoped account with the invited organization and role upon acceptance.
 - Requires the verified scoped login address to match the invitation in that exact organization; global and profile email values are not identity evidence.
-- Does not provision users or ownership. New-account ownership and initial login-address assignment require the separately reviewed workflow, followed by code verification.
+- With scoped routes enabled, an authorized Lead Mentor invitation can instead provision a new tenant-owned account after address verification, as described above. Other initial ownership assignments require the separately reviewed workflow.
 
 ### `OrganizationDomain`
 Stores custom portal hostnames separately from free-form organization settings:
