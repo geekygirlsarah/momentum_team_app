@@ -21,7 +21,7 @@
                     <p class="text-muted">Sign out of the current session before starting a scoped login.</p>
                     <form method="post" action="{% url logout_url_name %}" class="d-grid">
                         {% csrf_token %}
-                        <input type="hidden" name="next" value="{% url login_url_name %}">
+                        <input type="hidden" name="next" value="{{ reauth_login_url }}">
                         <button type="submit" class="btn btn-outline-warning">Sign out</button>
                     </form>
                     {% else %}

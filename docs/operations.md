@@ -120,12 +120,21 @@ rejects client-supplied `CF-Connecting-IP` values and applies that header, while
 private-network requests do not include it. The staged login and recovery
 rate-limit paths use only `CF-Connecting-IP`; they fail closed if it is absent
 or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
-header. Do not treat this support response as live-path verification: confirm
-the behavior through the deployed request path before enabling scoped
-authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
-reviewed account map, and the independent end-to-end security review have
-passed their release checks. The allauth routes at `/accounts/` remain live;
+header. A root-host probe matched the operator's known client IP for a normal
+request, and a request carrying a forged header received Cloudflare error 1000.
+That observation does not establish behavior on all other relevant paths.
+Keep `SCOPED_AUTH_ROUTES_ENABLED` false until ingress evidence, the reviewed
+account map, and the independent end-to-end security review have passed their
+release checks. The allauth routes at `/accounts/` remain live while disabled;
 adding the separate routes does not complete tenant isolation.
+
+The staged enabled mode selects a URL configuration without allauth routes.
+Legacy login GETs redirect to tenant or platform login, other allauth requests
+are rejected, and Django admin password-login POSTs are blocked. Scoped
+logout is POST-only; unbound sessions must sign out and authenticate again.
+`SCOPED_AUTH_ROUTES_ENABLED` is a hard-coded setting, not an environment
+variable. Enabling it requires a separately reviewed cutover release; do not
+enable it or onboard another organization until all gates pass.
 
 When scoped routes are enabled, a Lead Mentor invitation may create a new
 tenant-owned account after verification at the invitation address. An existing
@@ -344,8 +353,11 @@ of local tests or this checklist alone.
    request actually sent the test header. A normal result of `matches_expected`
    for both requests is consistent with the header being replaced; a
    `matches_test_value` result is a failure. A different, missing, invalid,
-   blocked, or failed result is inconclusive and requires investigation; an
-   HTTP rejection alone does not establish which layer rejected the request.
+   blocked, or failed result requires investigation; an HTTP rejection alone
+   does not establish which layer rejected the request. The operator observed a
+   root-host normal match and a forged-header request rejected with Cloudflare
+   error 1000, which Cloudflare documents as a possible response to that header.
+   The operator reported no intended private-network web callers.
    The probe tests only its root host and route and does not by itself prove
    behavior on custom domains, direct-origin paths, or duplicate headers.
    Set `INGRESS_IP_PROBE_ENABLED=false` or remove it and restart/redeploy

@@ -5,6 +5,7 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.forms import RequestLoginCodeForm
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef, Q
 from django.utils.crypto import get_random_string
 
@@ -28,6 +29,9 @@ def _find_or_provision_user_for_email(email):
 
     Returns True if login should proceed for this email, False otherwise.
     """
+    if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+        raise PermissionDenied("Global account provisioning is disabled.")
+
     from allauth.account.models import EmailAddress
 
     User = get_user_model()

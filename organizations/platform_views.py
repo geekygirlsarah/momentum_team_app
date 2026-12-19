@@ -86,6 +86,11 @@ logger = logging.getLogger(__name__)
 class SuperuserRequiredMixin(UserPassesTestMixin):
     """Mixin that restricts view access strictly to active superusers on the root platform domain."""
 
+    def get_login_url(self):
+        if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return reverse("platform_admin:login")
+        return super().get_login_url()
+
     def test_func(self):
         return bool(
             self.request.user.is_authenticated

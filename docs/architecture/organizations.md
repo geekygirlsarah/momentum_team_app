@@ -130,14 +130,24 @@ The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
 at `/accounts/`. The scoped session guard, recovery views, and audited
 support-handoff binding are integrated and tested, but the new routes must stay
 disabled until the ingress policy and coordinated rollout gates are verified.
+The staged cutover uses a separate URL configuration without allauth routes.
+Legacy login GETs redirect to the appropriate scoped entrypoint; other allauth
+requests and Django admin password-login POSTs are rejected. Django admin
+remains available to an eligible bound platform session. Scoped logout uses
+CSRF-protected POSTs, and an unbound session must sign out and authenticate
+again. The scoped URL configuration and routing middleware must be reviewed
+together; the flag remains hard-coded false until the coordinated cutover.
 Render support states that public requests pass through Cloudflare, which
 rejects client-supplied `CF-Connecting-IP` values and applies that header, while
 private-network requests omit it. The staged login and recovery paths now use
 only this header for rate limiting; absent or invalid values fail closed, with
 no fallback to `REMOTE_ADDR`, `X-Forwarded-For`, or another header. Verify
-these semantics through the deployed request path before enabling scoped
-authentication. The support response and staged resolver do not complete the
-other coordinated rollout gates.
+these semantics through every relevant deployed request path before enabling
+scoped authentication. A root-host probe matched the operator's known client
+IP for a normal request; a request carrying a forged header received Cloudflare
+error 1000. This observation does not establish custom-domain, direct-origin,
+or duplicate-header behavior. The support response and staged resolver do not
+complete the other coordinated rollout gates.
 
 `organizations.tenant_login_forms` contains allauth-derived forms from an
 earlier staging path and is not used by the scoped controllers. The controllers

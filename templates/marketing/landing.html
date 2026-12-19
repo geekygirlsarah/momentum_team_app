@@ -478,12 +478,19 @@
                 <div class="col-lg-5 ps-lg-4 text-start">
                     <div class="p-4 bg-secondary bg-opacity-25 rounded-4 border border-secondary border-opacity-50 mb-3">
                         <h4 class="fw-bold mb-2 text-white"><i class="bi bi-person-badge me-2 text-primary"></i>Direct Login</h4>
+                        {% if scoped_auth_enabled %}
+                        <p class="text-light opacity-90 small mb-3">Select your team to sign in, or use a platform account for platform administration.</p>
+                        <a href="{{ scoped_login_url }}" class="btn btn-light text-dark fw-bold w-100 mb-2 shadow-sm">
+                            <i class="bi bi-box-arrow-in-right me-1"></i> Platform Login
+                        </a>
+                        {% else %}
                         <p class="text-light opacity-90 small mb-3">
                             Already on your team's network or need to sign in directly?
                         </p>
                         <a href="{% url 'account_login' %}" class="btn btn-light text-dark fw-bold w-100 mb-2 shadow-sm">
                             <i class="bi bi-box-arrow-in-right me-1"></i> General Login
                         </a>
+                        {% endif %}
                         <p class="text-white-50 small mt-2 mb-0">
                             Tip: For the fastest experience, bookmark your team's dedicated subdomain.
                         </p>

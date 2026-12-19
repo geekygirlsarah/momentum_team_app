@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-18
 
 ### Added
+- A default-off scoped-authentication cutover candidate that closes global login paths when enabled and preserves separate tenant and platform sign-in.
 - A temporary, default-off platform-superuser tool for checking the public ingress client-IP header.
 - Staged tenant first login can create a scoped account for an unambiguous role profile after email verification; scoped routes remain disabled.
 - Platform administrators can inspect readiness profiles and prepare reviewed tenant ownership for existing accounts.

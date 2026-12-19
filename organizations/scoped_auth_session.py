@@ -2,14 +2,16 @@
 
 import json
 import logging
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY
 from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef
 from django.http import HttpResponseForbidden
-from django.urls import Resolver404, resolve
+from django.urls import Resolver404, resolve, reverse
 from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.html import format_html
 
 from organizations.account_lookup import _eligible_login_accounts
 from organizations.login_identity import reserved_identity_collisions
@@ -145,4 +147,12 @@ class ScopedSessionGuardMiddleware:
                 ):
                     return self.get_response(request)
         logger.warning("Denied an unbound or ineligible authenticated session.")
+        if scope is not None and request.method in {"GET", "HEAD"}:
+            login_name = "platform_admin:login" if scope[2] else "tenant_login"
+            target = (
+                reverse(login_name) + "?" + urlencode({"next": request.get_full_path()})
+            )
+            return HttpResponseForbidden(
+                format_html('Sign out and <a href="{}">sign in again</a>.', target)
+            )
         return HttpResponseForbidden("Forbidden")

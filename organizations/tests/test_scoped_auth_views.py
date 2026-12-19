@@ -9,9 +9,10 @@ from django.conf import settings
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
+from django.core.exceptions import PermissionDenied
 from django.db import OperationalError, close_old_connections, connection
 from django.test import Client, RequestFactory, TransactionTestCase, override_settings
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 
 from audit.events import AuditEvent
@@ -946,9 +947,265 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             platform_response = self.platform_client.get(
                 reverse("platform_admin:login"), HTTP_HOST=ROOT_DOMAIN
             )
+            legacy_response = self.tenant_client.get(
+                "/accounts/login/", HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
+            )
+            admin_response = self.platform_client.get(
+                "/admin/login/", HTTP_HOST=ROOT_DOMAIN
+            )
 
         self.assertEqual(tenant_response.status_code, 404)
         self.assertEqual(platform_response.status_code, 404)
+        self.assertEqual(legacy_response.status_code, 200)
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_legacy_authentication_is_inaccessible_when_scoped(self):
+        with self.assertRaises(Resolver404):
+            resolve("/accounts/login/", urlconf="GoSAdminPortal.scoped_urls")
+        for host, login_name in (
+            (f"auth-alpha.{ROOT_DOMAIN}", "tenant_login"),
+            (ROOT_DOMAIN, "platform_admin:login"),
+        ):
+            with self.subTest(host=host):
+                client = Client()
+                response = client.get(
+                    "/accounts/login/",
+                    {"next": "/profile/?tab=1&other=2"},
+                    HTTP_HOST=host,
+                )
+                self.assertEqual(urlsplit(response.url).path, reverse(login_name))
+                self.assertEqual(
+                    parse_qs(urlsplit(response.url).query)["next"],
+                    ["/profile/?tab=1&other=2"],
+                )
+                for path in (
+                    "/accounts/login/",
+                    "/accounts/login/code/request/",
+                    "/accounts/login/code/confirm/",
+                    "/accounts/password/reset/",
+                    "/accounts/email/",
+                ):
+                    with self.subTest(path=path):
+                        self.assertEqual(
+                            client.post(path, HTTP_HOST=host).status_code, 404
+                        )
+                self.assertEqual(
+                    client.get("/accounts/email/", HTTP_HOST=host).status_code, 404
+                )
+
+    def test_admin_login_uses_scoped_platform_login_not_passwords(self):
+        client = Client()
+        self.platform_user.set_password("local-test-password")
+        self.platform_user.save(update_fields=["password"])
+        response = client.get(
+            "/admin/login/", {"next": "/admin/"}, HTTP_HOST=ROOT_DOMAIN
+        )
+        self.assertEqual(urlsplit(response.url).path, reverse("platform_admin:login"))
+        self.assertEqual(parse_qs(urlsplit(response.url).query)["next"], ["/admin/"])
+        self.assertEqual(
+            client.post(
+                "/admin/login/",
+                {
+                    "username": self.platform_user.username,
+                    "password": "local-test-password",
+                },
+                HTTP_HOST=ROOT_DOMAIN,
+            ).status_code,
+            404,
+        )
+        self.assertNotIn(SESSION_KEY, client.session)
+        self.assertEqual(
+            client.get(
+                "/admin/login/", HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
+            ).status_code,
+            404,
+        )
+
+    def test_scoped_platform_session_can_use_django_admin(self):
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=1
+        ) as send:
+            self.request_code(
+                self.platform_client,
+                "platform_admin:login",
+                ROOT_DOMAIN,
+                "platform@example.test",
+            )
+            self.verify_code(
+                self.platform_client,
+                "platform_admin:login",
+                ROOT_DOMAIN,
+                send.call_args.args[1],
+            )
+        self.assertEqual(
+            self.platform_client.get("/admin/", HTTP_HOST=ROOT_DOMAIN).status_code, 200
+        )
+        response = self.platform_client.get("/admin/login/", HTTP_HOST=ROOT_DOMAIN)
+        self.assertRedirects(response, "/admin/", fetch_redirect_response=False)
+
+    def test_scoped_login_links_and_logout_use_current_host(self):
+        for host, login_name in (
+            (f"auth-alpha.{ROOT_DOMAIN}", "tenant_login"),
+            (ROOT_DOMAIN, "platform_admin:login"),
+        ):
+            with self.subTest(host=host):
+                response = Client().get(reverse(login_name), HTTP_HOST=host)
+                self.assertContains(response, f'href="{reverse(login_name)}"')
+                self.assertNotContains(response, 'href="/accounts/login/"')
+
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=1
+        ) as send:
+            self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+            )
+            self.verify_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                send.call_args.args[1],
+            )
+        response = self.tenant_client.get(
+            reverse("tenant_login"), HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
+        )
+        self.assertContains(response, f'action="{reverse("tenant_logout")}"')
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        self.assertNotContains(response, 'href="/accounts/logout/"')
+
+    def test_scoped_navigation_and_anonymous_redirects(self):
+        tenant = f"auth-alpha.{ROOT_DOMAIN}"
+        tenant_response = self.tenant_client.get(
+            "/profile/?tab=1&other=2", HTTP_HOST=tenant
+        )
+        self.assertEqual(urlsplit(tenant_response.url).path, reverse("tenant_login"))
+        self.assertEqual(
+            parse_qs(urlsplit(tenant_response.url).query)["next"],
+            ["/profile/?tab=1&other=2"],
+        )
+        platform_response = self.platform_client.get(
+            reverse("platform_admin:dashboard"), HTTP_HOST=ROOT_DOMAIN
+        )
+        self.assertEqual(
+            urlsplit(platform_response.url).path, reverse("platform_admin:login")
+        )
+        landing = self.platform_client.get("/", HTTP_HOST=ROOT_DOMAIN)
+        self.assertContains(landing, 'href="/#teams"')
+        self.assertContains(landing, reverse("platform_admin:login"))
+        self.assertNotContains(landing, 'href="/accounts/login/"')
+        calendar = self.tenant_client.get(
+            reverse("calendar_feeds:calendar_view"), HTTP_HOST=tenant
+        )
+        self.assertContains(calendar, reverse("tenant_login"))
+
+    def test_legacy_login_redirect_does_not_authorize_external_next(self):
+        response = self.tenant_client.get(
+            "/accounts/login/",
+            {"next": "https://attacker.example/"},
+            HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["next_url"], reverse("profile_dashboard"))
+
+    def test_unbound_session_offers_scoped_reauthentication(self):
+        client = Client()
+        client.force_login(self.alpha_user)
+        response = client.get("/profile/?tab=1", HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}")
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, reverse("tenant_login"), status_code=403)
+        self.assertNotEqual(
+            client.post("/profile/", HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}").status_code,
+            302,
+        )
+        login_page = client.get(
+            reverse("tenant_login"),
+            {"next": "/profile/?tab=1"},
+            HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
+        )
+        self.assertEqual(
+            parse_qs(urlsplit(login_page.context["reauth_login_url"]).query)["next"],
+            ["/profile/?tab=1"],
+        )
+        logout = client.post(
+            reverse("tenant_logout"),
+            {"next": login_page.context["reauth_login_url"]},
+            HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}",
+        )
+        self.assertEqual(logout.url, login_page.context["reauth_login_url"])
+        self.assertNotIn(SESSION_KEY, client.session)
+
+    def test_scoped_logout_requires_post_and_csrf(self):
+        for host, user, login_name, logout_name in (
+            (
+                f"auth-alpha.{ROOT_DOMAIN}",
+                self.alpha_user,
+                "tenant_login",
+                "tenant_logout",
+            ),
+            (
+                ROOT_DOMAIN,
+                self.platform_user,
+                "platform_admin:login",
+                "platform_admin:logout",
+            ),
+        ):
+            with self.subTest(host=host):
+                client = Client(enforce_csrf_checks=True)
+                client.force_login(user)
+                login_page = client.get(reverse(login_name), HTTP_HOST=host)
+                token = login_page.cookies[settings.CSRF_COOKIE_NAME].value
+                self.assertEqual(
+                    client.get(reverse(logout_name), HTTP_HOST=host).status_code, 405
+                )
+                self.assertEqual(
+                    client.post(reverse(logout_name), HTTP_HOST=host).status_code, 403
+                )
+                self.assertIn(SESSION_KEY, client.session)
+                response = client.post(
+                    reverse(logout_name),
+                    {"csrfmiddlewaretoken": token},
+                    HTTP_HOST=host,
+                )
+                self.assertEqual(response.status_code, 302)
+                self.assertNotIn(SESSION_KEY, client.session)
+
+    def test_scoped_session_cannot_be_reused_on_another_host(self):
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email", return_value=1
+        ) as send:
+            self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+            )
+            self.verify_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                send.call_args.args[1],
+            )
+        self.assertEqual(
+            self.tenant_client.get(
+                "/profile/", HTTP_HOST=f"auth-beta.{ROOT_DOMAIN}"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.tenant_client.get(
+                "/platform-admin/", HTTP_HOST=ROOT_DOMAIN
+            ).status_code,
+            403,
+        )
+
+    def test_legacy_provisioning_fails_closed_in_scoped_mode(self):
+        from GoSAdminPortal.adapter import _find_or_provision_user_for_email
+
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("shared@example.test")
 
     def test_tenant_and_platform_auth_cookies_are_host_only(self):
         endpoints = (

@@ -199,6 +199,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     # After MessageMiddleware: the custom 404 handler posts a message.
     "GoSAdminPortal.middleware.RootDomainGuardMiddleware",
+    "GoSAdminPortal.middleware.ScopedAuthenticationRoutingMiddleware",
     # Enforce host/account binding only when the staged auth routes are enabled.
     "organizations.scoped_auth_session.ScopedSessionGuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",

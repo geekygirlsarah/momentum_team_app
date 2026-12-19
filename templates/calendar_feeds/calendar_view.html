@@ -186,7 +186,7 @@
                     </div>
                     <div>
                         <span class="text-muted small">Team member or parent?</span>
-                        <a href="{% url 'account_login' %}?next={% url 'calendar_feeds:calendar_view' %}" class="small ms-1">Log in for personal feed</a>
+                        <a href="{% if scoped_auth_enabled %}{{ scoped_login_url }}{% else %}{% url 'account_login' %}{% endif %}?next={% url 'calendar_feeds:calendar_view' %}" class="small ms-1">Log in for personal feed</a>
                     </div>
                 </div>
                 {% endif %}

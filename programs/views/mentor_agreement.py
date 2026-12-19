@@ -138,6 +138,8 @@ def mentor_agreement_view(request):
                 "You must agree to the required mentor agreements to access "
                 "the portal. If you have questions, please contact a Lead Mentor.",
             )
+            if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+                return redirect("tenant_login")
             return redirect(settings.LOGIN_URL)
 
     return render(
