@@ -10,7 +10,7 @@ from travel.models import (
 )
 
 
-class _TravelReadOnlyAdminPermissions:
+class _PlatformSuperuserTravelAdminPermissions:
     def _platform_superuser_request(self, request):
         if not (
             request.user.is_authenticated
@@ -29,28 +29,32 @@ class _TravelReadOnlyAdminPermissions:
         return self._platform_superuser_request(request)
 
     def has_add_permission(self, request, obj=None):
-        return False
+        return self._platform_superuser_request(request)
 
     def has_change_permission(self, request, obj=None):
-        return False
+        return self._platform_superuser_request(request)
 
     def has_delete_permission(self, request, obj=None):
-        return False
+        return self._platform_superuser_request(request)
 
 
-class TravelDepartureInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
+class TravelDepartureInline(
+    _PlatformSuperuserTravelAdminPermissions, admin.TabularInline
+):
     model = TravelDeparture
     extra = 0
     fields = ("label", "leave_date", "leave_time", "meeting_location", "notes")
 
 
-class TravelCostOptionInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
+class TravelCostOptionInline(
+    _PlatformSuperuserTravelAdminPermissions, admin.TabularInline
+):
     model = TravelCostOption
     extra = 2
     fields = ("name", "amount", "is_required", "unit_label", "sort_order")
 
 
-class TravelSignupInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
+class TravelSignupInline(_PlatformSuperuserTravelAdminPermissions, admin.TabularInline):
     model = TravelSignup
     extra = 0
     fields = (
@@ -70,7 +74,9 @@ class TravelSignupInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
     autocomplete_fields = ["student"]
 
 
-class TravelMentorSignupInline(_TravelReadOnlyAdminPermissions, admin.TabularInline):
+class TravelMentorSignupInline(
+    _PlatformSuperuserTravelAdminPermissions, admin.TabularInline
+):
     model = TravelMentorSignup
     extra = 0
     fields = ("adult", "departure", "is_driver")
@@ -78,7 +84,7 @@ class TravelMentorSignupInline(_TravelReadOnlyAdminPermissions, admin.TabularInl
 
 
 class TravelParentChaperoneSignupInline(
-    _TravelReadOnlyAdminPermissions, admin.TabularInline
+    _PlatformSuperuserTravelAdminPermissions, admin.TabularInline
 ):
     model = TravelParentChaperoneSignup
     extra = 0
@@ -87,7 +93,7 @@ class TravelParentChaperoneSignupInline(
 
 
 @admin.register(TravelEvent)
-class TravelEventAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
+class TravelEventAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin):
     list_display = ("name", "program", "start_date", "end_date", "is_past")
     list_select_related = ("program",)
     search_fields = ("name", "location_name", "program__name")
@@ -114,14 +120,14 @@ class TravelEventAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
 
 
 @admin.register(TravelDeparture)
-class TravelDepartureAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
+class TravelDepartureAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin):
     list_display = ("event", "label", "leave_date", "leave_time")
     list_select_related = ("event__program",)
     autocomplete_fields = ["event"]
 
 
 @admin.register(TravelCostOption)
-class TravelCostOptionAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
+class TravelCostOptionAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin):
     list_display = (
         "event",
         "name",
@@ -135,7 +141,7 @@ class TravelCostOptionAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
 
 
 @admin.register(TravelSignup)
-class TravelSignupAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
+class TravelSignupAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin):
     list_display = (
         "student",
         "event",
@@ -158,7 +164,9 @@ class TravelSignupAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
 
 
 @admin.register(TravelMentorSignup)
-class TravelMentorSignupAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin):
+class TravelMentorSignupAdmin(
+    _PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin
+):
     list_display = ("adult", "event", "departure", "is_driver")
     list_select_related = ("adult", "event", "departure")
     list_filter = ("is_driver", "event__program")
@@ -167,7 +175,7 @@ class TravelMentorSignupAdmin(_TravelReadOnlyAdminPermissions, admin.ModelAdmin)
 
 @admin.register(TravelParentChaperoneSignup)
 class TravelParentChaperoneSignupAdmin(
-    _TravelReadOnlyAdminPermissions, admin.ModelAdmin
+    _PlatformSuperuserTravelAdminPermissions, admin.ModelAdmin
 ):
     list_display = ("adult", "event", "departure", "created_at")
     list_select_related = ("adult", "event", "departure")

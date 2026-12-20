@@ -69,23 +69,23 @@ class TravelAdminPermissionTests(TestCase):
             request.organization = object()
         return request
 
-    def test_platform_superuser_can_view_but_not_mutate_travel_admin(self):
+    def test_platform_superuser_can_view_and_mutate_travel_admin(self):
         request = self._request(self.platform_admin)
 
         for model_admin in self.admins:
             with self.subTest(admin=type(model_admin).__name__):
                 self.assertTrue(model_admin.has_module_permission(request))
                 self.assertTrue(model_admin.has_view_permission(request))
-                self.assertFalse(model_admin.has_add_permission(request))
-                self.assertFalse(model_admin.has_change_permission(request))
-                self.assertFalse(model_admin.has_delete_permission(request))
+                self.assertTrue(model_admin.has_add_permission(request))
+                self.assertTrue(model_admin.has_change_permission(request))
+                self.assertTrue(model_admin.has_delete_permission(request))
 
         for inline in self.inlines:
             with self.subTest(inline=type(inline).__name__):
                 self.assertTrue(inline.has_view_permission(request))
-                self.assertFalse(inline.has_add_permission(request, None))
-                self.assertFalse(inline.has_change_permission(request, None))
-                self.assertFalse(inline.has_delete_permission(request, None))
+                self.assertTrue(inline.has_add_permission(request, None))
+                self.assertTrue(inline.has_change_permission(request, None))
+                self.assertTrue(inline.has_delete_permission(request, None))
 
     def test_non_superusers_and_tenant_superuser_cannot_access_travel_admin(self):
         denied_requests = (
@@ -98,7 +98,13 @@ class TravelAdminPermissionTests(TestCase):
                 with self.subTest(admin=type(model_admin).__name__):
                     self.assertFalse(model_admin.has_module_permission(request))
                     self.assertFalse(model_admin.has_view_permission(request))
+                    self.assertFalse(model_admin.has_add_permission(request))
+                    self.assertFalse(model_admin.has_change_permission(request))
+                    self.assertFalse(model_admin.has_delete_permission(request))
 
             for inline in self.inlines:
                 with self.subTest(inline=type(inline).__name__):
                     self.assertFalse(inline.has_view_permission(request))
+                    self.assertFalse(inline.has_add_permission(request, None))
+                    self.assertFalse(inline.has_change_permission(request, None))
+                    self.assertFalse(inline.has_delete_permission(request, None))
