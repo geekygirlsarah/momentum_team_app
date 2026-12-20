@@ -3,8 +3,10 @@ import hashlib
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.cache import caches
 from django.core.signing import BadSignature, SignatureExpired
 from django.http import Http404
+from django.utils.crypto import salted_hmac
 
 from organizations.models import UserOrganizationMembership
 
@@ -107,6 +109,15 @@ def _otp_cache_key(kiosk, email):
     return f"kiosk_otp_{kiosk.organization_id}_{kiosk.pk}_" f"{_email_digest(email)}"
 
 
+def _hash_unlock_code(code):
+    return salted_hmac(
+        "attendance.kiosk_unlock_code",
+        str(code),
+        secret=settings.SECRET_KEY,
+        algorithm="sha256",
+    ).hexdigest()
+
+
 def _otp_ready_cache_key(kiosk, email, nonce):
     nonce_digest = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
     return f"{_otp_cache_key(kiosk, email)}_ready_{nonce_digest}"
@@ -119,7 +130,7 @@ def _rate_limit_cache_key(purpose, kiosk, identity):
 
 def _increment_rate_limit(key, limit, window):
     """Atomically increment a shared-cache counter; fail closed on cache errors."""
-    from django.core.cache import cache
+    cache = caches["security"]
 
     try:
         if cache.add(key, 1, timeout=window):
@@ -130,7 +141,7 @@ def _increment_rate_limit(key, limit, window):
 
 
 def _acquire_redemption_lock(kiosk, email, nonce):
-    from django.core.cache import cache
+    cache = caches["security"]
 
     key = _otp_cache_key(kiosk, email) + f"_redeeming_{nonce}"
     try:

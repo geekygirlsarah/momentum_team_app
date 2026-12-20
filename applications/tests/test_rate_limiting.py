@@ -15,12 +15,12 @@ import time
 
 from django.contrib.auth.models import AnonymousUser
 from django.core import mail
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import resolve, reverse
 
 from applications.models import Application
-from applications.rate_limiting import rate_limit_hit, rate_limited_response
+from applications.rate_limiting import _cache_key, rate_limit_hit, rate_limited_response
 from GoSAdminPortal.middleware import ApplyRateLimitMiddleware
 from organizations.models import Organization, OrganizationSettings
 
@@ -29,7 +29,7 @@ LIMITS_ENABLED = {"TESTING": False, "APPLY_RATE_LIMIT_ENABLED": True}
 
 class RateLimitHitTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
 
     def test_allows_up_to_limit_then_blocks(self):
         for _ in range(10):
@@ -51,11 +51,11 @@ class RateLimitHitTests(TestCase):
         self.assertFalse(rate_limit_hit("test", "a", 10, 60)[0])
 
     def test_window_resets(self):
-        cache.set(
-            "gos_rate_limit:test:expired",
-            {"start": time.time() - 120, "count": 10},
-            3600,
-        )
+        key = _cache_key("test", "expired")
+        caches["security"].set(key, 10, 3600)
+        caches["security"].set(f"{key}:start", time.time() - 120, 3600)
+        caches["security"].delete(key)
+        caches["security"].delete(f"{key}:start")
         allowed, retry_after = rate_limit_hit("test", "expired", 10, 60)
         self.assertTrue(allowed)
         self.assertEqual(retry_after, 0)
@@ -63,13 +63,28 @@ class RateLimitHitTests(TestCase):
     def test_window_reset_restores_full_budget(self):
         for _ in range(10):
             rate_limit_hit("test", "exhausted", 10, 60)
-        cache.set(
-            "gos_rate_limit:test:exhausted",
-            {"start": time.time() - 120, "count": 10},
-            3600,
-        )
+        key = _cache_key("test", "exhausted")
+        caches["security"].delete(key)
+        caches["security"].delete(f"{key}:start")
         for _ in range(10):
             self.assertTrue(rate_limit_hit("test", "exhausted", 10, 60)[0])
+
+    def test_email_keys_are_not_stored_in_plain_text(self):
+        email = "private-person@example.test"
+        key = _cache_key("otp_send", email)
+
+        self.assertNotIn(email, key)
+        self.assertTrue(rate_limit_hit("otp_send", email, 5, 3600)[0])
+        self.assertEqual(caches["security"].get(key), 1)
+
+    def test_security_limits_survive_organization_save(self):
+        organization = Organization.objects.get(slug="gos")
+        key = _cache_key("organization-save", str(organization.pk))
+        caches["security"].set(key, 1, 60)
+
+        organization.save()
+
+        self.assertEqual(caches["security"].get(key), 1)
 
 
 class RateLimitedResponseTests(TestCase):
@@ -155,7 +170,7 @@ class RateLimitedResponseTests(TestCase):
 )
 class TenantRateLimitTestCase(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.organization = Organization.objects.get(slug="gos", is_active=True)
         self.client.defaults["HTTP_HOST"] = "gos.example.test"
 
@@ -182,6 +197,27 @@ class ApplyIpRateLimitMiddlewareTests(TenantRateLimitTestCase):
         self.assertEqual(response.status_code, 429)
         self.assertTrue(response["Retry-After"])
         self.assertContains(response, "Just a moment", status_code=429)
+
+    @override_settings(
+        DEBUG=False,
+        APPLY_IP_POST_LIMIT=1,
+        APPLY_IP_POST_WINDOW_SECONDS=60,
+    )
+    def test_spoofed_forwarded_for_does_not_split_ip_limit_buckets(self):
+        url = reverse("apply_start")
+        first = self.client.post(
+            url,
+            HTTP_CF_CONNECTING_IP="203.0.113.8",
+            HTTP_X_FORWARDED_FOR="198.51.100.1",
+        )
+        second = self.client.post(
+            url,
+            HTTP_CF_CONNECTING_IP="203.0.113.8",
+            HTTP_X_FORWARDED_FOR="198.51.100.2",
+        )
+
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 429)
 
     def test_get_requests_are_not_throttled(self):
         url = reverse("apply_start")

@@ -194,13 +194,6 @@ class TenantMembershipGuardMiddleware:
         "account_email_verification_sent",
         "account_request_login_code",
         "account_confirm_login_code",
-        "account_reset_password",
-        "account_reset_password_done",
-        "account_reset_password_from_key",
-        "account_reset_password_from_key_done",
-        "account_confirm_password_reset_code",
-        "account_complete_password_reset",
-        "account_password_reset_completed",
         "privacy_policy",
         "terms_of_service",
         "organizations:accept_invitation",
@@ -378,6 +371,71 @@ class ScopedAuthenticationRoutingMiddleware:
             return self.get_response(request)
         finally:
             set_urlconf(None)
+
+
+class LegacyAuthenticationLockdownMiddleware:
+    """Keep the live authentication routes code-only before scoped cutover."""
+
+    ALLOWED_ACCOUNT_VIEWS = {
+        "account_request_login_code",
+        "account_confirm_login_code",
+        "account_logout",
+    }
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return self.get_response(request)
+
+        if request.path_info == "/accounts" or request.path_info.startswith(
+            "/accounts/"
+        ):
+            try:
+                view_name = resolve(request.path_info).view_name
+            except Resolver404:
+                return HttpResponseNotFound("Not Found")
+
+            if view_name == "account_login" and request.method == "GET":
+                return self.get_response(request)
+            if view_name in self.ALLOWED_ACCOUNT_VIEWS:
+                return self.get_response(request)
+            return HttpResponseNotFound("Not Found")
+
+        if request.path_info.rstrip("/") == "/admin/login":
+            if request.method not in {"GET", "HEAD"}:
+                return HttpResponseNotFound("Not Found")
+            user = request.user
+            if user.is_authenticated and user.is_active and user.is_superuser:
+                return redirect("admin:index")
+
+            from programs.utils.urls import get_safe_url
+
+            login_url = reverse("account_login")
+            safe_next = get_safe_url(request, request.GET.get("next"))
+            if safe_next:
+                login_url += "?" + urlencode({"next": safe_next})
+            return redirect(login_url)
+
+        return self.get_response(request)
+
+
+class AdminSuperuserOnlyMiddleware:
+    """Deny every Django admin page to users other than active superusers."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path_info
+        if path == "/admin" or path.startswith("/admin/"):
+            user = request.user
+            if not user.is_authenticated:
+                return self.get_response(request)
+            if not (user.is_active and user.is_superuser):
+                return HttpResponseNotFound("Not Found")
+        return self.get_response(request)
 
 
 class ApplyRateLimitMiddleware:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from django import forms
+from django.conf import settings
 from django.utils import timezone
 
 from programs.constants import (
@@ -18,6 +19,7 @@ from programs.constants import (
 )
 from programs.models import Program, ProgramDocument, RaceEthnicity, School, Student
 from programs.utils import get_academic_year_ending
+from programs.utils.uploads import validate_upload
 from programs.validators import validate_phone_number, validate_zip_code
 
 from .models import Application
@@ -821,6 +823,16 @@ class DocumentSubmissionForm(forms.Form):
         help_text="PDF preferred. Images (PNG/JPEG) are also accepted.",
     )
 
+    def clean_file(self):
+        uploaded_file = self.files.get("file")
+        if uploaded_file:
+            validate_upload(
+                uploaded_file,
+                allowed_types=("application/pdf", "image/png", "image/jpeg"),
+                max_bytes=settings.MAX_DOCUMENT_UPLOAD_BYTES,
+            )
+        return self.cleaned_data.get("file")
+
 
 class StaffDocumentUploadForm(forms.Form):
     """Lead-mentor form to upload a signed document on behalf of an applicant."""
@@ -847,3 +859,13 @@ class StaffDocumentUploadForm(forms.Form):
             self.fields["document"].queryset = ProgramDocument.objects.filter(
                 program=program, is_active=True
             ).order_by("display_order", "name")
+
+    def clean_file(self):
+        uploaded_file = self.files.get("file")
+        if uploaded_file:
+            validate_upload(
+                uploaded_file,
+                allowed_types=("application/pdf", "image/png", "image/jpeg"),
+                max_bytes=settings.MAX_DOCUMENT_UPLOAD_BYTES,
+            )
+        return self.cleaned_data.get("file")

@@ -2,7 +2,7 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 from django.db import transaction
 from django.db.models import CharField, Subquery
 from django.db.models.functions import Cast
@@ -112,6 +112,7 @@ def check_profile_access_anomaly(
             return False
 
         cooldown_key = f"profile_access_alert:{organization_id}:{actor_id}"
+        cache = caches["security"]
         if not cache.add(cooldown_key, True, timeout=cooldown_seconds):
             return False
 

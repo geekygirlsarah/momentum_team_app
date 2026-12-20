@@ -1164,11 +1164,26 @@ class StudentDocumentDownloadView(LoginRequiredMixin, View):
 
         filename = os.path.basename(student_doc.file.name)
         content_type, _ = mimetypes.guess_type(filename)
-        content_type = content_type or "application/octet-stream"
+        inline_content_types = {
+            "application/pdf",
+            "image/bmp",
+            "image/gif",
+            "image/jpeg",
+            "image/png",
+            "image/tiff",
+            "image/webp",
+        }
+        is_inline = content_type in inline_content_types
+        if not is_inline:
+            content_type = "application/octet-stream"
 
         response = FileResponse(student_doc.file.open("rb"), content_type=content_type)
-        disposition = "attachment" if request.GET.get("download") else "inline"
-        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        as_attachment = request.GET.get("download") == "1" or not is_inline
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment, filename
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
         return response
 
 

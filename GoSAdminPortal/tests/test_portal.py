@@ -349,14 +349,14 @@ class AdapterEmailProvisioningTest(TestCase):
     # ── Adult provisioning ───────────────────────────────────────────────────
 
     def test_adult_email_allowed_no_user(self):
-        """Adult with no linked User: a new User should be provisioned."""
+        """Provisioning creates a bare user; profile linking waits for login code."""
         from programs.models import Adult
 
         adult = self._make_adult("parent@example.com")
         result = _find_or_provision_user_for_email("parent@example.com")
         self.assertTrue(result)
         adult.refresh_from_db()
-        self.assertIsNotNone(adult.user_id)
+        self.assertIsNone(adult.user_id)
         self.assertTrue(User.objects.filter(email="parent@example.com").exists())
 
     def test_adult_email_allowed_existing_user(self):
@@ -378,24 +378,26 @@ class AdapterEmailProvisioningTest(TestCase):
     # ── Student provisioning ─────────────────────────────────────────────────
 
     def test_student_personal_email_allowed(self):
-        """Student personal_email: a new User should be provisioned."""
+        """Student personal_email provisions a bare user without linking the profile."""
         from programs.models import Student
 
         student = self._make_student(personal_email="grace@personal.com")
         result = _find_or_provision_user_for_email("grace@personal.com")
         self.assertTrue(result)
         student.refresh_from_db()
-        self.assertIsNotNone(student.user_id)
+        self.assertIsNone(student.user_id)
+        self.assertTrue(User.objects.filter(email="grace@personal.com").exists())
 
     def test_student_andrew_email_allowed(self):
-        """Student andrew_email: a new User should be provisioned."""
+        """Student org_email provisions a bare user without linking the profile."""
         from programs.models import Student
 
         student = self._make_student(andrew_email="ghopper@andrew.cmu.edu")
         result = _find_or_provision_user_for_email("ghopper@andrew.cmu.edu")
         self.assertTrue(result)
         student.refresh_from_db()
-        self.assertIsNotNone(student.user_id)
+        self.assertIsNone(student.user_id)
+        self.assertTrue(User.objects.filter(email="ghopper@andrew.cmu.edu").exists())
 
     def test_student_email_case_insensitive(self):
         self._make_student(personal_email="Grace@Personal.COM")

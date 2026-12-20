@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+
 from .forms import AdminStudentForm, AdultForm
 from .models import (
     AddressGeocode,
@@ -28,20 +30,20 @@ from .models import (
 
 
 @admin.register(AddressGeocode)
-class AddressGeocodeAdmin(admin.ModelAdmin):
+class AddressGeocodeAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("address", "latitude", "longitude", "found", "updated_at")
     list_filter = ("found",)
     search_fields = ("address",)
 
 
 @admin.register(ProgramFeature)
-class ProgramFeatureAdmin(admin.ModelAdmin):
+class ProgramFeatureAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "key", "display_order")
     search_fields = ("name", "key")
 
 
 @admin.register(ProgramDocument)
-class ProgramDocumentAdmin(admin.ModelAdmin):
+class ProgramDocumentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "program",
@@ -56,7 +58,7 @@ class ProgramDocumentAdmin(admin.ModelAdmin):
 
 
 @admin.register(BackgroundCheckType)
-class BackgroundCheckTypeAdmin(admin.ModelAdmin):
+class BackgroundCheckTypeAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "organization",
@@ -84,7 +86,7 @@ class BackgroundCheckTypeAdmin(admin.ModelAdmin):
 
 
 @admin.register(BackgroundCheck)
-class BackgroundCheckAdmin(admin.ModelAdmin):
+class BackgroundCheckAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "check_type",
         "student",
@@ -103,14 +105,14 @@ class BackgroundCheckAdmin(admin.ModelAdmin):
 
 
 @admin.register(RolePermission)
-class RolePermissionAdmin(admin.ModelAdmin):
+class RolePermissionAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("organization", "role", "section", "can_read", "can_write")
     list_filter = ("organization", "role", "section")
     list_editable = ("can_read", "can_write")
 
 
 @admin.register(Program)
-class ProgramAdmin(admin.ModelAdmin):
+class ProgramAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "year_display",
@@ -154,7 +156,7 @@ class ProgramAdmin(admin.ModelAdmin):
 
 
 @admin.register(Fee)
-class FeeAdmin(admin.ModelAdmin):
+class FeeAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "program",
         "name",
@@ -168,7 +170,7 @@ class FeeAdmin(admin.ModelAdmin):
 
 
 @admin.register(Payment)
-class PaymentAdmin(admin.ModelAdmin):
+class PaymentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "student",
         "program",
@@ -187,7 +189,7 @@ class PaymentAdmin(admin.ModelAdmin):
     autocomplete_fields = ("student", "program")
 
 
-class EnrollmentInline(admin.TabularInline):
+class EnrollmentInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = Enrollment
     extra = 1
     fields = (
@@ -202,26 +204,26 @@ class EnrollmentInline(admin.TabularInline):
     )
 
 
-class StudentDocumentInline(admin.TabularInline):
+class StudentDocumentInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = StudentDocument
     extra = 0
     readonly_fields = ("uploaded_at",)
 
 
-class AdultStudentRelationshipInline(admin.TabularInline):
+class AdultStudentRelationshipInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = AdultStudentRelationship
     extra = 1
     autocomplete_fields = ("student",)
 
 
-class BackgroundCheckInline(admin.TabularInline):
+class BackgroundCheckInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = BackgroundCheck
     extra = 1
     fields = ("check_type", "cleared", "obtained_date")
 
 
 @admin.register(School)
-class SchoolAdmin(admin.ModelAdmin):
+class SchoolAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "district", "street_address", "city", "state", "zip_code")
     search_fields = (
         "name",
@@ -234,13 +236,13 @@ class SchoolAdmin(admin.ModelAdmin):
 
 
 @admin.register(SchoolDistrict)
-class SchoolDistrictAdmin(admin.ModelAdmin):
+class SchoolDistrictAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
 
 
 @admin.register(Student)
-class StudentAdmin(admin.ModelAdmin):
+class StudentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     form = AdminStudentForm
     list_display = (
         "preferred_first_name",
@@ -392,7 +394,7 @@ class StudentAdmin(admin.ModelAdmin):
 
 
 @admin.register(Adult)
-class ParentAdmin(admin.ModelAdmin):
+class ParentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     form = AdultForm
     list_display = (
         "legal_first_name",
@@ -520,7 +522,7 @@ class ParentAdmin(admin.ModelAdmin):
 
 
 @admin.register(SlidingScale)
-class SlidingScaleAdmin(admin.ModelAdmin):
+class SlidingScaleAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "student",
         "percent",
@@ -535,7 +537,7 @@ class SlidingScaleAdmin(admin.ModelAdmin):
 
 
 @admin.register(SlidingScaleSettings)
-class SlidingScaleSettingsAdmin(admin.ModelAdmin):
+class SlidingScaleSettingsAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "base_amount",
         "additional_member_amount",
@@ -549,7 +551,7 @@ class SlidingScaleSettingsAdmin(admin.ModelAdmin):
 
 
 @admin.register(MentorAgreement)
-class MentorAgreementAdmin(admin.ModelAdmin):
+class MentorAgreementAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "slug",
         "version",
@@ -564,7 +566,7 @@ class MentorAgreementAdmin(admin.ModelAdmin):
 
 
 @admin.register(MentorAgreementAcceptance)
-class MentorAgreementAcceptanceAdmin(admin.ModelAdmin):
+class MentorAgreementAcceptanceAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("adult", "agreement", "accepted_at", "ip_address")
     list_filter = ("agreement",)
     search_fields = ("adult__legal_first_name", "adult__last_name")
@@ -573,7 +575,7 @@ class MentorAgreementAcceptanceAdmin(admin.ModelAdmin):
 
 
 @admin.register(MentorAgreementSubmission)
-class MentorAgreementSubmissionAdmin(admin.ModelAdmin):
+class MentorAgreementSubmissionAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("adult", "agreement", "uploaded_at")
     list_filter = ("agreement",)
     search_fields = ("adult__legal_first_name", "adult__last_name")

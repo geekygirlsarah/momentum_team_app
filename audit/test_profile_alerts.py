@@ -2,7 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -28,7 +28,7 @@ ALERT_SETTINGS = {
 @override_settings(**ALERT_SETTINGS)
 class ProfileAccessAlertTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         organization = get_default_organization()
         if organization is None:
             raise AssertionError("The configured default organization is required")
@@ -175,7 +175,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_cache_failure_does_not_break_successful_profile_views(self):
         self.client.force_login(self.mentor)
-        with patch.object(cache, "add", side_effect=RuntimeError):
+        with patch.object(caches["security"], "add", side_effect=RuntimeError):
             for student in self.students[:3]:
                 response = self.client.get(
                     reverse("student_detail", kwargs={"pk": student.pk})
@@ -204,7 +204,7 @@ class ProfileAccessAlertTests(TestCase):
         )
 
     def test_authorized_429_emits_debounced_alert(self):
-        cache.clear()
+        caches["security"].clear()
         self.client.force_login(self.mentor)
         with override_settings(
             PROFILE_RATE_LIMIT_ENABLED=True,

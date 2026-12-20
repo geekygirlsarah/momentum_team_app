@@ -256,11 +256,14 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{{ chart_labels|json_script:"hours-chart-labels" }}
+{{ chart_data|json_script:"hours-chart-data" }}
+{{ annotation_lines|json_script:"hours-chart-annotations" }}
 <script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
-  var labels = {{ chart_labels_json|safe }};
-  var data = {{ chart_data_json|safe }};
-  var annotationLines = {{ annotation_lines_json|safe }};
+  var labels = JSON.parse(document.getElementById('hours-chart-labels').textContent);
+  var data = JSON.parse(document.getElementById('hours-chart-data').textContent);
+  var annotationLines = JSON.parse(document.getElementById('hours-chart-annotations').textContent);
 
   if (labels.length > 0) {
     var ctx = document.getElementById('studentHoursChart');

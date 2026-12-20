@@ -10,7 +10,7 @@ from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.db.models import F, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -537,22 +537,46 @@ class ProgramPaymentDeleteView(
         return reverse("program_detail", kwargs={"pk": self.program.pk})
 
 
-class ProgramPaymentDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, View):
-    section = "payments"
+class ProgramPaymentOrganizationMixin:
+    def dispatch(self, request, *args, **kwargs):
+        organization = getattr(request, "organization", None)
+        if organization is None:
+            return HttpResponseNotFound("Not Found")
+        try:
+            self.program = get_object_or_404(
+                Program.objects.for_organization(organization), pk=kwargs["pk"]
+            )
+            self.payment = get_object_or_404(
+                Payment.objects.for_organization(organization),
+                pk=kwargs["payment_id"],
+                program_id=self.program.pk,
+            )
+        except Http404:
+            return HttpResponseNotFound("Not Found")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_object(self):
-        return get_object_or_404(Payment, pk=self.kwargs["payment_id"])
+        return self.payment
+
+
+class ProgramPaymentDetailView(
+    LoginRequiredMixin,
+    ProgramPaymentOrganizationMixin,
+    DynamicReadPermissionMixin,
+    View,
+):
+    section = "payments"
 
     def get(self, request, pk, payment_id):
-        program = get_object_or_404(Program, pk=pk)
-        payment = get_object_or_404(Payment, pk=payment_id)
-        # Ensure payment belongs to this program
-        if payment.program_id != program.id:
-            messages.error(request, "Payment does not belong to this program.")
-            return redirect("program_detail", pk=program.pk)
+        organization = request.organization
+        program = self.program
+        payment = self.payment
         student = payment.student
-        # Ensure enrollment
-        if not Enrollment.objects.filter(student=student, program=program).exists():
+        if (
+            not Enrollment.objects.for_organization(organization)
+            .filter(student=student, program=program)
+            .exists()
+        ):
             messages.error(request, f"{student} is not enrolled in {program}.")
             return redirect("program_detail", pk=program.pk)
         return render(
@@ -566,20 +590,24 @@ class ProgramPaymentDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, V
         )
 
 
-class ProgramPaymentPrintView(LoginRequiredMixin, DynamicReadPermissionMixin, View):
+class ProgramPaymentPrintView(
+    LoginRequiredMixin,
+    ProgramPaymentOrganizationMixin,
+    DynamicReadPermissionMixin,
+    View,
+):
     section = "payments"
 
-    def get_object(self):
-        return get_object_or_404(Payment, pk=self.kwargs["payment_id"])
-
     def get(self, request, pk, payment_id):
-        program = get_object_or_404(Program, pk=pk)
-        payment = get_object_or_404(Payment, pk=payment_id)
-        if payment.program_id != program.id:
-            messages.error(request, "Payment does not belong to this program.")
-            return redirect("program_detail", pk=program.pk)
+        organization = request.organization
+        program = self.program
+        payment = self.payment
         student = payment.student
-        if not Enrollment.objects.filter(student=student, program=program).exists():
+        if (
+            not Enrollment.objects.for_organization(organization)
+            .filter(student=student, program=program)
+            .exists()
+        ):
             messages.error(request, f"{student} is not enrolled in {program}.")
             return redirect("program_detail", pk=program.pk)
         return render(

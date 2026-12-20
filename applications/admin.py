@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+
 from .models import Application
 
 
 @admin.register(Application)
-class ApplicationAdmin(admin.ModelAdmin):
+class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "application_id",
         "applicant_type",

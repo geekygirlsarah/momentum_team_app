@@ -20,7 +20,7 @@
   {% endif %}
 
   {# ── Bar chart ── #}
-  {% if chart_data_json != '[]' %}
+  {% if chart_data %}
   <div class="card mb-4">
     <div class="card-header">Total Hours per Student</div>
     <div class="card-body">
@@ -71,10 +71,12 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{{ chart_labels|json_script:"mentor-dashboard-chart-labels" }}
+{{ chart_data|json_script:"mentor-dashboard-chart-data" }}
 <script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
-  var labels = {{ chart_labels_json|safe }};
-  var data = {{ chart_data_json|safe }};
+  var labels = JSON.parse(document.getElementById('mentor-dashboard-chart-labels').textContent);
+  var data = JSON.parse(document.getElementById('mentor-dashboard-chart-data').textContent);
 
   if (labels.length > 0) {
     var ctx = document.getElementById('studentBarChart');

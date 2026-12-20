@@ -3,11 +3,12 @@ from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from organizations.models import Organization
 from programs.models import Adult, Enrollment, Payment, Program, Student
 
 
@@ -286,3 +287,41 @@ class PaymentEditDeleteTests(TestCase):
         self.payment.refresh_from_db()
         self.assertEqual(self.payment.amount, Decimal("180.00"))
         self.assertEqual(self.payment.notes, "Edited while inactive")
+
+    @override_settings(MENTOR_AGREEMENT_ENABLED=False)
+    def test_foreign_organization_payment_detail_and_print_are_not_found(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Finance Organization", slug="foreign-finance-org"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org, name="Foreign Finance Program", active=True
+        )
+        foreign_student = Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Foreign",
+            last_name="Student",
+        )
+        foreign_payment = Payment.objects.create(
+            organization=foreign_org,
+            student=foreign_student,
+            program=foreign_program,
+            amount=Decimal("750.00"),
+            paid_on=date(2026, 3, 1),
+            paid_via="check",
+            check_number="9001",
+        )
+        self.client.force_login(self.lead_mentor_user)
+
+        for route_name in ("program_payment_detail", "program_payment_print"):
+            with self.subTest(route_name=route_name):
+                response = self.client.get(
+                    reverse(
+                        route_name,
+                        args=[foreign_program.pk, foreign_payment.pk],
+                    )
+                )
+                self.assertEqual(
+                    response.status_code,
+                    404,
+                    f"Expected a scoped 404 for {route_name}; content={response.content!r}",
+                )

@@ -68,6 +68,40 @@ python manage.py reencrypt_student_medical
 Key rotation is a security-sensitive production operation. Do not alter,
 replace, or retire keys without an approved recovery plan.
 
+## Authentication and Account Identity
+
+### Login Identity
+
+In the live allauth code-login flow, a verified `EmailAddress` is the authoritative
+login identity. A verified address is never reassigned to another user, and an
+unconfirmed `EmailAddress` cannot resolve a login. As a legacy compatibility
+path, one exact `User.email` match may establish the account only when the
+address is not already held by another or unconfirmed allauth address.
+
+Adult and Student profile email fields are contact data, not login credentials.
+They may create a bare account only when the matching profile is unclaimed and
+the existing role and forced-organization-email policy allows the address. The
+profile is linked, and membership signals run, only after successful code
+authentication; the verified address must belong to that user at that point.
+Profile email edits therefore do not change the account's login address. Until
+a verified email-change flow is available, staff must update login addresses
+in Django admin only after independently verifying control of the new mailbox.
+
+Django admin pages are globally restricted to active superusers, including
+built-in user and group management. Custom admin models also enforce the same
+policy; audit and travel admin retain their stricter root-host checks.
+
+### Tenant Email and Branding
+
+Tenant `From` addresses and sender-account email addresses must use a hostname
+registered to the same organization with an active domain record and successful
+DNS verification. Changing the email domain on an existing sender identity is
+subject to the same check. Reply-to and contact addresses are format-validated
+but may use an external domain; the test-email action always sends to the acting
+user's own account email. Tenant custom email domains must be unique across
+organizations. Logo, wordmark, and host-logo URLs must use `https` or a stored
+uploaded image, and display names must not contain header line breaks.
+
 ---
 
 ## Protected Media and Zero-Database Request Invariant
@@ -75,6 +109,10 @@ replace, or retire keys without an approved recovery plan.
 ### Protected File Delivery
 
 Sensitive uploads must not be publicly accessible through direct media URLs.
+Guest-form and application upload forms accept PDF, PNG, and JPEG files only;
+the server verifies both filename extension and file signature and enforces the
+`MAX_DOCUMENT_UPLOAD_BYTES` limit (10 MiB by default). Client-provided MIME
+types and `accept` attributes are not treated as validation.
 
 Protected files are delivered through authorized application endpoints:
 
@@ -199,14 +237,38 @@ profile-detail page requests, not directory browsing or authorized exports;
 profile-access alert thresholds and their duplicate-alert cooldown are separate
 controls.
 
-Rate-limit storage must be shared and atomic across application instances in
-production. Limits must not rely on per-process memory when the application can
-run on multiple workers or servers.
+Rate-limit storage must be shared across application instances in production.
+Limits must not rely on per-process memory when the application can run on
+multiple workers or servers. Use atomic cache operations where the backend
+supports them.
 
-When requests pass through a reverse proxy or load balancer, the deployment must
-define which proxy headers are trusted for client-IP determination. Do not trust
-client-supplied forwarding headers unless the proxy configuration strips and
-sets them safely.
+The `default` cache remains process-local for health and non-security uses.
+Application rate limits, profile-view limits, alert cooldowns, and kiosk and
+sign-out unlock state use the `security` cache alias. Production configures this
+alias as Django `DatabaseCache` on the `security_cache` table; the deploy
+pre-command creates that table with `createcachetable`. Cron jobs using the same
+database share these counters and unlock records. Rate-limit keys hash their
+scope and identity values; kiosk and sign-out keys hash email/IP identities,
+and profile slots use internal numeric user and organization IDs. Counter
+creation uses `add` and increments use `incr`; Django `DatabaseCache.incr` is
+not strictly atomic under concurrency and remains a known limitation at the
+current traffic level.
+
+The shared client-IP resolver trusts only `CF-Connecting-IP`, validated as an IP
+address. In debug or tests it may fall back to `REMOTE_ADDR`; in production a
+missing or invalid Cloudflare header returns no client IP and requests share a
+conservative unresolved bucket. Do not set `FORWARDED_ALLOW_IPS` to `*` and do
+not use client-supplied `X-Forwarded-For` for rate limits or audit attribution.
+allauth receives `ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"` outside
+debug and test mode. Its built-in limiter still uses its default cache until the
+staged scoped-login counters replace it at cutover.
+
+Public guest-form submissions are limited per tenant and client IP and per
+tenant and email. Defaults are 10 submissions per IP and 5 per email per hour;
+invalid submissions do not consume the successful-submission budget. Kiosk and
+sign-out unlock codes are stored as keyed SHA-256 digests using `SECRET_KEY` and
+verified with constant-time comparison; the plaintext code is only sent to the
+intended mailbox.
 
 ---
 

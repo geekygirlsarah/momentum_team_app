@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
+from django.core.validators import URLValidator, validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404
@@ -20,6 +21,7 @@ from audit.events import AuditEvent
 from audit.service import log_deletion, log_event
 from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
+from organizations.domain_utils import normalize_domain_hostname
 from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
@@ -77,6 +79,133 @@ try:
     from attendance.models import KioskConfig
 except ImportError:
     KioskConfig = None
+
+
+PUBLIC_EMAIL_PROVIDER_DOMAINS = frozenset(
+    {
+        "aol.com",
+        "fastmail.com",
+        "gmail.com",
+        "gmx.com",
+        "gmx.net",
+        "googlemail.com",
+        "hey.com",
+        "hotmail.com",
+        "icloud.com",
+        "live.com",
+        "mail.com",
+        "me.com",
+        "msn.com",
+        "outlook.com",
+        "pm.me",
+        "proton.me",
+        "protonmail.com",
+        "qq.com",
+        "yahoo.com",
+        "yandex.com",
+        "yandex.ru",
+        "zoho.com",
+    }
+)
+
+
+def _validate_email_address(value, label, *, allow_blank=True):
+    value = str(value or "").strip()
+    if not value and allow_blank:
+        return ""
+    try:
+        validate_email(value)
+    except ValidationError as exc:
+        raise ValidationError(f"Enter a valid email address for {label}.") from exc
+    return value
+
+
+def _validate_sender_display_name(value):
+    value = str(value or "").strip()
+    if "\r" in value or "\n" in value:
+        raise ValidationError("Sender display names must not contain line breaks.")
+    return value
+
+
+def _active_sender_domains(organization):
+    return set(
+        OrganizationDomain.objects.filter(
+            organization=organization,
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at__isnull=False,
+            activated_at__isnull=False,
+        ).values_list("hostname", flat=True)
+    )
+
+
+def _validate_sender_address(
+    value, label, organization, *, expected_domain=None, allow_blank=True
+):
+    value = _validate_email_address(value, label, allow_blank=allow_blank)
+    if not value:
+        return value
+    sender_domain = value.rsplit("@", 1)[1].lower().rstrip(".")
+    if expected_domain and sender_domain != expected_domain:
+        raise ValidationError(
+            f"The {label} must use the configured custom email domain."
+        )
+    if sender_domain not in _active_sender_domains(organization):
+        raise ValidationError(
+            "Sender addresses must use an active, DNS-verified domain "
+            "registered to this organization."
+        )
+    return value
+
+
+def _validate_unique_email_domain(domain, organization):
+    for data in OrganizationSettings.objects.exclude(
+        organization=organization
+    ).values_list("data", flat=True):
+        email_settings = data.get("email_settings") if isinstance(data, dict) else None
+        custom_domain = (
+            email_settings.get("custom_domain")
+            if isinstance(email_settings, dict)
+            else None
+        )
+        existing_domain = (
+            custom_domain.get("domain") if isinstance(custom_domain, dict) else ""
+        )
+        if str(existing_domain or "").strip().lower().rstrip(".") == domain:
+            raise ValidationError(
+                "This email custom domain is already configured for another organization."
+            )
+
+
+def _validate_https_logo_url(value, request):
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    if value.startswith("/") and not value.startswith("//"):
+        return f"https://{request.get_host()}{value}"
+    if value.startswith("//"):
+        raise ValidationError("Logo URLs must use https.")
+    try:
+        URLValidator(schemes=["https"])(value)
+    except ValidationError as exc:
+        raise ValidationError("Logo URLs must use https.") from exc
+    return value
+
+
+def _validate_org_email_domain(value):
+    if not value:
+        return ""
+    try:
+        domain = normalize_domain_hostname(value)
+    except ValidationError as exc:
+        raise ValidationError("Enter a valid organization email hostname.") from exc
+    if any(
+        domain == provider or domain.endswith(f".{provider}")
+        for provider in PUBLIC_EMAIL_PROVIDER_DOMAINS
+    ):
+        raise ValidationError(
+            "Use a custom organization domain, not a public email provider."
+        )
+    return domain
 
 
 def _stored_notification_sender(organization):
@@ -1127,55 +1256,57 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             contact_name = request.POST.get("contact_name", "").strip()
             contact_email = request.POST.get("contact_email", "").strip()
 
-            for role in ("logo", "wordmark", "host_logo"):
-                url_key = f"{role}_url"
-                logo_url = request.POST.get(url_key, "").strip()
-                remove_logo = request.POST.get(f"remove_{role}") in (
-                    "1",
-                    "true",
-                    "on",
-                    True,
-                )
-                logo_file = request.FILES.get(f"{role}_file")
-                if remove_logo:
-                    logo_url = ""
-                elif logo_file:
-                    try:
-                        from django.utils.text import slugify
-                        from PIL import Image
+            try:
+                contact_email = _validate_email_address(contact_email, "contact email")
+                for role in ("logo", "wordmark", "host_logo"):
+                    url_key = f"{role}_url"
+                    logo_url = request.POST.get(url_key, "").strip()
+                    remove_logo = request.POST.get(f"remove_{role}") in (
+                        "1",
+                        "true",
+                        "on",
+                        True,
+                    )
+                    logo_file = request.FILES.get(f"{role}_file")
+                    if remove_logo:
+                        logo_url = ""
+                    elif logo_file:
+                        try:
+                            from django.utils.text import slugify
+                            from PIL import Image
 
-                        img = Image.open(logo_file)
-                        img.verify()
-                        logo_file.seek(0)
+                            img = Image.open(logo_file)
+                            img.verify()
+                            logo_file.seek(0)
 
-                        fmt = (getattr(img, "format", "") or "").upper()
-                        allowed_formats = {
-                            "PNG": ".png",
-                            "JPEG": ".jpg",
-                            "GIF": ".gif",
-                            "WEBP": ".webp",
-                        }
-                        if fmt not in allowed_formats:
-                            raise ValueError(
-                                f"Unsupported image format: {fmt or 'unknown'}"
-                            )
+                            fmt = (getattr(img, "format", "") or "").upper()
+                            allowed_formats = {
+                                "PNG": ".png",
+                                "JPEG": ".jpg",
+                                "GIF": ".gif",
+                                "WEBP": ".webp",
+                            }
+                            if fmt not in allowed_formats:
+                                raise ValueError(
+                                    f"Unsupported image format: {fmt or 'unknown'}"
+                                )
 
-                        ext = allowed_formats[fmt]
-                        safe_slug = slugify(org.slug) or "org"
-                        filename = (
-                            f"org_logos/{safe_slug}_{role}_{uuid.uuid4().hex[:8]}{ext}"
-                        )
-                        saved_path = default_storage.save(filename, logo_file)
-                        raw_url = default_storage.url(saved_path)
-                        logo_url = request.build_absolute_uri(raw_url)
-                    except Exception as e:
-                        messages.error(request, f"Invalid logo image file: {e}")
-                        return redirect("/programs/settings/?tab=branding")
-                elif url_key not in request.POST:
-                    continue
-                elif logo_url.startswith("/"):
-                    logo_url = request.build_absolute_uri(logo_url)
-                branding_settings[url_key] = logo_url
+                            ext = allowed_formats[fmt]
+                            safe_slug = slugify(org.slug) or "org"
+                            filename = f"org_logos/{safe_slug}_{role}_{uuid.uuid4().hex[:8]}{ext}"
+                            saved_path = default_storage.save(filename, logo_file)
+                            logo_url = default_storage.url(saved_path)
+                        except Exception as exc:
+                            messages.error(request, f"Invalid logo image file: {exc}")
+                            return redirect("/programs/settings/?tab=branding")
+                    elif url_key not in request.POST:
+                        continue
+                    branding_settings[url_key] = _validate_https_logo_url(
+                        logo_url, request
+                    )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=branding")
 
             branding_settings.update(
                 {
@@ -1198,11 +1329,9 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             return redirect("/programs/settings/?tab=branding")
 
         elif action == "update_email_settings":
-            sender_display_name = request.POST.get("sender_display_name", "").strip()
-            reply_to_email = request.POST.get("reply_to_email", "").strip()
-            notification_from_email = request.POST.get(
-                "notification_from_email", ""
-            ).strip()
+            sender_display_name = request.POST.get("sender_display_name", "")
+            reply_to_email = request.POST.get("reply_to_email", "")
+            notification_from_email = request.POST.get("notification_from_email", "")
 
             custom_domain_enabled = request.POST.get("custom_domain_enabled") in (
                 "on",
@@ -1210,10 +1339,51 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
                 "1",
                 True,
             )
-            custom_domain_domain = request.POST.get("custom_domain_domain", "").strip()
-            custom_domain_from_email = request.POST.get(
-                "custom_domain_from_email", ""
-            ).strip()
+            custom_domain_domain = request.POST.get("custom_domain_domain", "")
+            custom_domain_from_email = request.POST.get("custom_domain_from_email", "")
+
+            try:
+                sender_display_name = _validate_sender_display_name(sender_display_name)
+                reply_to_email = _validate_email_address(
+                    reply_to_email, "reply-to address"
+                )
+                notification_from_email = _validate_sender_address(
+                    notification_from_email,
+                    "notification sender",
+                    org,
+                )
+                custom_domain_domain = (
+                    normalize_domain_hostname(custom_domain_domain)
+                    if custom_domain_domain
+                    else ""
+                )
+                if custom_domain_domain:
+                    _validate_unique_email_domain(custom_domain_domain, org)
+                if custom_domain_enabled and not custom_domain_domain:
+                    raise ValidationError(
+                        "Enter a custom email domain before enabling it."
+                    )
+                if (
+                    custom_domain_enabled
+                    and custom_domain_domain not in _active_sender_domains(org)
+                ):
+                    raise ValidationError(
+                        "The custom email domain must be active and DNS-verified "
+                        "for this organization before it can be enabled."
+                    )
+                if custom_domain_from_email and not custom_domain_domain:
+                    raise ValidationError(
+                        "Set the custom email domain before its sender address."
+                    )
+                custom_domain_from_email = _validate_sender_address(
+                    custom_domain_from_email,
+                    "custom-domain sender",
+                    org,
+                    expected_domain=custom_domain_domain or None,
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=email")
 
             update_organization_email_settings(
                 org,
@@ -1233,14 +1403,26 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
 
         elif action == "add_sender_account":
             key = request.POST.get("key", "").strip().lower()
-            display_name = request.POST.get("display_name", "").strip()
-            email = request.POST.get("email", "").strip()
-            reply_to = request.POST.get("reply_to", "").strip() or email
+            display_name = request.POST.get("display_name", "")
+            email = request.POST.get("email", "")
+            reply_to = request.POST.get("reply_to", "")
 
             if not key or not email:
                 messages.error(
                     request, "Key and email are required for sender identities."
                 )
+                return redirect("/programs/settings/?tab=email")
+
+            try:
+                display_name = _validate_sender_display_name(display_name)
+                email = _validate_sender_address(
+                    email, "sender identity", org, allow_blank=False
+                )
+                reply_to = _validate_email_address(
+                    reply_to or email, "sender reply-to address"
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
                 return redirect("/programs/settings/?tab=email")
 
             added = update_organization_sender_account(
@@ -1264,9 +1446,21 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
 
         elif action == "update_sender_account":
             key = request.POST.get("key", "").strip().lower()
-            display_name = request.POST.get("display_name", "").strip()
-            email = request.POST.get("email", "").strip()
-            reply_to = request.POST.get("reply_to", "").strip() or email
+            display_name = request.POST.get("display_name", "")
+            email = request.POST.get("email", "")
+            reply_to = request.POST.get("reply_to", "")
+
+            try:
+                display_name = _validate_sender_display_name(display_name)
+                email = _validate_sender_address(
+                    email, "sender identity", org, allow_blank=False
+                )
+                reply_to = _validate_email_address(
+                    reply_to or email, "sender reply-to address"
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=email")
 
             updated = update_organization_sender_account(
                 org,
@@ -1292,8 +1486,11 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             return redirect("/programs/settings/?tab=email")
 
         elif action == "send_test_email":
-            test_recipient = request.POST.get("test_recipient", "").strip()
-            if not test_recipient:
+            try:
+                test_recipient = _validate_email_address(
+                    request.user.email, "your account email", allow_blank=False
+                )
+            except ValidationError:
                 messages.error(request, "Please enter a valid test recipient email.")
                 return redirect("/programs/settings/?tab=email")
 
@@ -1363,6 +1560,12 @@ class PortalOrgAccountSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, 
         force_student_org_email = request.POST.get("force_student_org_email") == "on"
         force_parent_org_email = request.POST.get("force_parent_org_email") == "on"
         force_alumni_org_email = request.POST.get("force_alumni_org_email") == "on"
+
+        try:
+            org_email_domain = _validate_org_email_domain(org_email_domain)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+            return redirect("/programs/settings/?tab=org_accounts")
 
         new_settings = {
             "org_account_enabled": org_account_enabled,

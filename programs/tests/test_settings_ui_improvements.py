@@ -1,5 +1,6 @@
 import datetime
 import io
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -8,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from organizations.models import Organization, OrganizationDomain
+from organizations.models import Organization, OrganizationDomain, OrganizationSettings
 from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
@@ -83,6 +84,29 @@ class SettingsUIImprovementsTests(TestCase):
 
     def _login(self, user):
         self.client.force_login(user)
+
+    def _active_sender_domain(self, organization, hostname):
+        now = timezone.now()
+        return OrganizationDomain.objects.create(
+            organization=organization,
+            hostname=hostname,
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=now,
+            activated_at=now,
+            activated_by=self.lead_user,
+        )
+
+    def _post_email_settings(self, data, *, follow=True):
+        return self.client.post(reverse("portal_email_settings"), data, follow=follow)
+
+    def _stored_email_settings(self, organization=None):
+        organization = organization or self.program.organization
+        settings_obj = OrganizationSettings.objects.filter(
+            organization=organization
+        ).first()
+        if not settings_obj or not isinstance(settings_obj.data, dict):
+            return {}
+        return settings_obj.data.get("email_settings", {})
 
     def test_portal_time_zone_setting_is_editable_and_organization_scoped(self):
         self._login(self.lead_user)
@@ -485,6 +509,265 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(response, "Fall Registration Fee")
         self.assertContains(response, "$250.00")
         self.assertContains(response, "Add Fee")
+
+    def test_tenant_from_addresses_require_active_verified_owned_domain(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        self._active_sender_domain(organization, "mail.settings-team.example")
+
+        response = self._post_email_settings(
+            {
+                "action": "update_email_settings",
+                "sender_display_name": "Settings Team",
+                "reply_to_email": "replies@external.example",
+                "notification_from_email": "notices@mail.settings-team.example",
+                "custom_domain_enabled": "on",
+                "custom_domain_domain": "mail.settings-team.example",
+                "custom_domain_from_email": "notices@mail.settings-team.example",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        email_settings = self._stored_email_settings(organization)
+        self.assertEqual(
+            email_settings["notification_from_email"],
+            "notices@mail.settings-team.example",
+        )
+        self.assertEqual(
+            email_settings["custom_domain"]["domain"], "mail.settings-team.example"
+        )
+
+    def test_unverified_and_foreign_from_domains_are_rejected(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        pending = OrganizationDomain.objects.create(
+            organization=organization,
+            hostname="pending.settings-team.example",
+        )
+        other = Organization.objects.create(
+            name="Foreign Sender Organization", slug="foreign-sender-org"
+        )
+        self._active_sender_domain(other, "mail.foreign-sender.example")
+
+        for address in (
+            "notices@pending.settings-team.example",
+            "notices@mail.foreign-sender.example",
+        ):
+            with self.subTest(address=address):
+                response = self._post_email_settings(
+                    {
+                        "action": "update_email_settings",
+                        "notification_from_email": address,
+                        "reply_to_email": "reply@example.test",
+                    }
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "verified domain")
+                self.assertNotEqual(
+                    self._stored_email_settings(organization).get(
+                        "notification_from_email"
+                    ),
+                    address,
+                )
+
+        self.assertEqual(pending.status, OrganizationDomain.STATUS_PENDING_VERIFICATION)
+
+    def test_email_settings_reject_invalid_addresses_and_header_newlines(self):
+        self._login(self.lead_user)
+        invalid_payloads = (
+            (
+                {
+                    "action": "update_email_settings",
+                    "notification_from_email": "not-an-email",
+                    "reply_to_email": "reply@example.test",
+                },
+                "valid email",
+            ),
+            (
+                {
+                    "action": "update_email_settings",
+                    "notification_from_email": "sender@example.test",
+                    "sender_display_name": "Team\r\nBcc: victim@example.test",
+                },
+                "line breaks",
+            ),
+        )
+
+        for payload, expected_message in invalid_payloads:
+            with self.subTest(payload=payload):
+                response = self._post_email_settings(payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected_message)
+                self.assertNotEqual(
+                    self._stored_email_settings().get("notification_from_email"),
+                    payload.get("notification_from_email"),
+                )
+
+    def test_sender_account_requires_valid_email_and_display_name(self):
+        self._login(self.lead_user)
+
+        response = self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "bad-sender",
+                "email": "not-an-email",
+                "reply_to": "reply@example.test",
+                "display_name": "Sender",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid email")
+
+        response = self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "bad-display",
+                "email": "sender@example.test",
+                "reply_to": "reply@example.test",
+                "display_name": "Sender\nBcc: victim@example.test",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "line breaks")
+        self.assertFalse(self._stored_email_settings().get("sender_accounts"))
+
+    def test_sender_account_update_cannot_change_to_unverified_from_domain(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        self._active_sender_domain(organization, "mail.settings-team.example")
+        self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "notifications",
+                "email": "notices@mail.settings-team.example",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+
+        response = self._post_email_settings(
+            {
+                "action": "update_sender_account",
+                "key": "notifications",
+                "email": "notices@foreign.example",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "verified domain")
+        accounts = self._stored_email_settings(organization)["sender_accounts"]
+        self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
+
+        response = self._post_email_settings(
+            {
+                "action": "update_sender_account",
+                "key": "notifications",
+                "email": "",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid email")
+        accounts = self._stored_email_settings(organization)["sender_accounts"]
+        self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
+
+    def test_custom_email_domain_is_unique_across_organizations(self):
+        self._login(self.lead_user)
+        domain = "shared.settings-team.example"
+        other = Organization.objects.create(
+            name="Email Domain Owner", slug="email-domain-owner"
+        )
+        OrganizationSettings.objects.create(
+            organization=other,
+            data={
+                "email_settings": {
+                    "custom_domain": {
+                        "enabled": False,
+                        "domain": domain,
+                        "from_email": "",
+                    }
+                }
+            },
+        )
+
+        response = self._post_email_settings(
+            {
+                "action": "update_email_settings",
+                "custom_domain_enabled": "on",
+                "custom_domain_domain": domain,
+                "custom_domain_from_email": f"sender@{domain}",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "already configured")
+        self.assertNotEqual(
+            self._stored_email_settings().get("custom_domain", {}).get("domain"),
+            domain,
+        )
+
+    def test_org_email_domain_rejects_invalid_and_public_provider_domains(self):
+        self._login(self.lead_user)
+        for domain, message in (
+            ("gmail.com", "public email provider"),
+            ("not a hostname", "valid organization email hostname"),
+        ):
+            with self.subTest(domain=domain):
+                response = self.client.post(
+                    reverse("portal_org_account_settings"),
+                    {
+                        "org_account_enabled": "on",
+                        "org_email_domain": domain,
+                    },
+                    follow=True,
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, message)
+                self.assertNotEqual(
+                    self.program.organization.settings.get("org_email_domain"),
+                    domain,
+                )
+
+    def test_branding_urls_must_use_https(self):
+        self._login(self.lead_user)
+
+        for field in ("logo_url", "wordmark_url", "host_logo_url"):
+            with self.subTest(field=field):
+                response = self._post_email_settings(
+                    {
+                        "action": "update_branding",
+                        field: "http://images.example.test/logo.png",
+                    }
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "https")
+                self.assertNotEqual(
+                    self._stored_email_settings().get(field),
+                    "http://images.example.test/logo.png",
+                )
+
+    @patch("programs.utils.notifications.send_templated_notification")
+    def test_test_email_is_sent_only_to_the_acting_user(self, send_notification):
+        self._login(self.lead_user)
+        send_notification.return_value = True
+
+        response = self._post_email_settings(
+            {
+                "action": "send_test_email",
+                "test_recipient": "attacker@example.test",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        send_notification.assert_called_once()
+        self.assertEqual(
+            send_notification.call_args.kwargs["recipient_list"],
+            [self.lead_user.email],
+        )
 
     def test_sliding_scale_review_list_ui(self):
         """Sliding scale review list should render modern queue cards."""

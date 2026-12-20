@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import RequestFactory, TestCase
 
-from organizations.models import Organization
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Program, RolePermission, Student
 from programs.permission_views import (
     can_user_delete,
@@ -232,6 +232,68 @@ class OrgScopedPermissionTests(TestCase):
         )
         self.assertFalse(
             can_user_write(self.mentor_user, "team_assignments", obj=prog_other)
+        )
+
+    def test_unscoped_objects_fail_closed_even_for_superusers(self):
+        from types import SimpleNamespace
+
+        superuser = get_user_model().objects.create_superuser(
+            username="unscoped-superuser"
+        )
+        unscoped_object = SimpleNamespace(organization_id=None)
+
+        self.assertFalse(
+            can_user_read(superuser, "programs", obj=unscoped_object, org=self.gos)
+        )
+        self.assertFalse(
+            can_user_write(superuser, "programs", obj=unscoped_object, org=self.gos)
+        )
+
+    def test_non_lead_cannot_edit_lead_or_superuser_adult_profiles(self):
+        RolePermission.objects.create(
+            organization=self.gos,
+            role="Mentor",
+            section="adult_info",
+            can_read=True,
+            can_write=True,
+        )
+        lead_user = get_user_model().objects.create_user(username="target-lead")
+        UserOrganizationMembership.objects.create(
+            user=lead_user,
+            organization=self.gos,
+            role="LeadMentor",
+            is_active=True,
+        )
+        lead_adult = Adult.objects.create(
+            organization=self.gos,
+            user=lead_user,
+            legal_first_name="Target",
+            last_name="Lead",
+            is_mentor=True,
+            mentor_active=True,
+        )
+        superuser = get_user_model().objects.create_superuser(
+            username="target-superuser"
+        )
+        superuser_adult = Adult.objects.create(
+            organization=self.gos,
+            user=superuser,
+            legal_first_name="Platform",
+            last_name="Admin",
+            is_mentor=True,
+            mentor_active=True,
+        )
+
+        self.assertFalse(
+            can_user_write(self.mentor_user, "adult_info", obj=lead_adult, org=self.gos)
+        )
+        self.assertFalse(
+            can_user_write(
+                self.mentor_user, "adult_info", obj=superuser_adult, org=self.gos
+            )
+        )
+        self.assertTrue(
+            can_user_write(lead_user, "adult_info", obj=lead_adult, org=self.gos)
         )
 
     def test_get_user_role_requires_organization_context(self):

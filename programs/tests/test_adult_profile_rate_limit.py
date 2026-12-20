@@ -3,7 +3,7 @@ import time
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -28,7 +28,7 @@ from programs.models import (
 )
 class AdultProfileRateLimitTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.organization = Organization.objects.get(slug="gos")
         self.mentor = self.create_user("mentor", "Mentor")
         RolePermission.objects.update_or_create(
@@ -173,7 +173,11 @@ class AdultProfileRateLimitTests(TestCase):
         )
 
     def test_cache_failure_is_unavailable_without_audit(self):
-        with patch.object(cache, "add", side_effect=RuntimeError("cache unavailable")):
+        with patch.object(
+            caches["security"],
+            "add",
+            side_effect=RuntimeError("cache unavailable"),
+        ):
             response = self.get_adult(self.adults[0])
         self.assertEqual(response.status_code, 503)
         self.assertContains(response, "temporarily unavailable", status_code=503)

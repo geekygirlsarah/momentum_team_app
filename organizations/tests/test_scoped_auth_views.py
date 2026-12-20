@@ -957,7 +957,8 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertEqual(tenant_response.status_code, 404)
         self.assertEqual(platform_response.status_code, 404)
         self.assertEqual(legacy_response.status_code, 200)
-        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(admin_response.status_code, 302)
+        self.assertEqual(urlsplit(admin_response.url).path, reverse("account_login"))
 
     def test_legacy_authentication_is_inaccessible_when_scoped(self):
         with self.assertRaises(Resolver404):
@@ -1005,10 +1006,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertEqual(
             client.post(
                 "/admin/login/",
-                {
-                    "username": self.platform_user.username,
-                    "password": "local-test-password",
-                },
+                {"username": self.platform_user.username},
                 HTTP_HOST=ROOT_DOMAIN,
             ).status_code,
             404,

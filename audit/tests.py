@@ -122,7 +122,7 @@ class AuditLogTest(TestCase):
         # A tenant role has no organization context on the global admin route.
         self.client.force_login(self.lead_user)
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
         # Only platform superusers can view the cross-organization audit log.
         self.client.force_login(self.admin_user)
@@ -136,9 +136,7 @@ class AuditLogTest(TestCase):
         _add_membership(other_user, "Staff")
         self.client.force_login(other_user)
         response = self.client.get(url)
-        # Since it's admin, if they are staff but not permitted, they might get redirected or 403.
-        # AuditLogAdmin has has_view_permission which returns _is_lead_mentor.
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_audit_export_csv(self):
         log_event(

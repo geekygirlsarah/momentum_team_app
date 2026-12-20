@@ -1383,7 +1383,9 @@ def _student_from_application(application: Application):
     if step5.get("_school_not_listed"):
         school_name = ""
     if school_name and not student.school_id:
-        school, _ = School.objects.get_or_create(name=school_name)
+        school, _ = School.objects.get_or_create(
+            organization=organization, name=school_name
+        )
         student.school = school
 
     if student.organization_id != organization_id:

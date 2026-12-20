@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-19
 
 ### Changed
+- Live code login no longer resolves accounts from profile contact emails or transfers verified addresses; unclaimed profiles link only after successful code authentication.
+- The live authentication routes are code-only: password, signup, and email-management routes return 404, and `/admin/login/` redirects to code login.
+- Security rate limits and kiosk/sign-out unlock state now use a shared database cache, client IPs resolve only through Cloudflare's header, and unlock codes are stored as keyed hashes.
+- Public guest-form submissions are throttled per tenant and client IP and per tenant and email address.
+- Student documents serve only PDF and raster images inline; guest-form and application uploads are checked for allowed extensions, signatures, and a 10 MiB default size cap.
+- Tenant email settings validate sender domains against the organization's active DNS-verified domains; custom email domains, logo URLs, address formats, and test-email recipients are restricted.
+- Django admin is restricted to active superusers; organization-owned program, school, and payment lookups now stay within the request tenant, and unscoped objects fail closed.
 - Organization email domain settings now explain that subdomains are included.
 
 ## 2026-12-18

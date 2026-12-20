@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import logging
 
+from GoSAdminPortal.client_ip import get_client_ip
+
 from .events import AuditEvent
 from .models import AuditLog
 
@@ -78,10 +80,7 @@ def sanitize_audit_data(data):
 def _get_ip(request) -> str | None:
     if not request:
         return None
-    x_forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
-    if x_forwarded:
-        return x_forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR")
+    return get_client_ip(request)
 
 
 def _get_session_id(request) -> str:

@@ -1,9 +1,10 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
 from orders.models import Order, OrderItem, ShippingCarrier, Vendor
 
 
-class OrderItemInline(admin.TabularInline):
+class OrderItemInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = OrderItem
     extra = 0
     fields = (
@@ -21,19 +22,19 @@ class OrderItemInline(admin.TabularInline):
 
 
 @admin.register(Vendor)
-class VendorAdmin(admin.ModelAdmin):
+class VendorAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "website", "contact_email", "contact_phone")
     search_fields = ("name", "website", "contact_email", "notes")
 
 
 @admin.register(ShippingCarrier)
-class ShippingCarrierAdmin(admin.ModelAdmin):
+class ShippingCarrierAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "tracking_url_template")
     search_fields = ("name",)
 
 
 @admin.register(Order)
-class OrderAdmin(admin.ModelAdmin):
+class OrderAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "pk",
         "program",
@@ -60,7 +61,7 @@ class OrderAdmin(admin.ModelAdmin):
 
 
 @admin.register(OrderItem)
-class OrderItemAdmin(admin.ModelAdmin):
+class OrderItemAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "item_name",
         "order",

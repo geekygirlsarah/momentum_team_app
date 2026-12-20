@@ -2,7 +2,7 @@ import json
 import logging
 import secrets
 
-from django.core.cache import cache
+from django.core.cache import caches
 from django.db.models import Exists, OuterRef, Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -18,6 +18,7 @@ from attendance.kiosk_utils import (
     _cookie_name,
     _get_eligible_unlock_user,
     _get_kiosk_or_404,
+    _hash_unlock_code,
     _increment_rate_limit,
     _is_unlocked,
     _make_unlock_token,
@@ -32,6 +33,7 @@ from attendance.services import (
     get_attendance_stats,
     record_tap,
 )
+from GoSAdminPortal.client_ip import get_client_ip
 from programs.models import Adult, Enrollment, Student
 from programs.utils import active_mentors, active_students_in_program
 
@@ -103,7 +105,7 @@ def kiosk_request_code(request, kiosk_id):
             {"success": False, "error": "Email is required."}, status=400
         )
 
-    remote_addr = request.META.get("REMOTE_ADDR", "")
+    remote_addr = get_client_ip(request) or "unresolved"
     ip_limit = _increment_rate_limit(
         _rate_limit_cache_key("code_ip", kiosk, remote_addr),
         _CODE_REQUEST_IP_LIMIT,
@@ -151,15 +153,18 @@ def kiosk_request_code(request, kiosk_id):
 
     cache_key = _otp_cache_key(kiosk, email)
     nonce = secrets.token_urlsafe(16)
+    security_cache = caches["security"]
     record = {
-        "code": code,
+        "code_hash": _hash_unlock_code(code),
         "nonce": nonce,
         "user_id": user.pk,
     }
     try:
-        cache.set(cache_key, record, _CODE_EXPIRY)
+        security_cache.set(cache_key, record, _CODE_EXPIRY)
         adapter.send_mail("account/email/login_code", user.email, {"code": code})
-        if not cache.add(_otp_ready_cache_key(kiosk, email, nonce), True, _CODE_EXPIRY):
+        if not security_cache.add(
+            _otp_ready_cache_key(kiosk, email, nonce), True, _CODE_EXPIRY
+        ):
             raise RuntimeError("Unable to mark kiosk unlock code ready.")
     except Exception:
         logger.warning("Unable to send a kiosk unlock code.")
@@ -191,7 +196,7 @@ def kiosk_unlock(request, kiosk_id):
         )
 
     email = email.lower()
-    remote_addr = request.META.get("REMOTE_ADDR", "")
+    remote_addr = get_client_ip(request) or "unresolved"
     attempt_limits = (
         _increment_rate_limit(
             _rate_limit_cache_key("code_attempt_email", kiosk, email),
@@ -214,21 +219,22 @@ def kiosk_unlock(request, kiosk_id):
         )
 
     cache_key = _otp_cache_key(kiosk, email)
+    security_cache = caches["security"]
     try:
-        record = cache.get(cache_key)
+        record = security_cache.get(cache_key)
         if (
             not isinstance(record, dict)
-            or not isinstance(record.get("code"), str)
+            or not isinstance(record.get("code_hash"), str)
             or not isinstance(record.get("nonce"), str)
             or not code.isascii()
-            or not secrets.compare_digest(record["code"], code)
+            or not secrets.compare_digest(record["code_hash"], _hash_unlock_code(code))
         ):
             return JsonResponse(
                 {"success": False, "error": "Invalid or expired code."}, status=403
             )
 
         readiness_key = _otp_ready_cache_key(kiosk, email, record["nonce"])
-        if cache.get(readiness_key) is not True:
+        if security_cache.get(readiness_key) is not True:
             return JsonResponse(
                 {"success": False, "error": "Invalid or expired code."}, status=403
             )
@@ -240,8 +246,8 @@ def kiosk_unlock(request, kiosk_id):
             )
         if (
             not lock
-            or cache.get(cache_key) != record
-            or cache.get(readiness_key) is not True
+            or security_cache.get(cache_key) != record
+            or security_cache.get(readiness_key) is not True
         ):
             return JsonResponse(
                 {"success": False, "error": "Invalid or expired code."}, status=403

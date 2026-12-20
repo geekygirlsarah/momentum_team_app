@@ -553,6 +553,25 @@ class MentorAgreementViewTests(TestCase):
         self.assertContains(response, "You agree to protect data.")
         self.assertNotContains(response, "I Agree")
 
+    def test_agreement_and_policy_markdown_are_sanitized(self):
+        self.agreement.content = (
+            "Safe **bold**\n\n"
+            "<script>alert(1)</script><img src=x onerror=alert(1)>"
+            "<a href='javascript:alert(2)'>unsafe link</a>"
+        )
+        self.agreement.save(update_fields=["content"])
+        self.client.force_login(self.mentor)
+
+        agreement_response = self.client.get(reverse("mentor_agreement"))
+        policy_response = self.client.get(reverse("mentor_data_access_policy"))
+
+        for response in (agreement_response, policy_response):
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "<strong>bold</strong>", html=True)
+            self.assertNotContains(response, "<script>")
+            self.assertNotContains(response, "onerror")
+            self.assertNotContains(response, "javascript:")
+
     def test_data_access_policy_view_does_not_cross_organization_boundary(self):
         foreign_org = Organization.objects.create(
             name="Foreign Policy Org", slug="foreign-policy-org"

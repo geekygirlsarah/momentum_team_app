@@ -4,8 +4,9 @@ import hashlib
 
 from django.conf import settings
 from django.core import signing
-from django.core.cache import cache
+from django.core.cache import caches
 from django.core.signing import BadSignature, SignatureExpired
+from django.utils.crypto import salted_hmac
 
 _COOKIE_MAX_AGE = 8 * 60 * 60  # 8 hours in seconds
 _CODE_EXPIRY = 600  # 10 minutes
@@ -67,6 +68,15 @@ def _otp_cache_key(config, email):
     return f"signout_otp_{config.organization_id}_{config.pk}_{_email_digest(email)}"
 
 
+def _hash_unlock_code(code):
+    return salted_hmac(
+        "attendance.signout_unlock_code",
+        str(code),
+        secret=settings.SECRET_KEY,
+        algorithm="sha256",
+    ).hexdigest()
+
+
 def _otp_ready_cache_key(config, email, nonce):
     nonce_digest = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
     return f"{_otp_cache_key(config, email)}_ready_{nonce_digest}"
@@ -79,6 +89,7 @@ def _rate_limit_cache_key(purpose, config, identity):
 
 def _increment_rate_limit(key, limit, window):
     """Atomically increment a shared-cache counter; fail closed on errors."""
+    cache = caches["security"]
     try:
         if cache.add(key, 1, timeout=window):
             return True
@@ -88,6 +99,7 @@ def _increment_rate_limit(key, limit, window):
 
 
 def _acquire_redemption_lock(config, email, nonce):
+    cache = caches["security"]
     key = f"{_otp_cache_key(config, email)}_redeemed_{nonce}"
     try:
         return cache.add(key, "1", timeout=_CODE_EXPIRY)

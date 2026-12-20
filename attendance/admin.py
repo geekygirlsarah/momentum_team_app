@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+
 from .models import (
     AttendanceEvent,
     AttendanceSession,
@@ -12,14 +14,14 @@ from .models import (
 
 
 @admin.register(KioskDevice)
-class KioskDeviceAdmin(admin.ModelAdmin):
+class KioskDeviceAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "program", "location", "is_active", "api_key", "created_at")
     list_filter = ("program", "is_active")
     search_fields = ("name", "location", "api_key")
 
 
 @admin.register(RFIDCard)
-class RFIDCardAdmin(admin.ModelAdmin):
+class RFIDCardAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("uid", "student", "adult", "is_active", "assigned_at")
     list_filter = ("is_active",)
     search_fields = (
@@ -32,7 +34,7 @@ class RFIDCardAdmin(admin.ModelAdmin):
 
 
 @admin.register(AttendanceEvent)
-class AttendanceEventAdmin(admin.ModelAdmin):
+class AttendanceEventAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "occurred_at",
         "event_type",
@@ -57,7 +59,7 @@ class AttendanceEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(AttendanceSession)
-class AttendanceSessionAdmin(admin.ModelAdmin):
+class AttendanceSessionAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "check_in",
         "check_out",
@@ -80,14 +82,14 @@ class AttendanceSessionAdmin(admin.ModelAdmin):
 
 
 @admin.register(DigitalSignoutConfig)
-class DigitalSignoutConfigAdmin(admin.ModelAdmin):
+class DigitalSignoutConfigAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("label", "program", "is_active", "created_at")
     list_filter = ("program", "is_active")
     search_fields = ("label", "program__name")
 
 
 @admin.register(DigitalSignout)
-class DigitalSignoutAdmin(admin.ModelAdmin):
+class DigitalSignoutAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("signed_at", "program", "student", "signed_by_name", "config")
     list_filter = ("program", "config")
     search_fields = (
@@ -101,7 +103,7 @@ class DigitalSignoutAdmin(admin.ModelAdmin):
 
 
 @admin.register(StudentPresence)
-class StudentPresenceAdmin(admin.ModelAdmin):
+class StudentPresenceAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("date", "program", "student", "status", "marked_by", "updated_at")
     list_filter = ("program", "status", "date")
     search_fields = (

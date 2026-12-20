@@ -18,6 +18,7 @@ This document catalogues all environment variables supported by Momentum (Girls 
 | `TOSEND_API_KEY` | Optional | `""` | API key for toSend REST email backend |
 | `MOMENTUM_ROOT_DOMAIN` | Optional | `localhost` | Base domain for tenant subdomain routing |
 | `MENTOR_AGREEMENT_ENABLED` | Optional | `True` | Enforces mentor agreement signing before access |
+| `MAX_DOCUMENT_UPLOAD_BYTES` | Optional | `10485760` (10 MiB) | Maximum size for guest-form and application document uploads. |
 | `MAINTENANCE_MODE` | Optional | `False` | Returns a temporary `503` page for application requests |
 | `INGRESS_IP_PROBE_ENABLED` | Optional | `False` | Enables the temporary superuser-only ingress IP comparison on the root host |
 | `LOG_LEVEL` | Optional | `INFO` | Root logging level |
@@ -63,6 +64,11 @@ This document catalogues all environment variables supported by Momentum (Girls 
 - **Format**: Comma-separated domain list, e.g., `.momentumteam.app,portal.example.org`. A leading dot allows the domain and its subdomains.
 - **Purpose**: Protects against HTTP Host header attacks.
 - **Tenant routing**: A tenant subdomain must be beneath `MOMENTUM_ROOT_DOMAIN`. New custom domains must have an active verified registry record and must also pass Django `ALLOWED_HOSTS` or an explicitly trusted, validated ingress boundary. A DNS TXT check alone does not configure CNAME routing, HTTPS, or host admission; a platform operator confirms those before activation. Do not use an unrestricted `*` to allow customer domains. Existing configured custom-domain routes remain temporarily for transition and are not automatically promoted into the verified registry.
+
+### `MAX_DOCUMENT_UPLOAD_BYTES`
+- **Requirement**: Optional.
+- **Default**: `10485760` (10 MiB).
+- **Purpose**: Maximum allowed size for application and guest-form uploads. Accepted files are also checked against an extension and file-signature allow-list.
 
 ### Production SSL & Header Controls
 These settings take effect when `DEBUG=False`:
@@ -202,11 +208,18 @@ not included.
 ### `CACHE_BACKEND` & `CACHE_LOCATION`
 - **Default Backend**: `django.core.cache.backends.locmem.LocMemCache`
 - **Default Location**: `gos-admin-portal`
-- **Production Recommendation**: Use Redis across multiple application workers:
+- These variables configure only the general-purpose `default` cache. The
+  security-sensitive limits, alert cooldowns, and kiosk/sign-out unlock state use
+  the dedicated `security` alias instead.
+- **Optional**: Use Redis for the general-purpose cache across multiple workers:
   ```env
   CACHE_BACKEND=django.core.cache.backends.redis.RedisCache
   CACHE_LOCATION=redis://127.0.0.1:6379/1
   ```
+- In production, `security` uses Django `DatabaseCache` and the `security_cache`
+  table. `pre_deploy.sh` creates the table after migrations; web services and
+  cron jobs share it through the configured database. Tests use an isolated
+  in-memory backend for this alias.
 
 ### Application Wizard Rate Limiting (`/apply/*`)
 
@@ -218,6 +231,15 @@ not included.
 | `APPLY_OTP_SEND_LIMIT` | `5` | Max OTP codes sent to a single email address per window. |
 | `APPLY_OTP_VERIFY_LIMIT` | `10` | Max verification attempts per application per window. |
 | `APPLY_OTP_WINDOW_SECONDS` | `3600` (1 hr) | Sliding window duration for OTP code generation/verification. |
+
+### Public Guest Form Rate Limiting
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GUEST_FORM_RATE_LIMIT_ENABLED` | `True` (auto-disabled during tests) | Enables throttling of valid public guest-form submissions. |
+| `GUEST_FORM_IP_LIMIT` | `10` | Maximum submissions per tenant and client IP per window. |
+| `GUEST_FORM_EMAIL_LIMIT` | `5` | Maximum submissions per tenant and email address per window. |
+| `GUEST_FORM_RATE_LIMIT_WINDOW_SECONDS` | `3600` (1 hr) | Window for both guest-form limits. |
 
 ### Profile Detail Rate Limiting
 

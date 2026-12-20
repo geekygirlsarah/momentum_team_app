@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+
 from .models import (
     CalendarEvent,
     CalendarFeed,
@@ -9,19 +11,19 @@ from .models import (
 )
 
 
-class CalendarFeedACLInline(admin.TabularInline):
+class CalendarFeedACLInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = CalendarFeedACL
     extra = 0
 
 
-class EventExceptionInline(admin.TabularInline):
+class EventExceptionInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = EventException
     extra = 0
     readonly_fields = ("created_by", "created_at")
 
 
 @admin.register(CalendarFeed)
-class CalendarFeedAdmin(admin.ModelAdmin):
+class CalendarFeedAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "slug",
@@ -37,13 +39,13 @@ class CalendarFeedAdmin(admin.ModelAdmin):
 
 
 @admin.register(CalendarFeedACL)
-class CalendarFeedACLAdmin(admin.ModelAdmin):
+class CalendarFeedACLAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("feed", "role", "can_read", "can_write")
     list_filter = ("role", "can_read", "can_write")
 
 
 @admin.register(CalendarEvent)
-class CalendarEventAdmin(admin.ModelAdmin):
+class CalendarEventAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "title",
         "feed",
@@ -59,7 +61,7 @@ class CalendarEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(EventException)
-class EventExceptionAdmin(admin.ModelAdmin):
+class EventExceptionAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "event",
         "original_date",
@@ -71,7 +73,7 @@ class EventExceptionAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserCalendarToken)
-class UserCalendarTokenAdmin(admin.ModelAdmin):
+class UserCalendarTokenAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("user", "token", "created_at", "updated_at")
     search_fields = ("user__username", "user__email", "token")
     readonly_fields = ("token", "created_at", "updated_at")

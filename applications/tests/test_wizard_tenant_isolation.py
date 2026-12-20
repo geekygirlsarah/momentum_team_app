@@ -1908,7 +1908,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             reverse("apply_step10", kwargs={"app_id": application.application_id}),
             {
                 "document_id": document.pk,
-                "file": SimpleUploadedFile("signed.pdf", b"signed content"),
+                "file": SimpleUploadedFile("signed.pdf", b"%PDF-1.4 signed content"),
             },
         )
 

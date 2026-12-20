@@ -2,6 +2,8 @@ import pghistory.middleware
 from django.conf import settings
 from django.db import connection
 
+from GoSAdminPortal.client_ip import get_client_ip
+
 
 class AuditContextMiddleware:
     """Store the active request in thread-local storage so signal handlers
@@ -56,11 +58,7 @@ class AuditHistoryMiddleware(pghistory.middleware.HistoryMiddleware):
         if user is not None and user.is_authenticated:
             context["user_id"] = user.pk
 
-        x_forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
-        if x_forwarded:
-            context["ip_address"] = x_forwarded.split(",")[0].strip()
-        else:
-            context["ip_address"] = request.META.get("REMOTE_ADDR", "")
+        context["ip_address"] = get_client_ip(request) or ""
 
         try:
             context["session_id"] = request.session.session_key or ""

@@ -5,9 +5,11 @@ from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from organizations.models import (
     Organization,
+    OrganizationDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -217,6 +219,17 @@ class PortalEmailSettingsViewTests(TestCase):
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org
         )
+        now = timezone.now()
+        OrganizationDomain.objects.update_or_create(
+            organization=self.org,
+            hostname="girlsofsteelrobotics.org",
+            defaults={
+                "status": OrganizationDomain.STATUS_ACTIVE,
+                "dns_verified_at": now,
+                "activated_at": now,
+                "activated_by": self.lead_user,
+            },
+        )
         self.url = reverse("portal_email_settings")
 
     def test_non_lead_mentor_denied(self):
@@ -239,10 +252,10 @@ class PortalEmailSettingsViewTests(TestCase):
                 "action": "update_email_settings",
                 "sender_display_name": "New Team Name",
                 "reply_to_email": "new-leads@example.com",
-                "notification_from_email": "notifications@customdomain.org",
+                "notification_from_email": "notifications@girlsofsteelrobotics.org",
                 "custom_domain_enabled": "on",
-                "custom_domain_domain": "customdomain.org",
-                "custom_domain_from_email": "notifications@customdomain.org",
+                "custom_domain_domain": "girlsofsteelrobotics.org",
+                "custom_domain_from_email": "notifications@girlsofsteelrobotics.org",
             },
         )
         self.assertEqual(resp.status_code, 302)
@@ -253,10 +266,13 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(email_cfg["sender_display_name"], "New Team Name")
         self.assertEqual(email_cfg["reply_to_email"], "new-leads@example.com")
         self.assertEqual(
-            email_cfg["notification_from_email"], "notifications@customdomain.org"
+            email_cfg["notification_from_email"],
+            "notifications@girlsofsteelrobotics.org",
         )
         self.assertTrue(email_cfg["custom_domain"]["enabled"])
-        self.assertEqual(email_cfg["custom_domain"]["domain"], "customdomain.org")
+        self.assertEqual(
+            email_cfg["custom_domain"]["domain"], "girlsofsteelrobotics.org"
+        )
 
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
     def test_sender_override_field_shows_stored_value_and_effective_sender(self):
@@ -293,7 +309,7 @@ class PortalEmailSettingsViewTests(TestCase):
                 "action": "add_sender_account",
                 "key": "team",
                 "display_name": "Team",
-                "email": "team@example.test",
+                "email": "team@girlsofsteelrobotics.org",
             },
         )
         for data in actions:

@@ -11,6 +11,12 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
 
+def _safe_cell(value: Any) -> Any:
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{value}"
+    return value
+
+
 def export_csv_response(
     filename: str,
     headers: Sequence[str],
@@ -24,9 +30,9 @@ def export_csv_response(
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
-    writer.writerow(headers)
+    writer.writerow([_safe_cell(value) for value in headers])
     for row in rows:
-        writer.writerow(row)
+        writer.writerow([_safe_cell(value) for value in row])
 
     return response
 
@@ -77,11 +83,11 @@ def export_xlsx_response(
     ws = wb.active
     ws.title = sheet_title
 
-    ws.append(list(headers))
+    ws.append([_safe_cell(value) for value in headers])
     _apply_header_styles(ws, header_font, header_fill)
 
     for row in rows:
-        ws.append(list(row))
+        ws.append([_safe_cell(value) for value in row])
 
     if auto_fit_columns:
         _apply_auto_fit_columns(ws, min_col_width)

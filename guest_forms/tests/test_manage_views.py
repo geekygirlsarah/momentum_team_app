@@ -82,6 +82,19 @@ class GuestFormManageViewTests(TestCase):
         self.assertContains(resp, 'name="legal_notices_url"')
         self.assertContains(resp, 'name="safety_guidelines_url"')
 
+    @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
+    def test_create_rejects_unapproved_blank_form_file(self):
+        response = self.client.post(
+            reverse("guest_form_create"),
+            self._valid_post_data(
+                name="Unsafe Blank Form",
+                file=SimpleUploadedFile("payload.html", b"<html>not a PDF</html>"),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(GuestForm.objects.filter(name="Unsafe Blank Form").exists())
+
     def test_membership_only_lead_can_manage_guest_forms(self):
         lead = User.objects.create_user(
             username="membership-only-lead", password="pass12345"  # nosec B106

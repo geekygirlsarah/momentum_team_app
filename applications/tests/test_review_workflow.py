@@ -987,7 +987,9 @@ class StaffDocumentUploadTests(TestCase):
         from applications.models import ApplicationDocumentSubmission
 
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertEqual(response.status_code, 302)
@@ -1001,13 +1003,29 @@ class StaffDocumentUploadTests(TestCase):
         )
         self.assertEqual(submission.organization_id, self.app.organization_id)
 
+    @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
+    def test_staff_upload_rejects_unverified_content(self):
+        from applications.models import ApplicationDocumentSubmission
+
+        upload = SimpleUploadedFile("payload.pdf", b"<html>not a PDF</html>")
+        response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            ApplicationDocumentSubmission.objects.filter(
+                application=self.app, document=self.doc
+            ).exists()
+        )
+
     def test_staff_upload_for_submitted_application_does_not_approve_it(self):
         from applications.models import ApplicationDocumentSubmission
 
         self.app.status = Application.Status.SUBMITTED
         self.app.save(update_fields=["status", "updated_at"])
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
 
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
@@ -1026,7 +1044,9 @@ class StaffDocumentUploadTests(TestCase):
 
         self.assertEqual(self.app.status, Application.Status.APPROVED)
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.app.refresh_from_db()
@@ -1043,7 +1063,9 @@ class StaffDocumentUploadTests(TestCase):
             is_active=True,
         )
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.app.refresh_from_db()
@@ -1077,7 +1099,9 @@ class StaffDocumentUploadTests(TestCase):
         _add_membership(plain, "Student")
         self.client.force_login(plain)
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertIn(response.status_code, (302, 403))
@@ -1086,7 +1110,9 @@ class StaffDocumentUploadTests(TestCase):
         from applications.models import ApplicationDocumentSubmission
 
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": 99999, "file": upload})
         self.assertEqual(response.status_code, 302)
@@ -1106,7 +1132,9 @@ class StaffDocumentUploadTests(TestCase):
 
     def test_upload_redirects_back_to_detail(self):
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertEqual(response.status_code, 302)

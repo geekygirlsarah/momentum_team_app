@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.test import Client, TestCase, override_settings
@@ -14,7 +14,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import DigitalSignout, DigitalSignoutConfig, StudentPresence
-from attendance.signout_utils import _is_unlocked, _otp_cache_key, _set_unlocked
+from attendance.signout_utils import (
+    _hash_unlock_code,
+    _is_unlocked,
+    _otp_cache_key,
+    _set_unlocked,
+)
 from attendance.signout_views import _decode_signature
 from organizations.models import UserOrganizationMembership
 from programs.models import (
@@ -754,7 +759,7 @@ class DecodeSignatureTests(TestCase):
 @override_settings(FILE_ENCRYPTION_KEY=TEST_FILE_KEY, TOSEND_API_KEY=TEST_TOSEND_KEY)
 class DigitalSignoutUnlockEndpointTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.client = Client()
         self.program = make_program("Signout Unlock Program")
         self.config = DigitalSignoutConfig.objects.create(
@@ -795,8 +800,11 @@ class DigitalSignoutUnlockEndpointTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["success"])
-        cache_record = cache.get(_otp_cache_key(self.config, self.user.email))
-        self.assertEqual(cache_record["code"], "123456")
+        cache_record = caches["security"].get(
+            _otp_cache_key(self.config, self.user.email)
+        )
+        self.assertNotIn("code", cache_record)
+        self.assertEqual(cache_record["code_hash"], _hash_unlock_code("123456"))
         adapter.send_mail.assert_called_once()
 
     def test_signout_request_code_unauthorized_email(self):
@@ -849,7 +857,9 @@ class DigitalSignoutUnlockEndpointTests(TestCase):
             )
         )
         self.assertEqual(response.cookies[cookie_name]["max-age"], 8 * 60 * 60)
-        self.assertIsNotNone(cache.get(cache_key))
+        cache_record = caches["security"].get(cache_key)
+        self.assertNotIn("code", cache_record)
+        self.assertEqual(cache_record["code_hash"], _hash_unlock_code("123456"))
         replay = self.client.post(
             url,
             data=json.dumps({"email": self.user.email, "code": "123456"}),

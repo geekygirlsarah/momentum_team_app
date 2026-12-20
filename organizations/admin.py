@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+
 from .models import (
     Organization,
     OrganizationInvitation,
@@ -9,7 +11,7 @@ from .models import (
 
 
 @admin.register(Organization)
-class OrganizationAdmin(admin.ModelAdmin):
+class OrganizationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "slug", "subdomain", "is_active", "created_at")
     list_filter = ("is_active",)
     search_fields = ("name", "slug", "subdomain")
@@ -17,14 +19,14 @@ class OrganizationAdmin(admin.ModelAdmin):
 
 
 @admin.register(OrganizationSettings)
-class OrganizationSettingsAdmin(admin.ModelAdmin):
+class OrganizationSettingsAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("organization", "updated_at")
     autocomplete_fields = ("organization",)
     readonly_fields = ("updated_at",)
 
 
 @admin.register(UserOrganizationMembership)
-class UserOrganizationMembershipAdmin(admin.ModelAdmin):
+class UserOrganizationMembershipAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("user", "organization", "role", "is_active", "created_at")
     list_filter = ("organization", "role", "is_active")
     search_fields = ("user__username", "user__email", "organization__name")
@@ -33,7 +35,7 @@ class UserOrganizationMembershipAdmin(admin.ModelAdmin):
 
 
 @admin.register(OrganizationInvitation)
-class OrganizationInvitationAdmin(admin.ModelAdmin):
+class OrganizationInvitationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "email",
         "organization",

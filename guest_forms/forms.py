@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from django import forms
+from django.conf import settings
+from django.utils.html import format_html
+
+from programs.utils.uploads import validate_upload
 
 from .models import (
     EmergencyContactRelationship,
@@ -10,6 +14,8 @@ from .models import (
     GuestFormSubmission,
     ParticipantType,
 )
+
+_DOCUMENT_UPLOAD_TYPES = ("application/pdf", "image/png", "image/jpeg")
 
 
 class GuestFormForm(forms.ModelForm):
@@ -55,6 +61,16 @@ class GuestFormForm(forms.ModelForm):
         self.fields["slug"].help_text = (
             "Auto-generated from name if left blank. Must be unique."
         )
+
+    def clean_file(self):
+        uploaded_file = self.files.get("file")
+        if uploaded_file:
+            validate_upload(
+                uploaded_file,
+                allowed_types=("application/pdf",),
+                max_bytes=settings.MAX_DOCUMENT_UPLOAD_BYTES,
+            )
+        return self.cleaned_data.get("file")
 
 
 class GuestFormSubmissionForm(forms.ModelForm):
@@ -134,13 +150,16 @@ class GuestFormSubmissionForm(forms.ModelForm):
             "emergency_contact_phone": "Emergency Contact Phone",
             "emergency_contact_relationship": "Relationship to Participant",
             "emergency_contact_other": "If Other, please specify",
-            "agreed_legal_notices": (
-                "I have read and reviewed the notices at "
-                "<a href='https://www.cmu.edu/legal/' target='_blank'>CMU Legal</a>"
+            "agreed_legal_notices": format_html(
+                'I have read and reviewed the notices at <a href="{}" '
+                'target="_blank" rel="noopener">CMU Legal</a>',
+                "https://www.cmu.edu/legal/",
             ),
-            "agreed_safety_guidelines": (
+            "agreed_safety_guidelines": format_html(
                 "I have read and reviewed the "
-                "<a href='https://www.cmu.edu/legal/' target='_blank'>Practice Field Safety and Use Guidelines</a>"
+                '<a href="{}" target="_blank" rel="noopener">'
+                "Practice Field Safety and Use Guidelines</a>",
+                "https://www.cmu.edu/legal/",
             ),
             "file": "Signed Form (PDF, JPG, PNG)",
         }
@@ -158,10 +177,21 @@ class GuestFormSubmissionForm(forms.ModelForm):
 
         # If guest_form has safety_guidelines_url, use it in label
         if guest_form and guest_form.safety_guidelines_url:
-            self.fields["agreed_safety_guidelines"].label = (
-                f"I have read and reviewed the Practice Field Safety and Use Guidelines "
-                f"(<a href='{guest_form.safety_guidelines_url}' target='_blank'>view</a>)"
+            self.fields["agreed_safety_guidelines"].label = format_html(
+                "I have read and reviewed the Practice Field Safety and Use Guidelines "
+                '(<a href="{}" target="_blank" rel="noopener">view</a>)',
+                guest_form.safety_guidelines_url,
             )
+
+    def clean_file(self):
+        uploaded_file = self.files.get("file")
+        if uploaded_file:
+            validate_upload(
+                uploaded_file,
+                allowed_types=_DOCUMENT_UPLOAD_TYPES,
+                max_bytes=settings.MAX_DOCUMENT_UPLOAD_BYTES,
+            )
+        return self.cleaned_data.get("file")
 
         # Always required fields
         for field_name in [

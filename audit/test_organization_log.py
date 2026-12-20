@@ -142,7 +142,7 @@ class OrganizationAuditLogTests(TestCase):
 
     def test_global_admin_and_export_denied_to_lead(self):
         for path in ("/admin/audit/auditlog/", "/admin/audit/auditlog/export/"):
-            self.assertEqual(self.client.get(path).status_code, 403)
+            self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_menu_links_to_organization_page(self):
         response = self.client.get(reverse("program_list"))

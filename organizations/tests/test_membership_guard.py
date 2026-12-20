@@ -117,7 +117,8 @@ class TenantMembershipGuardTests(TestCase):
             "/mentor-agreement/",
         ):
             with self.subTest(path=path):
-                self.assertEqual(self.tenant_get(path).status_code, 403)
+                expected_status = 404 if path.startswith("/accounts/") else 403
+                self.assertEqual(self.tenant_get(path).status_code, expected_status)
 
     def test_anonymous_login_signup_and_public_application_remain_reachable(self):
         for path in ("/accounts/login/", "/accounts/signup/", "/apply/"):

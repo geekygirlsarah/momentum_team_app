@@ -1,7 +1,7 @@
 """Tests for shared spreadsheet generation utilities."""
 
 import csv
-from io import BytesIO
+from io import BytesIO, StringIO
 
 from django.test import SimpleTestCase
 from openpyxl import load_workbook
@@ -31,6 +31,38 @@ class SpreadsheetExportTests(SimpleTestCase):
         self.assertEqual(reader[0], ["Name", "Role", "Active"])
         self.assertEqual(reader[1], ["Alice Smith", "Student", "True"])
         self.assertEqual(reader[2], ["Bob Jones", "Mentor", "False"])
+
+    def test_formula_prefixes_are_neutralized_in_csv_and_xlsx(self):
+        formula_values = [
+            "=1+1",
+            "+SUM(A1:A2)",
+            "-1+2",
+            "@SUM(A1:A2)",
+            "\t=1+1",
+            "\r=1+1",
+        ]
+        headers = ["=Input"]
+        rows = [[value] for value in formula_values] + [[-12.5]]
+
+        csv_response = export_csv_response("formulas.csv", headers, rows)
+        csv_rows = list(
+            csv.reader(StringIO(csv_response.content.decode("utf-8"), newline=""))
+        )
+        self.assertEqual(csv_rows[0], ["'=Input"])
+        self.assertEqual(csv_rows[1:-1], [[f"'{value}"] for value in formula_values])
+        self.assertEqual(csv_rows[-1], ["-12.5"])
+
+        xlsx_response = export_xlsx_response("formulas.xlsx", headers, rows)
+        worksheet = load_workbook(
+            BytesIO(xlsx_response.content), data_only=False
+        ).active
+        self.assertEqual(worksheet[1][0].value, "'=Input")
+        self.assertEqual(
+            [worksheet.cell(row=index, column=1).value for index in range(2, 8)],
+            [f"'{value}" for value in formula_values],
+        )
+        self.assertEqual(worksheet[8][0].value, -12.5)
+        self.assertEqual(worksheet[2][0].data_type, "s")
 
     def test_export_xlsx_response_default_styling(self):
         headers = ["Item", "Qty", "Price"]
