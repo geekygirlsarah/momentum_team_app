@@ -2,6 +2,8 @@ from datetime import date
 
 from django.test import TestCase
 
+from organizations.models import Organization
+
 
 class SeedOrdersFeatureTests(TestCase):
     """The dev seed must register the ``orders`` ProgramFeature and enable it
@@ -12,6 +14,7 @@ class SeedOrdersFeatureTests(TestCase):
         from programs.management.commands.seed_db import Command
 
         cmd = Command()
+        cmd.organization = Organization.objects.get(slug="gos")
         features = cmd._seed_features()
         self.assertIn("orders", features)
         self.assertEqual(features["orders"].name, "Order Requests")
@@ -20,6 +23,7 @@ class SeedOrdersFeatureTests(TestCase):
         from programs.management.commands.seed_db import Command
 
         cmd = Command()
+        cmd.organization = Organization.objects.get(slug="gos")
         today = date.today()
         this_year = today.year
         features = cmd._seed_features()
@@ -36,16 +40,40 @@ class SeedCalendarsTests(TestCase):
         from programs.management.commands.seed_db import Command, _seed_calendars
 
         cmd = Command()
+        organization = Organization.objects.get(slug="gos")
+        cmd.organization = organization
         today = date.today()
         this_year = today.year
         features = cmd._seed_features()
         programs = cmd._seed_programs(this_year, features, today)
 
-        _seed_calendars(programs, today)
+        _seed_calendars(programs, today, organization)
 
-        self.assertTrue(CalendarFeed.objects.filter(slug="gos-public").exists())
-        self.assertTrue(CalendarFeed.objects.filter(slug="team-meetings").exists())
-        self.assertTrue(CalendarFeed.objects.filter(slug="mentors-calendar").exists())
-        self.assertTrue(CalendarFeed.objects.filter(slug="outreach-feed").exists())
-        self.assertTrue(CalendarFeed.objects.filter(slug="travel-feed").exists())
-        self.assertTrue(CalendarEvent.objects.exists())
+        self.assertTrue(
+            CalendarFeed.objects.filter(
+                organization=organization, slug="gos-public"
+            ).exists()
+        )
+        self.assertTrue(
+            CalendarFeed.objects.filter(
+                organization=organization, slug="team-meetings"
+            ).exists()
+        )
+        self.assertTrue(
+            CalendarFeed.objects.filter(
+                organization=organization, slug="mentors-calendar"
+            ).exists()
+        )
+        self.assertTrue(
+            CalendarFeed.objects.filter(
+                organization=organization, slug="outreach-feed"
+            ).exists()
+        )
+        self.assertTrue(
+            CalendarFeed.objects.filter(
+                organization=organization, slug="travel-feed"
+            ).exists()
+        )
+        self.assertTrue(
+            CalendarEvent.objects.filter(organization=organization).exists()
+        )

@@ -38,7 +38,9 @@ All tasks related to the portal are to try to aim for these three goals:
    python manage.py createsuperuser
 
 7. Seed the database with some sample data to play with (optional)
-   python manage.py seed_db
+   python manage.py seed_db --organization <existing-organization-slug>
+
+   The command seeds only the selected organization and never creates an organization.
 
 8. Run the development server
    python manage.py runserver

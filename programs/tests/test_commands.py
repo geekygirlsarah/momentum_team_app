@@ -1,12 +1,14 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import models
 from django.test import TestCase
 
+from organizations.models import Organization
 from programs.models import (
     Adult,
     Enrollment,
@@ -20,44 +22,61 @@ from programs.models import (
 
 
 class SeedDbCommandTest(TestCase):
+    def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+
     def test_seed_db_command(self):
         """The seed command should create a large, varied modern dataset."""
-        call_command("seed_db", stdout=StringIO())
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
 
         today = date.today()
+        programs = Program.objects.filter(organization=self.organization)
+        schools = School.objects.filter(organization=self.organization)
+        adults = Adult.objects.filter(organization=self.organization)
+        students = Student.objects.filter(organization=self.organization)
+        enrollments = Enrollment.objects.filter(organization=self.organization)
 
         # Check high-volume core records
-        self.assertGreaterEqual(Program.objects.count(), 12)
-        self.assertGreaterEqual(School.objects.count(), 4)
-        self.assertGreaterEqual(Adult.objects.count(), 18)
-        self.assertGreaterEqual(Student.objects.count(), 12)
-        self.assertGreaterEqual(Enrollment.objects.count(), 30)
+        self.assertGreaterEqual(programs.count(), 12)
+        self.assertGreaterEqual(schools.count(), 4)
+        self.assertGreaterEqual(adults.count(), 18)
+        self.assertGreaterEqual(students.count(), 12)
+        self.assertGreaterEqual(enrollments.count(), 30)
 
         # Check program date variety: past, current, and future offerings
-        self.assertGreaterEqual(Program.objects.filter(end_date__lt=today).count(), 4)
+        self.assertGreaterEqual(programs.filter(end_date__lt=today).count(), 4)
         self.assertGreaterEqual(
-            Program.objects.filter(start_date__lte=today, end_date__gte=today).count(),
+            programs.filter(start_date__lte=today, end_date__gte=today).count(),
             4,
         )
-        self.assertGreaterEqual(Program.objects.filter(start_date__gt=today).count(), 4)
+        self.assertGreaterEqual(programs.filter(start_date__gt=today).count(), 4)
 
         # Check role variety among adults
-        self.assertGreaterEqual(Adult.objects.filter(is_parent=True).count(), 12)
-        self.assertGreaterEqual(Adult.objects.filter(is_mentor=True).count(), 4)
-        self.assertGreaterEqual(Adult.objects.filter(is_alumni=True).count(), 2)
+        self.assertGreaterEqual(adults.filter(is_parent=True).count(), 12)
+        self.assertGreaterEqual(adults.filter(is_mentor=True).count(), 4)
+        self.assertGreaterEqual(adults.filter(is_alumni=True).count(), 2)
 
         # Check financial model coverage
-        self.assertGreaterEqual(Fee.objects.count(), 20)
-        self.assertGreaterEqual(Payment.objects.count(), 20)
-        self.assertGreaterEqual(SlidingScale.objects.count(), 6)
+        self.assertGreaterEqual(
+            Fee.objects.filter(organization=self.organization).count(), 20
+        )
+        self.assertGreaterEqual(
+            Payment.objects.filter(organization=self.organization).count(), 20
+        )
+        self.assertGreaterEqual(
+            SlidingScale.objects.filter(organization=self.organization).count(), 6
+        )
 
         # Ensure payment states include paid-off, partially paid, and unpaid
         balance_profiles = {"paid": 0, "partial": 0, "unpaid": 0}
-        for enrollment in Enrollment.objects.select_related("student", "program"):
-            total_fees = Fee.objects.filter(program=enrollment.program).aggregate(
-                total=models.Sum("amount")
-            )["total"] or Decimal("0")
+        for enrollment in enrollments.select_related("student", "program"):
+            total_fees = Fee.objects.filter(
+                organization=self.organization, program=enrollment.program
+            ).aggregate(total=models.Sum("amount"))["total"] or Decimal("0")
             total_payments = Payment.objects.filter(
+                organization=self.organization,
                 student=enrollment.student,
                 program=enrollment.program,
             ).aggregate(total=models.Sum("amount"))["total"] or Decimal("0")
@@ -77,31 +96,304 @@ class SeedDbCommandTest(TestCase):
 
     def test_seed_db_command_is_idempotent(self):
         """Running the command twice should not duplicate seeded entities."""
-        call_command("seed_db", stdout=StringIO())
+        from attendance.models import AttendanceEvent, AttendanceSession
+        from calendar_feeds.models import CalendarEvent, CalendarFeed
+        from outreach.models import OutreachEvent, OutreachMentorSignup, OutreachSignup
+        from travel.models import TravelCompetitionRSVP, TravelEvent, TravelSignup
+
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
         first_counts = {
-            "programs": Program.objects.count(),
-            "schools": School.objects.count(),
-            "adults": Adult.objects.count(),
-            "students": Student.objects.count(),
-            "enrollments": Enrollment.objects.count(),
-            "fees": Fee.objects.count(),
-            "payments": Payment.objects.count(),
-            "sliding_scales": SlidingScale.objects.count(),
+            "programs": Program.objects.filter(organization=self.organization).count(),
+            "schools": School.objects.filter(organization=self.organization).count(),
+            "adults": Adult.objects.filter(organization=self.organization).count(),
+            "students": Student.objects.filter(organization=self.organization).count(),
+            "enrollments": Enrollment.objects.filter(
+                organization=self.organization
+            ).count(),
+            "fees": Fee.objects.filter(organization=self.organization).count(),
+            "payments": Payment.objects.filter(organization=self.organization).count(),
+            "sliding_scales": SlidingScale.objects.filter(
+                organization=self.organization
+            ).count(),
+            "attendance_events": AttendanceEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "attendance_sessions": AttendanceSession.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_events": OutreachEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_signups": OutreachSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_mentor_signups": OutreachMentorSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "travel_events": TravelEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "travel_signups": TravelSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "competition_rsvps": TravelCompetitionRSVP.objects.filter(
+                organization=self.organization
+            ).count(),
+            "calendar_feeds": CalendarFeed.objects.filter(
+                organization=self.organization
+            ).count(),
+            "calendar_events": CalendarEvent.objects.filter(
+                organization=self.organization
+            ).count(),
         }
 
-        call_command("seed_db", stdout=StringIO())
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
         second_counts = {
-            "programs": Program.objects.count(),
-            "schools": School.objects.count(),
-            "adults": Adult.objects.count(),
-            "students": Student.objects.count(),
-            "enrollments": Enrollment.objects.count(),
-            "fees": Fee.objects.count(),
-            "payments": Payment.objects.count(),
-            "sliding_scales": SlidingScale.objects.count(),
+            "programs": Program.objects.filter(organization=self.organization).count(),
+            "schools": School.objects.filter(organization=self.organization).count(),
+            "adults": Adult.objects.filter(organization=self.organization).count(),
+            "students": Student.objects.filter(organization=self.organization).count(),
+            "enrollments": Enrollment.objects.filter(
+                organization=self.organization
+            ).count(),
+            "fees": Fee.objects.filter(organization=self.organization).count(),
+            "payments": Payment.objects.filter(organization=self.organization).count(),
+            "sliding_scales": SlidingScale.objects.filter(
+                organization=self.organization
+            ).count(),
+            "attendance_events": AttendanceEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "attendance_sessions": AttendanceSession.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_events": OutreachEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_signups": OutreachSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "outreach_mentor_signups": OutreachMentorSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "travel_events": TravelEvent.objects.filter(
+                organization=self.organization
+            ).count(),
+            "travel_signups": TravelSignup.objects.filter(
+                organization=self.organization
+            ).count(),
+            "competition_rsvps": TravelCompetitionRSVP.objects.filter(
+                organization=self.organization
+            ).count(),
+            "calendar_feeds": CalendarFeed.objects.filter(
+                organization=self.organization
+            ).count(),
+            "calendar_events": CalendarEvent.objects.filter(
+                organization=self.organization
+            ).count(),
         }
 
         self.assertEqual(first_counts, second_counts)
+
+    def test_seed_db_includes_attendance_outreach_and_travel_samples(self):
+        from attendance.models import AttendanceEvent, AttendanceSession
+        from outreach.models import OutreachEvent, OutreachSignup
+        from travel.models import TravelCompetitionRSVP, TravelEvent, TravelSignup
+
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
+
+        self.assertGreaterEqual(
+            AttendanceEvent.objects.filter(organization=self.organization).count(), 10
+        )
+        self.assertGreaterEqual(
+            AttendanceSession.objects.filter(organization=self.organization).count(), 6
+        )
+        self.assertGreaterEqual(
+            OutreachEvent.objects.filter(organization=self.organization).count(), 2
+        )
+        self.assertGreaterEqual(
+            OutreachSignup.objects.filter(organization=self.organization).count(), 3
+        )
+        self.assertGreaterEqual(
+            TravelEvent.objects.filter(organization=self.organization).count(), 2
+        )
+        self.assertGreaterEqual(
+            TravelSignup.objects.filter(organization=self.organization).count(), 4
+        )
+        self.assertEqual(
+            TravelCompetitionRSVP.objects.filter(
+                organization=self.organization
+            ).count(),
+            2,
+        )
+
+        student_emails = list(
+            Student.objects.filter(organization=self.organization).values_list(
+                "personal_email", flat=True
+            )
+        )
+        adult_emails = list(
+            Adult.objects.filter(organization=self.organization).values_list(
+                "personal_email", flat=True
+            )
+        )
+        all_emails = student_emails + adult_emails
+        self.assertEqual(len(all_emails), len(set(all_emails)))
+        self.assertTrue(
+            all(
+                email.startswith("swithee+seed-") and email.endswith("@andrew.cmu.edu")
+                for email in all_emails
+            )
+        )
+
+    def test_seed_db_remains_idempotent_when_run_on_a_later_date(self):
+        from attendance.models import AttendanceEvent, AttendanceSession
+        from outreach.models import OutreachShift, OutreachSignup
+        from travel.models import TravelDeparture, TravelEvent, TravelSignup
+
+        models_to_count = (
+            AttendanceEvent,
+            AttendanceSession,
+            OutreachShift,
+            OutreachSignup,
+            TravelDeparture,
+            TravelEvent,
+            TravelSignup,
+        )
+
+        def counts():
+            return tuple(
+                model.objects.filter(organization=self.organization).count()
+                for model in models_to_count
+            )
+
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
+        first_counts = counts()
+        next_date = date.today() + timedelta(days=1)
+
+        class Tomorrow(date):
+            @classmethod
+            def today(cls):
+                return next_date
+
+        with patch("programs.management.commands.seed_db.date", Tomorrow):
+            call_command(
+                "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            )
+
+        self.assertEqual(first_counts, counts())
+        travel_event = TravelEvent.objects.get(
+            organization=self.organization,
+            name="Seed Regional Robotics Championship",
+        )
+        self.assertEqual(travel_event.start_date, next_date + timedelta(days=45))
+        departure = TravelDeparture.objects.get(
+            organization=self.organization, event=travel_event
+        )
+        self.assertEqual(departure.leave_date, next_date + timedelta(days=45))
+        upcoming_shift = OutreachShift.objects.get(
+            organization=self.organization,
+            event__name="Upcoming Robotics Workshop",
+        )
+        self.assertEqual(upcoming_shift.date, next_date + timedelta(days=14))
+        latest_session = AttendanceSession.objects.filter(
+            organization=self.organization
+        ).latest("check_in")
+        self.assertEqual(latest_session.check_in.date(), next_date - timedelta(days=1))
+
+    def test_seed_db_handles_legacy_duplicate_outreach_shifts(self):
+        from outreach.models import OutreachEvent, OutreachShift
+
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
+        event = OutreachEvent.objects.get(
+            organization=self.organization, name="Upcoming Robotics Workshop"
+        )
+        shift = OutreachShift.objects.filter(
+            organization=self.organization, event=event
+        ).first()
+        OutreachShift.objects.create(
+            organization=self.organization,
+            event=event,
+            date=shift.date - timedelta(days=1),
+            start_time=shift.start_time,
+            end_time=shift.end_time,
+            max_champions=shift.max_champions,
+            max_helpers=shift.max_helpers,
+        )
+        shift_count = OutreachShift.objects.filter(
+            organization=self.organization, event=event
+        ).count()
+        next_date = date.today() + timedelta(days=1)
+
+        class Tomorrow(date):
+            @classmethod
+            def today(cls):
+                return next_date
+
+        with patch("programs.management.commands.seed_db.date", Tomorrow):
+            call_command(
+                "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            )
+
+        self.assertEqual(
+            OutreachShift.objects.filter(
+                organization=self.organization, event=event
+            ).count(),
+            shift_count,
+        )
+        self.assertTrue(
+            OutreachShift.objects.filter(
+                organization=self.organization,
+                event=event,
+                date=next_date + timedelta(days=14),
+            ).exists()
+        )
+
+    def test_seed_db_requires_explicit_organization(self):
+        with self.assertRaises(CommandError):
+            call_command("seed_db", stdout=StringIO())
+
+    def test_seed_db_rejects_unknown_organization(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "seed_db", "--organization", "does-not-exist", stdout=StringIO()
+            )
+
+    def test_seed_db_does_not_update_another_organizations_program(self):
+        other_organization = Organization.objects.create(
+            name="Another organization", slug="another-organization"
+        )
+        name = f"Girls of Steel FRC {date.today().year}"
+        other_program = Program.objects.create(
+            organization=other_organization,
+            name=name,
+            description="Keep this tenant's record unchanged.",
+        )
+
+        call_command(
+            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+        )
+
+        other_program.refresh_from_db()
+        self.assertEqual(
+            other_program.description, "Keep this tenant's record unchanged."
+        )
+        self.assertTrue(
+            Program.objects.filter(
+                organization=self.organization,
+                name=name,
+            ).exists()
+        )
 
 
 class GetProgramEmailsCommandTest(TestCase):

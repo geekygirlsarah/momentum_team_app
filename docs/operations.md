@@ -592,7 +592,7 @@ those separately; do not broaden this command's scope as part of a routine run.
 | Install dependencies     | `pip install -r requirements.txt` then `pip install -r requirements-dev.txt` | Local development and CI                                      |
 | Run migrations           | `python manage.py migrate`                                                   | Local development; follow deployment procedures in production |
 | Create superuser         | `python manage.py createsuperuser`                                           | Local development unless explicitly approved                  |
-| Seed development data    | `python manage.py seed_db`                                                   | Development only; must remain idempotent                      |
+| Seed development data    | `python manage.py seed_db --organization <slug>`                             | Existing organization only; development only; idempotent      |
 | Seed mentor agreement    | `python manage.py seed_mentor_agreement`                                     | Development/test only unless explicitly approved              |
 | Start development server | `python manage.py runserver`                                                 | Development only                                              |
 | Start production server  | `./start.sh`                                                                 | Deployment-managed environments only                          |
