@@ -650,6 +650,19 @@ class PlatformAdminAccessControlTests(TestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, f"Superuser denied for {url}")
 
+    def test_platform_admin_navbar_excludes_public_marketing_links(self):
+        self.client.force_login(self.superuser)
+        response = self.client.get(
+            reverse("platform_admin:dashboard"), HTTP_HOST="momentumteam.app"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        navbar = response.content.decode().split("<nav", 1)[1].split("</nav>", 1)[0]
+        for label in ("Features", "Pricing", "About", "Getting Started"):
+            with self.subTest(label=label):
+                self.assertNotIn(f">{label}</a>", navbar)
+        self.assertIn(">Overview", navbar)
+
     def test_platform_admin_denied_on_tenant_subdomain(self):
         """Platform admin views must raise Http404 with generic message when requested via tenant subdomain."""
         factory = RequestFactory()

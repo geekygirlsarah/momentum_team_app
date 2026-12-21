@@ -66,20 +66,6 @@
             {% user_role user as current_navbar_user_role %}
             <div class="collapse navbar-collapse" id="mainNavbar">
                 <ul class="navbar-nav me-auto mb-2 mb-xl-0">
-                    {% if not request.organization %}
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_features' %} active{% endif %}" href="{% url 'marketing_features' %}"{% if request.resolver_match.view_name == 'marketing_features' %} aria-current="page"{% endif %}>Features</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'about' %} active{% endif %}" href="{% url 'about' %}"{% if request.resolver_match.view_name == 'about' %} aria-current="page"{% endif %}>About</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_onboarding' %} active{% endif %}" href="{% url 'marketing_onboarding' %}"{% if request.resolver_match.view_name == 'marketing_onboarding' %} aria-current="page"{% endif %}>Getting Started</a>
-                    </li>
-                    {% endif %}
                     <li class="nav-item">
                         <a class="nav-link px-2{% if 'notifications' in request.path or 'announcements' in request.path %} active{% endif %}" href="{% if is_platform_admin or not request.organization and request.user.is_authenticated and request.user.is_active and request.user.is_superuser %}{% url 'platform_admin:notification_list' %}{% else %}{% url 'notification_list' %}{% endif %}" aria-label="Announcements{% if unread_notification_count %}, {{ unread_notification_count }} unread{% endif %}" title="Announcements{% if unread_notification_count %} ({{ unread_notification_count }} unread){% endif %}">
                             <i class="bi bi-bell" aria-hidden="true"></i>
