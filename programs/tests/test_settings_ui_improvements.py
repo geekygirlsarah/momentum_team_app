@@ -243,6 +243,12 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertEqual(permissions_response.context["active_tab"], "permissions")
         self.assertContains(permissions_response, 'id="permissions"')
         self.assertNotContains(permissions_response, 'id="teams"')
+        self.assertLess(
+            permissions_response.content.index(
+                b"Permission Rules &amp; Security Guardrails"
+            ),
+            permissions_response.content.index(b'name="perm_'),
+        )
 
         # Verify role headers and permission controls
         self.assertContains(permissions_response, "Lead Mentor")
@@ -252,6 +258,37 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(permissions_response, "Read: View Only")
         self.assertContains(permissions_response, "R / W: Full Management")
         self.assertContains(permissions_response, "Save Permissions")
+
+        permission_groups = permissions_response.context["permission_groups"]
+        permissions = [
+            item for group in permission_groups for item in group["permissions"]
+        ]
+        self.assertEqual(len(permissions), len(RolePermission.SECTION_CHOICES))
+        self.assertEqual(
+            [group["name"] for group in permission_groups],
+            [
+                "Student",
+                "Adult",
+                "Payments",
+                "Programs",
+                "Messaging",
+                "Badges",
+                "Orders",
+                "Calendar",
+                "Travel",
+            ],
+        )
+        self.assertTrue(all(item["description"] for item in permissions))
+        self.assertContains(
+            permissions_response,
+            "bg-primary-subtle text-primary fw-bold text-uppercase",
+        )
+        self.assertContains(permissions_response, "Student health conditions")
+        self.assertContains(
+            permissions_response, "Program fees and student fee assignments."
+        )
+        self.assertContains(permissions_response, "See requested orders")
+        self.assertNotContains(permissions_response, "Student - Info (General)")
 
         groups_response = self.client.get(url, {"tab": "groups"})
         self.assertEqual(groups_response.context["active_tab"], "groups")

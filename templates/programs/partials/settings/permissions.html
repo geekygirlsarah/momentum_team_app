@@ -1,4 +1,17 @@
         <div class="tab-pane fade show active" id="permissions" role="tabpanel" aria-labelledby="permissions-tab">
+            <div class="card border-0 bg-light rounded-3 mb-4">
+                <div class="card-body p-3">
+                    <h6 class="fw-bold text-dark mb-2"><i class="bi bi-info-circle text-primary me-1"></i> Permission Rules &amp; Security Guardrails</h6>
+                    <ul class="text-muted small mb-0 ps-3">
+                        <li><strong>Lead Mentors</strong> always retain full administrative access across all sections.</li>
+                        <li><strong>None (No Access):</strong> The user role cannot view or interact with this section.</li>
+                        <li><strong>Read (View Only):</strong> Allows viewing records, logs, and associated details within the section.</li>
+                        <li><strong>R / W (Read &amp; Write):</strong> Allows creating, updating, and removing records within the section.</li>
+                        <li><strong>Data Privacy:</strong> Parents and Students are strictly restricted to their own linked records even if global write permissions are enabled.</li>
+                    </ul>
+                </div>
+            </div>
+
             <div class="card shadow-sm border-0 rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
@@ -39,9 +52,18 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {% for item in grouped_permissions %}
+                                    {% for group in permission_groups %}
                                     <tr>
-                                        <td class="fw-semibold text-dark">{{ item.name }}</td>
+                                        <th colspan="5" scope="rowgroup" class="bg-primary-subtle text-primary fw-bold text-uppercase small py-3 border-top border-2 border-primary">
+                                            {{ group.name }}
+                                        </th>
+                                    </tr>
+                                    {% for item in group.permissions %}
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold text-dark">{{ item.label }}</div>
+                                            <div class="small text-muted">{{ item.description }}</div>
+                                        </td>
                                         <!-- Lead Mentor (always full access) -->
                                         <td class="text-center">
                                             <span class="badge bg-dark py-2 px-3 w-100" title="Lead Mentors always have full administrative access">
@@ -51,7 +73,7 @@
                                         <!-- Mentor (3-state pill) -->
                                         <td class="text-center">
                                             {% if item.mentor %}
-                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.name }} Mentor Access">
+                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.label }} Mentor Access">
                                                 <input type="radio" class="btn-check" name="perm_{{ item.mentor.id }}" id="perm_{{ item.mentor.id }}_none" value="none" {% if not item.mentor.can_read and not item.mentor.can_write or not item.uses_write and not item.mentor.can_read or not item.uses_read and not item.mentor.can_write %}checked{% endif %} autocomplete="off">
                                                 <label class="btn btn-outline-secondary py-1 px-2 small" for="perm_{{ item.mentor.id }}_none" title="No Access">None</label>
 
@@ -66,7 +88,7 @@
                                         <!-- Parent (3-state pill) -->
                                         <td class="text-center">
                                             {% if item.parent %}
-                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.name }} Parent Access">
+                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.label }} Parent Access">
                                                 <input type="radio" class="btn-check" name="perm_{{ item.parent.id }}" id="perm_{{ item.parent.id }}_none" value="none" {% if not item.parent.can_read and not item.parent.can_write or not item.uses_write and not item.parent.can_read or not item.uses_read and not item.parent.can_write or item.orders_section %}checked{% endif %} {% if item.orders_section %}disabled{% endif %} autocomplete="off">
                                                 <label class="btn btn-outline-secondary py-1 px-2 small" for="perm_{{ item.parent.id }}_none" title="No Access">None</label>
 
@@ -81,7 +103,7 @@
                                         <!-- Student (3-state pill) -->
                                         <td class="text-center">
                                             {% if item.student %}
-                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.name }} Student Access">
+                                            <div class="btn-group btn-group-sm w-100" role="group" aria-label="{{ item.label }} Student Access">
                                                 <input type="radio" class="btn-check" name="perm_{{ item.student.id }}" id="perm_{{ item.student.id }}_none" value="none" {% if not item.student.can_read and not item.student.can_write or not item.uses_write and not item.student.can_read or not item.uses_read and not item.student.can_write %}checked{% endif %} autocomplete="off">
                                                 <label class="btn btn-outline-secondary py-1 px-2 small" for="perm_{{ item.student.id }}_none" title="No Access">None</label>
 
@@ -95,6 +117,7 @@
                                         </td>
                                     </tr>
                                     {% endfor %}
+                                    {% endfor %}
                                 </tbody>
                             </table>
                         </div>
@@ -104,19 +127,6 @@
                             </button>
                         </div>
                     </form>
-                </div>
-            </div>
-
-            <div class="card border-0 bg-light rounded-3">
-                <div class="card-body p-3">
-                    <h6 class="fw-bold text-dark mb-2"><i class="bi bi-info-circle text-primary me-1"></i> Permission Rules &amp; Security Guardrails</h6>
-                    <ul class="text-muted small mb-0 ps-3">
-                        <li><strong>Lead Mentors</strong> always retain full administrative access across all sections.</li>
-                        <li><strong>None (No Access):</strong> The user role cannot view or interact with this section.</li>
-                        <li><strong>Read (View Only):</strong> Allows viewing records, logs, and associated details within the section.</li>
-                        <li><strong>R / W (Read &amp; Write):</strong> Allows creating, updating, and removing records within the section.</li>
-                        <li><strong>Data Privacy:</strong> Parents and Students are strictly restricted to their own linked records even if global write permissions are enabled.</li>
-                    </ul>
                 </div>
             </div>
         </div>

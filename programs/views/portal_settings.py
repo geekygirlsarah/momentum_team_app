@@ -82,6 +82,82 @@ except ImportError:
     KioskConfig = None
 
 
+ROLE_PERMISSION_SECTION_GROUPS = (
+    {
+        "name": "Student",
+        "sections": (
+            "student_info",
+            "identity",
+            "contact_address",
+            "health_medical",
+            "school",
+            "cmu_andrew",
+            "background_checks",
+            "student_documents",
+            "discord",
+            "first_website",
+            "parents_emergency",
+            "other_details",
+            "attendance",
+        ),
+    },
+    {"name": "Adult", "sections": ("adult_info",)},
+    {
+        "name": "Payments",
+        "sections": ("payments", "sliding_scale", "fees"),
+    },
+    {
+        "name": "Programs",
+        "sections": ("programs", "team_assignments", "program_groups"),
+    },
+    {"name": "Messaging", "sections": ("mail_merge",)},
+    {"name": "Badges", "sections": ("badge_award", "badge_manage")},
+    {
+        "name": "Orders",
+        "sections": (
+            "orders-view",
+            "orders-request",
+            "orders-manage",
+            "orders-shipping",
+        ),
+    },
+    {"name": "Calendar", "sections": ("calendar",)},
+    {"name": "Travel", "sections": ("travel_details",)},
+)
+
+ROLE_PERMISSION_DESCRIPTIONS = {
+    "student_info": "General student profile information.",
+    "identity": "Student names and identity details.",
+    "contact_address": "Student contact information and home or mailing address.",
+    "health_medical": "Student health conditions, allergies, and medical needs.",
+    "school": "Student school, grade, and academic details.",
+    "cmu_andrew": "Student CMU Andrew ID information.",
+    "background_checks": "Student background-check records and status.",
+    "student_documents": "Student signed forms and documents.",
+    "discord": "Student Discord account and participation details.",
+    "first_website": "Student FIRST website account information.",
+    "parents_emergency": "Student parent, guardian, and emergency contacts.",
+    "other_details": "Additional student profile details.",
+    "attendance": "Student attendance and participation records.",
+    "adult_info": "Adult profiles and contact information.",
+    "payments": "Payment records and account balances.",
+    "sliding_scale": "Sliding-scale eligibility and award details.",
+    "fees": "Program fees and student fee assignments.",
+    "programs": "Programs and student enrollment information.",
+    "mail_merge": "Access to the mail-merge messaging tool.",
+    "team_assignments": "Student team and role assignments.",
+    "program_groups": "Program-specific groups and their membership.",
+    "badge_award": "Award badges to students.",
+    "badge_manage": "Create and manage badge definitions.",
+    "orders-view": "View requested orders and their details.",
+    "orders-request": "Submit item requests for orders.",
+    "orders-manage": "Create and manage purchase orders.",
+    "orders-shipping": "Add shipping information to orders.",
+    "calendar": "Portal calendar events and details.",
+    "travel_details": "Trip itineraries and participant travel details.",
+}
+
+
 SETTINGS_SECTION_GROUPS = (
     {
         "label": "People & Access",
@@ -641,8 +717,21 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
         permissions = RolePermission.objects.for_organization(org)
 
-        # Group permissions by section for the new table layout
+        # Keep the original flat rows in context for existing settings consumers,
+        # while also preparing category groups for the matrix display.
         grouped_permissions = []
+        permission_groups = [
+            {"name": group["name"], "permissions": []}
+            for group in ROLE_PERMISSION_SECTION_GROUPS
+        ]
+        permission_groups_by_name = {
+            group["name"]: group for group in permission_groups
+        }
+        section_group_names = {
+            section_code: group["name"]
+            for group in ROLE_PERMISSION_SECTION_GROUPS
+            for section_code in group["sections"]
+        }
         for section_code, section_name in sections:
             active_column = ORDERS_SECTIONS.get(section_code)
             is_mail_merge = section_code == "mail_merge"
@@ -657,34 +746,37 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             uses_write = not is_mail_merge and (
                 active_column is None or active_column != "view"
             )
-            grouped_permissions.append(
-                {
-                    "name": section_name,
-                    "mentor": permissions.filter(
-                        section=section_code, role="Mentor"
-                    ).first(),
-                    "parent": (
-                        None
-                        if mentor_only
-                        else permissions.filter(
-                            section=section_code, role="Parent"
-                        ).first()
-                    ),
-                    "student": (
-                        None
-                        if mentor_only
-                        else permissions.filter(
-                            section=section_code, role="Student"
-                        ).first()
-                    ),
-                    "orders_section": section_code in ORDERS_SECTIONS,
-                    "uses_read": uses_read,
-                    "uses_write": uses_write,
-                }
-            )
+            item = {
+                "name": section_name,
+                "label": section_name.partition(" - ")[2] or section_name,
+                "description": ROLE_PERMISSION_DESCRIPTIONS[section_code],
+                "mentor": permissions.filter(
+                    section=section_code, role="Mentor"
+                ).first(),
+                "parent": (
+                    None
+                    if mentor_only
+                    else permissions.filter(section=section_code, role="Parent").first()
+                ),
+                "student": (
+                    None
+                    if mentor_only
+                    else permissions.filter(
+                        section=section_code, role="Student"
+                    ).first()
+                ),
+                "orders_section": section_code in ORDERS_SECTIONS,
+                "uses_read": uses_read,
+                "uses_write": uses_write,
+            }
+            grouped_permissions.append(item)
+            permission_groups_by_name[section_group_names[section_code]][
+                "permissions"
+            ].append(item)
 
         return {
             "grouped_permissions": grouped_permissions,
+            "permission_groups": permission_groups,
             "sections": sections,
         }
 
