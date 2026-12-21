@@ -24,17 +24,23 @@
                         <i class="bi bi-list me-1"></i> Browse settings
                     </button>
                     <div class="collapse d-lg-block" id="settingsNavigation">
+                        <div class="px-2 pt-1 pb-2" role="search" data-settings-search-wrapper hidden>
+                            <label class="visually-hidden" for="settingsSearch">Search settings</label>
+                            <input class="form-control form-control-sm" type="search" id="settingsSearch" autocomplete="off" aria-controls="settingsTabs" aria-describedby="settingsSearchHelp" placeholder="Search settings">
+                            <span class="visually-hidden" id="settingsSearchHelp">Type to filter settings sections. Press Enter to open the first match or Escape to clear.</span>
+                        </div>
                         <nav class="nav nav-pills flex-column gap-1" id="settingsTabs" aria-label="Settings sections">
                             {% for group in settings_nav_groups %}
-                                <div class="px-3 pt-3 pb-1 text-uppercase text-muted fw-semibold small">{{ group.label }}</div>
+                                <div class="px-3 pt-3 pb-1 text-uppercase text-muted fw-semibold small" data-settings-group-heading="{{ forloop.counter }}">{{ group.label }}</div>
                                 {% for section in group.sections %}
-                                    <a class="nav-link rounded-2 fw-semibold py-2 text-start {% if active_tab == section.key %}active{% endif %}" id="{{ section.key }}-tab" href="{% url 'portal_settings' %}?tab={{ section.key }}"{% if active_tab == section.key %} aria-current="page"{% endif %}>
+                                    <a class="nav-link rounded-2 fw-semibold py-2 text-start {% if active_tab == section.key %}active{% endif %}" id="{{ section.key }}-tab" href="{% url 'portal_settings' %}?tab={{ section.key }}" data-settings-search-item data-settings-group="{{ forloop.parentloop.counter }}" data-settings-label="{{ section.label }}" data-settings-keywords="{{ section.keywords|join:' ' }}"{% if active_tab == section.key %} aria-current="page"{% endif %}>
                                         <i class="bi {{ section.icon }} me-1"></i> {{ section.label }}
                                         {% if section.badge %}<span class="badge {{ section.badge_variant|default:'bg-danger' }} ms-1"><span class="visually-hidden">{{ section.badge_label|default:section.label }}: </span>{{ section.badge }}</span>{% endif %}
                                     </a>
                                 {% endfor %}
                             {% endfor %}
                         </nav>
+                        <p class="text-muted small px-3 py-2 mb-0" id="settingsSearchEmpty" role="status" aria-live="polite" hidden>No settings match</p>
                     </div>
                 </div>
             </div>
@@ -49,6 +55,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{% static 'js/settings_search.js' %}" nonce="{{ csp_nonce }}"></script>
 {% if active_tab == 'onboarding' %}
 <script src="{% static 'js/mentor_onboarding_order.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endif %}

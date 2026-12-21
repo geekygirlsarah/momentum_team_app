@@ -28,7 +28,7 @@ from programs.models import (
     Student,
     Team,
 )
-from programs.views.portal_settings import PortalSettingsView
+from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettingsView
 
 
 class SettingsUIImprovementsTests(TestCase):
@@ -288,6 +288,33 @@ class SettingsUIImprovementsTests(TestCase):
         response = self.client.get(reverse("portal_settings"))
 
         self.assertEqual(response.status_code, 200)
+        response_html = response.content.decode()
+        self.assertContains(response, 'id="settingsSearch"')
+        self.assertContains(response, 'type="search"')
+        self.assertContains(
+            response,
+            '<label class="visually-hidden" for="settingsSearch">Search settings</label>',
+        )
+        self.assertContains(response, 'aria-controls="settingsTabs"')
+        self.assertContains(response, 'aria-describedby="settingsSearchHelp"')
+        self.assertRegex(
+            response_html,
+            r'<script src="[^"]*js/settings_search\.js" nonce="[^"]*"></script>',
+        )
+        self.assertEqual(response_html.count("data-settings-search-item"), 16)
+        sections = [
+            section
+            for group in SETTINGS_SECTION_GROUPS
+            for section in group["sections"]
+        ]
+        self.assertEqual(len(sections), 16)
+        for section in sections:
+            self.assertTrue(section["keywords"])
+            self.assertIn(
+                f'data-settings-keywords="{" ".join(section["keywords"])}"',
+                response_html,
+            )
+
         self.assertIsNone(response.context["active_tab"])
         self.assertEqual(
             response.context["active_section_template"],
@@ -312,6 +339,7 @@ class SettingsUIImprovementsTests(TestCase):
             self.assertContains(response, escape(group["label"]))
             for section in group["sections"]:
                 self.assertTrue(section["description"].strip())
+                self.assertIn(f'id="{section["key"]}-tab"', response_html)
                 self.assertContains(response, escape(section["label"]))
                 self.assertContains(response, escape(section["description"]))
                 self.assertContains(response, section["icon"])
