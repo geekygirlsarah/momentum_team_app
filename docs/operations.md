@@ -939,6 +939,13 @@ and database migration costs.
 
 ### Frontend Tests
 
+Use the Node.js version pinned in the root `.node-version` file for local
+frontend builds and tests. GitHub Actions and Render both read this file.
+On Render, a service-level `NODE_VERSION` environment variable takes precedence;
+remove an existing override or keep it aligned with `.node-version`.
+Render selects Node before running `build.sh`; the build script does not
+install or upgrade Node.
+
 ```bash
 npm run test:js
 ```
