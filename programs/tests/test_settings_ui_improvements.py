@@ -117,7 +117,9 @@ class SettingsUIImprovementsTests(TestCase):
         )
         update_organization_settings(other_organization, {"time_zone": "Europe/London"})
 
-        settings_response = self.client.get(reverse("portal_settings"))
+        settings_response = self.client.get(
+            reverse("portal_settings"), {"tab": "portal_address"}
+        )
         self.assertEqual(settings_response.status_code, 200)
         self.assertContains(settings_response, "<select")
         self.assertContains(settings_response, 'id="organization_time_zone"')
@@ -156,12 +158,16 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_portal_settings_page_ui_and_sections(self):
-        """Portal Settings should render all categorized tabs, permissions, teams, and imports cleanly."""
+        """Portal Settings renders the grouped rail and only the requested section."""
         self._login(self.lead_user)
         url = reverse("portal_settings")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["active_tab"], "teams")
+        self.assertEqual(
+            response.context["active_section_template"],
+            "programs/partials/settings/teams.html",
+        )
 
         # Verify page header and title
         self.assertContains(response, "Portal Settings")
@@ -213,7 +219,7 @@ class SettingsUIImprovementsTests(TestCase):
             self.assertContains(response, escape(group["label"]))
             for section in group["sections"]:
                 self.assertContains(response, f'id="{section["key"]}-tab"')
-                self.assertContains(response, f'id="{section["key"]}"')
+                self.assertContains(response, f'href="{url}?tab={section["key"]}"')
 
         tab_positions = [
             response.content.index(f'id="{tab_id}-tab"'.encode())
@@ -221,36 +227,87 @@ class SettingsUIImprovementsTests(TestCase):
         ]
         self.assertEqual(tab_positions, sorted(tab_positions))
 
-        permissions_response = self.client.get(url, {"tab": "permissions"})
-        self.assertEqual(permissions_response.context["active_tab"], "permissions")
-        groups_response = self.client.get(url, {"tab": "groups"})
-        self.assertEqual(groups_response.context["active_tab"], "groups")
+        # Only the requested section is rendered; the others stay off the page.
+        self.assertContains(response, 'id="teams"')
+        self.assertNotContains(response, 'id="permissions"')
+        self.assertNotContains(response, 'id="imports"')
 
-        # Verify role headers and permission controls
-        self.assertContains(response, "Lead Mentor")
-        self.assertContains(response, "Mentor")
-        self.assertContains(response, "Full Access")
-        self.assertContains(response, "None: No Access")
-        self.assertContains(response, "Read: View Only")
-        self.assertContains(response, "R / W: Full Management")
-        self.assertContains(response, "Save Permissions")
-
-        # Verify teams tab items
+        # Verify teams section items
         self.assertContains(response, "3504")
         self.assertContains(response, "Girls of Steel")
         self.assertContains(response, "Add New Team")
 
-        # Verify imports tab cards
-        self.assertContains(response, "Students")
-        self.assertContains(response, "Parents")
-        self.assertContains(response, "Student-Parent Relationships")
-        self.assertContains(response, "Mentors")
-        self.assertContains(response, "Schools")
-        self.assertContains(response, "Attendance")
+        permissions_response = self.client.get(url, {"tab": "permissions"})
+        self.assertEqual(permissions_response.context["active_tab"], "permissions")
+        self.assertContains(permissions_response, 'id="permissions"')
+        self.assertNotContains(permissions_response, 'id="teams"')
+
+        # Verify role headers and permission controls
+        self.assertContains(permissions_response, "Lead Mentor")
+        self.assertContains(permissions_response, "Mentor")
+        self.assertContains(permissions_response, "Full Access")
+        self.assertContains(permissions_response, "None: No Access")
+        self.assertContains(permissions_response, "Read: View Only")
+        self.assertContains(permissions_response, "R / W: Full Management")
+        self.assertContains(permissions_response, "Save Permissions")
+
+        groups_response = self.client.get(url, {"tab": "groups"})
+        self.assertEqual(groups_response.context["active_tab"], "groups")
+
+        # Verify imports section cards
+        imports_response = self.client.get(url, {"tab": "imports"})
+        self.assertContains(imports_response, "Students")
+        self.assertContains(imports_response, "Parents")
+        self.assertContains(imports_response, "Student-Parent Relationships")
+        self.assertContains(imports_response, "Mentors")
+        self.assertContains(imports_response, "Schools")
+        self.assertContains(imports_response, "Attendance")
+
+        # An unknown section falls back to the default section.
+        unknown_response = self.client.get(url, {"tab": "not-a-real-section"})
+        self.assertEqual(unknown_response.status_code, 200)
+        self.assertEqual(unknown_response.context["active_tab"], "teams")
 
         # Verify CSP nonce in script tags
         self.assertIn("csp_nonce", response.context)
         self.assertContains(response, f'nonce="{response.context["csp_nonce"]}"')
+
+    def test_portal_settings_builds_context_only_for_the_active_section(self):
+        """Only the requested section's data is prepared and rendered."""
+        self._login(self.lead_user)
+        url = reverse("portal_settings")
+
+        inactive_section_keys = (
+            "grouped_permissions",
+            "lead_mentor_memberships",
+            "background_check_types",
+            "mentor_agreements",
+            "mentor_onboarding_step_forms",
+            "organization_domains",
+            "kiosk_configs",
+            "payment_settings",
+        )
+
+        teams_response = self.client.get(url)
+        self.assertEqual(teams_response.status_code, 200)
+        self.assertIn("teams", teams_response.context)
+        for key in inactive_section_keys:
+            self.assertNotIn(key, teams_response.context)
+
+        agreements_response = self.client.get(url, {"tab": "agreements"})
+        self.assertEqual(agreements_response.status_code, 200)
+        self.assertIn("mentor_agreements", agreements_response.context)
+        self.assertNotIn("grouped_permissions", agreements_response.context)
+        self.assertNotIn("lead_mentor_memberships", agreements_response.context)
+
+        # The full navigation remains available from every section.
+        for section_key in (
+            "teams",
+            "permissions",
+            "agreements",
+            "email",
+        ):
+            self.assertContains(agreements_response, f'id="{section_key}-tab"')
 
     def test_program_groups_can_be_created_updated_and_deleted(self):
         self._login(self.lead_user)
@@ -343,7 +400,7 @@ class SettingsUIImprovementsTests(TestCase):
     def test_program_groups_are_managed_within_their_program(self):
         self._login(self.lead_user)
         url = reverse("portal_settings")
-        response = self.client.get(url)
+        response = self.client.get(url, {"tab": "groups"})
         self.assertEqual(response.status_code, 200)
 
         self.assertContains(response, "Program Groups")

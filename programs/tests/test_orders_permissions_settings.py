@@ -27,7 +27,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.student_user = make_student_user(
             username="student_tester", program=self.program
         )
-        self.settings_url = reverse("portal_settings")
+        self.settings_url = reverse("portal_settings") + "?tab=permissions"
         self.update_url = reverse("portal_permissions_update")
         self.order_list_url = reverse("orders:order_list", args=[self.program.id])
         self.item_create_url = reverse("orders:item_create", args=[self.program.id])

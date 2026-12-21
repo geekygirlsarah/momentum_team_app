@@ -913,13 +913,13 @@ class ConfirmDialogCoverageTests(TestCase):
         self.assertIn("js-confirm", html)
 
     def test_program_settings_team_deletes_have_confirm(self):
-        html = self._template("programs/settings.html")
+        html = self._template("programs/partials/settings/teams.html")
         self.assertIn('data-submit-id="delete-team-{{ team.id }}"', html)
 
     def test_settings_agreement_delete_posts_agreement_id(self):
         """Regression: the delete form must post agreement_id (the view's key),
         not slug, or the Delete button silently fails."""
-        html = self._template("programs/settings.html")
+        html = self._template("programs/partials/settings/agreements.html")
         self.assertIn('value="delete_agreement"', html)
         self.assertIn('name="agreement_id"', html)
 

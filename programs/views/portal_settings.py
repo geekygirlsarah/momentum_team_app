@@ -166,6 +166,13 @@ SETTINGS_SECTION_GROUPS = (
 )
 
 
+SETTINGS_SECTION_KEYS = tuple(
+    section["key"] for group in SETTINGS_SECTION_GROUPS for section in group["sections"]
+)
+
+DEFAULT_SETTINGS_SECTION = "teams"
+
+
 def _settings_nav_groups(context):
     return [
         {
@@ -357,7 +364,174 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
     def get(self, request):
         org = _request_organization(request)
-        agreements = MentorAgreement.objects.for_organization(org)
+        active_tab = request.GET.get("tab", DEFAULT_SETTINGS_SECTION)
+        if active_tab not in SETTINGS_SECTION_KEYS:
+            active_tab = DEFAULT_SETTINGS_SECTION
+
+        section_builders = {
+            "teams": self._teams_context,
+            "groups": self._groups_context,
+            "lead_mentors": self._lead_mentors_context,
+            "org_accounts": self._org_accounts_context,
+            "permissions": self._permissions_context,
+            "profile_access": self._profile_access_context,
+            "kiosk_configs": self._kiosk_configs_context,
+            "imports": self._imports_context,
+            "onboarding": self._onboarding_context,
+            "agreements": self._agreements_context,
+            "background_checks": self._background_checks_context,
+            "sliding_scale_settings": self._sliding_scale_context,
+            "payment_instructions": self._payment_instructions_context,
+            "portal_address": self._portal_address_context,
+            "branding": self._branding_context,
+            "email": self._email_context,
+        }
+
+        context = {
+            "role": "LeadMentor",  # Required for base.html to show Nav correctly
+            "organization": org,
+            "active_tab": active_tab,
+            "active_section_template": (
+                f"programs/partials/settings/{active_tab}.html"
+            ),
+            # Rendered as a badge in the settings navigation on every section.
+            "pending_sliding_scale_count": SlidingScale.objects.filter(
+                status=SlidingScale.STATUS_PENDING
+            ).count(),
+        }
+        context.update(section_builders[active_tab](request, org))
+        context["settings_nav_groups"] = _settings_nav_groups(context)
+        return render(request, self.template_name, context)
+
+    def _programs_queryset(self, org):
+        return (
+            Program.objects.for_organization(org)
+            .prefetch_related(
+                Prefetch(
+                    "groups",
+                    queryset=Group.objects.for_organization(org).filter(
+                        program__organization=org
+                    ),
+                ),
+            )
+            .order_by("-active", "name")
+        )
+
+    def _attendance_programs(self, programs):
+        return [p for p in programs if p.has_feature("attendance")]
+
+    def _teams_context(self, request, org):
+        return {
+            "teams": Team.objects.for_organization(org),
+            "team_types": TEAM_TYPES,
+        }
+
+    def _groups_context(self, request, org):
+        programs = self._programs_queryset(org)
+        active_upcoming_programs = []
+        inactive_past_programs = []
+        for program in programs:
+            if program.status in ("Active", "Upcoming"):
+                active_upcoming_programs.append(program)
+            else:
+                inactive_past_programs.append(program)
+        active_upcoming_programs.sort(
+            key=lambda program: (
+                program.start_date is None,
+                program.start_date or date.max,
+                program.name.casefold(),
+            )
+        )
+        inactive_past_programs.sort(
+            key=lambda program: (
+                program.end_date is None,
+                date.max - program.end_date if program.end_date else timedelta.max,
+                program.name.casefold(),
+            )
+        )
+        return {
+            "groups": (
+                Group.objects.for_organization(org)
+                .filter(program__organization=org)
+                .select_related("program")
+            ),
+            "programs": programs,
+            "active_upcoming_programs": active_upcoming_programs,
+            "inactive_past_programs": inactive_past_programs,
+        }
+
+    def _lead_mentors_context(self, request, org):
+        from django.contrib.auth import get_user_model
+
+        from organizations.models import (
+            OrganizationInvitation,
+            UserOrganizationMembership,
+        )
+
+        User = get_user_model()
+
+        lead_mentor_memberships = (
+            UserOrganizationMembership.objects.filter(
+                organization=org, role="LeadMentor", is_active=True
+            )
+            .select_related(
+                "user", "user__adult_profile", "user__student_profile", "invited_by"
+            )
+            .order_by(
+                "user__first_name", "user__last_name", "user__email", "user__username"
+            )
+        )
+        lead_mentor_user_ids = set(
+            lead_mentor_memberships.values_list("user_id", flat=True)
+        )
+
+        eligible_lead_mentor_users = (
+            User.objects.filter(
+                is_active=True,
+                organization_memberships__organization=org,
+                organization_memberships__is_active=True,
+            )
+            .exclude(id__in=lead_mentor_user_ids)
+            .select_related("adult_profile", "student_profile")
+            .order_by("first_name", "last_name", "email", "username")
+            .distinct()
+        )
+        for user in eligible_lead_mentor_users:
+            user.organization_display_name = organization_user_display_name(
+                user, org.pk
+            )
+
+        pending_lead_mentor_invitations = (
+            OrganizationInvitation.objects.filter(
+                organization=org,
+                role="LeadMentor",
+                status=OrganizationInvitation.STATUS_PENDING,
+            )
+            .select_related(
+                "invited_by",
+                "invited_by__adult_profile",
+                "invited_by__student_profile",
+            )
+            .order_by("-created_at")
+        )
+        for invitation in pending_lead_mentor_invitations:
+            if invitation.invited_by:
+                invitation.inviter_display_name = organization_user_display_name(
+                    invitation.invited_by, org.pk
+                )
+
+        return {
+            "lead_mentor_memberships": lead_mentor_memberships,
+            "eligible_lead_mentor_users": eligible_lead_mentor_users,
+            "pending_lead_mentor_invitations": pending_lead_mentor_invitations,
+        }
+
+    def _org_accounts_context(self, request, org):
+        # Organization account fields are supplied by the shared organization
+        # context processor.
+        return {}
+
+    def _permissions_context(self, request, org):
         sections = RolePermission.SECTION_CHOICES
         roles = RolePermission.ROLE_CHOICES
 
@@ -432,129 +606,12 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 }
             )
 
-        teams = Team.objects.for_organization(org)
-        team_types = TEAM_TYPES
-        groups = (
-            Group.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
-        programs = (
-            Program.objects.for_organization(org)
-            .prefetch_related(
-                Prefetch(
-                    "groups",
-                    queryset=Group.objects.for_organization(org).filter(
-                        program__organization=org
-                    ),
-                ),
-            )
-            .order_by("-active", "name")
-        )
-        active_upcoming_programs = []
-        inactive_past_programs = []
-        for program in programs:
-            if program.status in ("Active", "Upcoming"):
-                active_upcoming_programs.append(program)
-            else:
-                inactive_past_programs.append(program)
-        active_upcoming_programs.sort(
-            key=lambda program: (
-                program.start_date is None,
-                program.start_date or date.max,
-                program.name.casefold(),
-            )
-        )
-        inactive_past_programs.sort(
-            key=lambda program: (
-                program.end_date is None,
-                date.max - program.end_date if program.end_date else timedelta.max,
-                program.name.casefold(),
-            )
-        )
-        attendance_programs = [p for p in programs if p.has_feature("attendance")]
+        return {
+            "grouped_permissions": grouped_permissions,
+            "sections": sections,
+        }
 
-        kiosk_configs = None
-        if KioskConfig:
-            kiosk_configs = (
-                KioskConfig.objects.for_organization(org)
-                .filter(program__organization=org)
-                .select_related("program")
-            )
-
-        email_settings = get_organization_email_settings(org)
-
-        bg_types = BackgroundCheckType.objects.for_organization(org).order_by(
-            "display_order", "name"
-        )
-
-        from django.contrib.auth import get_user_model
-
-        from organizations.models import (
-            OrganizationInvitation,
-            UserOrganizationMembership,
-        )
-
-        User = get_user_model()
-
-        lead_mentor_memberships = (
-            UserOrganizationMembership.objects.filter(
-                organization=org, role="LeadMentor", is_active=True
-            )
-            .select_related(
-                "user", "user__adult_profile", "user__student_profile", "invited_by"
-            )
-            .order_by(
-                "user__first_name", "user__last_name", "user__email", "user__username"
-            )
-        )
-        lead_mentor_user_ids = set(
-            lead_mentor_memberships.values_list("user_id", flat=True)
-        )
-
-        eligible_lead_mentor_users = (
-            User.objects.filter(
-                is_active=True,
-                organization_memberships__organization=org,
-                organization_memberships__is_active=True,
-            )
-            .exclude(id__in=lead_mentor_user_ids)
-            .select_related("adult_profile", "student_profile")
-            .order_by("first_name", "last_name", "email", "username")
-            .distinct()
-        )
-        for user in eligible_lead_mentor_users:
-            user.organization_display_name = organization_user_display_name(
-                user, org.pk
-            )
-
-        pending_lead_mentor_invitations = (
-            OrganizationInvitation.objects.filter(
-                organization=org,
-                role="LeadMentor",
-                status=OrganizationInvitation.STATUS_PENDING,
-            )
-            .select_related(
-                "invited_by",
-                "invited_by__adult_profile",
-                "invited_by__student_profile",
-            )
-            .order_by("-created_at")
-        )
-        for invitation in pending_lead_mentor_invitations:
-            if invitation.invited_by:
-                invitation.inviter_display_name = organization_user_display_name(
-                    invitation.invited_by, org.pk
-                )
-
-        organization_domains = (
-            OrganizationDomain.objects.for_organization(org).order_by(
-                "-created_at", "hostname"
-            )
-            if org
-            else OrganizationDomain.objects.none()
-        )
-        active_tab = request.GET.get("tab", "teams")
+    def _profile_access_context(self, request, org):
         profile_rate_limit_settings = get_profile_rate_limit_settings(org)
         profile_rate_limit_form = ProfileRateLimitSettingsForm(
             initial={
@@ -572,6 +629,34 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 ),
             }
         )
+        return {
+            "profile_rate_limit_settings": profile_rate_limit_settings,
+            "profile_rate_limit_form": profile_rate_limit_form,
+        }
+
+    def _kiosk_configs_context(self, request, org):
+        kiosk_configs = None
+        if KioskConfig:
+            kiosk_configs = (
+                KioskConfig.objects.for_organization(org)
+                .filter(program__organization=org)
+                .select_related("program")
+            )
+        return {
+            "kiosk_configs": kiosk_configs,
+            "attendance_programs": self._attendance_programs(
+                self._programs_queryset(org)
+            ),
+        }
+
+    def _imports_context(self, request, org):
+        programs = self._programs_queryset(org)
+        return {
+            "programs": programs,
+            "attendance_programs": self._attendance_programs(programs),
+        }
+
+    def _onboarding_context(self, request, org):
         mentor_onboarding_steps = (
             MentorOnboardingStep.objects.for_organization(org)
             .filter(organization=org)
@@ -593,27 +678,7 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         for index, item in enumerate(mentor_onboarding_step_forms, start=1):
             item["number"] = len(MENTOR_ONBOARDING_BUILT_IN_STEPS) + index
 
-        context = {
-            "grouped_permissions": grouped_permissions,
-            "teams": teams,
-            "team_types": team_types,
-            "groups": groups,
-            "programs": programs,
-            "active_upcoming_programs": active_upcoming_programs,
-            "inactive_past_programs": inactive_past_programs,
-            "attendance_programs": attendance_programs,
-            "kiosk_configs": kiosk_configs,
-            "sliding_scale_settings": SlidingScaleSettings.get_solo(
-                request.organization
-            ),
-            "pending_sliding_scale_count": SlidingScale.objects.filter(
-                status=SlidingScale.STATUS_PENDING
-            ).count(),
-            "mentor_agreements": agreements.order_by("slug", "-version"),
-            "mentor_agreement_slugs": agreements.values_list(
-                "slug", flat=True
-            ).distinct(),
-            "background_check_types": bg_types,
+        return {
             "mentor_onboarding_steps": mentor_onboarding_steps,
             "mentor_onboarding_step_forms": mentor_onboarding_step_forms,
             "mentor_onboarding_builtin_steps": MENTOR_ONBOARDING_BUILT_IN_STEPS,
@@ -621,27 +686,59 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 MENTOR_ONBOARDING_BUILT_IN_STEPS
             ),
             "mentor_onboarding_step_form": MentorOnboardingStepForm(),
-            "lead_mentor_memberships": lead_mentor_memberships,
-            "eligible_lead_mentor_users": eligible_lead_mentor_users,
-            "pending_lead_mentor_invitations": pending_lead_mentor_invitations,
-            "organization": org,
+        }
+
+    def _agreements_context(self, request, org):
+        agreements = MentorAgreement.objects.for_organization(org)
+        return {
+            "mentor_agreements": agreements.order_by("slug", "-version"),
+            "mentor_agreement_slugs": agreements.values_list(
+                "slug", flat=True
+            ).distinct(),
+        }
+
+    def _background_checks_context(self, request, org):
+        return {
+            "background_check_types": BackgroundCheckType.objects.for_organization(
+                org
+            ).order_by("display_order", "name"),
+        }
+
+    def _sliding_scale_context(self, request, org):
+        return {
+            "sliding_scale_settings": SlidingScaleSettings.get_solo(
+                request.organization
+            ),
+        }
+
+    def _payment_instructions_context(self, request, org):
+        return {"payment_settings": get_organization_payment_settings(org)}
+
+    def _portal_address_context(self, request, org):
+        organization_domains = (
+            OrganizationDomain.objects.for_organization(org).order_by(
+                "-created_at", "hostname"
+            )
+            if org
+            else OrganizationDomain.objects.none()
+        )
+        return {
+            "organization_domains": organization_domains,
+            "momentum_portal_url": get_organization_momentum_url(org),
             "organization_time_zone": get_organization_timezone_name(org),
             "organization_time_zone_form": OrganizationTimeZoneForm(
                 initial={"time_zone": get_organization_timezone_name(org)}
             ),
-            "organization_domains": organization_domains,
-            "momentum_portal_url": get_organization_momentum_url(org),
-            "email_settings": email_settings,
-            "notification_from_override": _stored_notification_sender(org),
-            "payment_settings": get_organization_payment_settings(org),
-            "role": "LeadMentor",  # Required for base.html to show Nav correctly
-            "active_tab": active_tab,
-            "sections": sections,
-            "profile_rate_limit_settings": profile_rate_limit_settings,
-            "profile_rate_limit_form": profile_rate_limit_form,
         }
-        context["settings_nav_groups"] = _settings_nav_groups(context)
-        return render(request, self.template_name, context)
+
+    def _branding_context(self, request, org):
+        return {"email_settings": get_organization_email_settings(org)}
+
+    def _email_context(self, request, org):
+        return {
+            "email_settings": get_organization_email_settings(org),
+            "notification_from_override": _stored_notification_sender(org),
+        }
 
 
 class PortalTimeZoneSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):

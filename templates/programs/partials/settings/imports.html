@@ -1,0 +1,205 @@
+        <div class="tab-pane fade show active" id="imports" role="tabpanel" aria-labelledby="imports-tab">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-cloud-upload text-primary me-2"></i>Data Import Center</h5>
+                    <p class="text-muted small mb-0">Upload CSV or Excel spreadsheets to batch-import records into the database.</p>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-4">
+                        {% if perms.programs.add_student %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-primary bg-opacity-10 text-primary p-2 rounded-2 me-2"><i class="bi bi-mortarboard-fill fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Students</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Import student profiles with school and graduation year.</p>
+                              <form id="student-import-form" action="{% url 'student_import' %}" method="post" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="student-import-file" class="form-control form-control-sm" accept=".csv,.xlsx" required />
+                                </div>
+                                <div class="form-check mb-3">
+                                  <input class="form-check-input" type="checkbox" value="1" id="student-overwrite" name="overwrite" />
+                                  <label class="form-check-label small text-muted" for="student-overwrite">Overwrite existing data</label>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Students
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'students_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+
+                        {% if perms.programs.add_adult %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-success bg-opacity-10 text-success p-2 rounded-2 me-2"><i class="bi bi-people-fill fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Parents</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Import parent and guardian contact profiles.</p>
+                              <form id="parent-import-form" action="{% url 'parent_import' %}" method="post" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="parent-import-file" class="form-control form-control-sm" accept=".csv,.xlsx" required />
+                                </div>
+                                <div class="form-check mb-3">
+                                  <input class="form-check-input" type="checkbox" value="1" id="parent-overwrite" name="overwrite" />
+                                  <label class="form-check-label small text-muted" for="parent-overwrite">Overwrite existing data</label>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-success w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Parents
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'parents_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+
+                        {% if perms.programs.change_student %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-info bg-opacity-10 text-info p-2 rounded-2 me-2"><i class="bi bi-link-45deg fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Student-Parent Relationships</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Link existing students to parent contacts.</p>
+                              <form id="relationships-import-form" action="{% url 'relationship_import' %}" method="post" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="relationships-import-file" class="form-control form-control-sm" accept=".csv,.xlsx" required />
+                                </div>
+                                <div class="d-flex gap-3 mb-3">
+                                  <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" value="1" id="relationships-dry-run" name="dry_run" />
+                                    <label class="form-check-label small text-muted" for="relationships-dry-run">Dry run</label>
+                                  </div>
+                                  <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" value="1" id="relationships-overwrite" name="overwrite" />
+                                    <label class="form-check-label small text-muted" for="relationships-overwrite">Overwrite</label>
+                                  </div>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-info text-dark w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Relationships
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'relationships_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+
+                        {% if perms.programs.add_adult %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-warning bg-opacity-10 text-warning p-2 rounded-2 me-2"><i class="bi bi-person-badge-fill fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Mentors</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Import mentors, volunteers, and clearances.</p>
+                              <form id="mentor-import-form" action="{% url 'mentor_import' %}" method="post" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="mentor-import-file" class="form-control form-control-sm" accept=".csv,.xlsx" required />
+                                </div>
+                                <div class="form-check mb-3">
+                                  <input class="form-check-input" type="checkbox" value="1" id="mentor-overwrite" name="overwrite" />
+                                  <label class="form-check-label small text-muted" for="mentor-overwrite">Overwrite existing data</label>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-warning text-dark w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Mentors
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'mentors_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+
+                        {% if perms.programs.add_school %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary p-2 rounded-2 me-2"><i class="bi bi-building fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Schools</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Import schools and school districts.</p>
+                              <form id="school-import-form" action="{% url 'school_import' %}" method="post" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="school-import-file" class="form-control form-control-sm" accept=".csv,.xlsx" required />
+                                </div>
+                                <div class="form-check mb-3">
+                                  <input class="form-check-input" type="checkbox" value="1" id="school-overwrite" name="overwrite" />
+                                  <label class="form-check-label small text-muted" for="school-overwrite">Overwrite existing data</label>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-secondary w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Schools
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'schools_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+
+                        {% if perms.programs.change_student %}
+                        <div class="col-12 col-md-6 col-lg-4">
+                          <div class="card border rounded-3 h-100 shadow-none bg-light bg-opacity-25">
+                            <div class="card-body d-flex flex-column p-3">
+                              <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-danger bg-opacity-10 text-danger p-2 rounded-2 me-2"><i class="bi bi-clock-history fs-6"></i></span>
+                                <h6 class="card-title fw-bold text-dark mb-0">Attendance</h6>
+                              </div>
+                              <p class="card-text text-muted small mb-3">Import attendance logs from CSV for a specific program.</p>
+                              <form method="post" action="{% url 'attendance_import' %}" enctype="multipart/form-data" class="mt-auto">
+                                {% csrf_token %}
+                                <div class="mb-2">
+                                  <select id="attendance-program" name="program_id" class="form-select form-select-sm" required>
+                                    <option value="">Select a program...</option>
+                                    {% for p in attendance_programs|default:programs %}
+                                    <option value="{{ p.id }}">{{ p.name_with_dates }}</option>
+                                    {% endfor %}
+                                  </select>
+                                </div>
+                                <div class="mb-2">
+                                  <input type="file" name="file" id="attendance-import-file" class="form-control form-control-sm" accept=".csv" required />
+                                </div>
+                                <div class="form-check mb-3">
+                                  <input class="form-check-input" type="checkbox" value="1" id="attendance-overwrite" name="overwrite" />
+                                  <label class="form-check-label small text-muted" for="attendance-overwrite">Overwrite existing data</label>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-danger w-100 fw-semibold">
+                                  <i class="bi bi-upload me-1"></i> Import Attendance
+                                </button>
+                              </form>
+                              <div class="mt-3 pt-2 border-top text-center">
+                                <a href="{% url 'attendance_sample_csv' %}" class="small text-decoration-none"><i class="bi bi-download me-1"></i> Download CSV Template</a>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>

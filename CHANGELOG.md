@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-20
+
+### Changed
+- Portal Settings loads one section at a time: the selected section is the only one rendered, and its data is the only data prepared for the page.
+- Settings navigation entries are links to each section instead of in-page tab toggles; existing `?tab=` addresses, section links, and redirects are unchanged, and an unrecognized section falls back to Teams.
+- Role permission rows are now created when the Permissions section is opened rather than on any Portal Settings visit.
+
 ## 2026-12-19
 
 ### Changed

@@ -82,13 +82,26 @@ class PortalSettingsTenantIsolationTests(TestCase):
         return self.client.post(reverse(route), data, HTTP_HOST=self.host)
 
     def test_settings_page_lists_only_request_organization_records(self):
-        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+        teams_response = self.client.get(
+            reverse("portal_settings"), HTTP_HOST=self.host
+        )
+        groups_response = self.client.get(
+            reverse("portal_settings"), {"tab": "groups"}, HTTP_HOST=self.host
+        )
+        kiosk_response = self.client.get(
+            reverse("portal_settings"), {"tab": "kiosk_configs"}, HTTP_HOST=self.host
+        )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.context["teams"]), [self.alpha_team])
-        self.assertEqual(list(response.context["groups"]), [self.alpha_group])
-        self.assertEqual(list(response.context["programs"]), [self.alpha_program])
-        self.assertEqual(list(response.context["kiosk_configs"]), [self.alpha_kiosk])
+        for response in (teams_response, groups_response, kiosk_response):
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(teams_response.context["teams"]), [self.alpha_team])
+        self.assertEqual(list(groups_response.context["groups"]), [self.alpha_group])
+        self.assertEqual(
+            list(groups_response.context["programs"]), [self.alpha_program]
+        )
+        self.assertEqual(
+            list(kiosk_response.context["kiosk_configs"]), [self.alpha_kiosk]
+        )
 
     def test_settings_and_actions_fail_closed_without_organization(self):
         request = RequestFactory().get(reverse("portal_settings"))

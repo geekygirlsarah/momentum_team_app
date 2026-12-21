@@ -957,6 +957,7 @@ class MailMergePermissionSettingsTests(TestCase):
 
         response = self.client.get(
             reverse("portal_settings"),
+            {"tab": "permissions"},
             HTTP_HOST="mail-merge-settings.localhost",
         )
 

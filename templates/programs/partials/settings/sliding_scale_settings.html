@@ -1,0 +1,60 @@
+        <div class="tab-pane fade show active" id="sliding_scale_settings" role="tabpanel" aria-labelledby="sliding_scale_settings-tab">
+            <!-- Review Queue Card -->
+            <div class="card shadow-sm border-0 rounded-3 mb-4 bg-primary bg-opacity-10 border-primary">
+                <div class="card-body p-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-1"><i class="bi bi-percent text-primary me-2"></i>Sliding Scale Application Review</h5>
+                        <p class="text-muted small mb-0">Review submitted household income questionnaires, decrypt tax forms, and record decisions.</p>
+                    </div>
+                    <a href="{% url 'sliding_scale_review_list' %}" class="btn btn-primary px-4 fw-semibold">
+                        <i class="bi bi-inbox me-1"></i> Review Applications
+                        {% if pending_sliding_scale_count %}<span class="badge bg-danger ms-1">{{ pending_sliding_scale_count }}</span>{% endif %}
+                    </a>
+                </div>
+            </div>
+
+            <!-- Settings Card -->
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-calculator text-primary me-2"></i>Income Guideline Formula &amp; Parameters</h5>
+                    <p class="text-muted small mb-0">These values determine the suggested tuition discount percentage based on household size and AGI.</p>
+                </div>
+                <div class="card-body p-4">
+                    <div class="bg-light p-3 rounded-3 mb-4 font-monospace small border">
+                        <div class="text-dark"><strong>Formula:</strong></div>
+                        <code>fed_base = base_amount + household_size * additional_member_amount</code><br>
+                        <code>low_boundary = fed_base * low_multiplier</code><br>
+                        <code>high_boundary = fed_base * high_multiplier</code><br>
+                        <code>discount_percent = 100 - ((AGI - low_boundary) / (high_boundary - low_boundary) * 100)</code>
+                    </div>
+                    <form method="post" action="{% url 'portal_sliding_scale_settings' %}" class="row g-3">
+                        {% csrf_token %}
+                        <div class="col-md-3">
+                            <label for="base_amount" class="form-label fw-semibold small">Base Amount ($)</label>
+                            <input type="number" step="0.01" class="form-control" id="base_amount" name="base_amount" value="{{ sliding_scale_settings.base_amount }}" required>
+                            <div class="form-text">Poverty guideline base for 1 person.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="additional_member_amount" class="form-label fw-semibold small">Per Additional Member ($)</label>
+                            <input type="number" step="0.01" class="form-control" id="additional_member_amount" name="additional_member_amount" value="{{ sliding_scale_settings.additional_member_amount }}" required>
+                            <div class="form-text">Added for each additional person.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="low_multiplier" class="form-label fw-semibold small">Lower Multiplier</label>
+                            <input type="number" step="0.01" class="form-control" id="low_multiplier" name="low_multiplier" value="{{ sliding_scale_settings.low_multiplier }}" required>
+                            <div class="form-text">e.g. 1.5 = 150% of poverty base.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="high_multiplier" class="form-label fw-semibold small">Upper Multiplier</label>
+                            <input type="number" step="0.01" class="form-control" id="high_multiplier" name="high_multiplier" value="{{ sliding_scale_settings.high_multiplier }}" required>
+                            <div class="form-text">e.g. 4.0 = 400% of poverty base.</div>
+                        </div>
+                        <div class="col-12 d-flex justify-content-end">
+                            <button type="submit" class="btn btn-primary px-4 fw-semibold">
+                                <i class="bi bi-check2 me-1"></i> Save Sliding Scale Settings
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
