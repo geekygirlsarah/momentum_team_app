@@ -1431,6 +1431,7 @@ class MentorOnboardingStepForm(forms.ModelForm):
         fields = [
             "title",
             "description",
+            "is_required",
             "display_order",
             "mentor_can_complete",
             "is_active",
@@ -1438,6 +1439,7 @@ class MentorOnboardingStepForm(forms.ModelForm):
         widgets = {
             "title": forms.TextInput(attrs={"class": "form-control"}),
             "description": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+            "is_required": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "display_order": forms.NumberInput(
                 attrs={"class": "form-control", "min": 0}
             ),

@@ -1,15 +1,15 @@
 {% if mentor.onboarding_visible %}
   <td class="small text-nowrap">
     {% if mentor.onboarding_total and mentor.onboarding_completed == mentor.onboarding_total %}
-      <span class="text-success fw-semibold" aria-label="Complete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} onboarding steps" title="All onboarding steps complete">
-        <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} complete
+      <span class="text-success fw-semibold" aria-label="Complete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} required onboarding steps" title="All required onboarding steps complete">
+        <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} required complete
       </span>
     {% else %}
-      <span class="text-warning-emphasis fw-semibold" aria-label="Incomplete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} onboarding steps" title="Onboarding steps remain">
-        <i class="bi bi-exclamation-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} complete
+      <span class="text-warning-emphasis fw-semibold" aria-label="Incomplete: {{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} required onboarding steps" title="Required onboarding steps remain">
+        <i class="bi bi-exclamation-circle-fill me-1" aria-hidden="true"></i>{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} required complete
       </span>
     {% endif %}
-    <div class="progress mt-1" role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ mentor.onboarding_percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} steps complete" style="height: .4rem">
+    <div class="progress mt-1" role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ mentor.onboarding_percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ mentor.onboarding_completed }} of {{ mentor.onboarding_total }} required steps complete" style="height: .4rem">
       <div class="progress-bar{% if mentor.onboarding_percent == 100 %} bg-success{% endif %}" style="width: {{ mentor.onboarding_percent }}%"></div>
     </div>
   </td>

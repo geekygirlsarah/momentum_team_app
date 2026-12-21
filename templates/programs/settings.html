@@ -1303,6 +1303,11 @@
                                 <textarea class="form-control" id="onboarding-description" name="description" rows="2"></textarea>
                             </div>
                             <div class="col-md-6 form-check ms-2">
+                                <input type="hidden" name="is_required" value="false">
+                                <input class="form-check-input" id="onboarding-required" name="is_required" type="checkbox" value="true" checked>
+                                <label class="form-check-label" for="onboarding-required">Required (counts as incomplete until done)</label>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
                                 <input class="form-check-input" id="onboarding-mentor-can-complete" name="mentor_can_complete" type="checkbox">
                                 <label class="form-check-label" for="onboarding-mentor-can-complete">Mentors may mark this step complete for themselves</label>
                             </div>
@@ -1343,6 +1348,12 @@
                                                 <label class="form-label" for="{{ step_form.description.id_for_label }}">Description</label>
                                                 {{ step_form.description }}
                                                 {% for error in step_form.description.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                            <div class="col-md-4 form-check ms-2">
+                                                <input type="hidden" name="{{ step_form.is_required.html_name }}" value="false">
+                                                {{ step_form.is_required }}
+                                                <label class="form-check-label" for="{{ step_form.is_required.id_for_label }}">Required</label>
+                                                {% for error in step_form.is_required.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-md-5 form-check ms-2">
                                                 {{ step_form.mentor_can_complete }}

@@ -20,6 +20,7 @@ from .views import (
     MentorImportView,
     MentorListView,
     MentorOnboardingApplicationApprovalView,
+    MentorOnboardingOverviewView,
     MentorOnboardingStepView,
     MentorUpdateView,
     ParentCreateView,
@@ -509,6 +510,11 @@ urlpatterns = [
         name="relationship_import",
     ),
     path("mentors/", login_required(MentorListView.as_view()), name="mentor_list"),
+    path(
+        "mentor-onboarding/",
+        MentorOnboardingOverviewView.as_view(),
+        name="mentor_onboarding_overview",
+    ),
     path("alumni/", login_required(AlumniListView.as_view()), name="alumni_list"),
     # Adults
     path("adults/", login_required(AdultsListView.as_view()), name="adult_list"),

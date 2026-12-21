@@ -65,6 +65,82 @@ class MentorOnboardingTests(TestCase):
         )
         self.client.force_login(self.lead)
 
+    def test_lead_can_open_mentor_onboarding_overview(self):
+        response = self.client.get(
+            reverse("mentor_onboarding_overview"), HTTP_HOST="gos.localhost"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Mentor Onboarding")
+        self.assertContains(response, reverse("mentor_onboarding_overview"))
+
+    def test_overview_groups_pending_required_and_optional_mentor_steps(self):
+        required_step = self.create_step()
+        optional_step = self.create_step(
+            title="Create a CAD account", display_order=2, is_required=False
+        )
+        second_user = get_user_model().objects.create_user(
+            username="second-onboarding-mentor"
+        )
+        UserOrganizationMembership.objects.create(
+            user=second_user, organization=self.organization, role="Mentor"
+        )
+        second_mentor = Adult.objects.create(
+            organization=self.organization,
+            legal_first_name="Bea",
+            last_name="Mentor",
+            is_mentor=True,
+            user=second_user,
+        )
+        self.client.post(
+            reverse("mentor_onboarding_application_approval", args=[self.mentor.pk]),
+            {"confirmed": "true"},
+        )
+        self.client.post(
+            reverse(
+                "mentor_onboarding_step",
+                kwargs={"pk": self.mentor.pk, "step_pk": required_step.pk},
+            ),
+            {"completed": "true"},
+        )
+
+        response = self.client.get(reverse("mentor_onboarding_overview"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["mentors_needing_required_steps"], 1)
+        items = {item["key"]: item for item in response.context["onboarding_items"]}
+        required_item = items[f"custom_{required_step.pk}"]
+        optional_item = items[f"custom_{optional_step.pk}"]
+        self.assertEqual(
+            [mentor.pk for mentor in required_item["pending_mentors"]],
+            [second_mentor.pk],
+        )
+        self.assertFalse(optional_item["is_required"])
+        self.assertEqual(
+            {mentor.pk for mentor in optional_item["pending_mentors"]},
+            {self.mentor.pk, second_mentor.pk},
+        )
+        self.assertContains(response, "Create a CAD account")
+        self.assertContains(response, "Optional")
+        self.assertNotContains(response, "Grace Hopper")
+
+        profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        self.assertEqual(profile.context["adult"].onboarding_total, 2)
+        self.assertEqual(profile.context["adult"].onboarding_completed, 2)
+
+    def test_only_leads_can_view_overview_and_data_is_organization_scoped(self):
+        self.client.force_login(self.mentor_user)
+        response = self.client.get(reverse("mentor_onboarding_overview"))
+        self.assert_denied(response)
+
+        self.client.force_login(self.lead)
+        response = self.client.get(
+            reverse("mentor_onboarding_overview"), HTTP_HOST="other.localhost"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Grace Hopper")
+        self.assertNotContains(response, "Ada Lovelace")
+
     def create_step(self, **overrides):
         defaults = {
             "organization": self.organization,
@@ -85,6 +161,8 @@ class MentorOnboardingTests(TestCase):
             payload[f"{prefix}-title"] = step.title
             payload[f"{prefix}-description"] = step.description
             payload[f"{prefix}-display_order"] = str(step.display_order)
+            if step.is_required:
+                payload[f"{prefix}-is_required"] = "on"
             if step.mentor_can_complete:
                 payload[f"{prefix}-mentor_can_complete"] = "on"
             if step.is_active:
@@ -119,12 +197,12 @@ class MentorOnboardingTests(TestCase):
 
         roster = self.client.get(reverse("mentor_list"))
         self.assertEqual(roster.status_code, 200)
-        self.assertContains(roster, "0 of 2 complete")
+        self.assertContains(roster, "0 of 2 required complete")
         self.assertContains(roster, reverse("adult_detail", args=[self.mentor.pk]))
         self.assertContains(roster, "Onboarding")
         self.assertContains(
             roster,
-            'aria-label="Incomplete: 0 of 2 onboarding steps"',
+            'aria-label="Incomplete: 0 of 2 required onboarding steps"',
             count=2,
         )
         self.assertContains(roster, "bi-exclamation-circle-fill", count=2)
@@ -151,7 +229,7 @@ class MentorOnboardingTests(TestCase):
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         roster = self.client.get(reverse("mentor_list"))
         self.assertContains(profile, 'aria-valuenow="66"')
-        self.assertContains(profile, 'aria-valuetext="2 of 3 steps complete"')
+        self.assertContains(profile, 'aria-valuetext="2 of 3 required steps complete"')
         self.assertContains(profile, 'style="width: 66%"')
         self.assertContains(roster, 'aria-valuenow="66"', count=1)
 
@@ -183,8 +261,10 @@ class MentorOnboardingTests(TestCase):
 
         roster = self.client.get(reverse("mentor_list"))
 
-        self.assertContains(roster, "2 of 2 complete")
-        self.assertContains(roster, 'aria-label="Complete: 2 of 2 onboarding steps"')
+        self.assertContains(roster, "2 of 2 required complete")
+        self.assertContains(
+            roster, 'aria-label="Complete: 2 of 2 required onboarding steps"'
+        )
         self.assertContains(roster, "bi-check-circle-fill")
         self.assertContains(roster, 'aria-valuenow="100"')
 
@@ -223,7 +303,7 @@ class MentorOnboardingTests(TestCase):
         roster = self.client.get(reverse("mentor_list"))
 
         self.assertEqual(roster.status_code, 200)
-        self.assertContains(roster, "0 of 3 complete", count=1)
+        self.assertContains(roster, "0 of 3 required complete", count=1)
         self.assertContains(roster, 'role="progressbar"', count=1)
         self.assertContains(
             roster,
@@ -263,7 +343,7 @@ class MentorOnboardingTests(TestCase):
         roster = self.client.get(reverse("mentor_list"), HTTP_HOST="gos.localhost")
 
         self.assertEqual(roster.status_code, 200)
-        self.assertNotContains(roster, "0 of 2 complete")
+        self.assertNotContains(roster, "0 of 2 required complete")
         self.assertNotContains(roster, "Clearances Needed")
         self.assertContains(
             roster,
@@ -442,6 +522,7 @@ class MentorOnboardingTests(TestCase):
                 "action": "add_step",
                 "title": "Get an organization email",
                 "description": "Request an account.",
+                "is_required": "on",
                 "display_order": "2",
                 "mentor_can_complete": "on",
                 "is_active": "on",
@@ -450,6 +531,22 @@ class MentorOnboardingTests(TestCase):
         self.assertEqual(response.status_code, 302)
         step = MentorOnboardingStep.objects.get(title="Get an organization email")
         self.assertEqual(step.organization, self.organization)
+        self.assertTrue(step.is_required)
+
+        response = self.client.post(
+            reverse("portal_onboarding_steps"),
+            {
+                "action": "add_step",
+                "title": "Create a CAD account",
+                "description": "Request a CAD account if needed.",
+                "is_required": "false",
+                "display_order": "3",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        optional_step = MentorOnboardingStep.objects.get(title="Create a CAD account")
+        self.assertFalse(optional_step.is_required)
 
         other_settings = self.client.get(
             reverse("portal_settings"),
@@ -488,6 +585,7 @@ class MentorOnboardingTests(TestCase):
                 f"step-{second_step.pk}-is_active": "on",
             }
         )
+        payload.pop(f"step-{second_step.pk}-is_required")
         payload.pop(f"step-{first_step.pk}-is_active")
 
         response = self.client.post(reverse("portal_onboarding_steps"), payload)
@@ -500,6 +598,7 @@ class MentorOnboardingTests(TestCase):
         self.assertEqual(first_step.display_order, 3)
         self.assertFalse(first_step.is_active)
         self.assertEqual(second_step.title, "Set up the organization email")
+        self.assertFalse(second_step.is_required)
         self.assertTrue(second_step.mentor_can_complete)
         self.assertTrue(second_step.is_active)
 

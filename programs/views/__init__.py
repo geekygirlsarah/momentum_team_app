@@ -50,6 +50,7 @@ from .mail_merge import ProgramMailMergeView
 from .mentor_agreement import mentor_agreement_view
 from .mentor_onboarding import (
     MentorOnboardingApplicationApprovalView,
+    MentorOnboardingOverviewView,
     MentorOnboardingStepView,
 )
 from .mixins import (
@@ -154,6 +155,7 @@ __all__ = [
     "MentorImportView",
     "MentorListView",
     "MentorOnboardingApplicationApprovalView",
+    "MentorOnboardingOverviewView",
     "MentorOnboardingStepView",
     "MentorUpdateView",
     "ParentCreateView",

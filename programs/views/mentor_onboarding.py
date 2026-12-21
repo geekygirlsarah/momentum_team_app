@@ -1,9 +1,10 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from ..mentor_onboarding import build_mentor_onboarding_overview
 from ..models import (
     Adult,
     MentorOnboardingApprovalConfirmation,
@@ -67,6 +68,33 @@ class MentorOnboardingStepView(LoginRequiredMixin, View):
             completions.delete()
 
         return redirect(reverse("adult_detail", args=[mentor.pk]))
+
+
+class MentorOnboardingOverviewView(LoginRequiredMixin, View):
+    def get(self, request):
+        organization = getattr(request, "organization", None)
+        if organization is None or not user_is_lead_mentor(request.user, organization):
+            raise Http404
+
+        mentors = list(
+            Adult.objects.for_organization(organization)
+            .filter(organization=organization, is_mentor=True)
+            .select_related("user")
+            .order_by("last_name", "legal_first_name", "pk")
+        )
+        onboarding_items = build_mentor_onboarding_overview(mentors, organization)
+        mentors_needing_required_steps = sum(
+            mentor.onboarding_completed < mentor.onboarding_total for mentor in mentors
+        )
+        return render(
+            request,
+            "mentors/onboarding.html",
+            {
+                "mentors": mentors,
+                "onboarding_items": onboarding_items,
+                "mentors_needing_required_steps": mentors_needing_required_steps,
+            },
+        )
 
 
 class MentorOnboardingApplicationApprovalView(LoginRequiredMixin, View):

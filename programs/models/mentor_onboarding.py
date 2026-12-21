@@ -16,6 +16,7 @@ class MentorOnboardingStep(models.Model):
 
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
+    is_required = models.BooleanField(default=True)
     display_order = models.PositiveIntegerField(default=0)
     mentor_can_complete = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)

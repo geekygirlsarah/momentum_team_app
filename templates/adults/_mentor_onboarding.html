@@ -1,11 +1,11 @@
 <div class="card shadow-sm border-0 rounded-3 mb-4">
   <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center gap-2">
     <h2 class="h6 mb-0 fw-bold">Mentor onboarding</h2>
-    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} complete</span>
+    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} required complete</span>
   </div>
   <div class="card-body">
-    <p class="text-muted small">Checklist progress does not add access or mentoring restrictions. Existing agreement requirements continue to follow their current portal policy.</p>
-    <div class="progress mb-3" role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ adult.onboarding_percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} steps complete">
+    <p class="text-muted small">Required checklist progress does not add access or mentoring restrictions. Optional steps are reminders and do not count as incomplete. Existing agreement requirements continue to follow their current portal policy.</p>
+    <div class="progress mb-3" role="progressbar" aria-label="Mentor onboarding progress" aria-valuenow="{{ adult.onboarding_percent }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ adult.onboarding_completed }} of {{ adult.onboarding_total }} required steps complete">
       <div class="progress-bar{% if adult.onboarding_percent == 100 %} bg-success{% endif %}" style="width: {{ adult.onboarding_percent }}%"></div>
     </div>
     <div class="list-group list-group-flush">
@@ -14,6 +14,7 @@
           <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
             <div class="flex-grow-1">
               <div class="fw-semibold">{{ step.title }}</div>
+              <span class="badge {% if step.is_required %}bg-primary{% else %}bg-secondary{% endif %}">{% if step.is_required %}Required{% else %}Optional{% endif %}</span>
               {% if step.description %}<div class="text-muted small mt-1">{{ step.description }}</div>{% endif %}
               {% if step.completed_by %}
                 <div class="text-muted small mt-1">Completed by {{ step.completed_by.get_full_name|default:step.completed_by.username }}{% if step.completed_at %} on {{ step.completed_at|date:"M j, Y" }}{% endif %}</div>
@@ -29,6 +30,8 @@
             <div class="text-nowrap">
               {% if step.is_complete %}
                 <span class="badge bg-success">Complete</span>
+              {% elif not step.is_required %}
+                <span class="badge bg-secondary">Optional · not done</span>
               {% else %}
                 <span class="badge bg-secondary">Incomplete</span>
               {% endif %}
