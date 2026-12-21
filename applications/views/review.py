@@ -12,7 +12,6 @@ import json
 import logging
 
 from django import forms
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
@@ -48,7 +47,7 @@ from programs.utils import GroupedProgramChoiceField
 from programs.utils.email_async import send_messages_in_background
 from programs.utils.email_html import build_email_parts
 from programs.utils.grades import calculate_graduation_year
-from programs.utils.notifications import get_sender_connection
+from programs.utils.notifications import SenderUnavailableError, get_sender_connection
 
 from ..answers import EXPERIENCE_QUESTIONS, extract_experience_answers
 from ..forms import (
@@ -653,40 +652,17 @@ class ApplicationEmailForm(forms.Form):
         )
 
         from organizations.utils import get_organization_email_settings
+        from programs.utils.notifications import get_messaging_sender_choices
 
         org_cfg = (
             get_organization_email_settings(organization)
             if organization is not None
             else {}
         )
-        accounts = org_cfg.get("sender_accounts", [])
-        default_email = (
-            org_cfg.get("notification_from_email")
-            or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
-            or getattr(settings, "DEFAULT_FROM_EMAIL", "")
-        )
-        default_name = org_cfg.get("sender_display_name") or getattr(
-            settings, "DEFAULT_FROM_NAME", None
-        )
-        if default_name and default_email:
-            default_label = f"Default ({default_name} <{default_email}>)"
-        elif default_name:
-            default_label = f"Default ({default_name})"
-        elif default_email:
-            default_label = f"Default ({default_email})"
-        else:
-            default_label = "Default"
-
-        choices = [("DEFAULT", default_label)]
-        for account in accounts:
-            email = account.get("email") or ""
-            display = account.get("display_name") or email or "Sender"
-            value = account.get("key") or email
-            label = f"{display} <{email}>" if email else display
-            choices.append((value, label))
-
+        choices, initial = get_messaging_sender_choices(org_cfg)
         self.fields["from_account"].choices = choices
-        self.fields["from_account"].initial = "DEFAULT"
+        self.fields["from_account"].initial = initial
+        self.fields["from_account"].required = bool(org_cfg.get("sender_accounts"))
 
 
 # ---------------------------------------------------------------------------
@@ -3060,9 +3036,16 @@ class ApplicationEmailView(_ReviewerRequiredMixin, View):
 
             # Determine sender account and SMTP connection
             selected = form.cleaned_data.get("from_account")
-            connection, from_email, reply_to = get_sender_connection(
-                selected, organization=organization
-            )
+            try:
+                connection, from_email, reply_to = get_sender_connection(
+                    selected, organization=organization, for_messaging=True
+                )
+            except SenderUnavailableError:
+                form.add_error(
+                    "from_account",
+                    "This sender is no longer available. Reload the page to see current options.",
+                )
+                return self._render(form)
             from programs.utils.notifications import _mark_delivery_tracking
 
             messages_to_send = []

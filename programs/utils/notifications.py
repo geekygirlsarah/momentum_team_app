@@ -150,27 +150,120 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
     return send_messages_with_history([msg])
 
 
-def get_sender_connection(from_account, organization=None):
+class SenderUnavailableError(ValueError):
+    """A messaging sender is no longer available."""
+
+
+def get_messaging_sender_choices(org_cfg):
+    """Return tenant-owned sender choices and the configured initial choice."""
+    accounts = org_cfg.get("sender_accounts") or []
+    choices = []
+    if accounts:
+        choices.append(("", "Select a sender identity"))
+        for account in accounts:
+            email = account.get("email") or ""
+            display = account.get("display_name") or email or "Sender"
+            value = account.get("key") or email
+            label = f"{display} <{email}>" if email else display
+            reply_to = account.get("reply_to") or email
+            if reply_to and reply_to != email:
+                label += f" (replies to {reply_to})"
+            choices.append((value, label))
+        if org_cfg.get("allow_momentum_sender"):
+            email = getattr(settings, "NOTIFICATION_FROM_EMAIL", None) or getattr(
+                settings, "DEFAULT_FROM_EMAIL", ""
+            )
+            reply_to = org_cfg.get("reply_to_email") or email
+            label = f"Momentum sender ({email})"
+            if reply_to and reply_to != email:
+                label += f" (replies to {reply_to})"
+            choices.append(("MOMENTUM", label))
+        initial = org_cfg.get("default_sender_account") or ""
+        if initial not in dict(choices):
+            initial = ""
+    else:
+        email = (
+            org_cfg.get("notification_from_email")
+            or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
+            or getattr(settings, "DEFAULT_FROM_EMAIL", "")
+        )
+        name = org_cfg.get("sender_display_name") or getattr(
+            settings, "DEFAULT_FROM_NAME", None
+        )
+        sender = (
+            f"{name} <{email}>" if name and email else email or name or "unavailable"
+        )
+        label = f"Default sender ({sender})"
+        reply_to = org_cfg.get("reply_to_email")
+        if reply_to and reply_to != email:
+            label += f" (replies to {reply_to})"
+        choices = [("DEFAULT", label)]
+        initial = "DEFAULT"
+    return choices, initial
+
+
+def get_sender_connection(from_account, organization=None, *, for_messaging=False):
     """Return an ``(email_backend, from_email, reply_to)`` tuple for the messaging UI.
 
-    ``from_account`` is the ``from_account`` form value: ``"DEFAULT"`` (or an
-    unrecognized value) selects the default MAILERS mailer and the default
-    from address; any other value is matched against the organization's or
-    settings' ``EMAIL_SENDER_ACCOUNTS`` by ``key`` or ``email``.
+    ``DEFAULT`` selects the organization fallback. ``MOMENTUM`` selects the
+    deployment sender when the organization enables it. Other values match a
+    configured sender account by key or email. Messaging selections are
+    checked against current organization settings and never fall back.
     """
     from organizations.utils import get_organization_email_settings, get_sender_accounts
 
-    accounts = get_sender_accounts(organization)
-    org_cfg = get_organization_email_settings(organization)
+    if for_messaging and organization is None:
+        raise SenderUnavailableError("An organization is required for messaging.")
+    org_cfg = get_organization_email_settings(
+        organization, raise_database_errors=for_messaging
+    )
+    if for_messaging:
+        accounts = org_cfg.get("sender_accounts")
+        if accounts is None:
+            accounts = []
+        if not isinstance(accounts, list) or not all(
+            isinstance(account, dict) for account in accounts
+        ):
+            raise SenderUnavailableError("Sender identities are invalid.")
+        if from_account in (None, "", "DEFAULT") and accounts:
+            raise SenderUnavailableError("The default sender is no longer available.")
+    else:
+        accounts = get_sender_accounts(organization)
 
     acc = None
-    if accounts and from_account and from_account != "DEFAULT":
+    if accounts and from_account and from_account not in ("DEFAULT", "MOMENTUM"):
         for a in accounts:
             if (a.get("key") or a.get("email")) == from_account:
                 acc = a
                 break
 
-    if acc:
+    if (
+        for_messaging
+        and from_account not in (None, "", "DEFAULT", "MOMENTUM")
+        and acc is None
+    ):
+        raise SenderUnavailableError("The selected sender is no longer available.")
+
+    if from_account == "MOMENTUM":
+        if not org_cfg.get("sender_accounts") or not org_cfg.get(
+            "allow_momentum_sender"
+        ):
+            raise SenderUnavailableError(
+                "Momentum sender is not enabled for this organization."
+            )
+        alias = "default"
+        raw_email = (
+            getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
+            or settings.DEFAULT_FROM_EMAIL
+        )
+        name = org_cfg.get("sender_display_name") or getattr(
+            settings, "DEFAULT_FROM_NAME", None
+        )
+        from_email = (
+            f'"{name}" <{raw_email}>' if name and "<" not in raw_email else raw_email
+        )
+        reply_to = org_cfg.get("reply_to_email") or raw_email
+    elif acc:
         alias = f"sender_{acc.get('key') or acc.get('email')}"
         raw_email = (
             acc.get("email")

@@ -63,7 +63,7 @@ from ..utils.balances import (
 )
 from ..utils.email_async import send_messages_in_background
 from ..utils.email_html import extract_inline_images, html_to_text, normalize_email_html
-from ..utils.notifications import get_sender_connection
+from ..utils.notifications import SenderUnavailableError, get_sender_connection
 from .mixins import (
     DynamicReadPermissionMixin,
     DynamicWritePermissionMixin,
@@ -1371,9 +1371,16 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
         # Build sender connection (reuse logic from get_sender_connection)
         selected = form.cleaned_data.get("from_account")
         org_settings = get_balance_email_settings(org)
-        connection, from_email, reply_to = get_sender_connection(
-            selected, organization=org
-        )
+        try:
+            connection, from_email, reply_to = get_sender_connection(
+                selected, organization=org, for_messaging=True
+            )
+        except SenderUnavailableError:
+            form.add_error(
+                "from_account",
+                "This sender is no longer available. Reload the page to see current options.",
+            )
+            return self._render(request, form, program)
         if selected == "DEFAULT":
             from_email = get_balance_email_from_address(org_settings)
 

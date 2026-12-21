@@ -3,7 +3,6 @@ from decimal import Decimal
 from zoneinfo import available_timezones
 
 from django import forms
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
@@ -897,49 +896,11 @@ class ProgramEmailForm(forms.Form):
                     organization
                 ).filter(program=selected_program, program__organization=organization)
 
-        # Build sender choices from organization settings
         from organizations.utils import get_organization_email_settings
+        from programs.utils.notifications import get_messaging_sender_choices
 
         org_cfg = get_organization_email_settings(organization) if organization else {}
-        accounts = org_cfg.get("sender_accounts") or []
-        choices = []
-        initial_value = None
-        if accounts:
-            choices.append(("DEFAULT", "Default configured sender"))
-            for acc in accounts:
-                email = acc.get("email") or ""
-                display = acc.get("display_name") or email or "Sender"
-                value = acc.get("key") or email
-                label = f"{display} <{email}>" if email else display
-                choices.append((value, label))
-            initial_value = "DEFAULT"
-        else:
-            default_email = org_cfg.get("notification_from_email") or getattr(
-                settings, "DEFAULT_FROM_EMAIL", ""
-            )
-            default_name = org_cfg.get("sender_display_name") or getattr(
-                settings, "DEFAULT_FROM_NAME", None
-            )
-            if default_name:
-                label = (
-                    f"Default ({default_name} <{default_email}>)"
-                    if default_email
-                    else f"Default ({default_name})"
-                )
-            else:
-                label = (
-                    f"Default ({default_email})"
-                    if default_email
-                    else "Default configured sender"
-                )
-
-            choices = [
-                (
-                    "DEFAULT",
-                    label,
-                )
-            ]
-            initial_value = "DEFAULT"
+        choices, initial_value = get_messaging_sender_choices(org_cfg)
         self.fields["from_account"] = forms.ChoiceField(
             choices=choices,
             initial=initial_value,
@@ -1050,49 +1011,11 @@ class ProgramEmailBalancesForm(forms.Form):
             if program is not None:
                 programs = programs.filter(pk=program.pk)
             self.fields["program"].queryset = programs
-        # Sender choices from organization settings
         from .utils.balance_email import get_balance_email_settings
+        from .utils.notifications import get_messaging_sender_choices
 
         org_cfg = get_balance_email_settings(organization) if organization else {}
-        accounts = org_cfg.get("sender_accounts") or []
-        choices = []
-        initial_value = None
-        if accounts:
-            choices.append(("DEFAULT", "Default configured sender"))
-            for acc in accounts:
-                email = acc.get("email") or ""
-                display = acc.get("display_name") or email or "Sender"
-                value = acc.get("key") or email
-                label = f"{display} <{email}>" if email else display
-                choices.append((value, label))
-            initial_value = "DEFAULT"
-        else:
-            default_email = org_cfg.get("notification_from_email") or getattr(
-                settings, "DEFAULT_FROM_EMAIL", ""
-            )
-            default_name = org_cfg.get("sender_display_name") or getattr(
-                settings, "DEFAULT_FROM_NAME", None
-            )
-            if default_name:
-                label = (
-                    f"Default ({default_name} <{default_email}>)"
-                    if default_email
-                    else f"Default ({default_name})"
-                )
-            else:
-                label = (
-                    f"Default ({default_email})"
-                    if default_email
-                    else "Default configured sender"
-                )
-
-            choices = [
-                (
-                    "DEFAULT",
-                    label,
-                )
-            ]
-            initial_value = "DEFAULT"
+        choices, initial_value = get_messaging_sender_choices(org_cfg)
         self.fields["from_account"] = forms.ChoiceField(
             choices=choices,
             initial=initial_value,

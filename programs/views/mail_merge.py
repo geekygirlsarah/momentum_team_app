@@ -46,7 +46,11 @@ from programs.utils.mail_merge import (
     substitute_subject,
     substitute_text_fields,
 )
-from programs.utils.notifications import _mark_delivery_tracking, get_sender_connection
+from programs.utils.notifications import (
+    SenderUnavailableError,
+    _mark_delivery_tracking,
+    get_sender_connection,
+)
 from programs.utils.programs import group_programs_by_status
 
 logger = logging.getLogger(__name__)
@@ -662,8 +666,9 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
             "reserved_fields_json": json.dumps(sorted(BUILT_IN_FIELDS)),
             "max_merge_rows": MAX_MERGE_ROWS,
             "sender_choices": sender_choices,
-            "sender_value": request.POST.get("from_account")
-            or sender_form.fields["from_account"].initial,
+            "sender_value": request.POST.get(
+                "from_account", sender_form.fields["from_account"].initial
+            ),
             "action": action,
             "error": error,
             "recipient_mode": recipient_mode,
@@ -821,7 +826,9 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
         )
         try:
             sender = sender_form.fields["from_account"].clean(
-                request.POST.get("from_account", "DEFAULT")
+                request.POST.get(
+                    "from_account", sender_form.fields["from_account"].initial
+                )
             )
         except ValidationError:
             return self._render(
@@ -830,9 +837,17 @@ class ProgramMailMergeView(LoginRequiredMixin, View):
                 merge_data=merge_data,
                 error="Choose an option from the Send from list.",
             )
-        connection, from_email, reply_to = get_sender_connection(
-            sender, organization=self.organization
-        )
+        try:
+            connection, from_email, reply_to = get_sender_connection(
+                sender, organization=self.organization, for_messaging=True
+            )
+        except SenderUnavailableError:
+            return self._render(
+                request,
+                action=action,
+                merge_data=merge_data,
+                error="This sender is no longer available. Choose another sender.",
+            )
 
         template_html, template_text, inline_images = build_email_parts(
             body, organization=self.organization, subject=subject

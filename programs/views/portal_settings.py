@@ -38,6 +38,7 @@ from organizations.utils import (
     update_organization_email_settings,
     update_organization_payment_settings,
     update_organization_sender_account,
+    update_organization_sender_preferences,
     update_organization_settings,
 )
 from programs.constants import TEAM_TYPES
@@ -907,6 +908,8 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         return {
             "email_settings": get_organization_email_settings(org),
             "notification_from_override": _stored_notification_sender(org),
+            "momentum_sender_email": getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
+            or settings.DEFAULT_FROM_EMAIL,
         }
 
 
@@ -1779,6 +1782,17 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
                 },
             )
             messages.success(request, "Email settings updated successfully.")
+            return redirect("/programs/settings/?tab=email")
+
+        elif action == "update_sender_preferences":
+            default_sender = request.POST.get("default_sender_account", "")
+            allow_momentum = request.POST.get("allow_momentum_sender") == "on"
+            if not update_organization_sender_preferences(
+                org, default_sender=default_sender, allow_momentum=allow_momentum
+            ):
+                messages.error(request, "Choose an available sender identity.")
+            else:
+                messages.success(request, "Messaging sender preferences updated.")
             return redirect("/programs/settings/?tab=email")
 
         elif action == "add_sender_account":

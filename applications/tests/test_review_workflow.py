@@ -23,6 +23,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from programs.models import Program, ProgramDocument
+from programs.utils.notifications import get_sender_connection
 
 User = get_user_model()
 
@@ -806,6 +807,73 @@ class ApplicationMessagingTests(TestCase):
         if http_host:
             return self.client.post(self.url, data, HTTP_HOST=http_host)
         return self.client.post(self.url, data)
+
+    @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
+    def test_configured_sender_is_required_for_applicant_messages(self):
+        organization = Organization.objects.get(slug="gos")
+        OrganizationSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "default_sender_account": "team",
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ],
+                    }
+                }
+            },
+        )
+        response = self.client.get(self.url)
+        field = response.context["form"].fields["from_account"]
+        self.assertEqual(field.initial, "team")
+        self.assertNotIn("DEFAULT", dict(field.choices))
+        for sender in ("", "DEFAULT", "MOMENTUM", "foreign"):
+            with self.subTest(sender=sender):
+                response = self._post(
+                    test_email="preview@example.test", from_account=sender
+                )
+                self.assertIn("from_account", response.context["form"].errors)
+                self.assertEqual(mail.outbox, [])
+        self._post(test_email="preview@example.test", from_account="team")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("team@example.test", mail.outbox[0].from_email)
+        mail.outbox = []
+        config = OrganizationSettings.objects.get(organization=organization)
+        config.data["email_settings"]["allow_momentum_sender"] = True
+        config.save(update_fields=["data"])
+        self._post(test_email="preview@example.test", from_account="MOMENTUM")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+
+    def test_removed_sender_does_not_send_applicant_message(self):
+        organization = Organization.objects.get(slug="gos")
+        config, _ = OrganizationSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ]
+                    }
+                }
+            },
+        )
+
+        def remove_sender(*args, **kwargs):
+            config.data["email_settings"]["sender_accounts"] = []
+            config.save(update_fields=["data"])
+            return get_sender_connection(*args, **kwargs)
+
+        with patch(
+            "applications.views.review.get_sender_connection", side_effect=remove_sender
+        ):
+            response = self._post(
+                test_email="preview@example.test", from_account="team"
+            )
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_sends_normalized_html_and_plain_text(self):
         response = self._post()

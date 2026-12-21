@@ -83,7 +83,11 @@ contain a generic review notice, not student identity or household financial
 details. Parent submission and decision notices retain their local content
 and tenant branding.
 
-Program Messaging offers the deployment-configured default sender and named identities saved by the current organization, not the legacy global named-account fallback. An organization's notification-from override replaces the default; otherwise `NOTIFICATION_FROM_EMAIL` or `DEFAULT_FROM_EMAIL` supplies it. Email Settings shows the saved override separately from the effective address and does not pin the fallback when saving other settings. Existing saved overrides are not changed automatically.
+Program Messaging, Mail Merge, applicant messaging, and manual balance statements offer named identities saved by the current organization, not the legacy global named-account fallback. Email Settings lets the organization select a default identity and explicitly enable the Momentum sender alongside its identities. If there is no selected default, the composer requires a choice. Removing the default identity clears that choice. Sender options display their addresses and reply-to addresses.
+
+When no named identities exist, these composers use the organization's notification-from override, or `NOTIFICATION_FROM_EMAIL` or `DEFAULT_FROM_EMAIL` if no override is saved. The opt-in Momentum choice instead uses the deployment-configured address even if the organization has an override; replies use the organization's reply-to setting. Email Settings shows the saved override separately from the effective fallback and does not pin it when saving other settings. Existing saved overrides are not changed automatically. These messaging preferences do not change automated or security email senders.
+
+Before dispatch, these composers revalidate the selected sender against the current organization's settings. A removed identity, disabled Momentum option, or default displaced by a newly added identity is rejected instead of falling back to another sender. A settings database error is not treated as an unconfigured organization.
 
 For the default sender's display name, an explicitly saved email sender name takes precedence over the organization's saved portal title, followed by its organization name. Named sender identities retain their own display names. Organizations with an existing sender-name override must clear it to use the portal title instead.
 

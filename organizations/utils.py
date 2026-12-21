@@ -535,6 +535,8 @@ def get_organization_setting(
 
 def get_organization_email_settings(
     organization: Optional[Organization] = None,
+    *,
+    raise_database_errors: bool = False,
 ) -> Dict[str, Any]:
     """Retrieve structured email settings for an organization with platform fallbacks."""
     org = organization
@@ -544,6 +546,8 @@ def get_organization_email_settings(
         try:
             org_settings = OrganizationSettings.objects.filter(organization=org).first()
         except Exception:
+            if raise_database_errors:
+                raise
             org_settings = None
 
     raw_cfg = (
@@ -616,6 +620,8 @@ def get_organization_email_settings(
         "reply_to_email": reply_to_email,
         "notification_from_email": notification_from_email,
         "sender_accounts": sender_accounts,
+        "default_sender_account": raw_cfg.get("default_sender_account", ""),
+        "allow_momentum_sender": raw_cfg.get("allow_momentum_sender", False),
         "custom_domain": custom_domain,
         "primary_color": primary_color,
         "secondary_color": secondary_color,
@@ -706,6 +712,8 @@ def update_organization_sender_account(
             ]
             changed = len(updated_accounts) < len(accounts)
             accounts = updated_accounts
+            if changed and email_cfg.get("default_sender_account") == key:
+                email_cfg["default_sender_account"] = ""
         else:
             raise ValueError(f"Unsupported sender-account action: {action}")
 
@@ -714,6 +722,32 @@ def update_organization_sender_account(
             org_settings.data["email_settings"] = email_cfg
             org_settings.save(update_fields=["data", "updated_at"])
     return changed
+
+
+def update_organization_sender_preferences(
+    organization: Organization, *, default_sender: str, allow_momentum: bool
+) -> bool:
+    """Save messaging sender preferences against the current locked identities."""
+    with transaction.atomic():
+        _, org_settings = _get_locked_organization_settings(organization)
+        email_cfg = org_settings.data.get("email_settings")
+        email_cfg = dict(email_cfg) if isinstance(email_cfg, dict) else {}
+        accounts = email_cfg.get("sender_accounts")
+        accounts = accounts if isinstance(accounts, list) else []
+        available = {
+            item.get("key") or item.get("email")
+            for item in accounts
+            if isinstance(item, dict)
+        }
+        if allow_momentum and accounts:
+            available.add("MOMENTUM")
+        if default_sender and default_sender not in available:
+            return False
+        email_cfg["default_sender_account"] = default_sender
+        email_cfg["allow_momentum_sender"] = allow_momentum
+        org_settings.data["email_settings"] = email_cfg
+        org_settings.save(update_fields=["data", "updated_at"])
+    return True
 
 
 def update_organization_settings(

@@ -89,6 +89,29 @@
                     </button>
                 </div>
                 <div class="card-body p-0">
+                    <form method="post" action="{% url 'portal_email_settings' %}" class="p-4 border-bottom">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update_sender_preferences">
+                        <div class="mb-3">
+                            <label for="default_sender_account" class="form-label fw-semibold">Default messaging identity</label>
+                            <select class="form-select" name="default_sender_account" id="default_sender_account">
+                                <option value="">Choose when composing</option>
+                                {% for account in email_settings.sender_accounts %}
+                                {% with account_key=account.key|default:account.email %}
+                                <option value="{{ account_key }}" {% if email_settings.default_sender_account == account_key %}selected{% endif %}>{{ account.display_name|default:account.email }} &lt;{{ account.email }}&gt;</option>
+                                {% endwith %}
+                                {% endfor %}
+                                {% if email_settings.sender_accounts %}<option value="MOMENTUM" {% if email_settings.default_sender_account == "MOMENTUM" %}selected{% endif %}>Momentum sender ({{ momentum_sender_email }})</option>{% endif %}
+                            </select>
+                            <div class="form-text">The default is preselected when composing; staff can choose another available identity. Without organization identities, messages use the notification sender above.</div>
+                        </div>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" name="allow_momentum_sender" id="allow_momentum_sender" {% if email_settings.allow_momentum_sender %}checked{% endif %}>
+                            <label class="form-check-label" for="allow_momentum_sender">Allow Momentum sender ({{ momentum_sender_email }}) alongside organization identities</label>
+                            <div class="form-text">Replies use the organization reply-to address. The Momentum address must be configured and verified by the operator.</div>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary">Save sender preferences</button>
+                    </form>
                     <!-- Collapsible Add Identity Form -->
                     <div class="collapse p-4 border-bottom bg-light" id="addSenderAccountCollapse">
                         <h6 class="fw-bold mb-3"><i class="bi bi-person-plus me-1 text-success"></i> Add New Sender Identity</h6>
