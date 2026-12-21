@@ -10,7 +10,7 @@ django-pgtrigger==4.17.0
 gunicorn==27.0.1
 uvicorn==0.56.0
 whitenoise==6.12.0
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 dj-database-url==3.1.2
 dj-config-url==0.1.1
 pillow==13.0.0
@@ -29,5 +29,5 @@ requests==2.34.2
 python-dotenv==1.2.4
 # Transitives OSV treats as declared mins (requests/uvicorn). Pin patched versions.
 certifi==2026.11.20
-idna==3.21
+idna==3.22
 h11==0.16.0
