@@ -1,8 +1,8 @@
         <div class="tab-pane fade show active" id="portal_address" role="tabpanel" aria-labelledby="portal_address-tab">
             <div class="card shadow-sm border-0 rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
-                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-globe2 text-primary me-2"></i>Your Momentum portal address</h5>
-                    <p class="text-muted small mb-0">Share this address with your organization's members to reach your portal.</p>
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-globe2 text-primary me-2"></i>Your portal addresses</h5>
+                    <p class="text-muted small mb-0">The Momentum address and any active custom domains can be used to reach your portal.</p>
                 </div>
                 <div class="card-body p-4">
                     <div class="mb-4">
@@ -13,6 +13,49 @@
                         <span class="text-danger">Address unavailable. Contact your Momentum administrator.</span>
                         {% endif %}
                     </div>
+                    {% if organization_domains %}
+                    <h6 class="fw-bold mb-3">Requested domains</h6>
+                    <div class="list-group mb-4">
+                        {% for domain in organization_domains %}
+                        <div class="list-group-item py-3">
+                            <div class="d-flex justify-content-between align-items-start gap-3">
+                                <div>
+                                    {% if domain.status == 'active' %}
+                                    <a class="fw-semibold" href="https://{{ domain.hostname }}">{{ domain.hostname }}</a>
+                                    {% else %}
+                                    <span class="fw-semibold">{{ domain.hostname }}</span>
+                                    {% endif %}
+                                    <div class="small text-muted">{{ domain.get_status_display }}</div>
+                                </div>
+                                {% if domain.status == 'active' %}
+                                <span class="badge text-bg-success">Ready</span>
+                                {% elif domain.status == 'dns_verified' %}
+                                <span class="badge text-bg-info">Waiting for setup</span>
+                                {% elif domain.status == 'disabled' %}
+                                <span class="badge text-bg-secondary">Disabled</span>
+                                {% else %}
+                                <span class="badge text-bg-warning">DNS check needed</span>
+                                {% endif %}
+                            </div>
+                            {% if domain.status != 'active' %}
+                            <div class="mt-3 small">
+                                <div class="fw-semibold">DNS ownership check</div>
+                                <p class="mb-2">Add a TXT record with this name and value at your DNS provider, wait for it to update, then select “Check TXT record.”</p>
+                                <div class="mb-1">Name: <code>{{ domain.verification_txt_name }}</code></div>
+                                <div>Value: <code>{{ domain.verification_txt_value }}</code></div>
+                                <p class="text-muted mt-2 mb-2">This proves you control the domain. It does not configure the CNAME, HTTPS, or activate the portal. Contact your Momentum administrator for the CNAME target and final setup.</p>
+                                <form method="post" action="{% url 'portal_domains' %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="verify">
+                                    <input type="hidden" name="domain_id" value="{{ domain.pk }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Check TXT record</button>
+                                </form>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                     <div class="alert alert-info mb-3" role="alert">
                         Your Momentum address keeps working after you connect a domain. New custom addresses need DNS, HTTPS, and host routing checked by a Momentum administrator; existing legacy addresses may already work during the transition.
                     </div>
@@ -66,49 +109,6 @@
                     {% endif %}
                     {% endfor %}
 
-                    {% if organization_domains %}
-                    <h6 class="fw-bold mb-3">Requested domains</h6>
-                    <div class="list-group mb-4">
-                        {% for domain in organization_domains %}
-                        <div class="list-group-item py-3">
-                            <div class="d-flex justify-content-between align-items-start gap-3">
-                                <div>
-                                    {% if domain.status == 'active' %}
-                                    <a class="fw-semibold" href="https://{{ domain.hostname }}">{{ domain.hostname }}</a>
-                                    {% else %}
-                                    <span class="fw-semibold">{{ domain.hostname }}</span>
-                                    {% endif %}
-                                    <div class="small text-muted">{{ domain.get_status_display }}</div>
-                                </div>
-                                {% if domain.status == 'active' %}
-                                <span class="badge text-bg-success">Ready</span>
-                                {% elif domain.status == 'dns_verified' %}
-                                <span class="badge text-bg-info">Waiting for setup</span>
-                                {% elif domain.status == 'disabled' %}
-                                <span class="badge text-bg-secondary">Disabled</span>
-                                {% else %}
-                                <span class="badge text-bg-warning">DNS check needed</span>
-                                {% endif %}
-                            </div>
-                            {% if domain.status != 'active' %}
-                            <div class="mt-3 small">
-                                <div class="fw-semibold">DNS ownership check</div>
-                                <p class="mb-2">Add a TXT record with this name and value at your DNS provider, wait for it to update, then select “Check TXT record.”</p>
-                                <div class="mb-1">Name: <code>{{ domain.verification_txt_name }}</code></div>
-                                <div>Value: <code>{{ domain.verification_txt_value }}</code></div>
-                                <p class="text-muted mt-2 mb-2">This proves you control the domain. It does not configure the CNAME, HTTPS, or activate the portal. Contact your Momentum administrator for the CNAME target and final setup.</p>
-                                <form method="post" action="{% url 'portal_domains' %}">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="action" value="verify">
-                                    <input type="hidden" name="domain_id" value="{{ domain.pk }}">
-                                    <button type="submit" class="btn btn-sm btn-outline-primary">Check TXT record</button>
-                                </form>
-                            </div>
-                            {% endif %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
                     <p class="text-muted small mb-0">Your portal address and your email sending domain are configured separately.</p>
                 </div>
             </div>

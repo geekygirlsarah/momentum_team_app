@@ -493,8 +493,18 @@ class SettingsUIImprovementsTests(TestCase):
         response = self.client.get(reverse("portal_settings") + "?tab=portal_address")
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Your Momentum portal address")
+        self.assertContains(response, "Your portal addresses")
         self.assertContains(response, 'href="https://gos.momentumteam.app"')
+        self.assertContains(
+            response,
+            "The Momentum address and any active custom domains can be used to reach your portal.",
+        )
+        self.assertLess(
+            response.content.index(b"Requested domains"),
+            response.content.index(
+                b"Your Momentum address keeps working after you connect a domain."
+            ),
+        )
         self.assertContains(
             response,
             "Your Momentum address keeps working after you connect a domain.",
