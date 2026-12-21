@@ -67,7 +67,20 @@ class ProgramGroupsManagementTests(TestCase):
         )
         self.assertFalse(perm.can_read)
         self.assertFalse(perm.can_write)
-        self.assertContains(response, "Programs - Groups")
+        programs_group = next(
+            group
+            for group in response.context["permission_groups"]
+            if group["name"] == "Programs"
+        )
+        groups_permission = next(
+            item for item in programs_group["permissions"] if item["mentor"] == perm
+        )
+        self.assertEqual(groups_permission["label"], "Groups")
+        self.assertContains(response, "Program-specific groups and their membership.")
+        self.assertContains(
+            response,
+            f'name="perm_{perm.pk}" id="perm_{perm.pk}_none" value="none" checked',
+        )
         program_perm = RolePermission.objects.get(
             organization=self.org, role="Mentor", section="programs"
         )
