@@ -86,12 +86,23 @@ SETTINGS_SECTION_GROUPS = (
     {
         "label": "People & Access",
         "sections": (
-            {"key": "teams", "label": "Teams", "icon": "bi-people"},
-            {"key": "groups", "label": "Groups", "icon": "bi-tags"},
+            {
+                "key": "teams",
+                "label": "Teams",
+                "icon": "bi-people",
+                "description": "Add and update teams, including their type, number, name, and color.",
+            },
+            {
+                "key": "groups",
+                "label": "Groups",
+                "icon": "bi-tags",
+                "description": "Manage program groups for active, upcoming, past, and inactive programs.",
+            },
             {
                 "key": "lead_mentors",
                 "label": "Lead Mentors",
                 "icon": "bi-person-badge",
+                "description": "Assign existing users or invite and manage organization Lead Mentors.",
                 "badge_key": "pending_lead_mentor_invitation_count",
                 "badge_label": "Unaccepted Lead Mentor invitations",
                 "badge_variant": "bg-danger",
@@ -100,16 +111,19 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "org_accounts",
                 "label": "Org Accounts",
                 "icon": "bi-person-badge-fill",
+                "description": "Configure organization account labels and email-domain restrictions for member roles.",
             },
             {
                 "key": "permissions",
                 "label": "Permissions",
                 "icon": "bi-shield-lock",
+                "description": "Set role-based read and write access for system sections.",
             },
             {
                 "key": "profile_access",
                 "label": "Profile Access",
                 "icon": "bi-shield-lock-fill",
+                "description": "Limit rapid student and adult profile-page requests from regular mentors.",
             },
         ),
     },
@@ -120,22 +134,31 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "kiosk_configs",
                 "label": "Kiosk Sign-In",
                 "icon": "bi-tablet",
+                "description": "Create and manage public sign-in stations linked to programs.",
             },
-            {"key": "imports", "label": "Imports", "icon": "bi-cloud-upload"},
+            {
+                "key": "imports",
+                "label": "Imports",
+                "icon": "bi-cloud-upload",
+                "description": "Import student, parent, mentor, and relationship records from CSV or Excel.",
+            },
             {
                 "key": "onboarding",
                 "label": "Mentor Onboarding",
                 "icon": "bi-list-check",
+                "description": "Configure built-in and custom mentor onboarding checklist steps.",
             },
             {
                 "key": "agreements",
                 "label": "Agreements",
                 "icon": "bi-file-earmark-check",
+                "description": "Create, update, and activate mentor agreements and document versions.",
             },
             {
                 "key": "background_checks",
                 "label": "Clearances",
                 "icon": "bi-shield-check",
+                "description": "Define clearance types, validity periods, applicable roles, and age criteria.",
             },
         ),
     },
@@ -146,6 +169,7 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "sliding_scale_settings",
                 "label": "Sliding Scale",
                 "icon": "bi-percent",
+                "description": "Review sliding-scale applications and configure income-based discount guidelines.",
                 "badge_key": "pending_sliding_scale_count",
                 "badge_label": "Pending sliding-scale applications",
                 "badge_variant": "bg-danger",
@@ -154,6 +178,7 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "payment_instructions",
                 "label": "Payment Instructions",
                 "icon": "bi-credit-card",
+                "description": "Set parent payment guidance and an optional online payment destination.",
             },
         ),
     },
@@ -164,12 +189,23 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "portal_address",
                 "label": "Portal Address",
                 "icon": "bi-globe2",
+                "description": "View your portal address, set its time zone, and request custom domains.",
                 "badge_key": "pending_domain_verification_count",
                 "badge_label": "Domains awaiting DNS verification",
                 "badge_variant": "bg-danger",
             },
-            {"key": "branding", "label": "Branding", "icon": "bi-palette"},
-            {"key": "email", "label": "Email Settings", "icon": "bi-envelope-at"},
+            {
+                "key": "branding",
+                "label": "Branding",
+                "icon": "bi-palette",
+                "description": "Customize portal and email logos, colors, contact details, and template appearance.",
+            },
+            {
+                "key": "email",
+                "label": "Email Settings",
+                "icon": "bi-envelope-at",
+                "description": "Configure sender and reply-to details, notification options, and sender identities.",
+            },
         ),
     },
 )
@@ -178,8 +214,6 @@ SETTINGS_SECTION_GROUPS = (
 SETTINGS_SECTION_KEYS = tuple(
     section["key"] for group in SETTINGS_SECTION_GROUPS for section in group["sections"]
 )
-
-DEFAULT_SETTINGS_SECTION = "teams"
 
 
 def _settings_nav_groups(context):
@@ -373,9 +407,9 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
     def get(self, request):
         org = _request_organization(request)
-        active_tab = request.GET.get("tab", DEFAULT_SETTINGS_SECTION)
+        active_tab = request.GET.get("tab")
         if active_tab not in SETTINGS_SECTION_KEYS:
-            active_tab = DEFAULT_SETTINGS_SECTION
+            active_tab = None
 
         section_builders = {
             "teams": self._teams_context,
@@ -401,7 +435,9 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             "organization": org,
             "active_tab": active_tab,
             "active_section_template": (
-                f"programs/partials/settings/{active_tab}.html"
+                "programs/partials/settings/_index.html"
+                if active_tab is None
+                else f"programs/partials/settings/{active_tab}.html"
             ),
             # Rendered as a badge in the settings navigation on every section.
             "pending_sliding_scale_count": (
@@ -423,7 +459,8 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 .count()
             ),
         }
-        context.update(section_builders[active_tab](request, org))
+        if active_tab is not None:
+            context.update(section_builders[active_tab](request, org))
         context["settings_nav_groups"] = _settings_nav_groups(context)
         return render(request, self.template_name, context)
 

@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-21
+
+### Changed
+- Portal Settings now opens a grouped settings landing page when no tab is provided or an unknown tab is requested, instead of selecting Teams.
+
 ## 2026-12-20
 
 ### Changed

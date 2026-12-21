@@ -122,7 +122,7 @@ class PortalSettingsTenantIsolationTests(TestCase):
 
     def test_settings_page_lists_only_request_organization_records(self):
         teams_response = self.client.get(
-            reverse("portal_settings"), HTTP_HOST=self.host
+            reverse("portal_settings"), {"tab": "teams"}, HTTP_HOST=self.host
         )
         groups_response = self.client.get(
             reverse("portal_settings"), {"tab": "groups"}, HTTP_HOST=self.host

@@ -1,6 +1,6 @@
 import datetime
 import io
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -28,6 +28,7 @@ from programs.models import (
     Student,
     Team,
 )
+from programs.views.portal_settings import PortalSettingsView
 
 
 class SettingsUIImprovementsTests(TestCase):
@@ -161,7 +162,7 @@ class SettingsUIImprovementsTests(TestCase):
         """Portal Settings renders the grouped rail and only the requested section."""
         self._login(self.lead_user)
         url = reverse("portal_settings")
-        response = self.client.get(url)
+        response = self.client.get(url, {"tab": "teams"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["active_tab"], "teams")
         self.assertEqual(
@@ -229,6 +230,7 @@ class SettingsUIImprovementsTests(TestCase):
 
         # Only the requested section is rendered; the others stay off the page.
         self.assertContains(response, 'id="teams"')
+        self.assertNotContains(response, 'id="settings-index"')
         self.assertNotContains(response, 'id="permissions"')
         self.assertNotContains(response, 'id="imports"')
 
@@ -263,14 +265,93 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(imports_response, "Schools")
         self.assertContains(imports_response, "Attendance")
 
-        # An unknown section falls back to the default section.
+        # An unknown section opens the settings landing page.
         unknown_response = self.client.get(url, {"tab": "not-a-real-section"})
         self.assertEqual(unknown_response.status_code, 200)
-        self.assertEqual(unknown_response.context["active_tab"], "teams")
+        self.assertIsNone(unknown_response.context["active_tab"])
+        self.assertContains(unknown_response, 'id="settings-index"')
+        self.assertNotContains(unknown_response, 'id="teams"')
+
+        empty_tab_response = self.client.get(url, {"tab": ""})
+        self.assertEqual(empty_tab_response.status_code, 200)
+        self.assertIsNone(empty_tab_response.context["active_tab"])
+        self.assertContains(empty_tab_response, 'id="settings-index"')
 
         # Verify CSP nonce in script tags
         self.assertIn("csp_nonce", response.context)
         self.assertContains(response, f'nonce="{response.context["csp_nonce"]}"')
+
+    def test_portal_settings_landing_page_shows_all_section_tiles(self):
+        """The default settings page groups every section with its description."""
+        self._login(self.lead_user)
+
+        response = self.client.get(reverse("portal_settings"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["active_tab"])
+        self.assertEqual(
+            response.context["active_section_template"],
+            "programs/partials/settings/_index.html",
+        )
+        self.assertContains(response, 'id="settings-index"')
+        self.assertEqual(
+            response.content.decode().count('class="settings-index-tile'), 16
+        )
+        self.assertEqual(
+            response.content.decode().count('data-settings-group="true"'), 4
+        )
+        self.assertNotContains(response, 'aria-current="page"')
+        self.assertNotContains(response, 'id="teams"')
+
+        nav_groups = response.context["settings_nav_groups"]
+        self.assertEqual(
+            [group["label"] for group in nav_groups],
+            ["People & Access", "Program Operations", "Finance", "Organization"],
+        )
+        for group in nav_groups:
+            self.assertContains(response, escape(group["label"]))
+            for section in group["sections"]:
+                self.assertTrue(section["description"].strip())
+                self.assertContains(response, escape(section["label"]))
+                self.assertContains(response, escape(section["description"]))
+                self.assertContains(response, section["icon"])
+                self.assertContains(
+                    response,
+                    f'href="{reverse("portal_settings")}?tab={section["key"]}"',
+                )
+
+    def test_portal_settings_landing_page_does_not_build_section_context(self):
+        """The landing page renders using only the base context and navigation."""
+        self._login(self.lead_user)
+        builder_names = (
+            "_teams_context",
+            "_groups_context",
+            "_lead_mentors_context",
+            "_org_accounts_context",
+            "_permissions_context",
+            "_profile_access_context",
+            "_kiosk_configs_context",
+            "_imports_context",
+            "_onboarding_context",
+            "_agreements_context",
+            "_background_checks_context",
+            "_sliding_scale_context",
+            "_payment_instructions_context",
+            "_portal_address_context",
+            "_branding_context",
+            "_email_context",
+        )
+
+        with patch.multiple(
+            PortalSettingsView,
+            **{name: DEFAULT for name in builder_names},
+        ) as builders:
+            response = self.client.get(reverse("portal_settings"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(all(not builder.called for builder in builders.values()))
+        self.assertNotIn("teams", response.context)
+        self.assertNotIn("grouped_permissions", response.context)
 
     def test_portal_settings_builds_context_only_for_the_active_section(self):
         """Only the requested section's data is prepared and rendered."""
@@ -288,7 +369,7 @@ class SettingsUIImprovementsTests(TestCase):
             "payment_settings",
         )
 
-        teams_response = self.client.get(url)
+        teams_response = self.client.get(url, {"tab": "teams"})
         self.assertEqual(teams_response.status_code, 200)
         self.assertIn("teams", teams_response.context)
         for key in inactive_section_keys:

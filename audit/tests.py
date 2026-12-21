@@ -937,7 +937,7 @@ class ConfirmDialogCoverageTests(TestCase):
 
         Team.objects.create(team_type="FRC", number=1, name="Alpha")
 
-        response = self.client.get(reverse("portal_settings"))
+        response = self.client.get(reverse("portal_settings"), {"tab": "teams"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "js-confirm")
         self.assertContains(response, "delete-team-")
