@@ -81,6 +81,107 @@ except ImportError:
     KioskConfig = None
 
 
+SETTINGS_SECTION_GROUPS = (
+    {
+        "label": "People & Access",
+        "sections": (
+            {"key": "teams", "label": "Teams", "icon": "bi-people"},
+            {"key": "groups", "label": "Groups", "icon": "bi-tags"},
+            {
+                "key": "lead_mentors",
+                "label": "Lead Mentors",
+                "icon": "bi-person-badge",
+            },
+            {
+                "key": "org_accounts",
+                "label": "Org Accounts",
+                "icon": "bi-person-badge-fill",
+            },
+            {
+                "key": "permissions",
+                "label": "Permissions",
+                "icon": "bi-shield-lock",
+            },
+            {
+                "key": "profile_access",
+                "label": "Profile Access",
+                "icon": "bi-shield-lock-fill",
+            },
+        ),
+    },
+    {
+        "label": "Program Operations",
+        "sections": (
+            {
+                "key": "kiosk_configs",
+                "label": "Kiosk Sign-In",
+                "icon": "bi-tablet",
+            },
+            {"key": "imports", "label": "Imports", "icon": "bi-cloud-upload"},
+            {
+                "key": "onboarding",
+                "label": "Mentor Onboarding",
+                "icon": "bi-list-check",
+            },
+            {
+                "key": "agreements",
+                "label": "Agreements",
+                "icon": "bi-file-earmark-check",
+            },
+            {
+                "key": "background_checks",
+                "label": "Clearances",
+                "icon": "bi-shield-check",
+            },
+        ),
+    },
+    {
+        "label": "Finance",
+        "sections": (
+            {
+                "key": "sliding_scale_settings",
+                "label": "Sliding Scale",
+                "icon": "bi-percent",
+                "badge_key": "pending_sliding_scale_count",
+            },
+            {
+                "key": "payment_instructions",
+                "label": "Payment Instructions",
+                "icon": "bi-credit-card",
+            },
+        ),
+    },
+    {
+        "label": "Organization",
+        "sections": (
+            {
+                "key": "portal_address",
+                "label": "Portal Address",
+                "icon": "bi-globe2",
+            },
+            {"key": "branding", "label": "Branding", "icon": "bi-palette"},
+            {"key": "email", "label": "Email Settings", "icon": "bi-envelope-at"},
+        ),
+    },
+)
+
+
+def _settings_nav_groups(context):
+    return [
+        {
+            "label": group["label"],
+            "sections": [
+                {
+                    **section,
+                    "badge": context.get(section.get("badge_key")),
+                }
+                for section in group["sections"]
+            ],
+        }
+        for group in SETTINGS_SECTION_GROUPS
+    ]
+
+
 PUBLIC_EMAIL_PROVIDER_DOMAINS = frozenset(
     {
         "aol.com",
@@ -539,6 +640,7 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             "profile_rate_limit_settings": profile_rate_limit_settings,
             "profile_rate_limit_form": profile_rate_limit_form,
         }
+        context["settings_nav_groups"] = _settings_nav_groups(context)
         return render(request, self.template_name, context)
 
 

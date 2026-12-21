@@ -7,6 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from PIL import Image
 
 from organizations.models import Organization, OrganizationDomain, OrganizationSettings
@@ -175,22 +176,45 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(response, 'id="kiosk_configs-tab"')
         self.assertContains(response, 'id="sliding_scale_settings-tab"')
         self.assertContains(response, 'id="agreements-tab"')
+        self.assertContains(response, "nav nav-pills flex-column")
+        nav_groups = response.context["settings_nav_groups"]
+        self.assertEqual(
+            [group["label"] for group in nav_groups],
+            [
+                "People & Access",
+                "Program Operations",
+                "Finance",
+                "Organization",
+            ],
+        )
         tab_order = [
             "teams",
             "groups",
             "lead_mentors",
+            "org_accounts",
+            "permissions",
+            "profile_access",
             "kiosk_configs",
             "imports",
-            "sliding_scale_settings",
-            "payment_instructions",
+            "onboarding",
             "agreements",
             "background_checks",
-            "org_accounts",
+            "sliding_scale_settings",
+            "payment_instructions",
             "portal_address",
             "branding",
             "email",
-            "permissions",
         ]
+        nav_sections = [
+            section for group in nav_groups for section in group["sections"]
+        ]
+        self.assertEqual([section["key"] for section in nav_sections], tab_order)
+        for group in nav_groups:
+            self.assertContains(response, escape(group["label"]))
+            for section in group["sections"]:
+                self.assertContains(response, f'id="{section["key"]}-tab"')
+                self.assertContains(response, f'id="{section["key"]}"')
+
         tab_positions = [
             response.content.index(f'id="{tab_id}-tab"'.encode())
             for tab_id in tab_order

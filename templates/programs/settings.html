@@ -15,94 +15,31 @@
         </a>
     </div>
 
-    <!-- Categorized Settings Navigation Tabs -->
-    <div class="card shadow-sm border-0 rounded-3 mb-4 bg-light">
-        <div class="card-body p-2">
-            <ul class="nav nav-pills nav-fill gap-1" id="settingsTabs" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'teams' %}active{% endif %}" id="teams-tab" data-bs-toggle="pill" data-bs-target="#teams" type="button" role="tab" aria-controls="teams" aria-selected="{% if active_tab == 'teams' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-people me-1"></i> Teams
+    <!-- Settings navigation and section content -->
+    <div class="row g-4 align-items-start">
+        <aside class="col-lg-3">
+            <div class="card shadow-sm border-0 rounded-3 sticky-lg-top" style="top: 1rem;">
+                <div class="card-body p-2">
+                    <button class="btn btn-outline-secondary w-100 text-start d-lg-none mb-2" type="button" data-bs-toggle="collapse" data-bs-target="#settingsNavigation" aria-expanded="false" aria-controls="settingsNavigation">
+                        <i class="bi bi-list me-1"></i> Browse settings
                     </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'groups' %}active{% endif %}" id="groups-tab" data-bs-toggle="pill" data-bs-target="#groups" type="button" role="tab" aria-controls="groups" aria-selected="{% if active_tab == 'groups' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-tags me-1"></i> Groups
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'lead_mentors' %}active{% endif %}" id="lead_mentors-tab" data-bs-toggle="pill" data-bs-target="#lead_mentors" type="button" role="tab" aria-controls="lead_mentors" aria-selected="{% if active_tab == 'lead_mentors' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-person-badge me-1"></i> Lead Mentors
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'kiosk_configs' %}active{% endif %}" id="kiosk_configs-tab" data-bs-toggle="pill" data-bs-target="#kiosk_configs" type="button" role="tab" aria-controls="kiosk_configs" aria-selected="{% if active_tab == 'kiosk_configs' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-tablet me-1"></i> Kiosk Sign-In
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'imports' %}active{% endif %}" id="imports-tab" data-bs-toggle="pill" data-bs-target="#imports" type="button" role="tab" aria-controls="imports" aria-selected="{% if active_tab == 'imports' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-cloud-upload me-1"></i> Imports
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'sliding_scale_settings' %}active{% endif %}" id="sliding_scale_settings-tab" data-bs-toggle="pill" data-bs-target="#sliding_scale_settings" type="button" role="tab" aria-controls="sliding_scale_settings" aria-selected="{% if active_tab == 'sliding_scale_settings' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-percent me-1"></i> Sliding Scale
-                        {% if pending_sliding_scale_count %}<span class="badge bg-danger ms-1">{{ pending_sliding_scale_count }}</span>{% endif %}
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'payment_instructions' %}active{% endif %}" id="payment_instructions-tab" data-bs-toggle="pill" data-bs-target="#payment_instructions" type="button" role="tab" aria-controls="payment_instructions" aria-selected="{% if active_tab == 'payment_instructions' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-credit-card me-1"></i> Payment Instructions
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'agreements' %}active{% endif %}" id="agreements-tab" data-bs-toggle="pill" data-bs-target="#agreements" type="button" role="tab" aria-controls="agreements" aria-selected="{% if active_tab == 'agreements' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-file-earmark-check me-1"></i> Agreements
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'onboarding' %}active{% endif %}" id="onboarding-tab" data-bs-toggle="pill" data-bs-target="#onboarding" type="button" role="tab" aria-controls="onboarding" aria-selected="{% if active_tab == 'onboarding' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-list-check me-1"></i> Mentor Onboarding
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'background_checks' %}active{% endif %}" id="background_checks-tab" data-bs-toggle="pill" data-bs-target="#background_checks" type="button" role="tab" aria-controls="background_checks" aria-selected="{% if active_tab == 'background_checks' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-shield-check me-1"></i> Clearances
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'org_accounts' %}active{% endif %}" id="org_accounts-tab" data-bs-toggle="pill" data-bs-target="#org_accounts" type="button" role="tab" aria-controls="org_accounts" aria-selected="{% if active_tab == 'org_accounts' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-person-badge-fill me-1"></i> Org Accounts
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'portal_address' %}active{% endif %}" id="portal_address-tab" data-bs-toggle="pill" data-bs-target="#portal_address" type="button" role="tab" aria-controls="portal_address" aria-selected="{% if active_tab == 'portal_address' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-globe2 me-1"></i> Portal Address
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'branding' %}active{% endif %}" id="branding-tab" data-bs-toggle="pill" data-bs-target="#branding" type="button" role="tab" aria-controls="branding" aria-selected="{% if active_tab == 'branding' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-palette me-1"></i> Branding
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'email' %}active{% endif %}" id="email-tab" data-bs-toggle="pill" data-bs-target="#email" type="button" role="tab" aria-controls="email" aria-selected="{% if active_tab == 'email' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-envelope-at me-1"></i> Email Settings
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'permissions' %}active{% endif %}" id="permissions-tab" data-bs-toggle="pill" data-bs-target="#permissions" type="button" role="tab" aria-controls="permissions" aria-selected="{% if active_tab == 'permissions' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-shield-lock me-1"></i> Permissions
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link rounded-2 fw-semibold py-2 {% if active_tab == 'profile_access' %}active{% endif %}" id="profile_access-tab" data-bs-toggle="pill" data-bs-target="#profile_access" type="button" role="tab" aria-controls="profile_access" aria-selected="{% if active_tab == 'profile_access' %}true{% else %}false{% endif %}">
-                        <i class="bi bi-shield-lock-fill me-1"></i> Profile Access
-                    </button>
-                </li>
-            </ul>
-        </div>
-    </div>
+                    <div class="collapse d-lg-block" id="settingsNavigation">
+                        <nav class="nav nav-pills flex-column gap-1" id="settingsTabs" role="tablist" aria-label="Settings sections">
+                            {% for group in settings_nav_groups %}
+                                <div class="px-3 pt-3 pb-1 text-uppercase text-muted fw-semibold small">{{ group.label }}</div>
+                                {% for section in group.sections %}
+                                    <button class="nav-link rounded-2 fw-semibold py-2 text-start {% if active_tab == section.key %}active{% endif %}" id="{{ section.key }}-tab" data-bs-toggle="pill" data-bs-target="#{{ section.key }}" type="button" role="tab" aria-controls="{{ section.key }}" aria-selected="{% if active_tab == section.key %}true{% else %}false{% endif %}">
+                                        <i class="bi {{ section.icon }} me-1"></i> {{ section.label }}
+                                        {% if section.badge %}<span class="badge bg-danger ms-1">{{ section.badge }}</span>{% endif %}
+                                    </button>
+                                {% endfor %}
+                            {% endfor %}
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </aside>
+        <div class="col-lg-9">
 
     <div class="tab-content" id="settingsTabsContent">
         <div class="tab-pane fade {% if active_tab == 'groups' %}show active{% endif %}" id="groups" role="tabpanel" aria-labelledby="groups-tab">
@@ -2280,6 +2217,8 @@
                     </form>
                 </div>
             </div>
+        </div>
+    </div>
         </div>
     </div>
 </div>
