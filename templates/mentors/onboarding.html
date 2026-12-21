@@ -28,7 +28,7 @@
         <div class="card-body">
           <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
             <div>
-              <h2 class="h5 mb-1">{{ item.title }}</h2>
+              <h2 class="h5 mb-1">{{ item.number }}. {{ item.title }}</h2>
               {% if item.description %}<p class="text-muted small mb-0">{{ item.description }}</p>{% endif %}
             </div>
             <span class="badge {% if item.is_required %}bg-primary{% else %}bg-secondary{% endif %}">{% if item.is_required %}Required{% else %}Optional{% endif %}</span>

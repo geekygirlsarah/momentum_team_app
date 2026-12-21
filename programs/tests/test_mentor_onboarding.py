@@ -111,6 +111,9 @@ class MentorOnboardingTests(TestCase):
         items = {item["key"]: item for item in response.context["onboarding_items"]}
         required_item = items[f"custom_{required_step.pk}"]
         optional_item = items[f"custom_{optional_step.pk}"]
+        self.assertEqual(items["application_approved"]["number"], 1)
+        self.assertEqual(required_item["number"], 2)
+        self.assertEqual(optional_item["number"], 3)
         self.assertEqual(
             [mentor.pk for mentor in required_item["pending_mentors"]],
             [second_mentor.pk],
@@ -160,7 +163,6 @@ class MentorOnboardingTests(TestCase):
             payload["step_ids"].append(str(step.pk))
             payload[f"{prefix}-title"] = step.title
             payload[f"{prefix}-description"] = step.description
-            payload[f"{prefix}-display_order"] = str(step.display_order)
             if step.is_required:
                 payload[f"{prefix}-is_required"] = "on"
             if step.mentor_can_complete:
@@ -189,6 +191,8 @@ class MentorOnboardingTests(TestCase):
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         self.assertEqual(profile.status_code, 200)
         self.assertContains(profile, "Mentor onboarding")
+        self.assertContains(profile, "1. Application approved")
+        self.assertContains(profile, "2. Read the mentor handbook")
         self.assertContains(profile, "Read the mentor handbook")
         self.assertEqual(profile.context["adult"].onboarding_total, 2)
         self.assertEqual(profile.context["adult"].onboarding_completed, 0)
@@ -376,6 +380,42 @@ class MentorOnboardingTests(TestCase):
         profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
         self.assertEqual(profile.context["adult"].onboarding_completed, 1)
 
+    def test_checklists_number_applicable_builtin_steps_before_custom_steps(self):
+        BackgroundCheckType.objects.create(
+            organization=self.organization,
+            name="Mentor clearance",
+            applies_to_mentors=True,
+        )
+        MentorAgreement.objects.create(
+            organization=self.organization,
+            slug="mentor-code-of-conduct",
+            version=1,
+            title="Mentor code of conduct",
+            effective_date=date.today(),
+            is_active=True,
+        )
+        self.create_step(title="Complete orientation")
+        expected_titles = [
+            "Application approved",
+            "Background clearances",
+            "Organization agreements",
+            "Complete orientation",
+        ]
+
+        profile = self.client.get(reverse("adult_detail", args=[self.mentor.pk]))
+        profile_steps = profile.context["adult"].onboarding_steps
+        self.assertEqual(
+            [(step["number"], step["title"]) for step in profile_steps],
+            list(enumerate(expected_titles, start=1)),
+        )
+
+        overview = self.client.get(reverse("mentor_onboarding_overview"))
+        overview_items = overview.context["onboarding_items"]
+        self.assertEqual(
+            [(item["number"], item["title"]) for item in overview_items],
+            list(enumerate(expected_titles, start=1)),
+        )
+
     def test_agreement_step_counts_only_active_agreements_and_acceptances(self):
         agreement = MentorAgreement.objects.create(
             organization=self.organization,
@@ -523,7 +563,6 @@ class MentorOnboardingTests(TestCase):
                 "title": "Get an organization email",
                 "description": "Request an account.",
                 "is_required": "on",
-                "display_order": "2",
                 "mentor_can_complete": "on",
                 "is_active": "on",
             },
@@ -540,13 +579,15 @@ class MentorOnboardingTests(TestCase):
                 "title": "Create a CAD account",
                 "description": "Request a CAD account if needed.",
                 "is_required": "false",
-                "display_order": "3",
                 "is_active": "on",
             },
         )
         self.assertEqual(response.status_code, 302)
         optional_step = MentorOnboardingStep.objects.get(title="Create a CAD account")
         self.assertFalse(optional_step.is_required)
+        step.refresh_from_db()
+        self.assertEqual(step.display_order, 0)
+        self.assertEqual(optional_step.display_order, 1)
 
         other_settings = self.client.get(
             reverse("portal_settings"),
@@ -579,7 +620,6 @@ class MentorOnboardingTests(TestCase):
             {
                 f"step-{first_step.pk}-title": "Read the updated handbook",
                 f"step-{first_step.pk}-description": "Read the new handbook.",
-                f"step-{first_step.pk}-display_order": "3",
                 f"step-{second_step.pk}-title": "Set up the organization email",
                 f"step-{second_step.pk}-mentor_can_complete": "on",
                 f"step-{second_step.pk}-is_active": "on",
@@ -595,9 +635,10 @@ class MentorOnboardingTests(TestCase):
         second_step.refresh_from_db()
         self.assertEqual(first_step.title, "Read the updated handbook")
         self.assertEqual(first_step.description, "Read the new handbook.")
-        self.assertEqual(first_step.display_order, 3)
+        self.assertEqual(first_step.display_order, 0)
         self.assertFalse(first_step.is_active)
         self.assertEqual(second_step.title, "Set up the organization email")
+        self.assertEqual(second_step.display_order, 1)
         self.assertFalse(second_step.is_required)
         self.assertTrue(second_step.mentor_can_complete)
         self.assertTrue(second_step.is_active)
@@ -664,6 +705,41 @@ class MentorOnboardingTests(TestCase):
         self.assertContains(response, "Save onboarding steps")
         self.assertNotContains(response, "Save step")
 
+    def test_settings_page_shows_fixed_builtin_steps_before_custom_steps(self):
+        first_step = self.create_step(title="First setup", display_order=10)
+        second_step = self.create_step(title="Second setup", display_order=20)
+
+        response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "data-mentor-onboarding-built-in-step", count=3)
+        content = response.content.decode()
+        built_in_titles = [
+            "1. Application approved",
+            "2. Background clearances",
+            "3. Organization agreements",
+        ]
+        for title in built_in_titles:
+            self.assertIn(title, content)
+        self.assertLess(
+            content.index("1. Application approved"),
+            content.index("2. Background clearances"),
+        )
+        self.assertLess(
+            content.index("2. Background clearances"),
+            content.index("3. Organization agreements"),
+        )
+        self.assertContains(response, "<span data-onboarding-step-number>4.</span>")
+        self.assertContains(response, "<span data-onboarding-step-number>5.</span>")
+        self.assertLess(
+            content.index('value="First setup"'),
+            content.index('value="Second setup"'),
+        )
+        self.assertNotContains(response, f'id="step-{first_step.pk}-display_order"')
+        self.assertNotContains(response, f'id="step-{second_step.pk}-display_order"')
+        self.assertContains(response, 'data-onboarding-move="up"', count=2)
+        self.assertContains(response, 'data-onboarding-move="down"', count=2)
+
     def test_settings_steps_can_be_reordered_and_saved(self):
         first_step = self.create_step(title="First setup", display_order=10)
         second_step = self.create_step(title="Second setup", display_order=20)
@@ -679,12 +755,14 @@ class MentorOnboardingTests(TestCase):
             content.index('value="Second setup"'),
         )
 
-        payload = self.step_update_payload([first_step, second_step])
-        payload[f"step-{first_step.pk}-display_order"] = "30"
-        payload[f"step-{second_step.pk}-display_order"] = "5"
+        payload = self.step_update_payload([second_step, first_step])
         update_response = self.client.post(reverse("portal_onboarding_steps"), payload)
 
         self.assertEqual(update_response.status_code, 302)
+        second_step.refresh_from_db()
+        first_step.refresh_from_db()
+        self.assertEqual(second_step.display_order, 0)
+        self.assertEqual(first_step.display_order, 1)
         response = self.client.get(reverse("portal_settings"), {"tab": "onboarding"})
         content = response.content.decode()
         self.assertLess(

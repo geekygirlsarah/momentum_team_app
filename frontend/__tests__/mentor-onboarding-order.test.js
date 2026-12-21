@@ -12,9 +12,9 @@ function step(id, title, displayOrder) {
   return `
     <div data-mentor-onboarding-step>
       <input name="step-${id}-title" value="${title}">
-      <input name="step-${id}-display_order" value="${displayOrder}">
       <input name="step-${id}-description" value="Description ${title}">
       <input name="step-${id}-mentor_can_complete" type="checkbox" checked>
+      <span data-onboarding-step-number>${displayOrder}.</span>
       <button type="button" data-onboarding-move="up">Move up</button>
       <button type="button" data-onboarding-move="down">Move down</button>
     </div>
@@ -23,7 +23,7 @@ function step(id, title, displayOrder) {
 
 function initialize() {
   const dom = new JSDOM(
-    `<form><div data-mentor-onboarding-step-list>
+    `<form><div data-mentor-onboarding-step-list data-start-number="3">
       ${step(1, "First", 10)}${step(2, "Second", 20)}${step(3, "Third", 30)}
     </div></form>`,
     { runScripts: "outside-only" },
@@ -40,7 +40,7 @@ function rows(dom) {
 }
 
 describe("mentor onboarding step ordering", () => {
-  it("moves a step, updates numeric order, and preserves its other values", () => {
+  it("moves a step, updates its number, and preserves its other values", () => {
     const dom = initialize();
     const allRows = rows(dom);
     const secondRow = allRows[1];
@@ -57,10 +57,10 @@ describe("mentor onboarding step ordering", () => {
       "First",
       "Third",
     ]);
-    expect(rows(dom).map((row) => row.querySelector('[name$="-display_order"]').value)).toEqual([
-      "0",
-      "1",
-      "2",
+    expect(rows(dom).map((row) => row.querySelector("[data-onboarding-step-number]").textContent)).toEqual([
+      "4.",
+      "5.",
+      "6.",
     ]);
     expect(rows(dom)[0].querySelector('[name$="-description"]').value).toBe(
       "Description Second",

@@ -1432,7 +1432,6 @@ class MentorOnboardingStepForm(forms.ModelForm):
             "title",
             "description",
             "is_required",
-            "display_order",
             "mentor_can_complete",
             "is_active",
         ]
@@ -1440,9 +1439,6 @@ class MentorOnboardingStepForm(forms.ModelForm):
             "title": forms.TextInput(attrs={"class": "form-control"}),
             "description": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
             "is_required": forms.CheckboxInput(attrs={"class": "form-check-input"}),
-            "display_order": forms.NumberInput(
-                attrs={"class": "form-control", "min": 0}
-            ),
             "mentor_can_complete": forms.CheckboxInput(
                 attrs={"class": "form-check-input"}
             ),

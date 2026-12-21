@@ -108,6 +108,12 @@ PUBLIC_EMAIL_PROVIDER_DOMAINS = frozenset(
     }
 )
 
+MENTOR_ONBOARDING_BUILT_IN_STEPS = (
+    "Application approved",
+    "Background clearances",
+    "Organization agreements",
+)
+
 
 def _validate_email_address(value, label, *, allow_blank=True):
     value = str(value or "").strip()
@@ -483,6 +489,8 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 }
                 for step in mentor_onboarding_steps
             ]
+        for index, item in enumerate(mentor_onboarding_step_forms, start=1):
+            item["number"] = len(MENTOR_ONBOARDING_BUILT_IN_STEPS) + index
 
         context = {
             "grouped_permissions": grouped_permissions,
@@ -507,6 +515,10 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             "background_check_types": bg_types,
             "mentor_onboarding_steps": mentor_onboarding_steps,
             "mentor_onboarding_step_forms": mentor_onboarding_step_forms,
+            "mentor_onboarding_builtin_steps": MENTOR_ONBOARDING_BUILT_IN_STEPS,
+            "mentor_onboarding_builtin_step_count": len(
+                MENTOR_ONBOARDING_BUILT_IN_STEPS
+            ),
             "mentor_onboarding_step_form": MentorOnboardingStepForm(),
             "lead_mentor_memberships": lead_mentor_memberships,
             "eligible_lead_mentor_users": eligible_lead_mentor_users,
@@ -1625,6 +1637,14 @@ class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin
             if form.is_valid():
                 step = form.save(commit=False)
                 step.organization = organization
+                last_display_order = (
+                    steps.order_by("-display_order")
+                    .values_list("display_order", flat=True)
+                    .first()
+                )
+                step.display_order = (
+                    last_display_order if last_display_order is not None else -1
+                ) + 1
                 step.save()
                 messages.success(request, f"Onboarding step '{step.title}' created.")
             else:
@@ -1665,16 +1685,28 @@ class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin
                 }
                 for step_id in step_ids
             ]
+            unsubmitted_step_ids = list(
+                steps.exclude(pk__in=step_ids)
+                .order_by("display_order", "title", "pk")
+                .values_list("pk", flat=True)
+            )
+            order_by_step_id = {
+                step_id: index
+                for index, step_id in enumerate(step_ids + unsubmitted_step_ids)
+            }
             form_results = [item["form"].is_valid() for item in step_forms]
             if not all(form_results):
                 return self._render_batch_edit_errors(request, step_forms)
 
-            changed_forms = [
-                item["form"] for item in step_forms if item["form"].has_changed()
-            ]
             with transaction.atomic():
-                for form in changed_forms:
-                    form.save()
+                for item in step_forms:
+                    step = item["step"]
+                    form = item["form"]
+                    display_order = order_by_step_id[step.pk]
+                    if form.has_changed() or step.display_order != display_order:
+                        step = form.save(commit=False)
+                        step.display_order = display_order
+                        step.save()
             messages.success(request, "Onboarding steps saved.")
             return redirect("/programs/settings/?tab=onboarding")
 

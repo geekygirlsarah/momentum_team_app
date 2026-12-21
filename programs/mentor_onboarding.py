@@ -440,6 +440,9 @@ def populate_mentor_onboarding_progress(adults, organization):
                 }
             )
 
+        for number, row in enumerate(rows, start=1):
+            row["number"] = number
+
         adult.onboarding_steps = rows
         required_rows = [row for row in rows if row["is_required"]]
         adult.onboarding_total = len(required_rows)
@@ -550,7 +553,10 @@ def build_mentor_onboarding_overview(adults, organization):
                 item["pending_mentor_ids"].add(adult.pk)
 
     ordered_items = []
-    for item in sorted(items.values(), key=lambda value: value["sort_key"]):
+    for number, item in enumerate(
+        sorted(items.values(), key=lambda value: value["sort_key"]), start=1
+    ):
+        item["number"] = number
         item["applicable_mentor_count"] = len(item["applicable_mentor_ids"])
         item["pending_mentors"] = [
             adult for adult in adults if adult.pk in item["pending_mentor_ids"]

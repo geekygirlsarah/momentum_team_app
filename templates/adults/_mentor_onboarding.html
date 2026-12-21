@@ -13,7 +13,7 @@
         <div class="list-group-item px-0">
           <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
             <div class="flex-grow-1">
-              <div class="fw-semibold">{{ step.title }}</div>
+              <div class="fw-semibold">{{ step.number }}. {{ step.title }}</div>
               <span class="badge {% if step.is_required %}bg-primary{% else %}bg-secondary{% endif %}">{% if step.is_required %}Required{% else %}Optional{% endif %}</span>
               {% if step.description %}<div class="text-muted small mt-1">{{ step.description }}</div>{% endif %}
               {% if step.completed_by %}

@@ -1294,10 +1294,6 @@
                                 <label class="form-label" for="onboarding-title">Title</label>
                                 <input class="form-control" id="onboarding-title" name="title" maxlength="255" required>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label" for="onboarding-order">Display order</label>
-                                <input class="form-control" id="onboarding-order" name="display_order" type="number" min="0" value="0">
-                            </div>
                             <div class="col-12">
                                 <label class="form-label" for="onboarding-description">Description</label>
                                 <textarea class="form-control" id="onboarding-description" name="description" rows="2"></textarea>
@@ -1319,30 +1315,41 @@
                         <button type="submit" class="btn btn-primary btn-sm mt-3">Add onboarding step</button>
                     </form>
 
+                    <div class="mb-4">
+                        <h3 class="h6 fw-bold">Required built-in steps</h3>
+                        <p class="text-muted small">These steps appear before custom steps and cannot be reordered. Clearance and agreement steps appear on mentor checklists when applicable.</p>
+                        <div class="list-group">
+                            {% for step in mentor_onboarding_builtin_steps %}
+                                <div class="list-group-item d-flex justify-content-between align-items-center" data-mentor-onboarding-built-in-step>
+                                    <span>{{ forloop.counter }}. {{ step }}</span>
+                                    <span class="badge bg-primary">Required</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
                     {% if mentor_onboarding_step_forms %}
                         <form method="post" action="{% url 'portal_onboarding_steps' %}">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="update_steps">
-                            <div class="d-flex flex-column gap-3" data-mentor-onboarding-step-list>
+                            <div class="d-flex flex-column gap-3" data-mentor-onboarding-step-list data-start-number="{{ mentor_onboarding_builtin_step_count }}">
                                 {% for item in mentor_onboarding_step_forms %}
                                     {% with step=item.step step_form=item.form %}
                                     <div class="border rounded-3 p-3" data-mentor-onboarding-step>
                                         <input type="hidden" name="step_ids" value="{{ step.pk }}">
                                         {{ step_form.non_field_errors }}
-                                        <div class="d-flex justify-content-end gap-2 mb-3">
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="up" aria-label="Move {{ step.title }} up" hidden>Move up</button>
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="down" aria-label="Move {{ step.title }} down" hidden>Move down</button>
+                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                                            <h4 class="h6 fw-bold mb-0"><span data-onboarding-step-number>{{ item.number }}.</span> {{ step.title }}</h4>
+                                            <div class="d-flex justify-content-end gap-2">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="up" aria-label="Move {{ step.title }} up" hidden>Move up</button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="down" aria-label="Move {{ step.title }} down" hidden>Move down</button>
+                                            </div>
                                         </div>
                                         <div class="row g-3">
                                             <div class="col-md-6">
                                                 <label class="form-label" for="{{ step_form.title.id_for_label }}">Title</label>
                                                 {{ step_form.title }}
                                                 {% for error in step_form.title.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-                                            </div>
-                                            <div class="col-md-2">
-                                                <label class="form-label" for="{{ step_form.display_order.id_for_label }}">Order</label>
-                                                {{ step_form.display_order }}
-                                                {% for error in step_form.display_order.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                             </div>
                                             <div class="col-12">
                                                 <label class="form-label" for="{{ step_form.description.id_for_label }}">Description</label>
@@ -1373,7 +1380,7 @@
                             <button type="submit" class="btn btn-primary mt-3">Save onboarding steps</button>
                         </form>
                     {% else %}
-                        <p class="text-muted mb-0">No custom onboarding steps have been configured.</p>
+                        <p class="text-muted mb-0">No custom onboarding steps have been configured yet.</p>
                     {% endif %}
                 </div>
             </div>
