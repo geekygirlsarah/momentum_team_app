@@ -30,7 +30,7 @@
                                 {% for section in group.sections %}
                                     <a class="nav-link rounded-2 fw-semibold py-2 text-start {% if active_tab == section.key %}active{% endif %}" id="{{ section.key }}-tab" href="{% url 'portal_settings' %}?tab={{ section.key }}"{% if active_tab == section.key %} aria-current="page"{% endif %}>
                                         <i class="bi {{ section.icon }} me-1"></i> {{ section.label }}
-                                        {% if section.badge %}<span class="badge bg-danger ms-1">{{ section.badge }}</span>{% endif %}
+                                        {% if section.badge %}<span class="badge {{ section.badge_variant|default:'bg-danger' }} ms-1"><span class="visually-hidden">{{ section.badge_label|default:section.label }}: </span>{{ section.badge }}</span>{% endif %}
                                     </a>
                                 {% endfor %}
                             {% endfor %}

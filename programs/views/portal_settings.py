@@ -26,6 +26,7 @@ from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationInvitation,
     OrganizationSettings,
     organization_user_display_name,
 )
@@ -91,6 +92,9 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "lead_mentors",
                 "label": "Lead Mentors",
                 "icon": "bi-person-badge",
+                "badge_key": "pending_lead_mentor_invitation_count",
+                "badge_label": "Unaccepted Lead Mentor invitations",
+                "badge_variant": "bg-danger",
             },
             {
                 "key": "org_accounts",
@@ -143,6 +147,8 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Sliding Scale",
                 "icon": "bi-percent",
                 "badge_key": "pending_sliding_scale_count",
+                "badge_label": "Pending sliding-scale applications",
+                "badge_variant": "bg-danger",
             },
             {
                 "key": "payment_instructions",
@@ -158,6 +164,9 @@ SETTINGS_SECTION_GROUPS = (
                 "key": "portal_address",
                 "label": "Portal Address",
                 "icon": "bi-globe2",
+                "badge_key": "pending_domain_verification_count",
+                "badge_label": "Domains awaiting DNS verification",
+                "badge_variant": "bg-danger",
             },
             {"key": "branding", "label": "Branding", "icon": "bi-palette"},
             {"key": "email", "label": "Email Settings", "icon": "bi-envelope-at"},
@@ -395,9 +404,24 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 f"programs/partials/settings/{active_tab}.html"
             ),
             # Rendered as a badge in the settings navigation on every section.
-            "pending_sliding_scale_count": SlidingScale.objects.filter(
-                status=SlidingScale.STATUS_PENDING
-            ).count(),
+            "pending_sliding_scale_count": (
+                SlidingScale.objects.for_organization(org)
+                .filter(status=SlidingScale.STATUS_PENDING)
+                .count()
+            ),
+            "pending_lead_mentor_invitation_count": (
+                OrganizationInvitation.objects.for_organization(org)
+                .filter(
+                    role="LeadMentor",
+                    status=OrganizationInvitation.STATUS_PENDING,
+                )
+                .count()
+            ),
+            "pending_domain_verification_count": (
+                OrganizationDomain.objects.for_organization(org)
+                .filter(status=OrganizationDomain.STATUS_PENDING_VERIFICATION)
+                .count()
+            ),
         }
         context.update(section_builders[active_tab](request, org))
         context["settings_nav_groups"] = _settings_nav_groups(context)

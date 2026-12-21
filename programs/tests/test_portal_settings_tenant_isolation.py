@@ -1,11 +1,21 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.http import Http404
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from attendance.models import KioskConfig
-from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Enrollment, Group, Program, Student, Team
+from organizations.models import (
+    Organization,
+    OrganizationDomain,
+    OrganizationInvitation,
+    UserOrganizationMembership,
+)
+from programs.models import Enrollment, Group, Program, SlidingScale, Student, Team
 from programs.views.portal_settings import (
     PortalGroupView,
     PortalSettingsView,
@@ -81,6 +91,35 @@ class PortalSettingsTenantIsolationTests(TestCase):
     def post(self, route, data):
         return self.client.post(reverse(route), data, HTTP_HOST=self.host)
 
+    def _settings_section_badge(self, response, section_key):
+        return next(
+            section["badge"]
+            for group in response.context["settings_nav_groups"]
+            for section in group["sections"]
+            if section["key"] == section_key
+        )
+
+    def _create_lead_mentor_invitation(self, organization, email, status=None):
+        return OrganizationInvitation.objects.create(
+            organization=organization,
+            email=email,
+            role="LeadMentor",
+            status=status or OrganizationInvitation.STATUS_PENDING,
+            expires_at=timezone.now() + timedelta(days=14),
+        )
+
+    def _create_domain(self, organization, hostname, status=None):
+        return OrganizationDomain.objects.create(
+            organization=organization,
+            hostname=hostname,
+            status=status or OrganizationDomain.STATUS_PENDING_VERIFICATION,
+            dns_verified_at=(
+                timezone.now()
+                if status == OrganizationDomain.STATUS_DNS_VERIFIED
+                else None
+            ),
+        )
+
     def test_settings_page_lists_only_request_organization_records(self):
         teams_response = self.client.get(
             reverse("portal_settings"), HTTP_HOST=self.host
@@ -102,6 +141,147 @@ class PortalSettingsTenantIsolationTests(TestCase):
         self.assertEqual(
             list(kiosk_response.context["kiosk_configs"]), [self.alpha_kiosk]
         )
+
+    def test_sliding_scale_badge_counts_only_request_organization(self):
+        alpha_student = Student.objects.create(
+            organization=self.alpha,
+            legal_first_name="Alpha",
+            last_name="Student",
+        )
+        beta_student = Student.objects.create(
+            organization=self.beta,
+            legal_first_name="Beta",
+            last_name="Student",
+        )
+        SlidingScale.objects.create(
+            organization=self.alpha,
+            student=alpha_student,
+            status=SlidingScale.STATUS_PENDING,
+        )
+        SlidingScale.objects.create(
+            organization=self.beta,
+            student=beta_student,
+            status=SlidingScale.STATUS_PENDING,
+        )
+
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        sliding_scale_section = next(
+            section
+            for group in response.context["settings_nav_groups"]
+            for section in group["sections"]
+            if section["key"] == "sliding_scale_settings"
+        )
+        self.assertEqual(sliding_scale_section["badge"], 1)
+
+    def test_sliding_scale_badge_is_absent_when_zero(self):
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self._settings_section_badge(response, "sliding_scale_settings"), 0
+        )
+        self.assertNotContains(response, "Pending sliding-scale applications:")
+
+    def test_lead_mentor_invitation_badge_counts_only_request_organization(self):
+        self._create_lead_mentor_invitation(self.alpha, "alpha-invite@example.test")
+        self._create_lead_mentor_invitation(self.beta, "beta-invite@example.test")
+        self._create_lead_mentor_invitation(
+            self.alpha,
+            "accepted-invite@example.test",
+            status=OrganizationInvitation.STATUS_ACCEPTED,
+        )
+
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "lead_mentors"), 1)
+        self.assertContains(response, "Unaccepted Lead Mentor invitations: ")
+
+    def test_badges_are_available_on_other_settings_tabs(self):
+        self._create_lead_mentor_invitation(self.alpha, "alpha-invite@example.test")
+        self._create_domain(self.alpha, "alpha-pending.example.test")
+
+        for tab in ("teams", "email"):
+            response = self.client.get(
+                reverse("portal_settings"), {"tab": tab}, HTTP_HOST=self.host
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["active_tab"], tab)
+            self.assertEqual(self._settings_section_badge(response, "lead_mentors"), 1)
+            self.assertEqual(
+                self._settings_section_badge(response, "portal_address"), 1
+            )
+
+    def test_lead_mentor_invitation_badge_is_absent_when_zero(self):
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "lead_mentors"), 0)
+        self.assertNotContains(response, "Unaccepted Lead Mentor invitations:")
+
+    def test_lead_mentor_invitation_badge_denies_foreign_pending_rows(self):
+        self._create_lead_mentor_invitation(self.beta, "beta-invite@example.test")
+
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "lead_mentors"), 0)
+        self.assertNotContains(response, "Unaccepted Lead Mentor invitations:")
+
+    def test_domain_verification_badge_counts_only_request_organization(self):
+        self._create_domain(self.alpha, "alpha-pending.example.test")
+        self._create_domain(self.beta, "beta-pending.example.test")
+        self._create_domain(
+            self.alpha,
+            "alpha-verified.example.test",
+            status=OrganizationDomain.STATUS_DNS_VERIFIED,
+        )
+
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "portal_address"), 1)
+        self.assertContains(response, "Domains awaiting DNS verification: ")
+
+    def test_domain_verification_badge_is_absent_when_zero(self):
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "portal_address"), 0)
+        self.assertNotContains(response, "Domains awaiting DNS verification:")
+
+    def test_domain_verification_badge_denies_foreign_pending_rows(self):
+        self._create_domain(self.beta, "beta-pending.example.test")
+
+        response = self.client.get(reverse("portal_settings"), HTTP_HOST=self.host)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._settings_section_badge(response, "portal_address"), 0)
+        self.assertNotContains(response, "Domains awaiting DNS verification:")
+
+    def test_settings_badge_query_count_does_not_scale_with_pending_rows(self):
+        with CaptureQueriesContext(connection) as empty_queries:
+            empty_response = self.client.get(
+                reverse("portal_settings"), HTTP_HOST=self.host
+            )
+
+        self.assertEqual(empty_response.status_code, 200)
+        for index in range(5):
+            self._create_lead_mentor_invitation(
+                self.alpha, f"alpha-invite-{index}@example.test"
+            )
+            self._create_domain(self.alpha, f"alpha-pending-{index}.example.test")
+
+        with CaptureQueriesContext(connection) as populated_queries:
+            populated_response = self.client.get(
+                reverse("portal_settings"), HTTP_HOST=self.host
+            )
+
+        self.assertEqual(populated_response.status_code, 200)
+        self.assertEqual(len(populated_queries), len(empty_queries))
 
     def test_settings_and_actions_fail_closed_without_organization(self):
         request = RequestFactory().get(reverse("portal_settings"))
