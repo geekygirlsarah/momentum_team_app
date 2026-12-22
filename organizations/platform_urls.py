@@ -175,6 +175,21 @@ urlpatterns = [
         name="readiness_profile",
     ),
     path(
+        "users/disconnected-accounts/",
+        views.PlatformDisconnectedAccountsView.as_view(),
+        name="disconnected_accounts",
+    ),
+    path(
+        "users/<int:pk>/investigate/",
+        views.PlatformUserInvestigationView.as_view(),
+        name="investigate_user",
+    ),
+    path(
+        "users/profiles/<str:profile_type>/<int:pk>/investigate/",
+        views.PlatformProfileInvestigationView.as_view(),
+        name="investigate_profile",
+    ),
+    path(
         "users/<int:pk>/ownership/",
         views.PlatformAccountOwnershipView.as_view(),
         name="account_ownership",

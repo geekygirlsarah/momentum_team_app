@@ -41,6 +41,12 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.service import log_event
 from organizations import domain_recovery
+from organizations.account_investigation import (
+    PROFILE_MODELS,
+    build_disconnected_report,
+    investigate_profile,
+    investigate_user,
+)
 from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
@@ -1346,6 +1352,64 @@ class PlatformUserToggleStatusView(SuperuserRequiredMixin, View):
         return redirect(
             request.POST.get("next") or reverse("platform_admin:user_support")
         )
+
+
+def _log_investigation_view(request, resource, notes):
+    if (
+        log_event(
+            request=request,
+            event=AuditEvent.SENSITIVE_DATA_VIEW,
+            resource=resource,
+            notes=notes,
+        )
+        is None
+    ):
+        raise RuntimeError("Account investigation audit logging failed.")
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformUserInvestigationView(SuperuserRequiredMixin, View):
+    """Read-only account investigation: links, history, references, and risks."""
+
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+        _log_investigation_view(request, user, "Platform account investigation.")
+        return render(
+            request,
+            "platform_admin/users/investigate_user.html",
+            {"investigation": investigate_user(user), "target_user": user},
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformProfileInvestigationView(SuperuserRequiredMixin, View):
+    """Read-only profile investigation: link history, matching accounts, and risks."""
+
+    def get(self, request, profile_type, pk):
+        model = PROFILE_MODELS.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization", "user"), pk=pk
+        )
+        _log_investigation_view(request, profile, "Platform profile investigation.")
+        return render(
+            request,
+            "platform_admin/users/investigate_profile.html",
+            {"investigation": investigate_profile(profile_type, profile)},
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformDisconnectedAccountsView(SuperuserRequiredMixin, TemplateView):
+    """Read-only disconnected-accounts report with history-assessed suggestions."""
+
+    template_name = "platform_admin/users/disconnected_accounts.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(build_disconnected_report())
+        return context
 
 
 class PlatformAuditLogView(SuperuserRequiredMixin, ListView):

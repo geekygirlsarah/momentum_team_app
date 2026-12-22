@@ -1,0 +1,171 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% with inv=investigation u=target_user %}
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h4 class="fw-bold mb-1">Investigate user #{{ u.pk }}</h4>
+            <p class="text-muted mb-0">{{ u.get_full_name|default:"No name" }} &bull; @{{ u.username }}</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'platform_admin:user_support' %}?account_id={{ u.pk }}">User directory</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'platform_admin:disconnected_accounts' %}">Disconnected accounts</a>
+        </div>
+    </div>
+    <div class="card-body">
+        {% include "platform_admin/users/_investigation_findings.html" with findings=inv.findings %}
+
+        <div class="row g-4">
+            <div class="col-lg-6">
+                <h5 class="fw-bold">Account</h5>
+                <dl class="row small mb-0">
+                    <dt class="col-sm-4">Account email</dt><dd class="col-sm-8">{{ u.email|default:"None" }}</dd>
+                    <dt class="col-sm-4">Status</dt>
+                    <dd class="col-sm-8">
+                        {% if u.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}
+                        {% if u.is_superuser %}<span class="badge bg-danger">Superuser</span>{% endif %}
+                        {% if u.is_staff %}<span class="badge bg-warning text-dark">Staff</span>{% endif %}
+                    </dd>
+                    <dt class="col-sm-4">Joined</dt><dd class="col-sm-8">{{ u.date_joined|date:"Y-m-d H:i" }}</dd>
+                    <dt class="col-sm-4">Last login</dt><dd class="col-sm-8">{{ u.last_login|date:"Y-m-d H:i"|default:"Never" }}</dd>
+                    <dt class="col-sm-4">Usable password</dt><dd class="col-sm-8">{{ u.has_usable_password|yesno:"Yes,No" }}</dd>
+                    <dt class="col-sm-4">Groups</dt><dd class="col-sm-8">{{ inv.groups|join:", "|default:"None" }}</dd>
+                    <dt class="col-sm-4">Ownership</dt>
+                    <dd class="col-sm-8">
+                        {% if inv.ownership %}
+                        {% if inv.ownership.organization %}{{ inv.ownership.organization.name }}{% else %}Platform{% endif %}
+                        &bull; login {{ inv.ownership.login_email|default:"unset" }}
+                        ({% if inv.ownership.login_email_verified_at %}verified{% else %}unverified{% endif %})
+                        {% else %}None{% endif %}
+                    </dd>
+                </dl>
+            </div>
+            <div class="col-lg-6">
+                <h5 class="fw-bold">Login addresses</h5>
+                <ul class="small mb-3">
+                    {% for address in inv.addresses %}
+                    <li>{{ address.email }}
+                        {% if address.primary %}<span class="badge bg-light text-dark border">primary</span>{% endif %}
+                        {% if address.verified %}<span class="badge bg-success-subtle text-success border">verified</span>{% else %}<span class="badge bg-warning-subtle text-warning border">unverified</span>{% endif %}
+                    </li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+                <h5 class="fw-bold">Organization memberships</h5>
+                <ul class="small mb-0">
+                    {% for m in inv.memberships %}
+                    <li>{{ m.organization.name }}: {{ m.get_role_display }}
+                        {% if not m.is_active %}<span class="badge bg-secondary">inactive</span>{% endif %}
+                        {% if not m.organization.is_active %}<span class="badge bg-secondary">organization inactive</span>{% endif %}
+                    </li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+                {% if inv.legacy_roles %}
+                <p class="small text-danger mt-2 mb-0">Legacy fallback roles:
+                    {% for organization, role in inv.legacy_roles %}{{ role }} in {{ organization.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                </p>
+                {% endif %}
+            </div>
+        </div>
+
+        <h5 class="fw-bold mt-4">Linked profiles</h5>
+        <ul class="small">
+            {% for ref in inv.linked_profiles %}
+            <li><a href="{% url 'platform_admin:investigate_profile' ref.type ref.profile.pk %}">{{ ref.label }}</a>
+                {{ ref.profile.display_name }} &bull; {{ ref.profile.organization.name|default:"No organization" }} &bull; {{ ref.roles|join:", " }}</li>
+            {% empty %}<li class="text-muted">None — this account is floating.</li>{% endfor %}
+        </ul>
+
+        <h5 class="fw-bold mt-4">Profile history</h5>
+        <p class="text-muted small">Profile snapshots (pghistory) that recorded this account as the linked user.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Profile</th><th>Snapshots</th><th>First seen</th><th>Last seen</th><th>Current state</th></tr></thead>
+                <tbody>
+                {% for link in inv.history %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_profile' link.type link.profile_id %}">{{ link.label }}</a>
+                        {% if link.profile %}{{ link.profile.display_name }}{% endif %}</td>
+                    <td>{{ link.rows }}</td>
+                    <td class="small">{{ link.first_seen|date:"Y-m-d" }}</td>
+                    <td class="small">{{ link.last_seen|date:"Y-m-d" }}</td>
+                    <td class="small">
+                        {% if not link.profile %}<span class="text-muted">Profile no longer exists (merged or deleted)</span>
+                        {% elif link.currently_linked %}<span class="text-success">Still linked</span>
+                        {% elif link.profile.user_id %}Now linked to <a href="{% url 'platform_admin:investigate_user' link.profile.user_id %}">user #{{ link.profile.user_id }}</a>
+                        {% else %}<span class="text-warning">Now unlinked</span>{% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-muted">No profile history references this account.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold mt-4">Profiles using this account's addresses</h5>
+        <p class="text-muted small">Profile contact emails matching the account email or a login address. Contact emails do not establish identity.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Profile</th><th>Address</th><th>Field</th><th>Organization</th><th>Linked account</th><th>Live-login policy</th></tr></thead>
+                <tbody>
+                {% for match in inv.email_matches %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_profile' match.ref.type match.ref.profile.pk %}">{{ match.ref.label }}</a> {{ match.ref.profile.display_name }}
+                        <span class="small text-muted">({{ match.ref.roles|join:", " }})</span></td>
+                    <td class="small">{{ match.address }}</td>
+                    <td class="small">{{ match.fields|join:", " }}</td>
+                    <td class="small">{{ match.ref.profile.organization.name|default:"None" }}</td>
+                    <td class="small">{% if match.ref.profile.user_id %}<a href="{% url 'platform_admin:investigate_user' match.ref.profile.user_id %}">User #{{ match.ref.profile.user_id }}</a>{% else %}<span class="text-warning">Unlinked</span>{% endif %}</td>
+                    <td class="small">{{ match.allowed_by_live_login|yesno:"Allowed,Not allowed" }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-muted">No profiles use these addresses.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold mt-4">Next code login</h5>
+        <p class="text-muted small">What live code login would link for each verified login address.</p>
+        <ul class="small">
+            {% for outcome in inv.code_login %}
+            <li>{{ outcome.address }} &rarr;
+                {% if outcome.would_link %}
+                {% with ref=outcome.candidates.0 %}<strong>links</strong> <a href="{% url 'platform_admin:investigate_profile' ref.type ref.profile.pk %}">{{ ref.label }}</a> {{ ref.profile.display_name }}{% endwith %}
+                {% else %}{{ outcome.skipped_reason }}{% endif %}
+            </li>
+            {% empty %}<li class="text-muted">No automatic profile links.</li>{% endfor %}
+        </ul>
+
+        <h5 class="fw-bold mt-4">Records referencing this account</h5>
+        <div class="row">
+            <div class="col-md-6">
+                <ul class="small">
+                    {% for label, field_name, count in inv.references %}<li><code>{{ label }}.{{ field_name }}</code>: {{ count }}</li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <p class="small text-muted mb-1">History snapshots (leave as-is):</p>
+                <ul class="small">
+                    {% for label, field_name, count in inv.history_references %}<li><code>{{ label }}.{{ field_name }}</code>: {{ count }}</li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+            </div>
+        </div>
+
+        {% include "platform_admin/users/_investigation_link_audit.html" with link_audit=inv.link_audit %}
+
+        <h5 class="fw-bold mt-4">Account audit trail</h5>
+        <ul class="small">
+            {% for entry in inv.account_audit %}
+            <li>{{ entry.timestamp|date:"Y-m-d H:i" }} &bull; <code>{{ entry.event }}</code>
+                {% if entry.actor_id %}by user #{{ entry.actor_id }}{% endif %}
+                {% if entry.notes %}<span class="text-muted">&mdash; {{ entry.notes }}</span>{% endif %}</li>
+            {% empty %}<li class="text-muted">No account audit entries.</li>{% endfor %}
+        </ul>
+    </div>
+</div>
+{% endwith %}
+{% endblock %}

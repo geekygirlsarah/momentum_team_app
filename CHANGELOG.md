@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-21
 
+### Added
+- Platform Admin has read-only Account Investigation pages for accounts and Student/Adult profiles. They show login addresses, memberships, legacy-role fallback, current and historical profile links, the link audit trail, records referencing the account, and which profile the next code login would link. A disconnected-accounts report checks `find_disconnected_accounts` suggestions against profile history.
+
 ### Changed
 - The navigation bar hides public marketing links when users are logged in.
 - Organizations can choose a default messaging identity and opt in to the Momentum sender; messaging forms display sender and reply-to addresses.

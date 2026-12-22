@@ -763,6 +763,22 @@ operationally guaranteed.
 These commands may inspect, alter, merge, or anonymize application data. Run
 their read-only or `--dry-run` form first whenever available.
 
+### Platform Account Investigation
+
+Before running the account commands below, platform superusers can review the
+evidence read-only under Platform Admin → Account Investigation
+(`/platform-admin/users/disconnected-accounts/`), or from the Investigate
+button in the user directory. The account and profile pages show login
+addresses, memberships, roles granted by the legacy group fallback, current and
+historical profile links (from profile history snapshots), the
+`PROFILE_LINK_CHANGED` audit trail, records referencing the account, and which
+profile live code login would automatically link next. The disconnected
+accounts report labels each `find_disconnected_accounts` suggestion as
+supported, contradicted, or unknown by profile history. A suggestion that
+history contradicts should not be linked without independent verification.
+Opening an account or profile page writes a `SENSITIVE_DATA_VIEW` audit entry.
+These pages never change data.
+
 ### Find Disconnected Accounts
 
 ```bash
