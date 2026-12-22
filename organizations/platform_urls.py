@@ -12,6 +12,7 @@ from programs.views.notifications import (
 )
 from programs.views.support import PlatformSupportQueueView, PlatformSupportTicketView
 
+from . import platform_repair_views as repair_views
 from . import platform_views as views
 from .ingress_ip_probe import IngressIPProbeView
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
@@ -203,6 +204,41 @@ urlpatterns = [
         "users/<int:pk>/clear-legacy-groups/",
         views.PlatformClearLegacyGroupsView.as_view(),
         name="clear_legacy_groups",
+    ),
+    path(
+        "users/<int:pk>/merge/",
+        repair_views.PlatformAccountMergeView.as_view(),
+        name="merge_user",
+    ),
+    path(
+        "users/duplicate-parents/",
+        repair_views.PlatformDuplicateParentsView.as_view(),
+        name="duplicate_parents",
+    ),
+    path(
+        "users/duplicate-parents/merge/",
+        repair_views.PlatformParentMergeView.as_view(),
+        name="merge_parents",
+    ),
+    path(
+        "users/disassociated-parents/",
+        repair_views.PlatformDisassociatedParentsView.as_view(),
+        name="disassociated_parents",
+    ),
+    path(
+        "users/disassociated-parents/<int:application_pk>/<str:slot>/link/",
+        repair_views.PlatformParentRelinkView.as_view(),
+        name="relink_parent",
+    ),
+    path(
+        "users/membership-gaps/",
+        repair_views.PlatformMembershipGapsView.as_view(),
+        name="membership_gaps",
+    ),
+    path(
+        "users/membership-gaps/<str:profile_type>/<int:pk>/",
+        repair_views.PlatformMembershipGapsView.as_view(),
+        name="membership_gap",
     ),
     path(
         "users/<int:pk>/ownership/",

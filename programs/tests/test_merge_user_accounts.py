@@ -20,8 +20,14 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
+from audit.events import AuditEvent
+from audit.models import AuditLog
 from badges.models import Badge, StudentBadge
-from organizations.models import Organization, UserOrganizationMembership
+from organizations.models import (
+    AccountOwnership,
+    Organization,
+    UserOrganizationMembership,
+)
 from programs.models import Student
 
 User = get_user_model()
@@ -311,3 +317,63 @@ class MergeUserAccountsTests(TestCase):
         )
         student.refresh_from_db()
         self.assertEqual(student.user_id, andrew.pk)
+
+    # ?? audit and refusals ???????????????????????????????????????????????
+
+    def test_merge_is_audited_without_plaintext_addresses(self):
+        personal, andrew = self._users()
+        operator = User.objects.create_superuser(username="operator")
+        out = StringIO()
+        call_command(
+            "merge_user_accounts",
+            source=personal.pk,
+            target=andrew.pk,
+            execute=True,
+            reason="Same person signed in with two addresses.",
+            actor_id=operator.pk,
+            stdout=out,
+        )
+
+        entry = AuditLog.objects.get(
+            event=AuditEvent.RECORDS_MERGED, resource_id=str(andrew.pk)
+        )
+        self.assertEqual(entry.actor, operator)
+        self.assertIn("Same person signed in", entry.notes)
+        for text in (str(entry.before), str(entry.after), entry.notes):
+            self.assertNotIn("alice@example.com", text)
+
+    def test_merge_refuses_protected_source_or_target(self):
+        personal, andrew = self._users()
+        organization = Organization.objects.create(
+            name="Merge Org", slug="merge-org", subdomain="merge-org"
+        )
+        staff = User.objects.create_user(username="staff-source", is_staff=True)
+        owned = User.objects.create_user(username="owned-source")
+        AccountOwnership.objects.create(user=owned, organization=organization)
+        retired = User.objects.create_user(username="retired-placeholder")
+        retired.username = f"retired-user-{retired.pk}"
+        retired.save(update_fields=["username"])
+        cases = [
+            (staff, andrew),
+            (owned, andrew),
+            (personal, personal),
+            (personal, retired),
+        ]
+        for source, target in cases:
+            with self.subTest(source=source.username, target=target.username):
+                with self.assertRaises(CommandError):
+                    self._run(source, target, execute=True)
+                self.assertTrue(User.objects.filter(pk=source.pk).exists())
+
+    def test_stale_fingerprint_blocks_execution(self):
+        personal, andrew = self._users()
+        with self.assertRaisesMessage(CommandError, "changed"):
+            call_command(
+                "merge_user_accounts",
+                source=personal.pk,
+                target=andrew.pk,
+                execute=True,
+                expected_fingerprint="0" * 64,
+                stdout=StringIO(),
+            )
+        self.assertTrue(User.objects.filter(pk=personal.pk).exists())

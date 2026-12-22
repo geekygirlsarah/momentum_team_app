@@ -41,8 +41,8 @@ class PlatformAccountOwnershipForm(forms.Form):
         ).distinct()
 
 
-class PlatformAccountRepairForm(forms.Form):
-    """Confirm a previewed account repair; the fingerprint pins the preview."""
+class PlatformRepairConfirmForm(forms.Form):
+    """Reason and confirmation required before any platform repair."""
 
     reason = forms.CharField(
         min_length=10,
@@ -53,7 +53,20 @@ class PlatformAccountRepairForm(forms.Form):
     confirmed = forms.BooleanField(
         label="I reviewed the preview above and want to apply it."
     )
+
+
+class PlatformAccountRepairForm(PlatformRepairConfirmForm):
+    """Confirm a previewed account repair; the fingerprint pins the preview."""
+
     fingerprint = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+
+class PlatformParentMergeForm(PlatformRepairConfirmForm):
+    confirmed_identity = forms.BooleanField(
+        label="I confirmed these records are the same person."
+    )
+    keep_revision = forms.IntegerField(widget=forms.HiddenInput)
+    source_revision = forms.IntegerField(widget=forms.HiddenInput)
 
 
 class PlatformProfileLinkForm(PlatformAccountRepairForm):

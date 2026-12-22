@@ -14,8 +14,9 @@ import json
 from dataclasses import dataclass, field
 
 from allauth.account.models import EmailAddress
+from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.models import LoginAddressAuditDetail
@@ -397,4 +398,333 @@ def apply_legacy_group_removal(user_id, *, reason, expected_fingerprint, actor=N
             ),
             "group removal",
         )
+    return plan
+
+
+# ------------------------------------------------------------ account merge
+MERGED_ADDRESS_MARKER = "(removed; account merged into user #{pk})"
+MEMBERSHIP_MISMATCH = "Cannot merge accounts with different organization memberships."
+
+
+def is_history_model(model):
+    """pghistory snapshots record who was linked at the time; never rewrite them."""
+    return any(f.name == "pgh_obj" for f in model._meta.get_fields())
+
+
+def user_relation_fields():
+    """Yield (model, field) for every stored non-M2M relation to the User model."""
+    skip = {EmailAddress._meta.label_lower}
+    for model in apps.get_models():
+        # Proxy models (e.g. pghistory.MiddlewareEvents) expose computed fields.
+        if model._meta.proxy or model._meta.managed is False:
+            continue
+        if model._meta.label_lower in skip:
+            continue
+        for relation in model._meta.get_fields():
+            if (
+                getattr(relation, "is_relation", False)
+                and hasattr(relation, "related_model")
+                and relation.related_model is User
+                and not getattr(relation, "many_to_many", False)
+            ):
+                yield model, relation
+
+
+def organization_membership_set(user, *, lock=False):
+    memberships = UserOrganizationMembership.objects.filter(user_id=user.pk)
+    if lock:
+        memberships = memberships.select_for_update()
+    return set(memberships.values_list("organization_id", "role", "is_active"))
+
+
+def merge_fingerprint(source, target):
+    combined = f"{account_fingerprint(source)}:{account_fingerprint(target)}"
+    return hashlib.sha256(combined.encode()).hexdigest()
+
+
+@dataclass
+class MergePlan:
+    source: object
+    target: object
+    fingerprint: str
+    refusals: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    emails: list = field(default_factory=list)
+    groups_added: list = field(default_factory=list)
+    permissions_added: int = 0
+    references: list = field(default_factory=list)
+    history: list = field(default_factory=list)
+    fields: list = field(default_factory=list)
+    membership_rows: list = field(default_factory=list)
+    memberships_match: bool = True
+
+    @property
+    def allowed(self):
+        return not self.refusals
+
+    @property
+    def has_changes(self):
+        return bool(
+            self.emails
+            or self.groups_added
+            or self.permissions_added
+            or self.references
+            or self.fields
+        )
+
+
+def _membership_rows(source, target):
+    from organizations.models import Organization
+
+    def by_key(user):
+        return {
+            (org_id, role): is_active
+            for org_id, role, is_active in organization_membership_set(user)
+        }
+
+    source_rows, target_rows = by_key(source), by_key(target)
+    keys = sorted(set(source_rows) | set(target_rows))
+    names = Organization.objects.in_bulk({org_id for org_id, _ in keys})
+    return [
+        {
+            "organization": names.get(org_id),
+            "role": role,
+            "source": source_rows.get((org_id, role)),
+            "target": target_rows.get((org_id, role)),
+            "same": source_rows.get((org_id, role)) == target_rows.get((org_id, role)),
+        }
+        for org_id, role in keys
+    ]
+
+
+def plan_account_merge(source, target):
+    """Preview folding ``source`` into ``target``; ``source`` is then deleted."""
+    plan = MergePlan(
+        source=source, target=target, fingerprint=merge_fingerprint(source, target)
+    )
+    if source.pk == target.pk:
+        plan.refusals.append("The source and target must be different accounts.")
+        return plan
+    if source.is_superuser or source.is_staff:
+        plan.refusals.append("Staff and superuser accounts cannot be merged away.")
+    if target.username == RETIRED_USERNAME.format(pk=target.pk):
+        plan.refusals.append("Accounts cannot be merged into a retired account.")
+    if AccountOwnership.objects.filter(user=source).exists():
+        plan.refusals.append(
+            "The source account has staged ownership; review it with the "
+            "ownership tools first."
+        )
+    plan.membership_rows = _membership_rows(source, target)
+    plan.memberships_match = organization_membership_set(
+        source
+    ) == organization_membership_set(target)
+    if not plan.memberships_match:
+        plan.refusals.append(MEMBERSHIP_MISMATCH)
+
+    target_emails = {
+        (email or "").lower()
+        for email in EmailAddress.objects.filter(user=target).values_list(
+            "email", flat=True
+        )
+    }
+    for address in EmailAddress.objects.filter(user=source).order_by("email"):
+        plan.emails.append(
+            {
+                "email": address.email,
+                "primary": address.primary,
+                "verified": address.verified,
+                "duplicate": (address.email or "").lower() in target_emails,
+            }
+        )
+
+    target_group_ids = set(target.groups.values_list("pk", flat=True))
+    plan.groups_added = sorted(
+        source.groups.exclude(pk__in=target_group_ids).values_list("name", flat=True)
+    )
+    plan.permissions_added = source.user_permissions.exclude(
+        pk__in=target.user_permissions.values_list("pk", flat=True)
+    ).count()
+
+    for model, relation in user_relation_fields():
+        manager = model._base_manager
+        count = manager.filter(**{relation.name: source}).count()
+        if not count:
+            continue
+        label = model._meta.label_lower
+        if is_history_model(model):
+            plan.history.append((label, relation.name, count))
+            continue
+        plan.references.append((label, relation.name, count))
+        if (
+            relation.unique
+            and model is not UserOrganizationMembership
+            and manager.filter(**{relation.name: target}).exists()
+        ):
+            plan.refusals.append(
+                f"Both accounts have a {label}.{relation.name} record, which "
+                "allows only one per account; resolve it first."
+            )
+
+    for name in ("first_name", "last_name"):
+        if not getattr(target, name) and getattr(source, name):
+            plan.fields.append((name, getattr(source, name)))
+
+    legacy_added = [name for name in plan.groups_added if name in LEGACY_ROLE_GROUPS]
+    if (
+        legacy_added
+        and not UserOrganizationMembership.objects.filter(user=target).exists()
+    ):
+        plan.warnings.append(
+            "The target has no organization memberships, so the copied "
+            f"{', '.join(legacy_added)} group(s) give it that role in every "
+            "organization."
+        )
+    if not target.is_active:
+        plan.warnings.append(
+            "The target account is inactive; merging does not reactivate it."
+        )
+    return plan
+
+
+def _apply_account_merge(source, target, plan):
+    target_emails = {
+        (email or "").lower()
+        for email in EmailAddress.objects.filter(user=target).values_list(
+            "email", flat=True
+        )
+    }
+    target_has_primary = EmailAddress.objects.filter(user=target, primary=True).exists()
+    for address in EmailAddress.objects.filter(user=source):
+        if (address.email or "").lower() in target_emails:
+            address.delete()
+            continue
+        address.user = target
+        if address.primary:
+            address.primary = not target_has_primary
+            target_has_primary = target_has_primary or address.primary
+        address.save(update_fields=["user", "primary"])
+        target_emails.add((address.email or "").lower())
+
+    for through in (User.groups.through, User.user_permissions.through):
+        user_fk = through._meta.get_field("user")
+        related_fk = next(
+            f for f in through._meta.fields if f is not user_fk and f.is_relation
+        )
+        for row in through.objects.filter(user_id=source.pk):
+            value = getattr(row, related_fk.name)
+            if not through.objects.filter(
+                user_id=target.pk, **{related_fk.name: value}
+            ).exists():
+                through.objects.create(user_id=target.pk, **{related_fk.name: value})
+
+    for label, name, _count in plan.references:
+        model = apps.get_model(label)
+        if model is UserOrganizationMembership and name == "user":
+            # Identical membership sets were verified; keep the target's rows.
+            model.objects.filter(user=source).delete()
+            continue
+        model._base_manager.filter(**{name: source}).update(**{name: target})
+
+    if plan.fields:
+        User.objects.filter(pk=target.pk).update(**dict(plan.fields))
+
+    source.delete()
+
+
+def _account_identifiers(user):
+    values = {
+        (email or "").strip().lower()
+        for email in EmailAddress.objects.filter(user=user).values_list(
+            "email", flat=True
+        )
+    }
+    values.add((user.email or "").strip().lower())
+    if "@" in user.username:
+        values.add(user.username.strip().lower())
+    return {value for value in values if value}
+
+
+def apply_account_merge(
+    source_id, target_id, *, reason="", expected_fingerprint=None, actor=None
+):
+    """Fold one account into another under locks; the source is deleted.
+
+    ``expected_fingerprint`` pins the reviewed preview. The platform page always
+    supplies it; the command accepts it optionally for compatibility.
+    """
+    reason = _clean_reason(reason) if reason else ""
+    if source_id == target_id:
+        raise RepairRefused("The source and target must be different accounts.")
+    with transaction.atomic():
+        locked = {pk: _lock_account(pk) for pk in sorted((source_id, target_id))}
+        source, target = locked[source_id], locked[target_id]
+        organization_membership_set(source, lock=True)
+        organization_membership_set(target, lock=True)
+        plan = plan_account_merge(source, target)
+        if plan.refusals:
+            raise RepairRefused(" ".join(plan.refusals))
+        if (
+            expected_fingerprint is not None
+            and plan.fingerprint != expected_fingerprint
+        ):
+            raise RepairRefused(
+                "An account changed after the preview was generated. Review the "
+                "current preview and try again."
+            )
+
+        source_pk = source.pk
+        identifiers = _account_identifiers(source)
+        before = {
+            "source_user_id": source_pk,
+            "login_addresses": len(plan.emails),
+            "groups_added": plan.groups_added,
+            "permissions_added": plan.permissions_added,
+            "references": {
+                f"{label}.{name}": count for label, name, count in plan.references
+            },
+            "history_rows_unchanged": sum(count for *_, count in plan.history),
+        }
+        try:
+            with transaction.atomic():
+                _apply_account_merge(source, target, plan)
+        except IntegrityError as exc:
+            raise RepairRefused(
+                "The merge conflicts with records already on the target account; "
+                "nothing was changed."
+            ) from exc
+
+        target.refresh_from_db()
+        notes = f"User #{source_pk} merged into user #{target.pk}."
+        if reason:
+            notes += f" Reason: {reason}"
+        _require_audit(
+            log_event(
+                event=AuditEvent.RECORDS_MERGED,
+                resource=target,
+                actor=actor,
+                before=before,
+                after={"target_user_id": target.pk, "source_deleted": True},
+                notes=notes,
+            ),
+            "merge",
+        )
+        for identifier in sorted(identifiers - _account_identifiers(target)):
+            entry = _require_audit(
+                log_event(
+                    event=AuditEvent.LOGIN_ADDRESS_REPLACED,
+                    resource=target,
+                    actor=actor,
+                    before={"login_identifier_removed": True},
+                    notes=(
+                        f"Login identifier of merged user #{source_pk} was not "
+                        "carried to the target."
+                    ),
+                ),
+                "merge",
+            )
+            LoginAddressAuditDetail.objects.create(
+                audit_log=entry,
+                old_address=identifier,
+                new_address=MERGED_ADDRESS_MARKER.format(pk=target.pk),
+            )
     return plan

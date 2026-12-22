@@ -12,56 +12,35 @@ account into a surviving "target" account:
 * fills empty ``first_name``/``last_name`` on the target from the source,
 * and removes the source User.
 
+The merge is refused when the accounts have different organization
+memberships, when the source is a staff or superuser account or has staged
+ownership, when the target is retired, or when both accounts hold a record that
+allows only one per account. Each merge writes a ``RECORDS_MERGED`` audit entry.
+
 Read-only by default; pass ``--execute`` to actually perform the merge.
 
 Usage::
 
     python manage.py merge_user_accounts --source <pk> --target <pk>      # report only
-    python manage.py merge_user_accounts --source <pk> --target <pk> --execute
+    python manage.py merge_user_accounts --source <pk> --target <pk> --execute \
+        [--reason "<why>" --actor-id <pk> --expected-fingerprint <fingerprint>]
 """
 
-from allauth.account.models import EmailAddress
-from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
 
-from organizations.models import UserOrganizationMembership
+from organizations.account_repair import (
+    MEMBERSHIP_MISMATCH,
+    RepairRefused,
+    apply_account_merge,
+    plan_account_merge,
+    user_relation_fields,
+)
 
 User = get_user_model()
 
-_SPECIAL = {EmailAddress._meta.label_lower}
-
-
-def _is_history_model(model):
-    """pghistory snapshots record who was linked at the time; never rewrite them."""
-    return any(field.name == "pgh_obj" for field in model._meta.get_fields())
-
-
-def _user_fk_fields():
-    """Yield (model, field) for every non-M2M relation to the User model."""
-    for model in apps.get_models():
-        # Skip proxy models (e.g. pghistory.MiddlewareEvents) whose "user" is a
-        # computed ProxyField, not a real stored column.
-        if model._meta.proxy or model._meta.managed is False:
-            continue
-        if model._meta.label_lower in _SPECIAL:
-            continue
-        for field in model._meta.get_fields():
-            if (
-                getattr(field, "is_relation", False)
-                and hasattr(field, "related_model")
-                and field.related_model is User
-                and not getattr(field, "many_to_many", False)
-            ):
-                yield model, field
-
-
-def _organization_memberships(user, *, lock=False):
-    memberships = UserOrganizationMembership.objects.filter(user_id=user.pk)
-    if lock:
-        memberships = memberships.select_for_update()
-    return set(memberships.values_list("organization_id", "role", "is_active"))
+# Kept for callers that enumerate account references.
+_user_fk_fields = user_relation_fields
 
 
 class Command(BaseCommand):
@@ -82,10 +61,20 @@ class Command(BaseCommand):
             action="store_true",
             help="Actually apply the merge (read-only by default).",
         )
+        parser.add_argument("--reason", help="Recorded in the audit entry.")
+        parser.add_argument(
+            "--actor-id",
+            type=int,
+            help="Active superuser recorded as the audit actor.",
+        )
+        parser.add_argument(
+            "--expected-fingerprint",
+            help="Fingerprint printed by the preview; refuses a changed account.",
+        )
 
     def handle(self, *args, **options):
-        source = User.objects.filter(pk=options["source"]).first()
-        target = User.objects.filter(pk=options["target"]).first()
+        source = User._base_manager.filter(pk=options["source"]).first()
+        target = User._base_manager.filter(pk=options["target"]).first()
         if not source or not target:
             raise CommandError(
                 "--source and --target must both exist "
@@ -94,156 +83,81 @@ class Command(BaseCommand):
         if source.pk == target.pk:
             raise CommandError("--source and --target must be different users.")
 
-        plan = self._build_plan(source, target)
-        self._print_plan(source, target, plan)
+        plan = plan_account_merge(source, target)
+        self._print_plan(plan)
 
         if not options["execute"]:
+            self.stdout.write(f"\nFingerprint: {plan.fingerprint}")
             self.stdout.write(
                 "\nDry run - nothing changed. Re-run with --execute to apply."
             )
             return
 
-        with transaction.atomic():
-            source = User.objects.select_for_update().get(pk=source.pk)
-            target = User.objects.select_for_update().get(pk=target.pk)
-            if _organization_memberships(
-                source, lock=True
-            ) != _organization_memberships(target, lock=True):
-                raise CommandError(
-                    "Cannot merge accounts with different organization memberships."
-                )
-            self._apply(source, target, plan)
+        actor = None
+        if options["actor_id"] is not None:
+            actor = User._base_manager.filter(
+                pk=options["actor_id"], is_active=True, is_superuser=True
+            ).first()
+            if actor is None:
+                raise CommandError("--actor-id must identify an active superuser.")
+        try:
+            apply_account_merge(
+                source.pk,
+                target.pk,
+                reason=options["reason"] or "",
+                expected_fingerprint=options["expected_fingerprint"],
+                actor=actor,
+            )
+        except RepairRefused as exc:
+            raise CommandError(str(exc)) from None
         self.stdout.write(
             self.style.SUCCESS(f"\nMerged #{options['source']} into #{target.pk}.")
         )
 
-    # ------------------------------------------------------------------ plan
-    def _build_plan(self, source, target):
-        plan = {
-            "emails": [],
-            "m2m": [],
-            "fk": [],
-            "history": [],
-            "fields": [],
-            "organization_memberships_match": _organization_memberships(source)
-            == _organization_memberships(target),
-        }
-
-        for ea in EmailAddress.objects.filter(user=source):
-            plan["emails"].append((ea.email, ea.primary, ea.verified))
-
-        for through in (User.groups.through, User.user_permissions.through):
-            plan["m2m"].append(
-                (
-                    through._meta.label_lower,
-                    through.objects.filter(user_id=source.pk).count(),
-                )
-            )
-
-        for model, field in _user_fk_fields():
-            count = model.objects.filter(**{field.name: source}).count()
-            if count:
-                bucket = "history" if _is_history_model(model) else "fk"
-                plan[bucket].append((model._meta.label_lower, field.name, count))
-
-        for name in ("first_name", "last_name"):
-            if not getattr(target, name) and getattr(source, name):
-                plan["fields"].append((name, getattr(source, name)))
-
-        return plan
-
-    # ---------------------------------------------------------------- report
-    def _print_plan(self, source, target, plan):
+    def _print_plan(self, plan):
+        source, target = plan.source, plan.target
         self.stdout.write(
             self.style.SUCCESS(
                 f"Merge account #{source.pk} ({source.username}) into "
                 f"#{target.pk} ({target.username})"
             )
         )
-        if plan["emails"]:
+        if plan.emails:
             self.stdout.write("\nEmail addresses to move:")
-            for email, primary, verified in plan["emails"]:
+            for email in plan.emails:
+                suffix = " - already on target, dropped" if email["duplicate"] else ""
                 self.stdout.write(
-                    f"  - {email} (primary={primary}, verified={verified})"
+                    f"  - {email['email']} (primary={email['primary']}, "
+                    f"verified={email['verified']}){suffix}"
                 )
-        m2m = [(label, count) for label, count in plan["m2m"] if count]
-        if m2m:
+        if plan.groups_added or plan.permissions_added:
             self.stdout.write("\nGroup/permission memberships to move:")
-            for label, count in m2m:
-                self.stdout.write(f"  - {label}: {count}")
-        if plan["fk"]:
+            if plan.groups_added:
+                self.stdout.write(f"  - groups: {', '.join(plan.groups_added)}")
+            if plan.permissions_added:
+                self.stdout.write(f"  - user permissions: {plan.permissions_added}")
+        if plan.references:
             self.stdout.write("\nReferences to re-point:")
-            for label, field, count in plan["fk"]:
-                self.stdout.write(f"  - {label}.{field}: {count}")
-        if plan["history"]:
+            for label, name, count in plan.references:
+                self.stdout.write(f"  - {label}.{name}: {count}")
+        if plan.history:
             self.stdout.write("\nHistory rows left unchanged (they keep the old id):")
-            for label, field, count in plan["history"]:
-                self.stdout.write(f"  - {label}.{field}: {count}")
-        if plan["fields"]:
+            for label, name, count in plan.history:
+                self.stdout.write(f"  - {label}.{name}: {count}")
+        if plan.fields:
             self.stdout.write("\nFields to backfill on target:")
-            for name, value in plan["fields"]:
+            for name, value in plan.fields:
                 self.stdout.write(f"  - {name}: {value!r}")
-        if not plan["organization_memberships_match"]:
+        for warning in plan.warnings:
+            self.stdout.write(self.style.WARNING(f"\nWarning: {warning}"))
+        if not plan.memberships_match:
             self.stdout.write(
                 self.style.WARNING(
                     "\nOrganization membership sets differ; merge execution is blocked."
                 )
             )
-        if not (plan["emails"] or m2m or plan["fk"] or plan["fields"]):
+        for refusal in plan.refusals:
+            if refusal != MEMBERSHIP_MISMATCH:
+                self.stdout.write(self.style.WARNING(f"\nRefused: {refusal}"))
+        if not plan.has_changes:
             self.stdout.write("\nNothing to merge.")
-
-    # ----------------------------------------------------------------- apply
-    def _apply(self, source, target, plan):
-        # 1. EmailAddress: move each; skip/merge duplicates with the same verified
-        #    email on the target; keep exactly one primary.
-        target_emails = set(
-            EmailAddress.objects.filter(user=target).values_list("email", flat=True)
-        )
-        target_has_primary = EmailAddress.objects.filter(
-            user=target, primary=True
-        ).exists()
-        for ea in EmailAddress.objects.filter(user=source):
-            if ea.email in target_emails or (
-                ea.verified
-                and EmailAddress.objects.filter(
-                    user=target, email=ea.email, verified=True
-                ).exists()
-            ):
-                ea.delete()
-                continue
-            ea.user = target
-            if ea.primary:
-                ea.primary = not target_has_primary
-                target_has_primary = target_has_primary or ea.primary
-            ea.save(update_fields=["user", "primary"])
-            target_emails.add(ea.email)
-
-        # 2. Groups and permissions: copy each membership onto the target.
-        for through in (User.groups.through, User.user_permissions.through):
-            user_fk = through._meta.get_field("user")
-            related_fk = next(
-                f for f in through._meta.fields if f is not user_fk and f.is_relation
-            )
-            for row in through.objects.filter(user_id=source.pk):
-                key = {related_fk.name: getattr(row, related_fk.name)}
-                if not through.objects.filter(
-                    user_id=target.pk, **{related_fk.name: key[related_fk.name]}
-                ).exists():
-                    through.objects.create(user_id=target.pk, **key)
-
-        # 3. All FK/OneToOne references.
-        for label, name, _count in plan["fk"]:
-            model = apps.get_model(label)
-            if model is UserOrganizationMembership and name == "user":
-                model.objects.filter(user=source).delete()
-                continue
-            model.objects.filter(**{name: source}).update(**{name: target})
-
-        # 4. Backfill empty name fields on target.
-        if plan["fields"]:
-            User.objects.filter(pk=target.pk).update(
-                **{name: value for name, value in plan["fields"]}
-            )
-
-        # 5. Remove the source account (references already re-pointed/cleared).
-        source.delete()

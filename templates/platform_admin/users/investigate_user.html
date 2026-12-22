@@ -16,13 +16,20 @@
     <div class="card-body">
         {% include "platform_admin/users/_investigation_findings.html" with findings=inv.findings %}
 
-        {% if can_retire or can_clear_legacy_groups %}
+        {% if can_retire or can_clear_legacy_groups or can_merge %}
         <div class="border rounded-3 p-3 mb-4 bg-light">
             <h5 class="fw-bold">Actions</h5>
             <p class="small text-muted">Each action shows a preview and requires a reason before anything changes.</p>
-            <div class="d-flex gap-2 flex-wrap">
+            <div class="d-flex gap-2 flex-wrap align-items-center">
                 {% if can_clear_legacy_groups %}<a class="btn btn-outline-warning btn-sm" href="{% url 'platform_admin:clear_legacy_groups' u.pk %}">Remove legacy role groups</a>{% endif %}
                 {% if can_retire %}<a class="btn btn-outline-danger btn-sm" href="{% url 'platform_admin:retire_user' u.pk %}">Retire account</a>{% endif %}
+                {% if can_merge %}
+                <form method="get" action="{% url 'platform_admin:merge_user' u.pk %}" class="d-flex gap-2 align-items-center">
+                    <label for="merge-target" class="small text-nowrap">Merge into user #</label>
+                    <input id="merge-target" name="target" type="number" min="1" required class="form-control form-control-sm" style="width: 7rem">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Preview merge</button>
+                </form>
+                {% endif %}
             </div>
         </div>
         {% endif %}

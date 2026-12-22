@@ -1,0 +1,38 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_profile_cleanup_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Missing parent links</h4>
+        <p class="text-muted mb-0">Same data as <code>find_disassociated_parents</code>: converted applications whose expected parents are not linked to the student as expected. Only unlinked matches found by name (or by email when no name was captured) can be linked here; the other statuses need manual review.</p>
+    </div>
+    <div class="card-body">
+        {% for item in applications %}
+        {% with application=item.application student=item.application.converted_student %}
+        <div class="border rounded-3 p-3 mb-3">
+            <strong>Application {{ application.application_id }}</strong>
+            &bull; {{ application.organization.name|default:"No organization" }}
+            {% if student %}&bull; <a href="{% url 'platform_admin:investigate_profile' 'student' student.pk %}">Student #{{ student.pk }}</a> {{ student.display_name }}{% endif %}
+            <table class="table table-sm align-middle mb-0 mt-2">
+                <thead><tr><th>Slot</th><th>Application parent</th><th>Status</th><th>Detail</th><th></th></tr></thead>
+                <tbody>
+                {% for row in item.rows %}
+                <tr>
+                    <td>{{ row.slot|title }}</td>
+                    <td class="small">{% if row.status == "MANUAL_REVIEW" %}<span class="text-muted">Withheld</span>{% elif row.desc %}{{ row.desc.first }} {{ row.desc.last }}{% if row.desc.email %} &lt;{{ row.desc.email }}&gt;{% endif %}{% else %}-{% endif %}</td>
+                    <td><span class="badge {% if row.status == 'OK' %}bg-success{% elif row.status == 'DISASSOCIATED' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ row.status }}</span></td>
+                    <td class="small">{{ row.detail }}</td>
+                    <td class="text-end">{% if row.relinkable %}<a class="btn btn-outline-primary btn-sm" href="{% url 'platform_admin:relink_parent' application.pk row.slot %}?adult={{ row.adult.pk }}">Review link</a>{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endwith %}
+        {% empty %}
+        <p class="text-muted">No converted applications have missing parent links.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

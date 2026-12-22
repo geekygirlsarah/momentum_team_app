@@ -829,6 +829,37 @@ python manage.py clear_legacy_role_groups --user-id <pk> [same --execute options
 `--execute` requires `--reason`, `--expected-fingerprint` from the preview,
 and `--actor-id` of an active superuser.
 
+### Platform Profile Cleanup
+
+Platform Admin **Profile Cleanup** has three tabs built on the commands below.
+Report pages are read-only. Each repair opens a preview (audited as
+`SENSITIVE_DATA_VIEW`) and applies one finding at a time only after the operator
+enters a reason and confirms. The repair rechecks the preview under row locks,
+records the operator as audit actor with the reason, and rolls back if that
+audit entry fails.
+
+- **Duplicate parents** lists the same groups as `find_duplicate_parents`. Each
+  non-kept record has **Review merge**, which shows both records side by side
+  (with a link to swap which is kept) and requires confirming they are the same
+  person. Records in different organizations or that both have login accounts
+  are refused, and the merge is refused if either record was saved after the
+  preview. It uses the same merge as the tenant parent-merge page and writes an
+  organization-attributed `RECORDS_MERGED` entry.
+- **Missing parent links** lists the same findings as
+  `find_disassociated_parents`. Only unlinked same-organization matches can be
+  linked; manual-review rows keep the parent's identity hidden. Linking adds the
+  relationship, marks the record as a parent, and fills the student's contact
+  slot only when it is empty. It writes an organization-attributed
+  `GUARDIAN_ADDED` entry.
+- **Missing memberships** lists the changes `backfill_profile_memberships`
+  would make for each linked profile, plus memberships the profile's flags say
+  should be inactive. Apply all listed changes, or open one profile and apply
+  only its changes; the request is refused if the list changed after the
+  preview. Adding a membership gives that role in the organization, exactly as
+  saving the profile would. Existing inactive memberships are never
+  reactivated. Each profile gets an organization-attributed `ROLE_CHANGED`
+  entry with its memberships before and after.
+
 ### Find Disconnected Accounts
 
 ```bash
@@ -901,11 +932,17 @@ data operation is part of this documentation or code change.
 
 ```bash
 python manage.py merge_user_accounts --source <pk> --target <pk>
-python manage.py merge_user_accounts --source <pk> --target <pk> --execute
+python manage.py merge_user_accounts --source <pk> --target <pk> --execute \
+  [--reason "<why>" --actor-id <superuser-pk> --expected-fingerprint <fingerprint>]
 ```
 
-Transfers emails, memberships, permissions, and related records from the source
-account to the target account.
+Moves login addresses, groups, user permissions, and records that reference the
+source account to the target account, fills the target's empty name fields, and
+deletes the source account. The dry run prints the plan and a fingerprint of
+both accounts; `--expected-fingerprint` refuses the merge if either account
+changed after review. The Platform Admin **Merge into user #** action on the
+account investigation page runs this command with the operator as actor and a
+required reason.
 
 Before using `--execute`, confirm both account identities, organization
 memberships, permissions, and linked records. Treat account merges as
@@ -913,10 +950,20 @@ potentially irreversible. The command reports and refuses to execute if the
 accounts have different organization membership sets (organization, role, or
 active state). When the sets match, duplicate source membership rows are
 discarded while the target's memberships remain. Reconcile mismatches separately;
-this command will not transfer an additional tenant role to the target.
+this command will not transfer an additional tenant role to the target. If the
+source is an unneeded floating duplicate, retire it instead. The command also
+refuses a staff or superuser source, a source with staged ownership, a retired
+target, merging an account into itself, and accounts that both hold a one-to-one
+record (for example a profile or calendar token).
 Profile history snapshot rows are reported as "history rows left unchanged"
 and keep the source account id, so history still shows which account was
 linked at the time.
+
+Every executed merge writes a `RECORDS_MERGED` audit entry on the target account
+with reference counts, the actor (system unless `--actor-id` names an active
+superuser), and the reason. Login addresses that were already on the target and
+are dropped are recorded only in encrypted `LOGIN_ADDRESS_REPLACED` audit
+details. The merge rolls back if either audit entry fails.
 
 ### Anonymize Emails
 
@@ -946,7 +993,9 @@ python manage.py backfill_profile_memberships
 Idempotently creates missing `UserOrganizationMembership` rows for legacy Adult
 and Student profiles so organization-scoped permission checks resolve correctly.
 
-This command must never modify or reactivate existing membership rows. Accounts
+This command must never reactivate existing membership rows. The Platform
+Admin **Missing memberships** page also applies deactivations implied by profile
+flags, as a profile save would. Accounts
 without membership rows retain legacy group/profile access until backfilled. See
 `docs/architecture/permissions.md`.
 

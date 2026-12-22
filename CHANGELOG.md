@@ -6,10 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Platform Admin Account Investigation can now retire a floating duplicate account, remove legacy role groups from an account without memberships, and link an unlinked profile to an account. Each repair shows a preview, requires a reason and confirmation, refuses stale previews, and records the operator in the audit log. Matching `retire_user_account` and `clear_legacy_role_groups` commands preview by default.
+- Platform Admin can merge one account into another from Account Investigation, with a side-by-side membership comparison and a link to retire the account when memberships differ.
+- Platform Admin Profile Cleanup pages list duplicate parents, converted applications with missing parent links, and missing or outdated organization memberships, and fix one reviewed finding at a time with a reason, a stale-preview check, and an audit entry naming the operator.
 
 ### Changed
 - `find_disconnected_accounts --fix` accepts an operator actor, a reason, and expected profile revision and account fingerprint, and refuses retired accounts.
 - `merge_user_accounts` no longer rewrites profile history snapshots; they keep the source account id.
+- `merge_user_accounts` now writes a `RECORDS_MERGED` audit entry, accepts `--reason`, `--actor-id`, and `--expected-fingerprint`, and refuses staff or superuser sources, sources with staged ownership, retired targets, and accounts that both hold a one-to-one record.
 
 ## 2026-12-21
 

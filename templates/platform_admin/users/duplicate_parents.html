@@ -1,0 +1,24 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_profile_cleanup_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Duplicate parents</h4>
+        <p class="text-muted mb-0">Same data as <code>find_duplicate_parents</code>, grouped within each organization. Merge one pair at a time; each merge shows a side-by-side preview first.</p>
+    </div>
+    <div class="card-body">
+        <h5 class="fw-bold">Likely duplicates ({{ strong|length }})</h5>
+        <p class="text-muted small">Same email and name, or (without an email) the same name and phone.</p>
+        {% for group in strong %}
+        {% include "platform_admin/users/_duplicate_parent_group.html" %}
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+
+        <h5 class="fw-bold mt-4">Needs review ({{ review|length }})</h5>
+        <p class="text-muted small">Shared email with a missing or similar name. These may be two people sharing an address.</p>
+        {% for group in review %}
+        {% include "platform_admin/users/_duplicate_parent_group.html" %}
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+    </div>
+</div>
+{% endblock %}

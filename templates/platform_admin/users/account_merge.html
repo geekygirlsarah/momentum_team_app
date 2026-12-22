@@ -1,0 +1,114 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% with s=source_user %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Merge user #{{ s.pk }} into another account</h4>
+        <p class="text-muted mb-0">User #{{ s.pk }} is deleted after its addresses, groups, and references move to the target. History snapshots keep the old id.</p>
+    </div>
+    <div class="card-body">
+        {% if not plan %}
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <label for="merge-target" class="text-nowrap">Target user #</label>
+            <input id="merge-target" name="target" type="number" min="1" required class="form-control" style="width: 8rem">
+            <button type="submit" class="btn btn-outline-danger">Preview merge</button>
+            <a href="{% url 'platform_admin:investigate_user' s.pk %}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+        {% else %}
+        {% with t=plan.target %}
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <div class="border rounded-3 p-3 h-100">
+                    <h6 class="fw-bold text-danger">Merged away (deleted)</h6>
+                    <p class="mb-1"><a href="{% url 'platform_admin:investigate_user' s.pk %}">User #{{ s.pk }}</a> &bull; @{{ s.username }}</p>
+                    <p class="small text-muted mb-0">{{ s.get_full_name|default:"No name" }} &bull; {{ s.is_active|yesno:"Active,Inactive" }}{% if s.is_staff or s.is_superuser %} &bull; Staff/superuser{% endif %}</p>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded-3 p-3 h-100">
+                    <h6 class="fw-bold text-success">Kept</h6>
+                    <p class="mb-1"><a href="{% url 'platform_admin:investigate_user' t.pk %}">User #{{ t.pk }}</a> &bull; @{{ t.username }}</p>
+                    <p class="small text-muted mb-0">{{ t.get_full_name|default:"No name" }} &bull; {{ t.is_active|yesno:"Active,Inactive" }}{% if t.is_staff or t.is_superuser %} &bull; Staff/superuser{% endif %}</p>
+                </div>
+            </div>
+        </div>
+
+        {% if plan.refusals %}
+        <div class="alert alert-danger">
+            <strong>This merge is not allowed:</strong>
+            <ul class="mb-0">{% for refusal in plan.refusals %}<li>{{ refusal }}</li>{% endfor %}</ul>
+            {% if not plan.memberships_match %}
+            <p class="mb-0 mt-2 small">Memberships must match exactly (organization, role, and active state) so a merge never gives the kept account a new role. Reconcile them on the organization pages first. If user #{{ s.pk }} is an unneeded duplicate with nothing worth keeping, <a href="{% url 'platform_admin:retire_user' s.pk %}">retire it</a> instead.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% for warning in plan.warnings %}<div class="alert alert-warning py-2">{{ warning }}</div>{% endfor %}
+
+        <h5 class="fw-bold">Organization memberships</h5>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Organization</th><th>Role</th><th>User #{{ s.pk }}</th><th>User #{{ t.pk }}</th></tr></thead>
+                <tbody>
+                {% for row in plan.membership_rows %}
+                <tr class="{% if not row.same %}table-danger{% endif %}">
+                    <td>{{ row.organization.name|default:"Unknown" }}</td>
+                    <td>{{ row.role }}</td>
+                    <td>{% if row.source is None %}<span class="text-muted">None</span>{% else %}{{ row.source|yesno:"Active,Inactive" }}{% endif %}</td>
+                    <td>{% if row.target is None %}<span class="text-muted">None</span>{% else %}{{ row.target|yesno:"Active,Inactive" }}{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-muted">Neither account has memberships.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold">Preview</h5>
+        <dl class="row small">
+            <dt class="col-sm-4">Login addresses</dt>
+            <dd class="col-sm-8">
+                <ul class="mb-0">
+                    {% for email in plan.emails %}
+                    <li>{{ email.email }}{% if email.verified %} (verified){% endif %}{% if email.primary %} (primary){% endif %}
+                        &mdash; {% if email.duplicate %}already on the target; dropped{% else %}moved to the target{% endif %}</li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+            </dd>
+            <dt class="col-sm-4">Groups added to target</dt><dd class="col-sm-8">{{ plan.groups_added|join:", "|default:"None" }}</dd>
+            <dt class="col-sm-4">User permissions added</dt><dd class="col-sm-8">{{ plan.permissions_added }}</dd>
+            <dt class="col-sm-4">References re-pointed</dt>
+            <dd class="col-sm-8">
+                <ul class="mb-0">
+                    {% for label, field_name, count in plan.references %}<li><code>{{ label }}.{{ field_name }}</code>: {{ count }}</li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+            </dd>
+            <dt class="col-sm-4">History rows unchanged</dt>
+            <dd class="col-sm-8">
+                <ul class="mb-0">
+                    {% for label, field_name, count in plan.history %}<li><code>{{ label }}.{{ field_name }}</code>: {{ count }}</li>
+                    {% empty %}<li class="text-muted">None</li>{% endfor %}
+                </ul>
+            </dd>
+            <dt class="col-sm-4">Name fields filled</dt>
+            <dd class="col-sm-8">{% for name, value in plan.fields %}{{ name }}: {{ value }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</dd>
+        </dl>
+
+        {% if plan.allowed %}
+        <form method="post" class="mt-3">
+            {% csrf_token %}
+            <input type="hidden" name="target" value="{{ t.pk }}">
+            {{ form.as_p }}
+            <button type="submit" class="btn btn-danger">Merge and delete user #{{ s.pk }}</button>
+            <a href="{% url 'platform_admin:investigate_user' s.pk %}" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+        {% else %}
+        <a href="{% url 'platform_admin:investigate_user' s.pk %}" class="btn btn-outline-secondary">Back to investigation</a>
+        {% endif %}
+        {% endwith %}
+        {% endif %}
+    </div>
+</div>
+{% endwith %}
+{% endblock %}

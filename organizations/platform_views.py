@@ -1389,6 +1389,7 @@ class PlatformUserInvestigationView(SuperuserRequiredMixin, View):
                 "target_user": user,
                 "can_retire": plan_retirement(user).allowed,
                 "can_clear_legacy_groups": plan_legacy_group_removal(user).allowed,
+                "can_merge": not (user.is_staff or user.is_superuser),
             },
         )
 
