@@ -777,7 +777,57 @@ accounts report labels each `find_disconnected_accounts` suggestion as
 supported, contradicted, or unknown by profile history. A suggestion that
 history contradicts should not be linked without independent verification.
 Opening an account or profile page writes a `SENSITIVE_DATA_VIEW` audit entry.
-These pages never change data.
+Viewing these pages never changes data; changes happen only through the
+confirmed repair actions below.
+
+### Platform Account Repairs
+
+The investigation pages offer three repairs for floating accounts (accounts
+not linked to any Student or Adult profile). Each opens a preview page, also
+audited as `SENSITIVE_DATA_VIEW`, and applies only after the operator enters a
+reason and confirms. The preview carries a fingerprint of the account's login
+addresses, groups, permissions, memberships, profile links, and ownership; if
+any of these change before confirmation, the repair is refused and a fresh
+preview is shown. Staff, superuser, and profile-linked accounts are always
+refused. Every repair records the signed-in superuser as audit actor and the
+reason in the audit notes, and rolls back if that audit entry fails. Do not put
+email addresses in the reason.
+
+- **Retire account** (`retire_user_account`): for a duplicate login that should
+  no longer exist. It deactivates the account, sets an unusable password,
+  replaces the username with `retired-user-<id>`, clears the account email,
+  deletes its login addresses and calendar feed token, removes its groups and
+  user permissions, and deactivates its memberships. Accounts with staged
+  ownership are refused. The account row, history snapshots, audit entries,
+  and records that reference it are kept, so nothing is deleted from the
+  history. Removed addresses are recorded only in encrypted
+  `LOGIN_ADDRESS_REPLACED` audit details, never in the plaintext audit
+  payload. A retired account cannot be linked to a profile. To undo, restore
+  the account manually from the encrypted audit details after review.
+- **Remove legacy role groups** (`clear_legacy_role_groups`): for an account
+  with no membership rows whose LeadMentor, Mentor, Parent, or Student group
+  gives it that role in every organization. It removes only those groups,
+  records `ROLE_CHANGED` with the group names before and after, and leaves the
+  account active.
+- **Link profile**: available from an unlinked profile page (enter a user id)
+  or from **Review link** on a disconnected-accounts suggestion. It runs
+  `find_disconnected_accounts --fix` with the operator as actor, the reason,
+  and the reviewed profile revision and account fingerprint. When profile
+  history contradicts the pair, the operator must also acknowledge that
+  history before the link is applied.
+
+Both commands can also be run from a shell. Without `--execute` they print the
+preview and fingerprint and change nothing:
+
+```bash
+python manage.py retire_user_account --user-id <pk>
+python manage.py retire_user_account --user-id <pk> --execute \
+  --reason "<why>" --expected-fingerprint <fingerprint> --actor-id <superuser-pk>
+python manage.py clear_legacy_role_groups --user-id <pk> [same --execute options]
+```
+
+`--execute` requires `--reason`, `--expected-fingerprint` from the preview,
+and `--actor-id` of an active superuser.
 
 ### Find Disconnected Accounts
 
@@ -785,7 +835,9 @@ These pages never change data.
 python manage.py find_disconnected_accounts
 python manage.py find_disconnected_accounts --fix --organization-id <org-id> \
   --profile-type <student|adult> --profile-id <profile-id> --user-id <user-id> \
-  --confirm-link --confirm-quiescent
+  --confirm-link --confirm-quiescent \
+  [--actor-id <superuser-pk> --reason "<why>" \
+   --expected-profile-revision <rev> --expected-fingerprint <fingerprint>]
 ```
 
 The default report is read-only. Email and name matches are suggestions only;
@@ -809,8 +861,12 @@ inactive membership. It can also change the linked account's name and active
 status. A separate, organization-attributed recovery audit entry is required;
 the link and database side effects roll back if that entry fails. The standard
 profile-save signal may also produce an audit entry. The recovery entry records
-the system as actor, so retain the operator's identity in the operational
-record. Treat command output as sensitive: it can include names and account
+the system as actor unless `--actor-id` names an active superuser, and includes
+`--reason` in its notes when given; the Platform Admin link page always supplies
+both. `--expected-profile-revision` and `--expected-fingerprint` refuse the link
+if the profile or account changed after review. Retired accounts are refused.
+When the actor is not recorded, retain the operator's identity in the
+operational record. Treat command output as sensitive: it can include names and account
 identifiers. Do not run this command against production data without the
 required operational review and approval.
 
@@ -858,6 +914,9 @@ accounts have different organization membership sets (organization, role, or
 active state). When the sets match, duplicate source membership rows are
 discarded while the target's memberships remain. Reconcile mismatches separately;
 this command will not transfer an additional tenant role to the target.
+Profile history snapshot rows are reported as "history rows left unchanged"
+and keep the source account id, so history still shows which account was
+linked at the time.
 
 ### Anonymize Emails
 

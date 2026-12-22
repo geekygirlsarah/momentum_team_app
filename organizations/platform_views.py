@@ -47,6 +47,11 @@ from organizations.account_investigation import (
     investigate_profile,
     investigate_user,
 )
+from organizations.account_repair import (
+    plan_legacy_group_removal,
+    plan_profile_link,
+    plan_retirement,
+)
 from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
@@ -59,10 +64,12 @@ from organizations.models import (
 )
 from organizations.platform_forms import (
     PlatformAccountOwnershipForm,
+    PlatformAccountRepairForm,
     PlatformAuditLogFilterForm,
     PlatformMemberForm,
     PlatformOrganizationForm,
     PlatformProfileContactEmailForm,
+    PlatformProfileLinkForm,
     PlatformUserSearchForm,
 )
 from organizations.scoped_auth_session import (
@@ -1377,7 +1384,12 @@ class PlatformUserInvestigationView(SuperuserRequiredMixin, View):
         return render(
             request,
             "platform_admin/users/investigate_user.html",
-            {"investigation": investigate_user(user), "target_user": user},
+            {
+                "investigation": investigate_user(user),
+                "target_user": user,
+                "can_retire": plan_retirement(user).allowed,
+                "can_clear_legacy_groups": plan_legacy_group_removal(user).allowed,
+            },
         )
 
 
@@ -1410,6 +1422,180 @@ class PlatformDisconnectedAccountsView(SuperuserRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         context.update(build_disconnected_report())
         return context
+
+
+@method_decorator(never_cache, name="dispatch")
+class _PlatformAccountRepairView(SuperuserRequiredMixin, View):
+    """Preview a floating-account repair on GET; apply it on a confirmed POST."""
+
+    template_name = "platform_admin/users/account_repair.html"
+    command_name = ""
+    plan_function = None
+    title = ""
+    description = ""
+    submit_label = ""
+
+    def _render(self, request, user, plan, form):
+        return render(
+            request,
+            self.template_name,
+            {
+                "target_user": user,
+                "plan": plan,
+                "form": form,
+                "title": self.title,
+                "description": self.description,
+                "submit_label": self.submit_label,
+                "action": self.command_name,
+            },
+        )
+
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+        plan = type(self).plan_function(user)
+        _log_investigation_view(request, user, f"{self.title} preview.")
+        form = PlatformAccountRepairForm(initial={"fingerprint": plan.fingerprint})
+        return self._render(request, user, plan, form)
+
+    def post(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+        form = PlatformAccountRepairForm(request.POST)
+        if form.is_valid():
+            try:
+                call_command(
+                    self.command_name,
+                    user_id=user.pk,
+                    execute=True,
+                    reason=form.cleaned_data["reason"],
+                    expected_fingerprint=form.cleaned_data["fingerprint"],
+                    actor_id=request.user.pk,
+                    stdout=StringIO(),
+                )
+            except CommandError as exc:
+                messages.error(request, str(exc))
+                user.refresh_from_db()
+                plan = type(self).plan_function(user)
+                form = PlatformAccountRepairForm(
+                    initial={
+                        "fingerprint": plan.fingerprint,
+                        "reason": form.cleaned_data["reason"],
+                    }
+                )
+                return self._render(request, user, plan, form)
+            messages.success(request, f"{self.title} applied to user #{user.pk}.")
+            return redirect("platform_admin:investigate_user", pk=user.pk)
+        return self._render(request, user, type(self).plan_function(user), form)
+
+
+class PlatformRetireUserView(_PlatformAccountRepairView):
+    command_name = "retire_user_account"
+    plan_function = staticmethod(plan_retirement)
+    title = "Retire account"
+    description = (
+        "Deactivates this floating account so it can no longer sign in or be "
+        "linked to profiles by code login. The account id stays in history and "
+        "audit records; removed login addresses are kept only in encrypted "
+        "audit details."
+    )
+    submit_label = "Retire account"
+
+
+class PlatformClearLegacyGroupsView(_PlatformAccountRepairView):
+    command_name = "clear_legacy_role_groups"
+    plan_function = staticmethod(plan_legacy_group_removal)
+    title = "Remove legacy role groups"
+    description = (
+        "This account has no organization memberships, so its role groups act "
+        "as a role in every organization. Removing them ends that fallback "
+        "without deactivating the account."
+    )
+    submit_label = "Remove groups"
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformProfileLinkView(SuperuserRequiredMixin, View):
+    """Preview and apply an operator-confirmed profile/account link."""
+
+    template_name = "platform_admin/users/profile_link.html"
+
+    def _load(self, request, profile_type, pk):
+        model = PROFILE_MODELS.get(profile_type)
+        if model is None:
+            raise Http404
+        profile = get_object_or_404(
+            model.all_objects.select_related("organization"), pk=pk
+        )
+        raw_user_id = (
+            request.POST.get("user_id")
+            if request.method == "POST"
+            else request.GET.get("user_id")
+        ) or ""
+        if not raw_user_id.isascii() or not raw_user_id.isdecimal():
+            raise Http404
+        user = get_object_or_404(User, pk=int(raw_user_id))
+        return profile, user
+
+    def _form(self, plan, data=None, reason=""):
+        return PlatformProfileLinkForm(
+            data,
+            require_history_acknowledgement=plan.requires_history_acknowledgement,
+            initial={
+                "fingerprint": plan.fingerprint,
+                "profile_revision": plan.profile.profile_revision,
+                "reason": reason,
+            },
+        )
+
+    def _render(self, request, plan, form):
+        return render(request, self.template_name, {"plan": plan, "form": form})
+
+    def get(self, request, profile_type, pk):
+        profile, user = self._load(request, profile_type, pk)
+        plan = plan_profile_link(user, profile_type, profile)
+        _log_investigation_view(request, profile, "Profile link preview.")
+        return self._render(request, plan, self._form(plan))
+
+    def post(self, request, profile_type, pk):
+        profile, user = self._load(request, profile_type, pk)
+        plan = plan_profile_link(user, profile_type, profile)
+        form = self._form(plan, request.POST)
+        if not form.is_valid():
+            return self._render(request, plan, form)
+        try:
+            call_command(
+                "find_disconnected_accounts",
+                fix=True,
+                organization_id=profile.organization_id,
+                profile_type=profile_type,
+                profile_id=profile.pk,
+                user_id=user.pk,
+                confirm_link=True,
+                confirm_quiescent=True,
+                actor_id=request.user.pk,
+                reason=form.cleaned_data["reason"],
+                expected_profile_revision=form.cleaned_data["profile_revision"],
+                expected_fingerprint=form.cleaned_data["fingerprint"],
+                stdout=StringIO(),
+            )
+        except CommandError as exc:
+            messages.error(request, str(exc))
+            profile.refresh_from_db()
+            user.refresh_from_db()
+            plan = plan_profile_link(user, profile_type, profile)
+            return self._render(
+                request, plan, self._form(plan, reason=form.cleaned_data["reason"])
+            )
+        messages.success(
+            request,
+            f"Linked {profile_type.title()} #{profile.pk} to user #{user.pk}. "
+            "Saving may add role groups or memberships; inactive memberships are "
+            "not reactivated.",
+        )
+        return redirect(
+            "platform_admin:investigate_profile",
+            profile_type=profile_type,
+            pk=profile.pk,
+        )
 
 
 class PlatformAuditLogView(SuperuserRequiredMixin, ListView):

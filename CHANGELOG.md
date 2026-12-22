@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-22
+
+### Added
+- Platform Admin Account Investigation can now retire a floating duplicate account, remove legacy role groups from an account without memberships, and link an unlinked profile to an account. Each repair shows a preview, requires a reason and confirmation, refuses stale previews, and records the operator in the audit log. Matching `retire_user_account` and `clear_legacy_role_groups` commands preview by default.
+
+### Changed
+- `find_disconnected_accounts --fix` accepts an operator actor, a reason, and expected profile revision and account fingerprint, and refuses retired accounts.
+- `merge_user_accounts` no longer rewrites profile history snapshots; they keep the source account id.
+
 ## 2026-12-21
 
 ### Added

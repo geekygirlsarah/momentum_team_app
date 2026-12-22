@@ -41,6 +41,50 @@ class PlatformAccountOwnershipForm(forms.Form):
         ).distinct()
 
 
+class PlatformAccountRepairForm(forms.Form):
+    """Confirm a previewed account repair; the fingerprint pins the preview."""
+
+    reason = forms.CharField(
+        min_length=10,
+        max_length=500,
+        widget=forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+        help_text="Recorded in the audit log. Do not include email addresses.",
+    )
+    confirmed = forms.BooleanField(
+        label="I reviewed the preview above and want to apply it."
+    )
+    fingerprint = forms.CharField(max_length=64, widget=forms.HiddenInput)
+
+
+class PlatformProfileLinkForm(PlatformAccountRepairForm):
+    confirmed_identity = forms.BooleanField(
+        label="I independently confirmed this account belongs to this profile's person."
+    )
+    confirmed_quiescent = forms.BooleanField(
+        label="Account, profile, membership, and identity writers are stopped."
+    )
+    acknowledge_history = forms.BooleanField(
+        required=False,
+        label="I reviewed the history that disagrees with this link and still want it.",
+    )
+    profile_revision = forms.IntegerField(widget=forms.HiddenInput)
+
+    def __init__(self, *args, require_history_acknowledgement=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.require_history_acknowledgement = require_history_acknowledgement
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.require_history_acknowledgement and not cleaned_data.get(
+            "acknowledge_history"
+        ):
+            self.add_error(
+                "acknowledge_history",
+                "History disagrees with this link; acknowledge it to continue.",
+            )
+        return cleaned_data
+
+
 class PlatformProfileContactEmailForm(forms.Form):
     """Edit profile contact addresses without changing login identity."""
 

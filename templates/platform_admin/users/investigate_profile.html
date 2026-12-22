@@ -38,6 +38,18 @@
             <dt class="col-sm-3">Revision</dt><dd class="col-sm-9">{{ profile.profile_revision }}</dd>
         </dl>
 
+        {% if not profile.user_id %}
+        <form method="get" action="{% url 'platform_admin:link_profile' inv.ref.type profile.pk %}" class="border rounded-3 p-3 mb-4 bg-light">
+            <h5 class="fw-bold">Link an account</h5>
+            <p class="small text-muted">Enter the id of a floating account to preview linking it to this profile. Nothing changes until you confirm on the next page.</p>
+            <div class="d-flex gap-2 align-items-center">
+                <label for="link-user-id" class="small">User id</label>
+                <input id="link-user-id" type="number" name="user_id" min="1" required class="form-control form-control-sm" style="max-width: 10rem;">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Preview link</button>
+            </div>
+        </form>
+        {% endif %}
+
         <h5 class="fw-bold mt-4">Account history</h5>
         <p class="text-muted small">Accounts this profile's snapshots (pghistory) recorded as its linked user.</p>
         <div class="table-responsive">

@@ -7,7 +7,8 @@ account into a surviving "target" account:
 
 * moves allauth EmailAddress records (keeping exactly one primary),
 * moves groups and user permissions,
-* re-points every FK/OneToOne reference from the source to the target,
+* re-points every FK/OneToOne reference from the source to the target
+  (pghistory snapshot rows are left unchanged so history stays accurate),
 * fills empty ``first_name``/``last_name`` on the target from the source,
 * and removes the source User.
 
@@ -30,6 +31,11 @@ from organizations.models import UserOrganizationMembership
 User = get_user_model()
 
 _SPECIAL = {EmailAddress._meta.label_lower}
+
+
+def _is_history_model(model):
+    """pghistory snapshots record who was linked at the time; never rewrite them."""
+    return any(field.name == "pgh_obj" for field in model._meta.get_fields())
 
 
 def _user_fk_fields():
@@ -117,6 +123,7 @@ class Command(BaseCommand):
             "emails": [],
             "m2m": [],
             "fk": [],
+            "history": [],
             "fields": [],
             "organization_memberships_match": _organization_memberships(source)
             == _organization_memberships(target),
@@ -136,7 +143,8 @@ class Command(BaseCommand):
         for model, field in _user_fk_fields():
             count = model.objects.filter(**{field.name: source}).count()
             if count:
-                plan["fk"].append((model._meta.label_lower, field.name, count))
+                bucket = "history" if _is_history_model(model) else "fk"
+                plan[bucket].append((model._meta.label_lower, field.name, count))
 
         for name in ("first_name", "last_name"):
             if not getattr(target, name) and getattr(source, name):
@@ -166,6 +174,10 @@ class Command(BaseCommand):
         if plan["fk"]:
             self.stdout.write("\nReferences to re-point:")
             for label, field, count in plan["fk"]:
+                self.stdout.write(f"  - {label}.{field}: {count}")
+        if plan["history"]:
+            self.stdout.write("\nHistory rows left unchanged (they keep the old id):")
+            for label, field, count in plan["history"]:
                 self.stdout.write(f"  - {label}.{field}: {count}")
         if plan["fields"]:
             self.stdout.write("\nFields to backfill on target:")

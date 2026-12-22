@@ -13,6 +13,7 @@ Read-only by default; ``--execute`` actually performs the merge.
 from io import StringIO
 
 from allauth.account.models import EmailAddress
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
@@ -123,6 +124,29 @@ class MergeUserAccountsTests(TestCase):
 
         award.refresh_from_db()
         self.assertEqual(award.awarded_by_id, andrew.pk)
+
+    def test_history_snapshots_keep_source_account_id(self):
+        personal, andrew = self._users()
+        student = Student.objects.create(legal_first_name="Alice", last_name="Zhou")
+        event_model = apps.get_model("programs", "StudentEvent")
+        names = {field.attname for field in event_model._meta.fields}
+        snapshot = {
+            field.attname: getattr(student, field.attname)
+            for field in Student._meta.fields
+            if field.attname in names
+        }
+        snapshot.update(pgh_label="merge-test", pgh_obj=student, user_id=personal.pk)
+        event = event_model._base_manager.create(**snapshot)
+
+        preview = self._run(personal, andrew)
+        self.assertIn("History rows left unchanged", preview)
+        self.assertNotIn("programs.studentevent.user", preview.split("History")[0])
+
+        self._run(personal, andrew, execute=True)
+
+        event.refresh_from_db()
+        self.assertEqual(event.user_id, personal.pk)
+        self.assertFalse(User.objects.filter(pk=personal.pk).exists())
 
     def test_merge_refuses_different_organization_memberships(self):
         personal, andrew = self._users()

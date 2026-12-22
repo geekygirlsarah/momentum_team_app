@@ -16,6 +16,17 @@
     <div class="card-body">
         {% include "platform_admin/users/_investigation_findings.html" with findings=inv.findings %}
 
+        {% if can_retire or can_clear_legacy_groups %}
+        <div class="border rounded-3 p-3 mb-4 bg-light">
+            <h5 class="fw-bold">Actions</h5>
+            <p class="small text-muted">Each action shows a preview and requires a reason before anything changes.</p>
+            <div class="d-flex gap-2 flex-wrap">
+                {% if can_clear_legacy_groups %}<a class="btn btn-outline-warning btn-sm" href="{% url 'platform_admin:clear_legacy_groups' u.pk %}">Remove legacy role groups</a>{% endif %}
+                {% if can_retire %}<a class="btn btn-outline-danger btn-sm" href="{% url 'platform_admin:retire_user' u.pk %}">Retire account</a>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+
         <div class="row g-4">
             <div class="col-lg-6">
                 <h5 class="fw-bold">Account</h5>

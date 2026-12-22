@@ -11,9 +11,10 @@
     </div>
     <div class="card-body">
         <div class="alert alert-warning">
-            Read-only. Same data as <code>find_disconnected_accounts</code>, with each suggestion
+            Same data as <code>find_disconnected_accounts</code>, with each suggestion
             checked against profile history. Email and name matches are not proof of identity.
-            Open an account or profile to see its full evidence before changing anything.
+            Open an account or profile to see its full evidence before changing anything;
+            every repair shows a preview and asks for confirmation first.
         </div>
 
         <h5 class="fw-bold">Floating accounts</h5>
@@ -48,7 +49,7 @@
         <p class="text-muted small">Heuristic pairs from <code>find_disconnected_accounts</code>, assessed against profile history.</p>
         <div class="table-responsive">
             <table class="table table-sm align-middle">
-                <thead><tr><th>Profile</th><th>Account</th><th>Matched by</th><th>History</th></tr></thead>
+                <thead><tr><th>Profile</th><th>Account</th><th>Matched by</th><th>History</th><th></th></tr></thead>
                 <tbody>
                 {% for s in suggestions %}
                 <tr>
@@ -61,9 +62,10 @@
                         {% else %}<span class="badge bg-secondary">No history</span>{% endif %}
                         <span class="small text-muted">{{ s.detail }}</span>
                     </td>
+                    <td><a class="btn btn-outline-primary btn-sm" href="{% url 'platform_admin:link_profile' s.ref.type s.ref.profile.pk %}?user_id={{ s.user.pk }}">Review link</a></td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="4" class="text-muted">No suggestions.</td></tr>
+                <tr><td colspan="5" class="text-muted">No suggestions.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>

@@ -190,6 +190,21 @@ urlpatterns = [
         name="investigate_profile",
     ),
     path(
+        "users/profiles/<str:profile_type>/<int:pk>/link/",
+        views.PlatformProfileLinkView.as_view(),
+        name="link_profile",
+    ),
+    path(
+        "users/<int:pk>/retire/",
+        views.PlatformRetireUserView.as_view(),
+        name="retire_user",
+    ),
+    path(
+        "users/<int:pk>/clear-legacy-groups/",
+        views.PlatformClearLegacyGroupsView.as_view(),
+        name="clear_legacy_groups",
+    ),
+    path(
         "users/<int:pk>/ownership/",
         views.PlatformAccountOwnershipView.as_view(),
         name="account_ownership",
