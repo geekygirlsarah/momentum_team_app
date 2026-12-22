@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-22
 
 ### Added
+- Platform announcements can include a scheduled public banner for maintenance warnings, visible across the site including to signed-out visitors.
 - Platform Admin Account Investigation can now retire a floating duplicate account, remove legacy role groups from an account without memberships, and link an unlinked profile to an account. Each repair shows a preview, requires a reason and confirmation, refuses stale previews, and records the operator in the audit log. Matching `retire_user_account` and `clear_legacy_role_groups` commands preview by default.
 - Platform Admin can merge one account into another from Account Investigation, with a side-by-side membership comparison and a link to retire the account when memberships differ.
 - Platform Admin Profile Cleanup pages list duplicate parents, converted applications with missing parent links, and missing or outdated organization memberships, and fix one reviewed finding at a time with a reason, a stale-preview check, and an audit entry naming the operator.

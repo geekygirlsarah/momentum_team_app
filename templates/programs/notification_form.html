@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {% block title %}Send an announcement | Momentum{% endblock %}
 
@@ -49,9 +50,30 @@
                 <div class="mb-3">
                     <label class="form-label" for="{{ form.expires_at.id_for_label }}">{{ form.expires_at.label }}</label>
                     {{ form.expires_at }}
-                    <div class="form-text">Leave blank for an announcement that stays visible until deactivated.</div>
+                    <div class="form-text">Leave blank for an announcement that stays visible until deactivated. This also ends any public banner. Times are in {% get_current_timezone as current_timezone %}{{ current_timezone }}.</div>
                     {% for error in form.expires_at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
                 </div>
+                {% if form.banner_text %}
+                <fieldset class="mb-3 border rounded p-3">
+                    <legend class="fs-6 fw-semibold">Optional public banner</legend>
+                    <p class="form-text">This separate text appears to everyone, including signed-out visitors, across organizations. It is not limited by the announcement audience. Leave blank for no banner.</p>
+                    <div class="mb-3">
+                        <label class="form-label" for="{{ form.banner_text.id_for_label }}">{{ form.banner_text.label }}</label>
+                        {{ form.banner_text }}
+                        {% for error in form.banner_text.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% if banner_preview %}
+                    <p class="form-label">Banner preview</p>
+                    <div class="bg-warning text-dark py-2 px-3 border-bottom mb-3"><i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>{{ banner_preview }}</div>
+                    {% endif %}
+                    <div>
+                        <label class="form-label" for="{{ form.banner_starts_at.id_for_label }}">{{ form.banner_starts_at.label }}</label>
+                        {{ form.banner_starts_at }}
+                        <div class="form-text">Leave blank to show the banner immediately. Scheduling affects only the banner; the announcement and any email are published now.</div>
+                        {% for error in form.banner_starts_at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                    </div>
+                </fieldset>
+                {% endif %}
                 <div class="form-check mb-0">
                     {{ form.send_email }}
                     <label class="form-check-label" for="{{ form.send_email.id_for_label }}">{{ form.send_email.label }}</label>
@@ -60,6 +82,7 @@
             </div>
             <div class="card-footer bg-transparent d-flex flex-wrap justify-content-end gap-2">
                 <a class="btn btn-outline-secondary" href="{% if is_platform_admin %}{% url 'platform_admin:notification_list' %}{% else %}{% url 'notification_list' %}{% endif %}">Cancel</a>
+                {% if form.banner_text %}<button class="btn btn-outline-primary" type="submit" name="preview_banner" value="1">Preview banner</button>{% endif %}
                 <button class="btn btn-primary" type="submit">Publish announcement</button>
             </div>
         </form>

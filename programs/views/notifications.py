@@ -264,6 +264,15 @@ class PlatformNotificationCreateView(SuperuserRequiredMixin, FormView):
         return kwargs
 
     def form_valid(self, form):
+        if "preview_banner" in self.request.POST:
+            if not form.cleaned_data["banner_text"]:
+                form.add_error("banner_text", "Enter banner text to preview it.")
+                return self.form_invalid(form)
+            return self.render_to_response(
+                self.get_context_data(
+                    form=form, banner_preview=form.cleaned_data["banner_text"]
+                )
+            )
         notification = form.save(organization=None, created_by=self.request.user)
         if form.cleaned_data.get("send_email"):
             send_notification_notice(notification, record=notification)

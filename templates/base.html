@@ -1,5 +1,6 @@
 {% load static %}
 {% load permission_tags %}
+{% load announcement_tags %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -46,7 +47,8 @@
 </div>
 {% endif %}
 
-<nav class="navbar navbar-expand-xl navbar-dark bg-dark mb-4">
+{% public_banner_messages as public_banners %}
+<nav class="navbar navbar-expand-xl navbar-dark bg-dark{% if not public_banners %} mb-4{% endif %}">
     <div class="container">
         <a class="navbar-brand" href="{% if is_platform_admin %}{% url 'platform_admin:dashboard' %}{% else %}/{% endif %}">
             {% if is_platform_admin %}
@@ -432,6 +434,12 @@
         </button>
     </div>
 </nav>
+
+{% for banner in public_banners %}
+<div class="bg-warning text-dark py-2 px-3 border-bottom">
+    <div class="container"><i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>{{ banner }}</div>
+</div>
+{% endfor %}
 
 {% if navbar_can_request_support or navbar_can_manage_platform_support %}
 {% include 'programs/support_pane.html' %}
