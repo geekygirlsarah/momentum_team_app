@@ -75,8 +75,13 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link text-white-50 px-3 py-2 rounded-2 {% if request.resolver_match.view_name == 'platform_admin:duplicate_parents' or request.resolver_match.view_name == 'platform_admin:merge_parents' or request.resolver_match.view_name == 'platform_admin:disassociated_parents' or request.resolver_match.view_name == 'platform_admin:relink_parent' or request.resolver_match.view_name == 'platform_admin:membership_gaps' or request.resolver_match.view_name == 'platform_admin:membership_gap' %}active bg-danger text-white fw-bold{% endif %}" href="{% url 'platform_admin:duplicate_parents' %}">
+                    <a class="nav-link text-white-50 px-3 py-2 rounded-2 {% if request.resolver_match.view_name == 'platform_admin:duplicate_parents' or request.resolver_match.view_name == 'platform_admin:merge_parents' or request.resolver_match.view_name == 'platform_admin:disassociated_parents' or request.resolver_match.view_name == 'platform_admin:relink_parent' or request.resolver_match.view_name == 'platform_admin:membership_gaps' or request.resolver_match.view_name == 'platform_admin:membership_gap' or request.resolver_match.view_name == 'platform_admin:duplicate_students' or request.resolver_match.view_name == 'platform_admin:unbacked_memberships' or request.resolver_match.view_name == 'platform_admin:deactivate_membership' %}active bg-danger text-white fw-bold{% endif %}" href="{% url 'platform_admin:duplicate_parents' %}">
                         <i class="bi bi-tools me-1"></i> Profile Cleanup
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link text-white-50 px-3 py-2 rounded-2 {% if request.resolver_match.view_name == 'platform_admin:address_conflicts' or request.resolver_match.view_name == 'platform_admin:legacy_group_accounts' or request.resolver_match.view_name == 'platform_admin:abandoned_accounts' %}active bg-danger text-white fw-bold{% endif %}" href="{% url 'platform_admin:address_conflicts' %}">
+                        <i class="bi bi-clipboard2-pulse me-1"></i> Account Health
                     </a>
                 </li>
                 <li class="nav-item">

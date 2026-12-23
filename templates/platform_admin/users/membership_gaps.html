@@ -21,6 +21,7 @@
                         {% for action, role, active in gap.changes %}
                         {% if action == "create" %}Add {{ role }} ({{ active|yesno:"active,inactive" }}){% else %}Deactivate {{ role }}{% endif %}{% if not forloop.last %}; {% endif %}
                         {% endfor %}
+                        {% if gap.ends_lead_mentor_fallback %}<div class="text-danger">This account gets Lead Mentor access from the legacy LeadMentor group. Add a Lead Mentor membership on the organization page first; applying this ends that access.</div>{% endif %}
                     </td>
                     <td class="text-end">{% if not scope %}<a class="btn btn-outline-primary btn-sm" href="{% url 'platform_admin:membership_gap' gap.profile_type gap.profile.pk %}">Review</a>{% endif %}</td>
                 </tr>

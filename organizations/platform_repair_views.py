@@ -10,6 +10,7 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
@@ -18,6 +19,15 @@ from django.views.decorators.cache import never_cache
 
 from applications.models import Application
 from organizations.account_repair import RepairRefused, plan_account_merge
+from organizations.account_reports import (
+    ABANDONED_DAY_CHOICES,
+    DEFAULT_ABANDONED_DAYS,
+    abandoned_accounts,
+    address_conflict_report,
+    duplicate_student_report,
+    legacy_group_report,
+)
+from organizations.models import UserOrganizationMembership
 from organizations.platform_forms import (
     PlatformAccountRepairForm,
     PlatformParentMergeForm,
@@ -29,14 +39,17 @@ from organizations.platform_views import (
 )
 from organizations.profile_repair import (
     apply_membership_backfill,
+    apply_membership_deactivation,
     apply_parent_merge,
     apply_parent_relink,
     disassociated_parent_report,
     duplicate_parent_report,
     membership_gaps,
     membership_gaps_fingerprint,
+    plan_membership_deactivation,
     plan_parent_merge,
     plan_parent_relink,
+    unbacked_memberships,
 )
 from programs.models import Adult
 
@@ -330,3 +343,133 @@ class PlatformMembershipGapsView(SuperuserRequiredMixin, View):
             request, f"Synced organization memberships for {len(applied)} profile(s)."
         )
         return redirect("platform_admin:membership_gaps")
+
+
+# ---------------------------------------------------------- duplicate students
+@method_decorator(never_cache, name="dispatch")
+class PlatformDuplicateStudentsView(SuperuserRequiredMixin, View):
+    """Possible duplicate students; merges happen on the organization's page."""
+
+    def get(self, request):
+        return render(
+            request,
+            "platform_admin/users/duplicate_students.html",
+            duplicate_student_report(),
+        )
+
+
+# ------------------------------------------------------ unbacked memberships
+@method_decorator(never_cache, name="dispatch")
+class PlatformUnbackedMembershipsView(SuperuserRequiredMixin, View):
+    """Active profile-role memberships that no profile explains."""
+
+    def get(self, request):
+        return render(
+            request,
+            "platform_admin/users/unbacked_memberships.html",
+            {"rows": unbacked_memberships()},
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformMembershipDeactivateView(SuperuserRequiredMixin, View):
+    """Preview and apply deactivating one unbacked membership."""
+
+    template_name = "platform_admin/users/membership_deactivate.html"
+
+    def _load(self, pk):
+        return get_object_or_404(
+            UserOrganizationMembership.objects.select_related("user", "organization"),
+            pk=pk,
+        )
+
+    def _render(self, request, membership, form):
+        return render(
+            request,
+            self.template_name,
+            {"plan": plan_membership_deactivation(membership), "form": form},
+        )
+
+    def get(self, request, pk):
+        membership = self._load(pk)
+        _log_investigation_view(
+            request, membership.user, "Membership deactivation preview."
+        )
+        return self._render(request, membership, PlatformRepairConfirmForm())
+
+    def post(self, request, pk):
+        membership = self._load(pk)
+        form = PlatformRepairConfirmForm(request.POST)
+        if not form.is_valid():
+            return self._render(request, membership, form)
+        try:
+            apply_membership_deactivation(
+                membership.pk,
+                reason=form.cleaned_data["reason"],
+                actor=request.user,
+            )
+        except RepairRefused as exc:
+            messages.error(request, str(exc))
+            return self._render(
+                request,
+                self._load(pk),
+                PlatformRepairConfirmForm(
+                    initial={"reason": form.cleaned_data["reason"]}
+                ),
+            )
+        messages.success(
+            request,
+            f"Deactivated the {membership.role} membership of user "
+            f"#{membership.user_id} in {membership.organization.name}.",
+        )
+        return redirect("platform_admin:unbacked_memberships")
+
+
+# -------------------------------------------------------------- account health
+@method_decorator(never_cache, name="dispatch")
+class PlatformAddressConflictsView(SuperuserRequiredMixin, View):
+    """Addresses shared by several accounts, or claimed by a different account."""
+
+    def get(self, request):
+        return render(
+            request,
+            "platform_admin/users/address_conflicts.html",
+            address_conflict_report(),
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformLegacyGroupAccountsView(SuperuserRequiredMixin, View):
+    """Accounts whose access still comes from the legacy role-group fallback."""
+
+    def get(self, request):
+        return render(
+            request,
+            "platform_admin/users/legacy_group_accounts.html",
+            legacy_group_report(),
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class PlatformAbandonedAccountsView(SuperuserRequiredMixin, View):
+    """Floating accounts unused for a chosen period; retire them one at a time."""
+
+    paginate_by = 50
+
+    def get(self, request):
+        raw = request.GET.get("days") or ""
+        days = int(raw) if raw.isascii() and raw.isdecimal() else 0
+        if days not in ABANDONED_DAY_CHOICES:
+            days = DEFAULT_ABANDONED_DAYS
+        accounts = abandoned_accounts(days)
+        page = Paginator(accounts, self.paginate_by).get_page(request.GET.get("page"))
+        return render(
+            request,
+            "platform_admin/users/abandoned_accounts.html",
+            {
+                "page_obj": page,
+                "total": len(accounts),
+                "days": days,
+                "day_choices": ABANDONED_DAY_CHOICES,
+            },
+        )

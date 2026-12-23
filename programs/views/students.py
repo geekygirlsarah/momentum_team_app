@@ -66,6 +66,7 @@ from ..utils.profile_rate_limit import (
     RateLimitCacheUnavailable,
     check_profile_rate_limit,
 )
+from .merge_confirmation import RecordMergePreviewMixin
 from .mixins import (
     BackgroundChecksInlineMixin,
     DynamicPermissionMixin,
@@ -1004,7 +1005,9 @@ class StudentBulkConvertToAlumniView(LoginRequiredMixin, LeadMentorRequiredMixin
         return redirect("alumni_list")
 
 
-class StudentMergeView(LoginRequiredMixin, LeadMentorRequiredMixin, FormView):
+class StudentMergeView(
+    RecordMergePreviewMixin, LoginRequiredMixin, LeadMentorRequiredMixin, FormView
+):
     template_name = "students/merge.html"
     form_class = StudentMergeForm
     success_url = reverse_lazy("student_list")
@@ -1013,6 +1016,34 @@ class StudentMergeView(LoginRequiredMixin, LeadMentorRequiredMixin, FormView):
         kwargs = super().get_form_kwargs()
         kwargs["organization"] = getattr(self.request, "organization", None)
         return kwargs
+
+    def merge_preview_details(self, record):
+        organization = getattr(self.request, "organization", None)
+        programs = (
+            Enrollment.objects.for_organization(organization)
+            .filter(
+                student=record,
+                program__organization=organization,
+            )
+            .order_by("program__name")
+            .values_list("program__name", flat=True)
+        )
+        parents = [
+            rel.adult.display_name
+            for rel in AdultStudentRelationship.objects.for_organization(organization)
+            .filter(student=record, adult__organization=organization)
+            .select_related("adult")
+            .order_by("adult__last_name", "pk")
+        ]
+        return [
+            ("School", record.school),
+            ("Graduation year", record.graduation_year),
+            ("Personal email", record.personal_email),
+            ("Organization email", record.org_email),
+            ("Programs", ", ".join(programs)),
+            ("Parents / guardians", ", ".join(parents)),
+            ("Login account", "Yes" if record.user_id else "No"),
+        ]
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1068,9 +1099,13 @@ class StudentMergeView(LoginRequiredMixin, LeadMentorRequiredMixin, FormView):
 
         keep = form.cleaned_data["keep"]
         source = form.cleaned_data["source"]
+        if not form.cleaned_data["confirmed"]:
+            return self.render_merge_preview(form, keep, source)
 
         try:
-            meta = perform_student_merge(keep, source)
+            meta = perform_student_merge(
+                keep, source, expected_revisions=form.expected_revisions
+            )
         except ProtectedError as exc:
             if not any(
                 isinstance(obj, TravelSignedPermissionForm)
@@ -1082,7 +1117,10 @@ class StudentMergeView(LoginRequiredMixin, LeadMentorRequiredMixin, FormView):
                 "This student cannot be merged while signed travel permission forms exist.",
             )
             return self.form_invalid(form)
-        except ValidationError:
+        except ValidationError as exc:
+            refusal = self.handle_merge_refusal(form, exc)
+            if refusal is not None:
+                return refusal
             form.add_error(
                 None,
                 "These records have inconsistent organization data and cannot be merged.",
@@ -1097,6 +1135,11 @@ class StudentMergeView(LoginRequiredMixin, LeadMentorRequiredMixin, FormView):
                 f'Student "{meta["source_name"]}" (pk={meta["source_pk"]}) merged into '
                 f'"{meta["keep_name"]}" (pk={meta["keep_pk"]}). All enrollments, records, and relationships '
                 f"were transferred."
+                + (
+                    " The merged record's login account moved to the kept record."
+                    if meta["login_moved"]
+                    else ""
+                )
             ),
         )
 

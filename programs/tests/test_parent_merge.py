@@ -25,6 +25,7 @@ from programs.models import (
     SlidingScale,
     Student,
 )
+from programs.tests.merge_confirmation import confirmed_merge
 
 
 class ParentMergeTest(TestCase):
@@ -115,7 +116,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
 
         self.assertEqual(response.status_code, 302)
@@ -157,7 +158,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -172,7 +173,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -190,7 +191,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -214,7 +215,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -240,7 +241,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -267,7 +268,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -282,7 +283,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -311,7 +312,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -329,7 +330,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -346,7 +347,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -363,14 +364,14 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
         keep.refresh_from_db()
         self.assertEqual(keep.user, source_user)
 
-    def test_merge_preserves_keep_user_account(self):
+    def test_merge_refused_when_both_parents_have_login_accounts(self):
         keep_user = User.objects.create_user(
             username="keep_user",
             password="password",  # nosec B106
@@ -382,14 +383,42 @@ class ParentMergeTest(TestCase):
         )
         source = self._parent("Janet", "Doe", user=source_user)
 
-        response = self.client.post(
-            reverse("parent_merge"),
+        for data in (
             {"keep": keep.pk, "source": source.pk},
-        )
-        self.assertEqual(response.status_code, 302)
+            confirmed_merge(keep, source),
+        ):
+            response = self.client.post(reverse("parent_merge"), data)
 
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("merge_preview", response.context)
+            self.assertContains(response, "Both records have login accounts")
+        source.refresh_from_db()
         keep.refresh_from_db()
-        self.assertEqual(keep.user, keep_user)
+        self.assertEqual((keep.user, source.user), (keep_user, source_user))
+        self.assertFalse(
+            AuditLog.objects.filter(event=AuditEvent.RECORDS_MERGED).exists()
+        )
+
+    def test_choosing_parents_shows_preview_before_merging(self):
+        keep = self._parent("Jane", "Doe", phone_number="412-555-0100")
+        source = self._parent("Janet", "Doe")
+        student = self._student()
+        self._rel(source, student)
+
+        response = self.client.post(
+            reverse("parent_merge"), {"keep": keep.pk, "source": source.pk}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["merge_preview"]["keep"], keep)
+        self.assertContains(response, "Review this merge")
+        self.assertContains(response, "412-555-0100")
+        self.assertContains(response, student.display_name)
+        self.assertContains(response, "The names differ")
+        self.assertContains(
+            response, f'name="source_revision" value="{source.profile_revision}"'
+        )
+        self.assertTrue(Adult.objects.filter(pk=source.pk).exists())
 
     def test_merge_merges_role_flags(self):
         keep = self._parent("Jane", "Doe", is_parent=True, is_mentor=False)
@@ -397,7 +426,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -433,7 +462,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -468,7 +497,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -508,7 +537,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -542,7 +571,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -556,7 +585,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -570,7 +599,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -585,7 +614,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -601,7 +630,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -650,7 +679,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -694,7 +723,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -735,7 +764,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -757,7 +786,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -782,7 +811,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -798,7 +827,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 
@@ -824,7 +853,7 @@ class ParentMergeTest(TestCase):
 
         response = self.client.post(
             reverse("parent_merge"),
-            {"keep": keep.pk, "source": source.pk},
+            confirmed_merge(keep, source),
         )
         self.assertEqual(response.status_code, 302)
 

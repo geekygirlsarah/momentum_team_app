@@ -14,11 +14,17 @@
         Combine two student records that represent the same person (e.g. a
         duplicate created during import or application conversion). Pick the
         student to <strong>keep</strong> and the student to <strong>merge</strong>.
+        You will see a preview to confirm before anything changes. Two students
+        that both have login accounts cannot be merged here; ask platform support.
         The kept student's information is preserved; any missing fields are
         copied over from the student being merged, and all enrollments, documents,
         payments, attendance, and relationships are transferred to the kept student.
       </p>
 
+      {% if merge_preview %}
+        {% url 'student_merge' as cancel_url %}
+        {% include "programs/_merge_preview.html" with record_label="student" cancel_url=cancel_url %}
+      {% else %}
       <form method="post">
         {% csrf_token %}
         {% if form.non_field_errors %}
@@ -81,10 +87,11 @@
         </div>
 
         <div class="d-flex gap-2">
-          <button class="btn btn-primary" type="submit">Merge Students</button>
+          <button class="btn btn-primary" type="submit">Review merge</button>
           <a class="btn btn-secondary" href="{% url 'student_list' %}">Cancel</a>
         </div>
       </form>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

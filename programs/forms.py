@@ -685,7 +685,46 @@ class SchoolMergeForm(OrganizationFormMixin, forms.Form):
         return cleaned
 
 
-class ParentMergeForm(forms.Form):
+class _RecordMergeConfirmationForm(forms.Form):
+    """Two-step merge: choosing records shows a preview; confirming merges.
+
+    The preview carries each record's ``profile_revision`` so the merge is
+    refused if either record changed after it was reviewed.
+    """
+
+    confirmed = forms.BooleanField(required=False)
+    keep_revision = forms.IntegerField(
+        required=False, min_value=0, widget=forms.HiddenInput
+    )
+    source_revision = forms.IntegerField(
+        required=False, min_value=0, widget=forms.HiddenInput
+    )
+
+    def clean(self):
+        from programs.utils.merges import MERGE_LOGIN_CONFLICT, MERGE_STALE
+
+        cleaned = super().clean()
+        keep = cleaned.get("keep")
+        source = cleaned.get("source")
+        if keep and source and keep.pk != source.pk:
+            if keep.user_id and source.user_id:
+                raise forms.ValidationError(MERGE_LOGIN_CONFLICT)
+            if cleaned.get("confirmed") and (
+                cleaned.get("keep_revision") is None
+                or cleaned.get("source_revision") is None
+            ):
+                raise forms.ValidationError(MERGE_STALE)
+        return cleaned
+
+    @property
+    def expected_revisions(self):
+        return (
+            self.cleaned_data["keep_revision"],
+            self.cleaned_data["source_revision"],
+        )
+
+
+class ParentMergeForm(_RecordMergeConfirmationForm):
     """Merge two parent/adult records that represent the same person.
 
     ``keep`` is the surviving parent. ``source`` is the parent to fold into
@@ -727,7 +766,7 @@ class ParentMergeForm(forms.Form):
         return cleaned
 
 
-class StudentMergeForm(forms.Form):
+class StudentMergeForm(_RecordMergeConfirmationForm):
     """Merge two student records that represent the same person.
 
     ``keep`` is the surviving student. ``source`` is the student to fold into

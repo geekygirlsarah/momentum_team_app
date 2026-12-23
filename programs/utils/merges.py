@@ -15,6 +15,35 @@ from django.db import models, transaction
 from .accounts import transfer_user_account
 from .email_coordination import claim_profile_emails
 
+MERGE_LOGIN_CONFLICT = (
+    "Both records have login accounts, so they may be two different people, "
+    "and merging them would leave one account behind with its sign-in access. "
+    "Ask platform support to merge or retire one of the accounts first."
+)
+MERGE_STALE = (
+    "One of these records changed after the preview was shown. Review the "
+    "updated preview and confirm again."
+)
+
+
+class MergeLoginConflict(ValidationError):
+    """Both records have a login account; a merge would orphan one of them."""
+
+
+class MergeStale(ValidationError):
+    """A record changed after the operator reviewed the merge preview."""
+
+
+def _check_merge_preconditions(keep, source, expected_revisions):
+    """Run on locked rows, before anything is moved."""
+    if expected_revisions is not None and (
+        keep.profile_revision,
+        source.profile_revision,
+    ) != tuple(expected_revisions):
+        raise MergeStale(MERGE_STALE)
+    if keep.user_id and source.user_id:
+        raise MergeLoginConflict(MERGE_LOGIN_CONFLICT)
+
 
 def carry_over_missing_fields(
     keep: models.Model,
@@ -737,8 +766,16 @@ def _merge_parent_role_flags(keep: Any, source: Any) -> bool:
     return changed
 
 
-def perform_parent_merge(keep: Any, source: Any) -> dict[str, Any]:
-    """Merge ``source`` Adult/Parent into ``keep`` Adult/Parent atomically."""
+def perform_parent_merge(
+    keep: Any, source: Any, *, expected_revisions: Sequence[int] | None = None
+) -> dict[str, Any]:
+    """Merge ``source`` Adult/Parent into ``keep`` Adult/Parent atomically.
+
+    Refuses (``MergeLoginConflict``) when both records have a login account,
+    because the source's account would be left without a profile. When
+    ``expected_revisions`` (keep, source) is given, refuses (``MergeStale``)
+    if either record changed since the caller's preview.
+    """
     _validate_merge_roots(keep, source, "adult")
     model = type(keep)
     keep_pk = keep.pk
@@ -747,6 +784,7 @@ def perform_parent_merge(keep: Any, source: Any) -> dict[str, Any]:
     with transaction.atomic():
         keep = model.objects.select_for_update().get(pk=keep_pk)
         source = model.objects.select_for_update().get(pk=source_pk)
+        _check_merge_preconditions(keep, source, expected_revisions)
         # Coordinate with other profile-email writers (the application
         # wizard, staff forms, imports, alumni conversion) before carrying
         # an email over from source to keep, so a concurrent writer for the
@@ -767,6 +805,7 @@ def perform_parent_merge(keep: Any, source: Any) -> dict[str, Any]:
         _transfer_parent_related_records(keep, source)
         changed = _carry_over_missing_parent_fields(keep, source)
         changed = _merge_parent_role_flags(keep, source) or changed
+        login_moved = bool(source.user_id) and not keep.user_id
         changed = transfer_user_account(keep, source) or changed
         if changed:
             keep.save()
@@ -778,6 +817,7 @@ def perform_parent_merge(keep: Any, source: Any) -> dict[str, Any]:
         "source_name": source_name,
         "keep_pk": keep_pk,
         "keep_name": keep_name,
+        "login_moved": login_moved,
     }
 
 
@@ -1108,8 +1148,16 @@ def _carry_over_missing_student_fields(keep: Any, source: Any) -> bool:
     return changed
 
 
-def perform_student_merge(keep: Any, source: Any) -> dict[str, Any]:
-    """Merge ``source`` Student into ``keep`` Student atomically."""
+def perform_student_merge(
+    keep: Any, source: Any, *, expected_revisions: Sequence[int] | None = None
+) -> dict[str, Any]:
+    """Merge ``source`` Student into ``keep`` Student atomically.
+
+    Refuses (``MergeLoginConflict``) when both records have a login account,
+    because the source's account would be left without a profile. When
+    ``expected_revisions`` (keep, source) is given, refuses (``MergeStale``)
+    if either record changed since the caller's preview.
+    """
     _validate_merge_roots(keep, source, "student")
     model = type(keep)
     keep_pk = keep.pk
@@ -1118,6 +1166,7 @@ def perform_student_merge(keep: Any, source: Any) -> dict[str, Any]:
     with transaction.atomic():
         keep = model.objects.select_for_update().get(pk=keep_pk)
         source = model.objects.select_for_update().get(pk=source_pk)
+        _check_merge_preconditions(keep, source, expected_revisions)
         # Coordinate with other profile-email writers (the application
         # wizard, staff forms, imports, alumni conversion) before carrying
         # an email over from source to keep, so a concurrent writer for the
@@ -1137,6 +1186,7 @@ def perform_student_merge(keep: Any, source: Any) -> dict[str, Any]:
         changed = _transfer_student_relationships(keep, source)
         _transfer_student_related_records(keep, source)
         changed = _carry_over_missing_student_fields(keep, source) or changed
+        login_moved = bool(source.user_id) and not keep.user_id
         changed = transfer_user_account(keep, source) or changed
         if changed:
             keep.save()
@@ -1151,6 +1201,7 @@ def perform_student_merge(keep: Any, source: Any) -> dict[str, Any]:
         "source_name": source_name,
         "keep_pk": keep_pk,
         "keep_name": keep_name,
+        "login_moved": login_moved,
     }
 
 

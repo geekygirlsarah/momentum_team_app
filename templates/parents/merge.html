@@ -14,11 +14,17 @@
         Combine two parent records that are actually the same person (e.g. a
         duplicate created during import or application conversion). Pick the
         parent to <strong>keep</strong> and the parent to <strong>merge</strong>.
+        You will see a preview to confirm before anything changes. Two parents
+        that both have login accounts cannot be merged here; ask platform support.
         The kept parent's contact info is preserved; any missing fields are
         copied over from the parent being merged, and all student relationships
         are moved to the kept parent.
       </p>
 
+      {% if merge_preview %}
+        {% url 'parent_merge' as cancel_url %}
+        {% include "programs/_merge_preview.html" with record_label="parent" cancel_url=cancel_url %}
+      {% else %}
       <form method="post">
         {% csrf_token %}
         {% if form.non_field_errors %}
@@ -88,10 +94,11 @@
         </div>
 
         <div class="d-flex gap-2">
-          <button class="btn btn-primary" type="submit">Merge Parents</button>
+          <button class="btn btn-primary" type="submit">Review merge</button>
           <a class="btn btn-secondary" href="{% url 'parent_list' %}">Cancel</a>
         </div>
       </form>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

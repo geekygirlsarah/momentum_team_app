@@ -129,11 +129,26 @@ the existing deletion workflow.
 
 Alumni matching and conversion use the student's organization: only adults in that organization can be matched, and a newly created alumni adult is explicitly owned by it. A foreign-owned adult already linked to the student, or a matching adult linked to a different student, blocks conversion rather than being relinked across organizations.
 
+Both merge helpers lock the two records first and refuse with
+`MergeLoginConflict` when both have a linked login account: moving only one
+account would leave the other with its verified addresses, groups, and
+memberships but no profile. Those accounts are merged or retired from the
+Platform Admin account tools instead. Callers may pass
+`expected_revisions=(keep, source)` profile revisions; a change since then
+raises `MergeStale`. Each result reports `login_moved` when the source's
+account moved to the kept record.
+
+The tenant `student_merge` and `parent_merge` pages are two-step: choosing
+records shows a side-by-side preview (including a warning when a login account
+will move and when names differ), and only a confirmed POST carrying the
+previewed revisions merges. A stale or two-login request re-renders without
+changing anything. The audit note records when a login account moved.
+
 ### Student Merge (`perform_student_merge`, `student_merge` view)
 Merges duplicate student records into a target record:
 1. Re-links all `AdultStudentRelationship` rows and preserves primary/secondary contact assignments.
 2. Fills missing profile, demographic, contact, and medical information using `carry_over_missing_fields`.
-3. Transfers linked user accounts via `transfer_user_account()` (`programs/utils/accounts.py`).
+3. Transfers the source's user account via `transfer_user_account()` (`programs/utils/accounts.py`) when the kept record has none; refuses when both have one.
 4. Moves all related data: enrollments, fee assignments, payments, signed documents, clearances (`BackgroundCheck`), sliding-scale applications, RFID cards, attendance sessions/events, daily presence records, digital sign-outs, applications, outreach signups, and badges.
 5. Deletes the source student and logs `AuditEvent.RECORDS_MERGED`.
 
@@ -142,7 +157,7 @@ Merges duplicate adult records:
 1. Transfers student relationships and emergency contacts.
 2. Fills missing profile and contact fields (preferred name, college/employer, mentor Andrew ID, photo).
 3. Merges role flags (`is_parent`, `is_mentor`, `is_alumni`, `is_volunteer`).
-4. Transfers user accounts and moves background checks, mentor agreement acceptances, outreach mentor signups, RFID cards, and attendance sessions.
+4. Transfers the source's user account when the kept record has none (refusing when both have one) and moves background checks, mentor agreement acceptances, outreach mentor signups, RFID cards, and attendance sessions.
 5. Deletes the source adult and logs `AuditEvent.RECORDS_MERGED`.
 
 ---

@@ -1,5 +1,6 @@
 """Tests for shared merge helper utilities."""
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
@@ -13,6 +14,8 @@ from programs.models import (
     Student,
 )
 from programs.utils.merges import (
+    MergeLoginConflict,
+    MergeStale,
     carry_over_missing_fields,
     perform_parent_merge,
     perform_school_merge,
@@ -121,6 +124,43 @@ class MergeHelpersTests(TestCase):
             Enrollment.objects.filter(student=st_keep, program=prog).exists()
         )
         self.assertFalse(Student.objects.filter(pk=source_pk).exists())
+
+    def test_merges_refuse_when_both_records_have_login_accounts(self):
+        users = get_user_model().objects
+        for perform, model, fields in (
+            (perform_parent_merge, Adult, {"is_parent": True}),
+            (perform_student_merge, Student, {}),
+        ):
+            with self.subTest(model=model.__name__):
+                keep = model.objects.create(
+                    legal_first_name="Keep",
+                    last_name="Person",
+                    user=users.create_user(username=f"keep-{model.__name__}"),
+                    **fields,
+                )
+                source_user = users.create_user(username=f"source-{model.__name__}")
+                source = model.objects.create(
+                    legal_first_name="Source",
+                    last_name="Person",
+                    user=source_user,
+                    **fields,
+                )
+
+                with self.assertRaises(MergeLoginConflict):
+                    perform(keep, source)
+
+                source.refresh_from_db()
+                self.assertEqual(source.user, source_user)
+
+    def test_merge_refuses_unexpected_revisions(self):
+        keep = Student.objects.create(legal_first_name="Alex", last_name="Taylor")
+        source = Student.objects.create(legal_first_name="Alex", last_name="Taylor")
+        revisions = (keep.profile_revision, source.profile_revision + 1)
+
+        with self.assertRaises(MergeStale):
+            perform_student_merge(keep, source, expected_revisions=revisions)
+
+        self.assertTrue(Student.objects.filter(pk=source.pk).exists())
 
     def test_perform_visitor_merge(self):
         prog = Program.objects.create(name="Robotics 2026")

@@ -831,7 +831,8 @@ and `--actor-id` of an active superuser.
 
 ### Platform Profile Cleanup
 
-Platform Admin **Profile Cleanup** has three tabs built on the commands below.
+Platform Admin **Profile Cleanup** has five tabs, mostly built on the commands
+below.
 Report pages are read-only. Each repair opens a preview (audited as
 `SENSITIVE_DATA_VIEW`) and applies one finding at a time only after the operator
 enters a reason and confirms. The repair rechecks the preview under row locks,
@@ -859,6 +860,44 @@ audit entry fails.
   saving the profile would. Existing inactive memberships are never
   reactivated. Each profile gets an organization-attributed `ROLE_CHANGED`
   entry with its memberships before and after.
+
+  If the account has no membership rows and is in the legacy `LeadMentor`
+  group, the preview warns that applying ends its Lead Mentor access: profile
+  memberships never include Lead Mentor, so add that membership on the
+  organization page first.
+- **Duplicate students** groups students in the same organization by name or by
+  shared contact address. A group is strong when names match and the date of
+  birth matches or an address is shared; the rest need review (for example a
+  date-of-birth conflict). Dates of birth are compared but never shown. Merging
+  stays on the tenant site: each group links to that organization's student
+  merge page, which requires a Lead Mentor there.
+- **Unbacked memberships** lists active Student, Mentor, Parent, or Alumni
+  memberships with no linked profile of that role in that organization (an
+  incomplete application profile counts as backing). Lead Mentor and Staff are
+  granted directly and are not listed. **Deactivate** sets the membership
+  inactive; it is never deleted, and profile syncing never reactivates it. The
+  preview warns when it is the account's only active membership in that
+  organization or when that organization owns the account. Each deactivation
+  writes an organization-attributed `ROLE_CHANGED` entry.
+
+### Platform Account Health
+
+Platform Admin **Account Health** has three read-only reports. They link to the
+existing one-at-a-time repairs and change nothing themselves.
+
+- **Login address conflicts** lists addresses verified on more than one
+  account, linked profiles whose contact address is verified on a different
+  account (a code login with that address reaches the other account), and
+  addresses used by profiles in more than one organization.
+- **Legacy role groups** lists accounts with no membership rows whose
+  LeadMentor, Mentor, Parent, or Student group still grants that role in every
+  organization. Suggested fixes: add memberships from the linked profile,
+  remove the groups, or retire a floating account. Staff accounts are left for
+  manual review. Finish this list before adding another organization.
+- **Unused accounts** lists non-staff accounts with no linked profile,
+  membership, or organization ownership that have not logged in (or never
+  logged in and joined) within 180, 365, 730, or 1095 days. Retired accounts
+  are excluded. Each row links to the retirement preview.
 
 ### Find Disconnected Accounts
 

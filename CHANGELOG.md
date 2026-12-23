@@ -9,8 +9,12 @@ All notable changes to this project will be documented in this file.
 - Platform Admin Account Investigation can now retire a floating duplicate account, remove legacy role groups from an account without memberships, and link an unlinked profile to an account. Each repair shows a preview, requires a reason and confirmation, refuses stale previews, and records the operator in the audit log. Matching `retire_user_account` and `clear_legacy_role_groups` commands preview by default.
 - Platform Admin can merge one account into another from Account Investigation, with a side-by-side membership comparison and a link to retire the account when memberships differ.
 - Platform Admin Profile Cleanup pages list duplicate parents, converted applications with missing parent links, and missing or outdated organization memberships, and fix one reviewed finding at a time with a reason, a stale-preview check, and an audit entry naming the operator.
+- Platform Admin Profile Cleanup also lists likely duplicate students, with a link to each organization's student merge page, and active Student, Mentor, Parent, or Alumni memberships with no matching profile, which can be deactivated one at a time with a reason and an audit entry.
+- Platform Admin Account Health reports login addresses shared across accounts or organizations, accounts still relying on legacy role groups, and unused accounts with no profile or membership.
+- The Missing memberships preview warns when applying it would end Lead Mentor access that an account gets from the legacy LeadMentor group.
 
 ### Changed
+- Merge Students and Merge Parents now show a side-by-side preview to confirm before merging, warn when a login account will move to the kept record, refuse if either record changed after the preview, and refuse to merge two records that both have login accounts (which previously left one account behind without a profile).
 - `find_disconnected_accounts --fix` accepts an operator actor, a reason, and expected profile revision and account fingerprint, and refuses retired accounts.
 - `merge_user_accounts` no longer rewrites profile history snapshots; they keep the source account id.
 - `merge_user_accounts` now writes a `RECORDS_MERGED` audit entry, accepts `--reason`, `--actor-id`, and `--expected-fingerprint`, and refuses staff or superuser sources, sources with staged ownership, retired targets, and accounts that both hold a one-to-one record.

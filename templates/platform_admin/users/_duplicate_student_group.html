@@ -1,0 +1,29 @@
+<div class="border rounded-3 p-3 mb-3">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+        <strong>{{ group.organization.name }} &bull; {% if group.kind == "name" %}Same name{% else %}Shared contact address{% endif %}</strong>
+        <div class="d-flex flex-wrap gap-1">
+            {% if group.same_dob %}<span class="badge bg-info text-dark">Same date of birth</span>{% endif %}
+            {% if group.dob_conflict %}<span class="badge bg-secondary">Different dates of birth</span>{% endif %}
+            {% if group.shared_address %}<span class="badge bg-info text-dark">Shared contact address</span>{% endif %}
+            {% if group.multiple_logins %}<span class="badge bg-warning text-dark">More than one record has a login account</span>{% endif %}
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2 mt-2">
+            <thead><tr><th>Record</th><th>Personal email</th><th>Org email</th><th>Graduation</th><th>Login</th><th>Created</th></tr></thead>
+            <tbody>
+            {% for student in group.students %}
+            <tr>
+                <td><a href="{% url 'platform_admin:investigate_profile' 'student' student.pk %}">Student #{{ student.pk }}</a> {{ student.display_name }}</td>
+                <td class="small">{{ student.personal_email|default:"-" }}</td>
+                <td class="small">{{ student.org_email|default:"-" }}</td>
+                <td class="small">{{ student.graduation_year|default:"-" }}{% if student.graduated %} (graduated){% endif %}</td>
+                <td class="small">{% if student.user_id %}<a href="{% url 'platform_admin:investigate_user' student.user_id %}">User #{{ student.user_id }}</a>{% else %}-{% endif %}</td>
+                <td class="small">{{ student.created_at|date:"Y-m-d" }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if group.merge_url %}<a class="btn btn-outline-primary btn-sm" href="{{ group.merge_url }}" target="_blank" rel="noopener">Open {{ group.organization.name }} student merge</a>{% else %}<span class="small text-muted">This organization has no active portal address; merge from its portal once it is active.</span>{% endif %}
+</div>

@@ -12,6 +12,7 @@ from programs.models import (
     Program,
     Student,
 )
+from programs.tests.merge_confirmation import confirmed_merge
 from programs.utils.alumni import convert_student_to_alumni, find_matching_alumni_adult
 from programs.utils.merges import perform_parent_merge, perform_student_merge
 from travel.models import (
@@ -224,7 +225,7 @@ class MergeAlumniTenantIsolationTests(TestCase):
         )
 
         response = self.tenant_post(
-            reverse("student_merge"), {"keep": keep.pk, "source": source.pk}
+            reverse("student_merge"), confirmed_merge(keep, source)
         )
 
         self.assertEqual(response.status_code, 200)
@@ -262,7 +263,7 @@ class MergeAlumniTenantIsolationTests(TestCase):
         )
 
         response = self.tenant_post(
-            reverse("parent_merge"), {"keep": keep.pk, "source": source.pk}
+            reverse("parent_merge"), confirmed_merge(keep, source)
         )
 
         self.assertEqual(response.status_code, 200)
@@ -315,7 +316,7 @@ class MergeAlumniTenantIsolationTests(TestCase):
             file="private/travel/signed_permissions/test.pdf",
         )
         response = self.tenant_post(
-            reverse("student_merge"), {"keep": keep.pk, "source": source.pk}
+            reverse("student_merge"), confirmed_merge(keep, source)
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "signed travel permission forms")

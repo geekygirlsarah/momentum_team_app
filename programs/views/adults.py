@@ -52,6 +52,7 @@ from ..utils.profile_rate_limit import (
     RateLimitCacheUnavailable,
     check_profile_rate_limit,
 )
+from .merge_confirmation import RecordMergePreviewMixin
 from .mixins import (
     BackgroundChecksInlineMixin,
     DynamicPermissionMixin,
@@ -879,11 +880,12 @@ class MentorUpdateView(
         return reverse("mentor_list")
 
 
-class ParentMergeView(LeadMentorRequiredMixin, FormView):
+class ParentMergeView(RecordMergePreviewMixin, LeadMentorRequiredMixin, FormView):
     """Merge two parent/adult records that represent the same person.
 
     The ``keep`` parent survives. Missing fields are filled from the ``source``
     parent, all student relationships are transferred, and the source is deleted.
+    Choosing the records shows a preview; the merge runs only once confirmed.
     """
 
     form_class = ParentMergeForm
@@ -943,13 +945,43 @@ class ParentMergeView(LeadMentorRequiredMixin, FormView):
         )
         return context
 
+    def merge_preview_details(self, record):
+        organization = getattr(self.request, "organization", None)
+        roles = [
+            label
+            for flag, label in (("is_parent", "Parent"), ("is_mentor", "Mentor"))
+            if getattr(record, flag, False)
+        ]
+        students = [
+            rel.student.display_name
+            for rel in AdultStudentRelationship.objects.for_organization(organization)
+            .filter(adult=record, student__organization=organization)
+            .select_related("student")
+            .order_by("student__last_name", "pk")
+        ]
+        return [
+            ("Roles", ", ".join(roles)),
+            ("Personal email", record.personal_email),
+            ("Organization email", record.org_email),
+            ("Phone", record.phone_number),
+            ("Students", ", ".join(students)),
+            ("Login account", "Yes" if record.user_id else "No"),
+        ]
+
     def form_valid(self, form):
         keep = form.cleaned_data["keep"]
         source = form.cleaned_data["source"]
+        if not form.cleaned_data["confirmed"]:
+            return self.render_merge_preview(form, keep, source)
 
         try:
-            meta = perform_parent_merge(keep, source)
-        except ValidationError:
+            meta = perform_parent_merge(
+                keep, source, expected_revisions=form.expected_revisions
+            )
+        except ValidationError as exc:
+            refusal = self.handle_merge_refusal(form, exc)
+            if refusal is not None:
+                return refusal
             form.add_error(
                 None,
                 "These records have inconsistent organization data and cannot be merged.",
@@ -967,6 +999,11 @@ class ParentMergeView(LeadMentorRequiredMixin, FormView):
                 f'Parent "{meta["source_name"]}" (pk={meta["source_pk"]}) merged into '
                 f'"{meta["keep_name"]}" (pk={meta["keep_pk"]}). All student relationships '
                 f"were transferred."
+                + (
+                    " The merged record's login account moved to the kept record."
+                    if meta["login_moved"]
+                    else ""
+                )
             ),
         )
 

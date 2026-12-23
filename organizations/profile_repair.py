@@ -13,13 +13,14 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
 from organizations.account_repair import RepairRefused, _clean_reason, _require_audit
-from organizations.models import UserOrganizationMembership
+from organizations.models import AccountOwnership, UserOrganizationMembership
 from programs.management.commands.find_disassociated_parents import (
     _ISSUE_STATUSES,
     DISASSOCIATED,
@@ -281,6 +282,8 @@ class MembershipGap:
     profile_type: str
     profile: object
     changes: list
+    # Not part of the fingerprint: shown to the operator only.
+    ends_lead_mentor_fallback: bool = False
 
     @property
     def key(self):
@@ -317,6 +320,13 @@ def membership_gaps(profile_filter=None):
             ).values_list("user_id", "organization_id", "role", "is_active")
         )
     }
+    user_ids = {profile.user_id for _, profile in profiles}
+    lead_fallback = set(
+        get_user_model()
+        .objects.filter(pk__in=user_ids, groups__name="LeadMentor")
+        .exclude(pk__in={user_id for user_id, *_ in existing})
+        .values_list("pk", flat=True)
+    )
     gaps = []
     for profile_type, profile in profiles:
         changes = []
@@ -327,7 +337,14 @@ def membership_gaps(profile_filter=None):
             elif not is_active and current:
                 changes.append(("deactivate", role, False))
         if changes:
-            gaps.append(MembershipGap(profile_type, profile, changes))
+            gaps.append(
+                MembershipGap(
+                    profile_type,
+                    profile,
+                    changes,
+                    ends_lead_mentor_fallback=profile.user_id in lead_fallback,
+                )
+            )
     return gaps
 
 
@@ -395,3 +412,150 @@ def apply_membership_backfill(*, expected_fingerprint, reason, actor, profile=No
                 "membership sync",
             )
     return gaps
+
+
+# ------------------------------------------------------ unbacked memberships
+# Roles that profile flags imply. LeadMentor and Staff memberships are granted
+# directly and are not expected to have a backing profile.
+PROFILE_ROLES = ("Student", "Mentor", "Parent", "Alumni")
+
+
+def _backing_profiles(user_ids):
+    """``(user id, organization id, role)`` triples explained by a profile.
+
+    Incomplete application profiles count, so a pending applicant is never
+    reported.
+    """
+    backed = set()
+    for user_id, organization_id in Student._base_manager.filter(
+        user_id__in=user_ids
+    ).values_list("user_id", "organization_id"):
+        backed.add((user_id, organization_id, "Student"))
+    for user_id, organization_id, mentor, parent, alumni in Adult._base_manager.filter(
+        user_id__in=user_ids
+    ).values_list("user_id", "organization_id", "is_mentor", "is_parent", "is_alumni"):
+        for role, flag in (("Mentor", mentor), ("Parent", parent), ("Alumni", alumni)):
+            if flag:
+                backed.add((user_id, organization_id, role))
+    return backed
+
+
+def _user_profiles(user_ids):
+    profiles = {}
+    for profile_type, model in (("adult", Adult), ("student", Student)):
+        for user_id, pk, organization in model._base_manager.filter(
+            user_id__in=user_ids
+        ).values_list("user_id", "pk", "organization__name"):
+            profiles.setdefault(user_id, []).append((profile_type, pk, organization))
+    return profiles
+
+
+def unbacked_memberships():
+    """Active profile-role memberships with no matching profile behind them."""
+    memberships = list(
+        UserOrganizationMembership.objects.filter(
+            is_active=True, role__in=PROFILE_ROLES
+        )
+        .select_related("user", "organization")
+        .order_by("organization__name", "user_id", "role")
+    )
+    user_ids = {membership.user_id for membership in memberships}
+    backed = _backing_profiles(user_ids)
+    unbacked = [
+        membership
+        for membership in memberships
+        if (membership.user_id, membership.organization_id, membership.role)
+        not in backed
+    ]
+    profiles = _user_profiles({membership.user_id for membership in unbacked})
+    return [
+        {"membership": membership, "profiles": profiles.get(membership.user_id, [])}
+        for membership in unbacked
+    ]
+
+
+@dataclass
+class MembershipDeactivationPlan:
+    membership: object
+    profiles: list = field(default_factory=list)
+    refusals: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+
+    @property
+    def allowed(self):
+        return not self.refusals
+
+
+def plan_membership_deactivation(membership):
+    user_id, organization_id = membership.user_id, membership.organization_id
+    plan = MembershipDeactivationPlan(
+        membership=membership, profiles=_user_profiles({user_id}).get(user_id, [])
+    )
+    if membership.role not in PROFILE_ROLES:
+        plan.refusals.append(
+            "Only Student, Mentor, Parent, and Alumni memberships can be "
+            "deactivated here; manage other roles on the organization page."
+        )
+    if not membership.is_active:
+        plan.refusals.append("The membership is already inactive.")
+    if (user_id, organization_id, membership.role) in _backing_profiles({user_id}):
+        plan.refusals.append(
+            "A profile in this organization now explains this membership."
+        )
+    others = (
+        UserOrganizationMembership.objects.filter(
+            user_id=user_id, organization_id=organization_id, is_active=True
+        )
+        .exclude(pk=membership.pk)
+        .exists()
+    )
+    if not others:
+        plan.warnings.append(
+            "This is the account's only active membership in the organization; "
+            "it will no longer be able to use that organization."
+        )
+    if AccountOwnership.objects.filter(
+        user_id=user_id, organization_id=organization_id
+    ).exists():
+        plan.warnings.append("The account is owned by this organization.")
+    return plan
+
+
+def apply_membership_deactivation(membership_id, *, reason, actor):
+    """Deactivate one unbacked membership; the locked recheck decides."""
+    reason = _clean_reason(reason)
+    with transaction.atomic():
+        membership = (
+            UserOrganizationMembership.objects.select_for_update()
+            .select_related("user", "organization")
+            .filter(pk=membership_id)
+            .first()
+        )
+        if membership is None:
+            raise RepairRefused("The membership no longer exists.")
+        list(Adult._base_manager.select_for_update().filter(user_id=membership.user_id))
+        list(
+            Student._base_manager.select_for_update().filter(user_id=membership.user_id)
+        )
+        plan = plan_membership_deactivation(membership)
+        if plan.refusals:
+            raise RepairRefused(" ".join(plan.refusals))
+        membership.is_active = False
+        membership.save(update_fields=["is_active", "updated_at"])
+        _require_audit(
+            log_event(
+                event=AuditEvent.ROLE_CHANGED,
+                resource=membership.user,
+                actor=actor,
+                organization=membership.organization,
+                before={"membership": [membership.pk, membership.role, True]},
+                after={"membership": [membership.pk, membership.role, False]},
+                notes=(
+                    f"{membership.role} membership deactivated by platform repair "
+                    f"because no profile in the organization explains it. "
+                    f"Reason: {reason}"
+                ),
+            ),
+            "membership deactivation",
+        )
+    return plan

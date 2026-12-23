@@ -241,6 +241,36 @@ urlpatterns = [
         name="membership_gap",
     ),
     path(
+        "users/duplicate-students/",
+        repair_views.PlatformDuplicateStudentsView.as_view(),
+        name="duplicate_students",
+    ),
+    path(
+        "users/unbacked-memberships/",
+        repair_views.PlatformUnbackedMembershipsView.as_view(),
+        name="unbacked_memberships",
+    ),
+    path(
+        "users/unbacked-memberships/<int:pk>/deactivate/",
+        repair_views.PlatformMembershipDeactivateView.as_view(),
+        name="deactivate_membership",
+    ),
+    path(
+        "users/address-conflicts/",
+        repair_views.PlatformAddressConflictsView.as_view(),
+        name="address_conflicts",
+    ),
+    path(
+        "users/legacy-groups/",
+        repair_views.PlatformLegacyGroupAccountsView.as_view(),
+        name="legacy_group_accounts",
+    ),
+    path(
+        "users/abandoned/",
+        repair_views.PlatformAbandonedAccountsView.as_view(),
+        name="abandoned_accounts",
+    ),
+    path(
         "users/<int:pk>/ownership/",
         views.PlatformAccountOwnershipView.as_view(),
         name="account_ownership",
