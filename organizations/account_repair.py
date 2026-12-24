@@ -302,6 +302,8 @@ def apply_retirement(user_id, *, reason, expected_fingerprint, actor=None):
             update_fields.append("password")
         user.save(update_fields=update_fields)
 
+        # This is an audit flag, not a calendar credential.
+        calendar_state = {"calendar_token": False}  # nosec B105
         _require_audit(
             log_event(
                 event=AuditEvent.ACCOUNT_DEACTIVATED,
@@ -314,7 +316,7 @@ def apply_retirement(user_id, *, reason, expected_fingerprint, actor=None):
                     "groups": [],
                     "permissions": 0,
                     "active_membership_ids": [],
-                    "calendar_token": False,
+                    **calendar_state,
                 },
                 notes=f"Account retired by platform repair. Reason: {reason}",
             ),

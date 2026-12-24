@@ -1885,6 +1885,8 @@ class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
             notes__contains=self.reason,
         )
         self.assertEqual(deactivation.before["groups"], ["Student"])
+        self.assertEqual(deactivation.before["calendar_token"], "[REDACTED]")
+        self.assertEqual(deactivation.after["calendar_token"], "[REDACTED]")
         removed = AuditLog.objects.filter(
             event=AuditEvent.LOGIN_ADDRESS_REPLACED,
             actor=self.admin,
