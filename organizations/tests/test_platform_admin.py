@@ -7,6 +7,7 @@ from threading import Event
 from unittest.mock import patch
 
 from allauth.account.models import EmailAddress
+from cryptography.fernet import Fernet
 from django.apps import apps
 from django.contrib.auth.models import Group, Permission, User
 from django.core.management import call_command
@@ -1801,6 +1802,7 @@ class PlatformAccountInvestigationTests(FloatingStudentAccountFixture, TestCase)
 
 
 @override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
 )

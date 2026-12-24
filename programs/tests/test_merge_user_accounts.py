@@ -13,15 +13,17 @@ Read-only by default; ``--execute`` actually performs the merge.
 from io import StringIO
 
 from allauth.account.models import EmailAddress
+from cryptography.fernet import Fernet
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
 
 from audit.events import AuditEvent
-from audit.models import AuditLog
+from audit.models import AuditLog, LoginAddressAuditDetail
 from badges.models import Badge, StudentBadge
 from organizations.models import (
     AccountOwnership,
@@ -33,6 +35,7 @@ from programs.models import Student
 User = get_user_model()
 
 
+@override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
 class MergeUserAccountsTests(TestCase):
     def _run(self, source, target, execute=False):
         out = StringIO()
@@ -282,6 +285,18 @@ class MergeUserAccountsTests(TestCase):
         andrew.refresh_from_db()
         self.assertEqual(andrew.first_name, "Alice")
         self.assertEqual(andrew.last_name, "Zhou")
+        detail = LoginAddressAuditDetail.objects.get(
+            audit_log__event=AuditEvent.LOGIN_ADDRESS_REPLACED,
+            audit_log__resource_id=str(andrew.pk),
+        )
+        self.assertEqual(detail.old_address, "alice@example.com")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT old_address FROM audit_loginaddressauditdetail WHERE id = %s",
+                [detail.pk],
+            )
+            stored_address = cursor.fetchone()[0]
+        self.assertNotIn("alice@example.com", stored_address)
 
     # ── fully reconciled Jeannine-style scenario ─────────────────────────
 
