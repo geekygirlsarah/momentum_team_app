@@ -1,5 +1,6 @@
 from unittest import mock
 
+from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.core.mail import EmailMessage
 from django.test import TestCase, override_settings
@@ -31,6 +32,7 @@ from programs.utils.notifications import (
     NOTIFICATION_FROM_EMAIL='"Platform" <notify@platform.test>',
     DEFAULT_FROM_EMAIL="fallback@platform.test",
     DEFAULT_FROM_NAME="Platform",
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     TESTING=True,
 )
 class SendingDomainTests(TestCase):
