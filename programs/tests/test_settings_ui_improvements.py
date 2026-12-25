@@ -110,6 +110,31 @@ class SettingsUIImprovementsTests(TestCase):
             return {}
         return settings_obj.data.get("email_settings", {})
 
+    def test_settings_explain_purpose_and_important_consequences(self):
+        self._login(self.lead_user)
+        explanations = {
+            "teams": "Teams help identify students",
+            "groups": "Groups organize students within a program",
+            "lead_mentors": "Assign this role only to trusted, authorized administrators",
+            "org_accounts": "require selected roles to use an approved organization email address",
+            "permissions": "Parents and Students are restricted to their own linked records",
+            "profile_access": "directory browsing and authorized exports are not included",
+            "kiosk_configs": "The link is public",
+            "imports": "Some imports also accept Excel files",
+            "onboarding": "they do not restrict mentoring or change portal access",
+            "agreements": "all its versions and acceptance records",
+            "background_checks": "which roles or student ages they apply to",
+            "sliding_scale_settings": "including the first",
+            "payment_instructions": "the portal does not collect the payment",
+            "portal_address": "You can keep using the Momentum address",
+            "branding": "the small icon on the browser tab",
+            "email": "Staff can choose one when composing a message",
+        }
+        for tab, explanation in explanations.items():
+            with self.subTest(tab=tab):
+                response = self.client.get(reverse("portal_settings"), {"tab": tab})
+                self.assertContains(response, explanation)
+
     def test_portal_time_zone_setting_is_editable_and_organization_scoped(self):
         self._login(self.lead_user)
         organization = self.program.organization
