@@ -3,7 +3,6 @@ from decimal import Decimal
 from zoneinfo import available_timezones
 
 from django import forms
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
@@ -686,7 +685,46 @@ class SchoolMergeForm(OrganizationFormMixin, forms.Form):
         return cleaned
 
 
-class ParentMergeForm(forms.Form):
+class _RecordMergeConfirmationForm(forms.Form):
+    """Two-step merge: choosing records shows a preview; confirming merges.
+
+    The preview carries each record's ``profile_revision`` so the merge is
+    refused if either record changed after it was reviewed.
+    """
+
+    confirmed = forms.BooleanField(required=False)
+    keep_revision = forms.IntegerField(
+        required=False, min_value=0, widget=forms.HiddenInput
+    )
+    source_revision = forms.IntegerField(
+        required=False, min_value=0, widget=forms.HiddenInput
+    )
+
+    def clean(self):
+        from programs.utils.merges import MERGE_LOGIN_CONFLICT, MERGE_STALE
+
+        cleaned = super().clean()
+        keep = cleaned.get("keep")
+        source = cleaned.get("source")
+        if keep and source and keep.pk != source.pk:
+            if keep.user_id and source.user_id:
+                raise forms.ValidationError(MERGE_LOGIN_CONFLICT)
+            if cleaned.get("confirmed") and (
+                cleaned.get("keep_revision") is None
+                or cleaned.get("source_revision") is None
+            ):
+                raise forms.ValidationError(MERGE_STALE)
+        return cleaned
+
+    @property
+    def expected_revisions(self):
+        return (
+            self.cleaned_data["keep_revision"],
+            self.cleaned_data["source_revision"],
+        )
+
+
+class ParentMergeForm(_RecordMergeConfirmationForm):
     """Merge two parent/adult records that represent the same person.
 
     ``keep`` is the surviving parent. ``source`` is the parent to fold into
@@ -728,7 +766,7 @@ class ParentMergeForm(forms.Form):
         return cleaned
 
 
-class StudentMergeForm(forms.Form):
+class StudentMergeForm(_RecordMergeConfirmationForm):
     """Merge two student records that represent the same person.
 
     ``keep`` is the surviving student. ``source`` is the student to fold into
@@ -897,49 +935,11 @@ class ProgramEmailForm(forms.Form):
                     organization
                 ).filter(program=selected_program, program__organization=organization)
 
-        # Build sender choices from organization settings
         from organizations.utils import get_organization_email_settings
+        from programs.utils.notifications import get_messaging_sender_choices
 
         org_cfg = get_organization_email_settings(organization) if organization else {}
-        accounts = org_cfg.get("sender_accounts") or []
-        choices = []
-        initial_value = None
-        if accounts:
-            choices.append(("DEFAULT", "Default configured sender"))
-            for acc in accounts:
-                email = acc.get("email") or ""
-                display = acc.get("display_name") or email or "Sender"
-                value = acc.get("key") or email
-                label = f"{display} <{email}>" if email else display
-                choices.append((value, label))
-            initial_value = "DEFAULT"
-        else:
-            default_email = org_cfg.get("notification_from_email") or getattr(
-                settings, "DEFAULT_FROM_EMAIL", ""
-            )
-            default_name = org_cfg.get("sender_display_name") or getattr(
-                settings, "DEFAULT_FROM_NAME", None
-            )
-            if default_name:
-                label = (
-                    f"Default ({default_name} <{default_email}>)"
-                    if default_email
-                    else f"Default ({default_name})"
-                )
-            else:
-                label = (
-                    f"Default ({default_email})"
-                    if default_email
-                    else "Default configured sender"
-                )
-
-            choices = [
-                (
-                    "DEFAULT",
-                    label,
-                )
-            ]
-            initial_value = "DEFAULT"
+        choices, initial_value = get_messaging_sender_choices(org_cfg)
         self.fields["from_account"] = forms.ChoiceField(
             choices=choices,
             initial=initial_value,
@@ -1050,49 +1050,11 @@ class ProgramEmailBalancesForm(forms.Form):
             if program is not None:
                 programs = programs.filter(pk=program.pk)
             self.fields["program"].queryset = programs
-        # Sender choices from organization settings
         from .utils.balance_email import get_balance_email_settings
+        from .utils.notifications import get_messaging_sender_choices
 
         org_cfg = get_balance_email_settings(organization) if organization else {}
-        accounts = org_cfg.get("sender_accounts") or []
-        choices = []
-        initial_value = None
-        if accounts:
-            choices.append(("DEFAULT", "Default configured sender"))
-            for acc in accounts:
-                email = acc.get("email") or ""
-                display = acc.get("display_name") or email or "Sender"
-                value = acc.get("key") or email
-                label = f"{display} <{email}>" if email else display
-                choices.append((value, label))
-            initial_value = "DEFAULT"
-        else:
-            default_email = org_cfg.get("notification_from_email") or getattr(
-                settings, "DEFAULT_FROM_EMAIL", ""
-            )
-            default_name = org_cfg.get("sender_display_name") or getattr(
-                settings, "DEFAULT_FROM_NAME", None
-            )
-            if default_name:
-                label = (
-                    f"Default ({default_name} <{default_email}>)"
-                    if default_email
-                    else f"Default ({default_name})"
-                )
-            else:
-                label = (
-                    f"Default ({default_email})"
-                    if default_email
-                    else "Default configured sender"
-                )
-
-            choices = [
-                (
-                    "DEFAULT",
-                    label,
-                )
-            ]
-            initial_value = "DEFAULT"
+        choices, initial_value = get_messaging_sender_choices(org_cfg)
         self.fields["from_account"] = forms.ChoiceField(
             choices=choices,
             initial=initial_value,
@@ -1431,16 +1393,14 @@ class MentorOnboardingStepForm(forms.ModelForm):
         fields = [
             "title",
             "description",
-            "display_order",
+            "is_required",
             "mentor_can_complete",
             "is_active",
         ]
         widgets = {
             "title": forms.TextInput(attrs={"class": "form-control"}),
             "description": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
-            "display_order": forms.NumberInput(
-                attrs={"class": "form-control", "min": 0}
-            ),
+            "is_required": forms.CheckboxInput(attrs={"class": "form-check-input"}),
             "mentor_can_complete": forms.CheckboxInput(
                 attrs={"class": "form-check-input"}
             ),

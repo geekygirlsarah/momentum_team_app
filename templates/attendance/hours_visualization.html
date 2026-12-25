@@ -92,7 +92,7 @@
   </div>
 
   {# ── Line chart: cumulative hours over time ── #}
-  {% if chart_data_json != '[]' %}
+  {% if chart_data %}
   <div class="card mb-4">
     <div class="card-header">Cumulative Hours Over Time</div>
     <div class="card-body">
@@ -154,6 +154,8 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{{ chart_labels|json_script:"student-hours-chart-labels" }}
+{{ chart_data|json_script:"student-hours-chart-data" }}
 <script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
   var programSelect = document.getElementById('program_id');
@@ -163,8 +165,8 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  var labels = {{ chart_labels_json|safe }};
-  var data = {{ chart_data_json|safe }};
+  var labels = JSON.parse(document.getElementById('student-hours-chart-labels').textContent);
+  var data = JSON.parse(document.getElementById('student-hours-chart-data').textContent);
 
   if (labels.length > 0) {
     var ctx = document.getElementById('cumulativeChart');

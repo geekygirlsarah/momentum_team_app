@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
 from outreach.models import (
     OutreachEvent,
     OutreachLocation,
@@ -10,23 +11,23 @@ from outreach.models import (
 
 
 @admin.register(OutreachLocation)
-class OutreachLocationAdmin(admin.ModelAdmin):
+class OutreachLocationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name", "address", "created_at")
     search_fields = ("name", "address")
 
 
-class OutreachShiftInline(admin.TabularInline):
+class OutreachShiftInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = OutreachShift
     extra = 1
 
 
-class OutreachSignupInline(admin.TabularInline):
+class OutreachSignupInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = OutreachSignup
     extra = 0
     autocomplete_fields = ["student"]
 
 
-class OutreachMentorSignupInline(admin.TabularInline):
+class OutreachMentorSignupInline(SuperuserOnlyAdminMixin, admin.TabularInline):
     model = OutreachMentorSignup
     extra = 0
     autocomplete_fields = ["adult"]
@@ -35,7 +36,7 @@ class OutreachMentorSignupInline(admin.TabularInline):
 
 
 @admin.register(OutreachEvent)
-class OutreachEventAdmin(admin.ModelAdmin):
+class OutreachEventAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "program",
@@ -49,7 +50,7 @@ class OutreachEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(OutreachShift)
-class OutreachShiftAdmin(admin.ModelAdmin):
+class OutreachShiftAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "event",
         "date",
@@ -64,7 +65,7 @@ class OutreachShiftAdmin(admin.ModelAdmin):
 
 
 @admin.register(OutreachSignup)
-class OutreachSignupAdmin(admin.ModelAdmin):
+class OutreachSignupAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "student",
         "shift",
@@ -82,7 +83,7 @@ class OutreachSignupAdmin(admin.ModelAdmin):
 
 
 @admin.register(OutreachMentorSignup)
-class OutreachMentorSignupAdmin(admin.ModelAdmin):
+class OutreachMentorSignupAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "adult",
         "event_name",

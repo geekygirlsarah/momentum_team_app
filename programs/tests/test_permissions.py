@@ -1219,7 +1219,7 @@ class PortalPermissionsUpdateTests(TestCase):
 
     def test_orders_rows_default_off_for_parents_and_alumni(self):
         self.client.login(username="lead_mentor_user", password=self.password)
-        response = self.client.get(reverse("portal_settings"))
+        response = self.client.get(reverse("portal_settings"), {"tab": "permissions"})
         self.assertEqual(response.status_code, 200)
 
         sections = ["orders-view", "orders-request", "orders-manage", "orders-shipping"]
@@ -1236,8 +1236,9 @@ class PortalPermissionsUpdateTests(TestCase):
 
     def test_orders_parent_toggles_are_disabled_on_settings_page(self):
         self.client.login(username="lead_mentor_user", password=self.password)
-        response = self.client.get(reverse("portal_settings"))
-        self.assertContains(response, "Orders - See requested orders")
+        response = self.client.get(reverse("portal_settings"), {"tab": "permissions"})
+        self.assertContains(response, "See requested orders")
+        self.assertContains(response, "View requested orders and their details.")
 
         # Parents/alumni toggles are disabled for every granular orders section.
         for section in (

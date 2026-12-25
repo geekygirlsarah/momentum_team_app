@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}Mentor Onboarding{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+    <div>
+      <h1 class="h3 mb-1 fw-bold">Mentor Onboarding</h1>
+      <p class="text-muted mb-0">See which mentors still need each onboarding step.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'mentor_list' %}">All Mentors</a>
+  </div>
+
+  <div class="card shadow-sm border-0 rounded-3 mb-4">
+    <div class="card-body d-flex flex-wrap gap-4">
+      <div><span class="text-muted">Mentors</span> <strong>{{ mentors|length }}</strong></div>
+      <div><span class="text-muted">With required steps remaining</span> <strong>{{ mentors_needing_required_steps }}</strong></div>
+      <div class="d-flex gap-2 align-items-center">
+        <span class="badge bg-primary">Required</span>
+        <span class="badge bg-secondary">Optional</span>
+        <span class="text-muted small">Optional steps are reminders and do not count as incomplete.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="d-flex flex-column gap-3">
+    {% for item in onboarding_items %}
+      <section class="card shadow-sm border-0 rounded-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+            <div>
+              <h2 class="h5 mb-1">{{ item.number }}. {{ item.title }}</h2>
+              {% if item.description %}<p class="text-muted small mb-0">{{ item.description }}</p>{% endif %}
+            </div>
+            <span class="badge {% if item.is_required %}bg-primary{% else %}bg-secondary{% endif %}">{% if item.is_required %}Required{% else %}Optional{% endif %}</span>
+          </div>
+
+          <div class="mt-3">
+            {% if item.pending_mentors %}
+              <div class="small fw-semibold mb-1">{% if item.is_required %}Needs completion{% else %}Not marked done{% endif %}</div>
+              <ul class="list-inline mb-0">
+                {% for mentor in item.pending_mentors %}
+                  <li class="list-inline-item mb-1">
+                    <a href="{% url 'adult_detail' mentor.pk %}">{{ mentor.preferred_first_name|default:mentor.legal_first_name }} {{ mentor.last_name }}</a>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% elif item.applicable_mentor_count %}
+              <span class="text-success small"><i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>All applicable mentors have completed this step.</span>
+            {% else %}
+              <span class="text-muted small">No current mentors require this step.</span>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+    {% empty %}
+      <div class="alert alert-info mb-0">No onboarding steps are configured.</div>
+    {% endfor %}
+  </div>
+{% endblock %}

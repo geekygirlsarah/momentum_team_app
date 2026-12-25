@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
+from django.core.validators import URLValidator, validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404
@@ -20,10 +21,12 @@ from audit.events import AuditEvent
 from audit.service import log_deletion, log_event
 from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
+from organizations.domain_utils import normalize_domain_hostname
 from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationInvitation,
     OrganizationSettings,
     organization_user_display_name,
 )
@@ -35,6 +38,7 @@ from organizations.utils import (
     update_organization_email_settings,
     update_organization_payment_settings,
     update_organization_sender_account,
+    update_organization_sender_preferences,
     update_organization_settings,
 )
 from programs.constants import TEAM_TYPES
@@ -79,6 +83,381 @@ except ImportError:
     KioskConfig = None
 
 
+ROLE_PERMISSION_SECTION_GROUPS = (
+    {
+        "name": "Student",
+        "sections": (
+            "student_info",
+            "identity",
+            "contact_address",
+            "health_medical",
+            "school",
+            "cmu_andrew",
+            "background_checks",
+            "student_documents",
+            "discord",
+            "first_website",
+            "parents_emergency",
+            "other_details",
+            "attendance",
+        ),
+    },
+    {"name": "Adult", "sections": ("adult_info",)},
+    {
+        "name": "Payments",
+        "sections": ("payments", "sliding_scale", "fees"),
+    },
+    {
+        "name": "Programs",
+        "sections": ("programs", "team_assignments", "program_groups"),
+    },
+    {"name": "Messaging", "sections": ("mail_merge",)},
+    {"name": "Badges", "sections": ("badge_award", "badge_manage")},
+    {
+        "name": "Orders",
+        "sections": (
+            "orders-view",
+            "orders-request",
+            "orders-manage",
+            "orders-shipping",
+        ),
+    },
+    {"name": "Calendar", "sections": ("calendar",)},
+    {"name": "Travel", "sections": ("travel_details",)},
+)
+
+ROLE_PERMISSION_DESCRIPTIONS = {
+    "student_info": "General student profile information.",
+    "identity": "Student names and identity details.",
+    "contact_address": "Student contact information and home or mailing address.",
+    "health_medical": "Student health conditions, allergies, and medical needs.",
+    "school": "Student school, grade, and academic details.",
+    "cmu_andrew": "Student CMU Andrew ID information.",
+    "background_checks": "Student background-check records and status.",
+    "student_documents": "Student signed forms and documents.",
+    "discord": "Student Discord account and participation details.",
+    "first_website": "Student FIRST website account information.",
+    "parents_emergency": "Student parent, guardian, and emergency contacts.",
+    "other_details": "Additional student profile details.",
+    "attendance": "Student attendance and participation records.",
+    "adult_info": "Adult profiles and contact information.",
+    "payments": "Payment records and account balances.",
+    "sliding_scale": "Sliding-scale eligibility and award details.",
+    "fees": "Program fees and student fee assignments.",
+    "programs": "Programs and student enrollment information.",
+    "mail_merge": "Access to the mail-merge messaging tool.",
+    "team_assignments": "Student team and role assignments.",
+    "program_groups": "Program-specific groups and their membership.",
+    "badge_award": "Award badges to students.",
+    "badge_manage": "Create and manage badge definitions.",
+    "orders-view": "View requested orders and their details.",
+    "orders-request": "Submit item requests for orders.",
+    "orders-manage": "Create and manage purchase orders.",
+    "orders-shipping": "Add shipping information to orders.",
+    "calendar": "Portal calendar events and details.",
+    "travel_details": "Trip itineraries and participant travel details.",
+}
+
+
+SETTINGS_SECTION_GROUPS = (
+    {
+        "label": "People & Access",
+        "sections": (
+            {
+                "key": "teams",
+                "label": "Teams",
+                "icon": "bi-people",
+                "keywords": ["team", "roster"],
+                "description": "Add and update teams, including their type, number, name, and color.",
+            },
+            {
+                "key": "groups",
+                "label": "Groups",
+                "icon": "bi-tags",
+                "keywords": ["program", "categories"],
+                "description": "Manage program groups for active, upcoming, past, and inactive programs.",
+            },
+            {
+                "key": "lead_mentors",
+                "label": "Lead Mentors",
+                "icon": "bi-person-badge",
+                "keywords": ["invitations", "administrators", "staff"],
+                "description": "Assign existing users or invite and manage organization Lead Mentors.",
+                "badge_key": "pending_lead_mentor_invitation_count",
+                "badge_label": "Unaccepted Lead Mentor invitations",
+                "badge_variant": "bg-danger",
+            },
+            {
+                "key": "org_accounts",
+                "label": "Org Accounts",
+                "icon": "bi-person-badge-fill",
+                "keywords": ["username", "login", "accounts", "domains"],
+                "description": "Configure organization account labels and email-domain restrictions for member roles.",
+            },
+            {
+                "key": "permissions",
+                "label": "Permissions",
+                "icon": "bi-shield-lock",
+                "keywords": ["roles", "access", "authorization"],
+                "description": "Set role-based read and write access for system sections.",
+            },
+            {
+                "key": "profile_access",
+                "label": "Profile Access",
+                "icon": "bi-shield-lock-fill",
+                "keywords": ["rate limit", "profiles", "requests"],
+                "description": "Limit rapid student and adult profile-page requests from regular mentors.",
+            },
+        ),
+    },
+    {
+        "label": "Program Operations",
+        "sections": (
+            {
+                "key": "kiosk_configs",
+                "label": "Kiosk Sign-In",
+                "icon": "bi-tablet",
+                "keywords": ["kiosk", "attendance", "station"],
+                "description": "Create and manage public sign-in stations linked to programs.",
+            },
+            {
+                "key": "imports",
+                "label": "Imports",
+                "icon": "bi-cloud-upload",
+                "keywords": ["csv", "excel", "upload", "data"],
+                "description": "Import student, parent, mentor, and relationship records from CSV or Excel.",
+            },
+            {
+                "key": "onboarding",
+                "label": "Mentor Onboarding",
+                "icon": "bi-list-check",
+                "keywords": ["checklist", "steps", "mentors"],
+                "description": "Configure built-in and custom mentor onboarding checklist steps.",
+            },
+            {
+                "key": "agreements",
+                "label": "Agreements",
+                "icon": "bi-file-earmark-check",
+                "keywords": ["contracts", "mentor", "documents"],
+                "description": "Create, update, and activate mentor agreements and document versions.",
+            },
+            {
+                "key": "background_checks",
+                "label": "Clearances",
+                "icon": "bi-shield-check",
+                "keywords": ["background checks", "screening", "expiration"],
+                "description": "Define clearance types, validity periods, applicable roles, and age criteria.",
+            },
+        ),
+    },
+    {
+        "label": "Finance",
+        "sections": (
+            {
+                "key": "sliding_scale_settings",
+                "label": "Sliding Scale",
+                "icon": "bi-percent",
+                "keywords": ["financial aid", "discount", "income", "fees"],
+                "description": "Review sliding-scale applications and configure income-based discount guidelines.",
+                "badge_key": "pending_sliding_scale_count",
+                "badge_label": "Pending sliding-scale applications",
+                "badge_variant": "bg-danger",
+            },
+            {
+                "key": "payment_instructions",
+                "label": "Payment Instructions",
+                "icon": "bi-credit-card",
+                "keywords": ["payments", "parent", "online", "fees"],
+                "description": "Set parent payment guidance and an optional online payment destination.",
+            },
+        ),
+    },
+    {
+        "label": "Organization",
+        "sections": (
+            {
+                "key": "portal_address",
+                "label": "Portal Address",
+                "icon": "bi-globe2",
+                "keywords": ["domain", "timezone", "url", "dns"],
+                "description": "View your portal address, set its time zone, and request custom domains.",
+                "badge_key": "pending_domain_verification_count",
+                "badge_label": "Domains awaiting DNS verification",
+                "badge_variant": "bg-danger",
+            },
+            {
+                "key": "branding",
+                "label": "Branding",
+                "icon": "bi-palette",
+                "keywords": ["logo", "colors", "appearance"],
+                "description": "Customize portal and email logos, colors, contact details, and template appearance.",
+            },
+            {
+                "key": "email",
+                "label": "Email Settings",
+                "icon": "bi-envelope-at",
+                "keywords": ["sender", "notifications", "reply-to", "emails"],
+                "description": "Configure sender and reply-to details, notification options, and sender identities.",
+            },
+        ),
+    },
+)
+
+
+SETTINGS_SECTION_KEYS = tuple(
+    section["key"] for group in SETTINGS_SECTION_GROUPS for section in group["sections"]
+)
+
+
+def _settings_nav_groups(context):
+    return [
+        {
+            "label": group["label"],
+            "sections": [
+                {
+                    **section,
+                    "badge": context.get(section.get("badge_key")),
+                }
+                for section in group["sections"]
+            ],
+        }
+        for group in SETTINGS_SECTION_GROUPS
+    ]
+
+
+PUBLIC_EMAIL_PROVIDER_DOMAINS = frozenset(
+    {
+        "aol.com",
+        "fastmail.com",
+        "gmail.com",
+        "gmx.com",
+        "gmx.net",
+        "googlemail.com",
+        "hey.com",
+        "hotmail.com",
+        "icloud.com",
+        "live.com",
+        "mail.com",
+        "me.com",
+        "msn.com",
+        "outlook.com",
+        "pm.me",
+        "proton.me",
+        "protonmail.com",
+        "qq.com",
+        "yahoo.com",
+        "yandex.com",
+        "yandex.ru",
+        "zoho.com",
+    }
+)
+
+MENTOR_ONBOARDING_BUILT_IN_STEPS = (
+    "Application approved",
+    "Background clearances",
+    "Organization agreements",
+)
+
+
+def _validate_email_address(value, label, *, allow_blank=True):
+    value = str(value or "").strip()
+    if not value and allow_blank:
+        return ""
+    try:
+        validate_email(value)
+    except ValidationError as exc:
+        raise ValidationError(f"Enter a valid email address for {label}.") from exc
+    return value
+
+
+def _validate_sender_display_name(value):
+    value = str(value or "").strip()
+    if "\r" in value or "\n" in value:
+        raise ValidationError("Sender display names must not contain line breaks.")
+    return value
+
+
+def _active_sender_domains(organization):
+    return set(
+        OrganizationDomain.objects.filter(
+            organization=organization,
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at__isnull=False,
+            activated_at__isnull=False,
+        ).values_list("hostname", flat=True)
+    )
+
+
+def _validate_sender_address(
+    value, label, organization, *, expected_domain=None, allow_blank=True
+):
+    value = _validate_email_address(value, label, allow_blank=allow_blank)
+    if not value:
+        return value
+    sender_domain = value.rsplit("@", 1)[1].lower().rstrip(".")
+    if expected_domain and sender_domain != expected_domain:
+        raise ValidationError(
+            f"The {label} must use the configured custom email domain."
+        )
+    if sender_domain not in _active_sender_domains(organization):
+        raise ValidationError(
+            "Sender addresses must use an active, DNS-verified domain "
+            "registered to this organization."
+        )
+    return value
+
+
+def _validate_unique_email_domain(domain, organization):
+    for data in OrganizationSettings.objects.exclude(
+        organization=organization
+    ).values_list("data", flat=True):
+        email_settings = data.get("email_settings") if isinstance(data, dict) else None
+        custom_domain = (
+            email_settings.get("custom_domain")
+            if isinstance(email_settings, dict)
+            else None
+        )
+        existing_domain = (
+            custom_domain.get("domain") if isinstance(custom_domain, dict) else ""
+        )
+        if str(existing_domain or "").strip().lower().rstrip(".") == domain:
+            raise ValidationError(
+                "This email custom domain is already configured for another organization."
+            )
+
+
+def _validate_https_logo_url(value, request):
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    if value.startswith("/") and not value.startswith("//"):
+        return f"https://{request.get_host()}{value}"
+    if value.startswith("//"):
+        raise ValidationError("Logo URLs must use https.")
+    try:
+        URLValidator(schemes=["https"])(value)
+    except ValidationError as exc:
+        raise ValidationError("Logo URLs must use https.") from exc
+    return value
+
+
+def _validate_org_email_domain(value):
+    if not value:
+        return ""
+    try:
+        domain = normalize_domain_hostname(value)
+    except ValidationError as exc:
+        raise ValidationError("Enter a valid organization email hostname.") from exc
+    if any(
+        domain == provider or domain.endswith(f".{provider}")
+        for provider in PUBLIC_EMAIL_PROVIDER_DOMAINS
+    ):
+        raise ValidationError(
+            "Use a custom organization domain, not a public email provider."
+        )
+    return domain
+
+
 def _stored_notification_sender(organization):
     data = (
         OrganizationSettings.objects.filter(organization=organization)
@@ -121,89 +500,65 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
 
     def get(self, request):
         org = _request_organization(request)
-        agreements = MentorAgreement.objects.for_organization(org)
-        sections = RolePermission.SECTION_CHOICES
-        roles = RolePermission.ROLE_CHOICES
+        active_tab = request.GET.get("tab")
+        if active_tab not in SETTINGS_SECTION_KEYS:
+            active_tab = None
 
-        # Ensure all combinations exist for this organization
-        for role_code, role_name in roles:
-            for section_code, section_name in sections:
-                # Orders content is scoped to students/mentors by default, so the
-                # auto-created rows must not inherit the model default (all
-                # roles enabled); a Lead Mentor can flip these in the UI later.
-                defaults = {}
-                if section_code in ORDERS_SECTIONS:
-                    orders_ok = role_code in ("Mentor", "Student")
-                    defaults = {
-                        "can_read": orders_ok,
-                        "can_write": orders_ok,
-                    }
-                elif section_code == "travel_details":
-                    defaults = {
-                        "can_read": role_code == "Mentor",
-                        "can_write": False,
-                    }
-                elif section_code in ("mail_merge", "program_groups"):
-                    defaults = {"can_read": False, "can_write": False}
-                RolePermission.objects.get_or_create(
-                    organization=org,
-                    role=role_code,
-                    section=section_code,
-                    defaults=defaults,
+        section_builders = {
+            "teams": self._teams_context,
+            "groups": self._groups_context,
+            "lead_mentors": self._lead_mentors_context,
+            "org_accounts": self._org_accounts_context,
+            "permissions": self._permissions_context,
+            "profile_access": self._profile_access_context,
+            "kiosk_configs": self._kiosk_configs_context,
+            "imports": self._imports_context,
+            "onboarding": self._onboarding_context,
+            "agreements": self._agreements_context,
+            "background_checks": self._background_checks_context,
+            "sliding_scale_settings": self._sliding_scale_context,
+            "payment_instructions": self._payment_instructions_context,
+            "portal_address": self._portal_address_context,
+            "branding": self._branding_context,
+            "email": self._email_context,
+        }
+
+        context = {
+            "role": "LeadMentor",  # Required for base.html to show Nav correctly
+            "organization": org,
+            "active_tab": active_tab,
+            "active_section_template": (
+                "programs/partials/settings/_index.html"
+                if active_tab is None
+                else f"programs/partials/settings/{active_tab}.html"
+            ),
+            # Rendered as a badge in the settings navigation on every section.
+            "pending_sliding_scale_count": (
+                SlidingScale.objects.for_organization(org)
+                .filter(status=SlidingScale.STATUS_PENDING)
+                .count()
+            ),
+            "pending_lead_mentor_invitation_count": (
+                OrganizationInvitation.objects.for_organization(org)
+                .filter(
+                    role="LeadMentor",
+                    status=OrganizationInvitation.STATUS_PENDING,
                 )
+                .count()
+            ),
+            "pending_domain_verification_count": (
+                OrganizationDomain.objects.for_organization(org)
+                .filter(status=OrganizationDomain.STATUS_PENDING_VERIFICATION)
+                .count()
+            ),
+        }
+        if active_tab is not None:
+            context.update(section_builders[active_tab](request, org))
+        context["settings_nav_groups"] = _settings_nav_groups(context)
+        return render(request, self.template_name, context)
 
-        permissions = RolePermission.objects.for_organization(org)
-
-        # Group permissions by section for the new table layout
-        grouped_permissions = []
-        for section_code, section_name in sections:
-            active_column = ORDERS_SECTIONS.get(section_code)
-            is_mail_merge = section_code == "mail_merge"
-            mentor_only = section_code in (
-                "mail_merge",
-                "program_groups",
-                "travel_details",
-            )
-            uses_read = (
-                is_mail_merge or active_column is None or active_column == "view"
-            )
-            uses_write = not is_mail_merge and (
-                active_column is None or active_column != "view"
-            )
-            grouped_permissions.append(
-                {
-                    "name": section_name,
-                    "mentor": permissions.filter(
-                        section=section_code, role="Mentor"
-                    ).first(),
-                    "parent": (
-                        None
-                        if mentor_only
-                        else permissions.filter(
-                            section=section_code, role="Parent"
-                        ).first()
-                    ),
-                    "student": (
-                        None
-                        if mentor_only
-                        else permissions.filter(
-                            section=section_code, role="Student"
-                        ).first()
-                    ),
-                    "orders_section": section_code in ORDERS_SECTIONS,
-                    "uses_read": uses_read,
-                    "uses_write": uses_write,
-                }
-            )
-
-        teams = Team.objects.for_organization(org)
-        team_types = TEAM_TYPES
-        groups = (
-            Group.objects.for_organization(org)
-            .filter(program__organization=org)
-            .select_related("program")
-        )
-        programs = (
+    def _programs_queryset(self, org):
+        return (
             Program.objects.for_organization(org)
             .prefetch_related(
                 Prefetch(
@@ -215,6 +570,18 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
             )
             .order_by("-active", "name")
         )
+
+    def _attendance_programs(self, programs):
+        return [p for p in programs if p.has_feature("attendance")]
+
+    def _teams_context(self, request, org):
+        return {
+            "teams": Team.objects.for_organization(org),
+            "team_types": TEAM_TYPES,
+        }
+
+    def _groups_context(self, request, org):
+        programs = self._programs_queryset(org)
         active_upcoming_programs = []
         inactive_past_programs = []
         for program in programs:
@@ -236,22 +603,18 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 program.name.casefold(),
             )
         )
-        attendance_programs = [p for p in programs if p.has_feature("attendance")]
-
-        kiosk_configs = None
-        if KioskConfig:
-            kiosk_configs = (
-                KioskConfig.objects.for_organization(org)
+        return {
+            "groups": (
+                Group.objects.for_organization(org)
                 .filter(program__organization=org)
                 .select_related("program")
-            )
+            ),
+            "programs": programs,
+            "active_upcoming_programs": active_upcoming_programs,
+            "inactive_past_programs": inactive_past_programs,
+        }
 
-        email_settings = get_organization_email_settings(org)
-
-        bg_types = BackgroundCheckType.objects.for_organization(org).order_by(
-            "display_order", "name"
-        )
-
+    def _lead_mentors_context(self, request, org):
         from django.contrib.auth import get_user_model
 
         from organizations.models import (
@@ -311,14 +674,114 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                     invitation.invited_by, org.pk
                 )
 
-        organization_domains = (
-            OrganizationDomain.objects.for_organization(org).order_by(
-                "-created_at", "hostname"
+        return {
+            "lead_mentor_memberships": lead_mentor_memberships,
+            "eligible_lead_mentor_users": eligible_lead_mentor_users,
+            "pending_lead_mentor_invitations": pending_lead_mentor_invitations,
+        }
+
+    def _org_accounts_context(self, request, org):
+        # Organization account fields are supplied by the shared organization
+        # context processor.
+        return {}
+
+    def _permissions_context(self, request, org):
+        sections = RolePermission.SECTION_CHOICES
+        roles = RolePermission.ROLE_CHOICES
+
+        # Ensure all combinations exist for this organization
+        for role_code, role_name in roles:
+            for section_code, section_name in sections:
+                # Orders content is scoped to students/mentors by default, so the
+                # auto-created rows must not inherit the model default (all
+                # roles enabled); a Lead Mentor can flip these in the UI later.
+                defaults = {}
+                if section_code in ORDERS_SECTIONS:
+                    orders_ok = role_code in ("Mentor", "Student")
+                    defaults = {
+                        "can_read": orders_ok,
+                        "can_write": orders_ok,
+                    }
+                elif section_code == "travel_details":
+                    defaults = {
+                        "can_read": role_code == "Mentor",
+                        "can_write": False,
+                    }
+                elif section_code in ("mail_merge", "program_groups"):
+                    defaults = {"can_read": False, "can_write": False}
+                RolePermission.objects.get_or_create(
+                    organization=org,
+                    role=role_code,
+                    section=section_code,
+                    defaults=defaults,
+                )
+
+        permissions = RolePermission.objects.for_organization(org)
+
+        # Keep the original flat rows in context for existing settings consumers,
+        # while also preparing category groups for the matrix display.
+        grouped_permissions = []
+        permission_groups = [
+            {"name": group["name"], "permissions": []}
+            for group in ROLE_PERMISSION_SECTION_GROUPS
+        ]
+        permission_groups_by_name = {
+            group["name"]: group for group in permission_groups
+        }
+        section_group_names = {
+            section_code: group["name"]
+            for group in ROLE_PERMISSION_SECTION_GROUPS
+            for section_code in group["sections"]
+        }
+        for section_code, section_name in sections:
+            active_column = ORDERS_SECTIONS.get(section_code)
+            is_mail_merge = section_code == "mail_merge"
+            mentor_only = section_code in (
+                "mail_merge",
+                "program_groups",
+                "travel_details",
             )
-            if org
-            else OrganizationDomain.objects.none()
-        )
-        active_tab = request.GET.get("tab", "teams")
+            uses_read = (
+                is_mail_merge or active_column is None or active_column == "view"
+            )
+            uses_write = not is_mail_merge and (
+                active_column is None or active_column != "view"
+            )
+            item = {
+                "name": section_name,
+                "label": section_name.partition(" - ")[2] or section_name,
+                "description": ROLE_PERMISSION_DESCRIPTIONS[section_code],
+                "mentor": permissions.filter(
+                    section=section_code, role="Mentor"
+                ).first(),
+                "parent": (
+                    None
+                    if mentor_only
+                    else permissions.filter(section=section_code, role="Parent").first()
+                ),
+                "student": (
+                    None
+                    if mentor_only
+                    else permissions.filter(
+                        section=section_code, role="Student"
+                    ).first()
+                ),
+                "orders_section": section_code in ORDERS_SECTIONS,
+                "uses_read": uses_read,
+                "uses_write": uses_write,
+            }
+            grouped_permissions.append(item)
+            permission_groups_by_name[section_group_names[section_code]][
+                "permissions"
+            ].append(item)
+
+        return {
+            "grouped_permissions": grouped_permissions,
+            "permission_groups": permission_groups,
+            "sections": sections,
+        }
+
+    def _profile_access_context(self, request, org):
         profile_rate_limit_settings = get_profile_rate_limit_settings(org)
         profile_rate_limit_form = ProfileRateLimitSettingsForm(
             initial={
@@ -336,6 +799,34 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 ),
             }
         )
+        return {
+            "profile_rate_limit_settings": profile_rate_limit_settings,
+            "profile_rate_limit_form": profile_rate_limit_form,
+        }
+
+    def _kiosk_configs_context(self, request, org):
+        kiosk_configs = None
+        if KioskConfig:
+            kiosk_configs = (
+                KioskConfig.objects.for_organization(org)
+                .filter(program__organization=org)
+                .select_related("program")
+            )
+        return {
+            "kiosk_configs": kiosk_configs,
+            "attendance_programs": self._attendance_programs(
+                self._programs_queryset(org)
+            ),
+        }
+
+    def _imports_context(self, request, org):
+        programs = self._programs_queryset(org)
+        return {
+            "programs": programs,
+            "attendance_programs": self._attendance_programs(programs),
+        }
+
+    def _onboarding_context(self, request, org):
         mentor_onboarding_steps = (
             MentorOnboardingStep.objects.for_organization(org)
             .filter(organization=org)
@@ -354,51 +845,72 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                 }
                 for step in mentor_onboarding_steps
             ]
+        for index, item in enumerate(mentor_onboarding_step_forms, start=1):
+            item["number"] = len(MENTOR_ONBOARDING_BUILT_IN_STEPS) + index
 
-        context = {
-            "grouped_permissions": grouped_permissions,
-            "teams": teams,
-            "team_types": team_types,
-            "groups": groups,
-            "programs": programs,
-            "active_upcoming_programs": active_upcoming_programs,
-            "inactive_past_programs": inactive_past_programs,
-            "attendance_programs": attendance_programs,
-            "kiosk_configs": kiosk_configs,
-            "sliding_scale_settings": SlidingScaleSettings.get_solo(
-                request.organization
+        return {
+            "mentor_onboarding_steps": mentor_onboarding_steps,
+            "mentor_onboarding_step_forms": mentor_onboarding_step_forms,
+            "mentor_onboarding_builtin_steps": MENTOR_ONBOARDING_BUILT_IN_STEPS,
+            "mentor_onboarding_builtin_step_count": len(
+                MENTOR_ONBOARDING_BUILT_IN_STEPS
             ),
-            "pending_sliding_scale_count": SlidingScale.objects.filter(
-                status=SlidingScale.STATUS_PENDING
-            ).count(),
+            "mentor_onboarding_step_form": MentorOnboardingStepForm(),
+        }
+
+    def _agreements_context(self, request, org):
+        agreements = MentorAgreement.objects.for_organization(org)
+        return {
             "mentor_agreements": agreements.order_by("slug", "-version"),
             "mentor_agreement_slugs": agreements.values_list(
                 "slug", flat=True
             ).distinct(),
-            "background_check_types": bg_types,
-            "mentor_onboarding_steps": mentor_onboarding_steps,
-            "mentor_onboarding_step_forms": mentor_onboarding_step_forms,
-            "mentor_onboarding_step_form": MentorOnboardingStepForm(),
-            "lead_mentor_memberships": lead_mentor_memberships,
-            "eligible_lead_mentor_users": eligible_lead_mentor_users,
-            "pending_lead_mentor_invitations": pending_lead_mentor_invitations,
-            "organization": org,
+        }
+
+    def _background_checks_context(self, request, org):
+        return {
+            "background_check_types": BackgroundCheckType.objects.for_organization(
+                org
+            ).order_by("display_order", "name"),
+        }
+
+    def _sliding_scale_context(self, request, org):
+        return {
+            "sliding_scale_settings": SlidingScaleSettings.get_solo(
+                request.organization
+            ),
+        }
+
+    def _payment_instructions_context(self, request, org):
+        return {"payment_settings": get_organization_payment_settings(org)}
+
+    def _portal_address_context(self, request, org):
+        organization_domains = (
+            OrganizationDomain.objects.for_organization(org).order_by(
+                "-created_at", "hostname"
+            )
+            if org
+            else OrganizationDomain.objects.none()
+        )
+        return {
+            "organization_domains": organization_domains,
+            "momentum_portal_url": get_organization_momentum_url(org),
             "organization_time_zone": get_organization_timezone_name(org),
             "organization_time_zone_form": OrganizationTimeZoneForm(
                 initial={"time_zone": get_organization_timezone_name(org)}
             ),
-            "organization_domains": organization_domains,
-            "momentum_portal_url": get_organization_momentum_url(org),
-            "email_settings": email_settings,
-            "notification_from_override": _stored_notification_sender(org),
-            "payment_settings": get_organization_payment_settings(org),
-            "role": "LeadMentor",  # Required for base.html to show Nav correctly
-            "active_tab": active_tab,
-            "sections": sections,
-            "profile_rate_limit_settings": profile_rate_limit_settings,
-            "profile_rate_limit_form": profile_rate_limit_form,
         }
-        return render(request, self.template_name, context)
+
+    def _branding_context(self, request, org):
+        return {"email_settings": get_organization_email_settings(org)}
+
+    def _email_context(self, request, org):
+        return {
+            "email_settings": get_organization_email_settings(org),
+            "notification_from_override": _stored_notification_sender(org),
+            "momentum_sender_email": getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
+            or settings.DEFAULT_FROM_EMAIL,
+        }
 
 
 class PortalTimeZoneSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
@@ -1127,55 +1639,57 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             contact_name = request.POST.get("contact_name", "").strip()
             contact_email = request.POST.get("contact_email", "").strip()
 
-            for role in ("logo", "wordmark", "host_logo"):
-                url_key = f"{role}_url"
-                logo_url = request.POST.get(url_key, "").strip()
-                remove_logo = request.POST.get(f"remove_{role}") in (
-                    "1",
-                    "true",
-                    "on",
-                    True,
-                )
-                logo_file = request.FILES.get(f"{role}_file")
-                if remove_logo:
-                    logo_url = ""
-                elif logo_file:
-                    try:
-                        from django.utils.text import slugify
-                        from PIL import Image
+            try:
+                contact_email = _validate_email_address(contact_email, "contact email")
+                for role in ("logo", "wordmark", "host_logo"):
+                    url_key = f"{role}_url"
+                    logo_url = request.POST.get(url_key, "").strip()
+                    remove_logo = request.POST.get(f"remove_{role}") in (
+                        "1",
+                        "true",
+                        "on",
+                        True,
+                    )
+                    logo_file = request.FILES.get(f"{role}_file")
+                    if remove_logo:
+                        logo_url = ""
+                    elif logo_file:
+                        try:
+                            from django.utils.text import slugify
+                            from PIL import Image
 
-                        img = Image.open(logo_file)
-                        img.verify()
-                        logo_file.seek(0)
+                            img = Image.open(logo_file)
+                            img.verify()
+                            logo_file.seek(0)
 
-                        fmt = (getattr(img, "format", "") or "").upper()
-                        allowed_formats = {
-                            "PNG": ".png",
-                            "JPEG": ".jpg",
-                            "GIF": ".gif",
-                            "WEBP": ".webp",
-                        }
-                        if fmt not in allowed_formats:
-                            raise ValueError(
-                                f"Unsupported image format: {fmt or 'unknown'}"
-                            )
+                            fmt = (getattr(img, "format", "") or "").upper()
+                            allowed_formats = {
+                                "PNG": ".png",
+                                "JPEG": ".jpg",
+                                "GIF": ".gif",
+                                "WEBP": ".webp",
+                            }
+                            if fmt not in allowed_formats:
+                                raise ValueError(
+                                    f"Unsupported image format: {fmt or 'unknown'}"
+                                )
 
-                        ext = allowed_formats[fmt]
-                        safe_slug = slugify(org.slug) or "org"
-                        filename = (
-                            f"org_logos/{safe_slug}_{role}_{uuid.uuid4().hex[:8]}{ext}"
-                        )
-                        saved_path = default_storage.save(filename, logo_file)
-                        raw_url = default_storage.url(saved_path)
-                        logo_url = request.build_absolute_uri(raw_url)
-                    except Exception as e:
-                        messages.error(request, f"Invalid logo image file: {e}")
-                        return redirect("/programs/settings/?tab=branding")
-                elif url_key not in request.POST:
-                    continue
-                elif logo_url.startswith("/"):
-                    logo_url = request.build_absolute_uri(logo_url)
-                branding_settings[url_key] = logo_url
+                            ext = allowed_formats[fmt]
+                            safe_slug = slugify(org.slug) or "org"
+                            filename = f"org_logos/{safe_slug}_{role}_{uuid.uuid4().hex[:8]}{ext}"
+                            saved_path = default_storage.save(filename, logo_file)
+                            logo_url = default_storage.url(saved_path)
+                        except Exception as exc:
+                            messages.error(request, f"Invalid logo image file: {exc}")
+                            return redirect("/programs/settings/?tab=branding")
+                    elif url_key not in request.POST:
+                        continue
+                    branding_settings[url_key] = _validate_https_logo_url(
+                        logo_url, request
+                    )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=branding")
 
             branding_settings.update(
                 {
@@ -1198,11 +1712,9 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             return redirect("/programs/settings/?tab=branding")
 
         elif action == "update_email_settings":
-            sender_display_name = request.POST.get("sender_display_name", "").strip()
-            reply_to_email = request.POST.get("reply_to_email", "").strip()
-            notification_from_email = request.POST.get(
-                "notification_from_email", ""
-            ).strip()
+            sender_display_name = request.POST.get("sender_display_name", "")
+            reply_to_email = request.POST.get("reply_to_email", "")
+            notification_from_email = request.POST.get("notification_from_email", "")
 
             custom_domain_enabled = request.POST.get("custom_domain_enabled") in (
                 "on",
@@ -1210,10 +1722,51 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
                 "1",
                 True,
             )
-            custom_domain_domain = request.POST.get("custom_domain_domain", "").strip()
-            custom_domain_from_email = request.POST.get(
-                "custom_domain_from_email", ""
-            ).strip()
+            custom_domain_domain = request.POST.get("custom_domain_domain", "")
+            custom_domain_from_email = request.POST.get("custom_domain_from_email", "")
+
+            try:
+                sender_display_name = _validate_sender_display_name(sender_display_name)
+                reply_to_email = _validate_email_address(
+                    reply_to_email, "reply-to address"
+                )
+                notification_from_email = _validate_sender_address(
+                    notification_from_email,
+                    "notification sender",
+                    org,
+                )
+                custom_domain_domain = (
+                    normalize_domain_hostname(custom_domain_domain)
+                    if custom_domain_domain
+                    else ""
+                )
+                if custom_domain_domain:
+                    _validate_unique_email_domain(custom_domain_domain, org)
+                if custom_domain_enabled and not custom_domain_domain:
+                    raise ValidationError(
+                        "Enter a custom email domain before enabling it."
+                    )
+                if (
+                    custom_domain_enabled
+                    and custom_domain_domain not in _active_sender_domains(org)
+                ):
+                    raise ValidationError(
+                        "The custom email domain must be active and DNS-verified "
+                        "for this organization before it can be enabled."
+                    )
+                if custom_domain_from_email and not custom_domain_domain:
+                    raise ValidationError(
+                        "Set the custom email domain before its sender address."
+                    )
+                custom_domain_from_email = _validate_sender_address(
+                    custom_domain_from_email,
+                    "custom-domain sender",
+                    org,
+                    expected_domain=custom_domain_domain or None,
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=email")
 
             update_organization_email_settings(
                 org,
@@ -1231,16 +1784,39 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             messages.success(request, "Email settings updated successfully.")
             return redirect("/programs/settings/?tab=email")
 
+        elif action == "update_sender_preferences":
+            default_sender = request.POST.get("default_sender_account", "")
+            allow_momentum = request.POST.get("allow_momentum_sender") == "on"
+            if not update_organization_sender_preferences(
+                org, default_sender=default_sender, allow_momentum=allow_momentum
+            ):
+                messages.error(request, "Choose an available sender identity.")
+            else:
+                messages.success(request, "Messaging sender preferences updated.")
+            return redirect("/programs/settings/?tab=email")
+
         elif action == "add_sender_account":
             key = request.POST.get("key", "").strip().lower()
-            display_name = request.POST.get("display_name", "").strip()
-            email = request.POST.get("email", "").strip()
-            reply_to = request.POST.get("reply_to", "").strip() or email
+            display_name = request.POST.get("display_name", "")
+            email = request.POST.get("email", "")
+            reply_to = request.POST.get("reply_to", "")
 
             if not key or not email:
                 messages.error(
                     request, "Key and email are required for sender identities."
                 )
+                return redirect("/programs/settings/?tab=email")
+
+            try:
+                display_name = _validate_sender_display_name(display_name)
+                email = _validate_sender_address(
+                    email, "sender identity", org, allow_blank=False
+                )
+                reply_to = _validate_email_address(
+                    reply_to or email, "sender reply-to address"
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
                 return redirect("/programs/settings/?tab=email")
 
             added = update_organization_sender_account(
@@ -1264,9 +1840,21 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
 
         elif action == "update_sender_account":
             key = request.POST.get("key", "").strip().lower()
-            display_name = request.POST.get("display_name", "").strip()
-            email = request.POST.get("email", "").strip()
-            reply_to = request.POST.get("reply_to", "").strip() or email
+            display_name = request.POST.get("display_name", "")
+            email = request.POST.get("email", "")
+            reply_to = request.POST.get("reply_to", "")
+
+            try:
+                display_name = _validate_sender_display_name(display_name)
+                email = _validate_sender_address(
+                    email, "sender identity", org, allow_blank=False
+                )
+                reply_to = _validate_email_address(
+                    reply_to or email, "sender reply-to address"
+                )
+            except ValidationError as exc:
+                messages.error(request, exc.messages[0])
+                return redirect("/programs/settings/?tab=email")
 
             updated = update_organization_sender_account(
                 org,
@@ -1292,8 +1880,11 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             return redirect("/programs/settings/?tab=email")
 
         elif action == "send_test_email":
-            test_recipient = request.POST.get("test_recipient", "").strip()
-            if not test_recipient:
+            try:
+                test_recipient = _validate_email_address(
+                    request.user.email, "your account email", allow_blank=False
+                )
+            except ValidationError:
                 messages.error(request, "Please enter a valid test recipient email.")
                 return redirect("/programs/settings/?tab=email")
 
@@ -1364,6 +1955,12 @@ class PortalOrgAccountSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, 
         force_parent_org_email = request.POST.get("force_parent_org_email") == "on"
         force_alumni_org_email = request.POST.get("force_alumni_org_email") == "on"
 
+        try:
+            org_email_domain = _validate_org_email_domain(org_email_domain)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+            return redirect("/programs/settings/?tab=org_accounts")
+
         new_settings = {
             "org_account_enabled": org_account_enabled,
             "org_account_name": org_account_name,
@@ -1422,6 +2019,14 @@ class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin
             if form.is_valid():
                 step = form.save(commit=False)
                 step.organization = organization
+                last_display_order = (
+                    steps.order_by("-display_order")
+                    .values_list("display_order", flat=True)
+                    .first()
+                )
+                step.display_order = (
+                    last_display_order if last_display_order is not None else -1
+                ) + 1
                 step.save()
                 messages.success(request, f"Onboarding step '{step.title}' created.")
             else:
@@ -1462,16 +2067,28 @@ class PortalMentorOnboardingStepView(LoginRequiredMixin, LeadMentorRequiredMixin
                 }
                 for step_id in step_ids
             ]
+            unsubmitted_step_ids = list(
+                steps.exclude(pk__in=step_ids)
+                .order_by("display_order", "title", "pk")
+                .values_list("pk", flat=True)
+            )
+            order_by_step_id = {
+                step_id: index
+                for index, step_id in enumerate(step_ids + unsubmitted_step_ids)
+            }
             form_results = [item["form"].is_valid() for item in step_forms]
             if not all(form_results):
                 return self._render_batch_edit_errors(request, step_forms)
 
-            changed_forms = [
-                item["form"] for item in step_forms if item["form"].has_changed()
-            ]
             with transaction.atomic():
-                for form in changed_forms:
-                    form.save()
+                for item in step_forms:
+                    step = item["step"]
+                    form = item["form"]
+                    display_order = order_by_step_id[step.pk]
+                    if form.has_changed() or step.display_order != display_order:
+                        step = form.save(commit=False)
+                        step.display_order = display_order
+                        step.save()
             messages.success(request, "Onboarding steps saved.")
             return redirect("/programs/settings/?tab=onboarding")
 

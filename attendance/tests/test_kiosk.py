@@ -8,11 +8,15 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import Group
 from django.core import signing
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from attendance.kiosk_utils import _otp_cache_key, _otp_ready_cache_key
+from attendance.kiosk_utils import (
+    _hash_unlock_code,
+    _otp_cache_key,
+    _otp_ready_cache_key,
+)
 from attendance.models import AttendanceEvent, AttendanceSession, KioskConfig, RFIDCard
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
@@ -315,14 +319,18 @@ class KioskPageViewTests(TestCase):
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "kiosk-unlock-tests",
-        }
+        },
+        "security": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "kiosk-unlock-security-tests",
+        },
     }
 )
 class KioskUnlockEndpointTests(TestCase):
     def setUp(self):
         from django.contrib.auth import get_user_model
 
-        cache.clear()
+        caches["security"].clear()
         User = get_user_model()
         self.client = Client()
         self.program = make_program()
@@ -352,16 +360,16 @@ class KioskUnlockEndpointTests(TestCase):
     def test_unlock_with_valid_credentials_sets_cookie(self):
         cache_key = _otp_cache_key(self.kiosk_config, "mentor@example.com")
         nonce = secrets.token_urlsafe(16)
-        cache.set(
+        caches["security"].set(
             cache_key,
             {
-                "code": "654321",
+                "code_hash": _hash_unlock_code("654321"),
                 "nonce": nonce,
                 "user_id": self.user.pk,
             },
             600,
         )
-        cache.set(
+        caches["security"].set(
             _otp_ready_cache_key(self.kiosk_config, "mentor@example.com", nonce),
             True,
             600,
@@ -437,12 +445,16 @@ class KioskIndexTests(TestCase):
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "kiosk-otp-tests",
-        }
+        },
+        "security": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "kiosk-otp-security-tests",
+        },
     }
 )
 class KioskOTPUntockTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.client = Client()
         self.program = make_program("OTP Program")
         self.kiosk = KioskConfig.objects.create(label="OTP Kiosk", program=self.program)
@@ -479,7 +491,10 @@ class KioskOTPUntockTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["success"])
         cache_key = _otp_cache_key(self.kiosk, "mentor@andrew.cmu.edu")
-        self.assertIsNotNone(cache.get(cache_key))
+        cache_record = caches["security"].get(cache_key)
+        self.assertIsNotNone(cache_record)
+        self.assertNotIn("code", cache_record)
+        self.assertEqual(len(cache_record["code_hash"]), 64)
 
     def test_kiosk_request_code_unauthorized_email(self):
         url = reverse("api_kiosk_request_code", args=[self.kiosk.id])
@@ -494,12 +509,16 @@ class KioskOTPUntockTests(TestCase):
     def test_kiosk_unlock_success(self):
         cache_key = _otp_cache_key(self.kiosk, "mentor@andrew.cmu.edu")
         nonce = secrets.token_urlsafe(16)
-        cache.set(
+        caches["security"].set(
             cache_key,
-            {"code": "123456", "nonce": nonce, "user_id": self.user.pk},
+            {
+                "code_hash": _hash_unlock_code("123456"),
+                "nonce": nonce,
+                "user_id": self.user.pk,
+            },
             600,
         )
-        cache.set(
+        caches["security"].set(
             _otp_ready_cache_key(self.kiosk, "mentor@andrew.cmu.edu", nonce),
             True,
             600,
@@ -518,14 +537,14 @@ class KioskOTPUntockTests(TestCase):
         )
         self.assertEqual(payload["kiosk_id"], self.kiosk.id)
         self.assertEqual(payload["organization_id"], self.kiosk.organization_id)
-        self.assertIsNotNone(cache.get(f"{cache_key}_redeeming_{nonce}"))
+        self.assertIsNotNone(caches["security"].get(f"{cache_key}_redeeming_{nonce}"))
 
     def test_kiosk_unlock_invalid_code(self):
         cache_key = _otp_cache_key(self.kiosk, "mentor@andrew.cmu.edu")
-        cache.set(
+        caches["security"].set(
             cache_key,
             {
-                "code": "123456",
+                "code_hash": _hash_unlock_code("123456"),
                 "nonce": secrets.token_urlsafe(16),
                 "user_id": self.user.pk,
                 "ready": True,

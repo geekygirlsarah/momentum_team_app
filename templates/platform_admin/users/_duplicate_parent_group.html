@@ -1,0 +1,27 @@
+<div class="border rounded-3 p-3 mb-3">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+        <strong>{{ group.organization.name|default:"No organization" }} &bull; {{ group.label }}</strong>
+        {% if group.multiple_logins %}<span class="badge bg-warning text-dark">More than one record has a login account</span>{% endif %}
+    </div>
+    {% if group.note %}<p class="small text-muted mb-2">{{ group.note }}</p>{% endif %}
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Record</th><th>Email</th><th>Phone</th><th>Login</th><th>Relationships</th><th></th></tr></thead>
+            <tbody>
+            {% for row in group.rows %}
+            {% with adult=row.adult %}
+            <tr>
+                <td><a href="{% url 'platform_admin:investigate_profile' 'adult' adult.pk %}">Adult #{{ adult.pk }}</a> {{ adult.display_name }}
+                    {% if row.is_keep %}<span class="badge bg-success-subtle text-success border">suggested keep</span>{% endif %}</td>
+                <td class="small">{{ adult.personal_email|default:"-" }}</td>
+                <td class="small">{{ adult.phone_number|default:"-" }}</td>
+                <td class="small">{% if adult.user_id %}<a href="{% url 'platform_admin:investigate_user' adult.user_id %}">User #{{ adult.user_id }}</a>{% else %}-{% endif %}</td>
+                <td class="small">{{ row.relations|join:"; "|default:"-" }}</td>
+                <td class="text-end">{% if not row.is_keep %}<a class="btn btn-outline-primary btn-sm" href="{% url 'platform_admin:merge_parents' %}?keep={{ group.keep.pk }}&amp;source={{ adult.pk }}">Review merge</a>{% endif %}</td>
+            </tr>
+            {% endwith %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

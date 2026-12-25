@@ -1,0 +1,9 @@
+<div class="alert alert-secondary small">
+    Read-only investigation. Findings are evidence to review, not proof of identity
+    or mailbox control. This page does not change accounts, profiles, or access.
+</div>
+{% for finding in findings %}
+<div class="alert alert-{{ finding.level }} py-2" role="alert">{{ finding.message }}</div>
+{% empty %}
+<div class="alert alert-success py-2">No automatic findings.</div>
+{% endfor %}

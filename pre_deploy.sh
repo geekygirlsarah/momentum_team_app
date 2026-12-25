@@ -8,3 +8,4 @@ set -o errexit
 # serving traffic, instead of in build.sh. This way schema changes apply once
 # per deploy (not per build instance) and only once the new code is live.
 python manage.py migrate
+python manage.py createcachetable security_cache

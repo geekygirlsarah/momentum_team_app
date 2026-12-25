@@ -1,11 +1,14 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
+from django.utils.text import slugify
 
 from badges.models import Badge, StudentBadge
 from orders.models import Order, OrderItem, ShippingCarrier, Vendor
+from organizations.models import Organization
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -27,7 +30,19 @@ from programs.models import (
 class Command(BaseCommand):
     help = "Seeds the database with test data for development"
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--organization",
+            required=True,
+            help="Slug of the existing organization to seed.",
+        )
+
     def handle(self, *args, **options):
+        try:
+            self.organization = Organization.objects.get(slug=options["organization"])
+        except Organization.DoesNotExist:
+            raise CommandError("Organization not found.") from None
+
         self.stdout.write("Seeding database...")
 
         today = date.today()
@@ -46,10 +61,21 @@ class Command(BaseCommand):
         self._seed_badges(students, programs)
         self._seed_vendors()
         self._seed_shipping_carriers()
-        _seed_orders(programs)
-        _seed_calendars(programs, today)
+        self._seed_attendance(programs, students, today)
+        self._seed_outreach(programs, students, adults, today)
+        self._seed_travel(programs, students, adults, today)
+        _seed_orders(programs, self.organization)
+        _seed_calendars(programs, today, self.organization)
 
         self.stdout.write(self.style.SUCCESS("Successfully seeded database"))
+
+    def _email_for(self, role, first_name, last_name, index):
+        first = slugify(first_name)[:8]
+        last = slugify(last_name)[:8]
+        return (
+            f"swithee+seed-{self.organization.pk}-{role}-{first}-{last}-{index}"
+            "@andrew.cmu.edu"
+        )
 
     def _seed_schools(self):
         school_data = [
@@ -61,9 +87,13 @@ class Command(BaseCommand):
         schools = []
         for school in school_data:
             district_name = school.pop("district")
-            district, _ = SchoolDistrict.objects.get_or_create(name=district_name)
+            district, _ = SchoolDistrict.objects.get_or_create(
+                organization=self.organization, name=district_name
+            )
             school_obj, _ = School.objects.update_or_create(
-                name=school["name"], defaults={"district": district}
+                organization=self.organization,
+                name=school["name"],
+                defaults={"district": district},
             )
             schools.append(school_obj)
         return schools
@@ -123,7 +153,9 @@ class Command(BaseCommand):
         features_by_key = {}
         for feature in feature_data:
             feature_obj, _ = ProgramFeature.objects.update_or_create(
-                key=feature["key"], defaults=feature
+                organization=self.organization,
+                key=feature["key"],
+                defaults=feature,
             )
             features_by_key[feature_obj.key] = feature_obj
         return features_by_key
@@ -290,7 +322,9 @@ class Command(BaseCommand):
                 "grade_range_end": blueprint["grade_range_end"],
             }
             program_obj, _ = Program.objects.update_or_create(
-                name=blueprint["name"], defaults=program_fields
+                organization=self.organization,
+                name=blueprint["name"],
+                defaults=program_fields,
             )
             program_obj.features.set(
                 [features[key] for key in blueprint["feature_keys"] if key in features]
@@ -301,26 +335,28 @@ class Command(BaseCommand):
 
     def _seed_adults(self, this_year):
         parent_data = [
-            ("Marie", "Curie"),
-            ("Rosalind", "Franklin"),
-            ("Katherine", "Johnson"),
-            ("Ada", "Lovelace"),
-            ("Grace", "Hopper"),
-            ("Chien-Shiung", "Wu"),
-            ("Lise", "Meitner"),
-            ("Emmy", "Noether"),
-            ("Rita", "LeviMontalcini"),
-            ("Mae", "Jemison"),
-            ("Jane", "Goodall"),
-            ("Tu", "Youyou"),
+            ("Morgan", "Sample"),
+            ("Riley", "Sample"),
+            ("Avery", "Example"),
+            ("Taylor", "Example"),
+            ("Casey", "Demo"),
+            ("Jordan", "Demo"),
+            ("Quinn", "Test"),
+            ("Reese", "Test"),
+            ("Skyler", "Fiction"),
+            ("Parker", "Fiction"),
+            ("Rowan", "Mock"),
+            ("Jamie", "Mock"),
         ]
 
         parents = []
         for idx, (first_name, last_name) in enumerate(parent_data, start=1):
-            email = f"seed.parent{idx}@gos.example"
+            email = self._email_for("parent", first_name, last_name, idx)
             parent, _ = Adult.objects.update_or_create(
+                organization=self.organization,
                 personal_email=email,
                 defaults={
+                    "organization": self.organization,
                     "legal_first_name": first_name,
                     "last_name": last_name,
                     "is_parent": True,
@@ -335,36 +371,32 @@ class Command(BaseCommand):
 
         mentor_data = [
             {
-                "legal_first_name": "Sally",
-                "last_name": "Ride",
-                "email": "seed.mentor1@gos.example",
+                "legal_first_name": "Sage",
+                "last_name": "Mentor",
                 "paca": True,
                 "patch": True,
                 "fbi": True,
                 "expires": date(this_year + 1, 12, 31),
             },
             {
-                "legal_first_name": "Barbara",
-                "last_name": "McClintock",
-                "email": "seed.mentor2@gos.example",
+                "legal_first_name": "Alex",
+                "last_name": "Coach",
                 "paca": True,
                 "patch": True,
                 "fbi": False,
                 "expires": date(this_year + 1, 12, 31),
             },
             {
-                "legal_first_name": "Hypatia",
-                "last_name": "Alexandria",
-                "email": "seed.mentor3@gos.example",
+                "legal_first_name": "Jordan",
+                "last_name": "Guide",
                 "paca": True,
                 "patch": False,
                 "fbi": False,
                 "expires": date(this_year + 1, 12, 31),
             },
             {
-                "legal_first_name": "Vera",
-                "last_name": "Rubin",
-                "email": "seed.mentor4@gos.example",
+                "legal_first_name": "Casey",
+                "last_name": "Helper",
                 "paca": True,
                 "patch": True,
                 "fbi": True,
@@ -373,10 +405,17 @@ class Command(BaseCommand):
         ]
 
         mentors = []
-        for mentor_info in mentor_data:
+        for idx, mentor_info in enumerate(mentor_data, start=1):
             mentor, _ = Adult.objects.update_or_create(
-                personal_email=mentor_info["email"],
+                organization=self.organization,
+                personal_email=self._email_for(
+                    "mentor",
+                    mentor_info["legal_first_name"],
+                    mentor_info["last_name"],
+                    idx,
+                ),
                 defaults={
+                    "organization": self.organization,
                     "legal_first_name": mentor_info["legal_first_name"],
                     "last_name": mentor_info["last_name"],
                     "is_parent": False,
@@ -392,31 +431,37 @@ class Command(BaseCommand):
                 patch=mentor_info["patch"],
                 fbi=mentor_info["fbi"],
                 expires=mentor_info["expires"],
+                organization=self.organization,
             )
             mentors.append(mentor)
 
         alumni_data = [
             {
-                "legal_first_name": "Hedy",
-                "last_name": "Lamarr",
-                "personal_email": "seed.alumni1@gos.example",
+                "legal_first_name": "Finley",
+                "last_name": "Graduate",
                 "college": "Carnegie Mellon University",
                 "field_of_study": "Electrical Engineering",
             },
             {
-                "legal_first_name": "Dorothy",
-                "last_name": "Vaughan",
-                "personal_email": "seed.alumni2@gos.example",
+                "legal_first_name": "Kai",
+                "last_name": "Alumni",
                 "college": "University of Pittsburgh",
                 "field_of_study": "Computer Science",
             },
         ]
 
         alumni = []
-        for alumnus in alumni_data:
+        for idx, alumnus in enumerate(alumni_data, start=1):
             alum, _ = Adult.objects.update_or_create(
-                personal_email=alumnus["personal_email"],
+                organization=self.organization,
+                personal_email=self._email_for(
+                    "alumni",
+                    alumnus["legal_first_name"],
+                    alumnus["last_name"],
+                    idx,
+                ),
                 defaults={
+                    "organization": self.organization,
                     "legal_first_name": alumnus["legal_first_name"],
                     "last_name": alumnus["last_name"],
                     "is_parent": False,
@@ -455,12 +500,12 @@ class Command(BaseCommand):
 
         # Re-use and rotate family last names to create obvious sibling groups.
         family_last_names = [
-            "Curie",
-            "Franklin",
-            "Johnson",
-            "Lovelace",
-            "Hopper",
-            "Wu",
+            "Sample",
+            "Example",
+            "Demo",
+            "Test",
+            "Fiction",
+            "Mock",
         ]
 
         parent_pool = adults["parents"]
@@ -472,8 +517,12 @@ class Command(BaseCommand):
             graduation_year = this_year + (idx % 6) + 1
 
             student, _ = Student.objects.update_or_create(
-                personal_email=f"seed.student{idx + 1}@gos.example",
+                organization=self.organization,
+                personal_email=self._email_for(
+                    "student", first_name, last_name, idx + 1
+                ),
                 defaults={
+                    "organization": self.organization,
                     "legal_first_name": first_name,
                     "preferred_first_name": first_name,
                     "last_name": last_name,
@@ -496,11 +545,13 @@ class Command(BaseCommand):
             )
 
             AdultStudentRelationship.objects.get_or_create(
+                organization=self.organization,
                 adult=primary_contact,
                 student=student,
                 defaults={"relationship_to_student": "parent"},
             )
             AdultStudentRelationship.objects.get_or_create(
+                organization=self.organization,
                 adult=secondary_contact,
                 student=student,
                 defaults={"relationship_to_student": "parent"},
@@ -528,6 +579,7 @@ class Command(BaseCommand):
             ]
             for program in picks:
                 enrollment, _ = Enrollment.objects.get_or_create(
+                    organization=self.organization,
                     student=student,
                     program=program,
                     defaults={
@@ -547,6 +599,7 @@ class Command(BaseCommand):
                 materials_amount = Decimal("240.00")
 
             Fee.objects.update_or_create(
+                organization=self.organization,
                 program=program,
                 name="Registration",
                 defaults={
@@ -556,6 +609,7 @@ class Command(BaseCommand):
                 },
             )
             Fee.objects.update_or_create(
+                organization=self.organization,
                 program=program,
                 name="Materials",
                 defaults={
@@ -586,6 +640,7 @@ class Command(BaseCommand):
         for idx, discount in enumerate(discount_values):
             is_pending = idx % 4 == 0
             SlidingScale.objects.update_or_create(
+                organization=self.organization,
                 student=students[idx],
                 defaults={
                     "percent": discount,
@@ -633,6 +688,7 @@ class Command(BaseCommand):
 
             if status_selector == 0:
                 Payment.objects.update_or_create(
+                    organization=self.organization,
                     student=enrollment.student,
                     program=enrollment.program,
                     paid_on=paid_on,
@@ -644,6 +700,7 @@ class Command(BaseCommand):
                     },
                 )
                 Payment.objects.update_or_create(
+                    organization=self.organization,
                     student=enrollment.student,
                     program=enrollment.program,
                     paid_on=paid_on,
@@ -653,6 +710,7 @@ class Command(BaseCommand):
                 )
             elif status_selector == 1:
                 Payment.objects.update_or_create(
+                    organization=self.organization,
                     student=enrollment.student,
                     program=enrollment.program,
                     paid_on=paid_on,
@@ -734,9 +792,11 @@ class Command(BaseCommand):
         badges = []
         for data in badge_data:
             badge, _ = Badge.objects.update_or_create(
+                organization=self.organization,
                 name=data["name"],
                 level=data["level"],
                 defaults={
+                    "organization": self.organization,
                     "category": data["category"],
                     "description": data["description"],
                     "skills_required": data["skills_required"],
@@ -747,11 +807,15 @@ class Command(BaseCommand):
 
         # Find a mentor user to award badges
         User = get_user_model()
-        mentor_user = User.objects.filter(is_staff=True).first()
+        organization_users = User.objects.filter(
+            organization_memberships__organization=self.organization,
+            organization_memberships__is_active=True,
+        ).distinct()
+        mentor_user = organization_users.filter(is_staff=True).first()
         if not mentor_user:
-            mentor_user = User.objects.first()
+            mentor_user = organization_users.first()
 
-        if mentor_user and badges:
+        if badges:
             # Award badges to the first few students
             award_map = {
                 0: [
@@ -788,6 +852,7 @@ class Command(BaseCommand):
                     for badge_idx in badge_indices:
                         if badge_idx < len(badges):
                             StudentBadge.objects.get_or_create(
+                                organization=self.organization,
                                 student=student,
                                 badge=badges[badge_idx],
                                 defaults={"awarded_by": mentor_user},
@@ -838,8 +903,10 @@ class Command(BaseCommand):
         ]
         for vendor in vendor_data:
             Vendor.objects.update_or_create(
+                organization=self.organization,
                 name=vendor["name"],
                 defaults={
+                    "organization": self.organization,
                     "website": vendor.get("website", ""),
                     "contact_email": vendor.get("contact_email", ""),
                     "contact_phone": vendor.get("contact_phone", ""),
@@ -864,21 +931,317 @@ class Command(BaseCommand):
         ]
         for carrier in carriers:
             ShippingCarrier.objects.update_or_create(
+                organization=self.organization,
                 name=carrier["name"],
-                defaults={"tracking_url_template": carrier["tracking_url_template"]},
+                defaults={
+                    "organization": self.organization,
+                    "tracking_url_template": carrier["tracking_url_template"],
+                },
+            )
+
+    def _seed_attendance(self, programs, students, today):
+        from attendance.models import AttendanceEvent, AttendanceSession
+
+        program = next(
+            (item for item in programs if item.active),
+            programs[0] if programs else None,
+        )
+        if not program:
+            return
+
+        for idx, student in enumerate(students[:6]):
+            day = today - timedelta(days=idx + 1)
+            check_in = timezone.make_aware(datetime.combine(day, time(17, 0)))
+            check_out = None
+            if idx < 5:
+                check_out = check_in + timedelta(hours=2)
+
+            check_in_event, _ = AttendanceEvent.objects.update_or_create(
+                organization=self.organization,
+                program=program,
+                student=student,
+                adult=None,
+                event_type=AttendanceEvent.IN,
+                source=f"seed_db_student_{student.pk}_in",
+                defaults={
+                    "occurred_at": check_in,
+                    "notes": "Seeded attendance check-in",
+                },
+            )
+            check_out_event = None
+            if check_out:
+                check_out_event, _ = AttendanceEvent.objects.update_or_create(
+                    organization=self.organization,
+                    program=program,
+                    student=student,
+                    adult=None,
+                    event_type=AttendanceEvent.OUT,
+                    source=f"seed_db_student_{student.pk}_out",
+                    defaults={
+                        "occurred_at": check_out,
+                        "notes": "Seeded attendance check-out",
+                    },
+                )
+
+            duration_minutes = (
+                int((check_out - check_in).total_seconds() // 60) if check_out else 0
+            )
+            AttendanceSession.objects.update_or_create(
+                organization=self.organization,
+                program=program,
+                student=student,
+                opened_by_event=check_in_event,
+                defaults={
+                    "check_in": check_in,
+                    "check_out": check_out,
+                    "duration_minutes": duration_minutes,
+                    "opened_by_event": check_in_event,
+                    "closed_by_event": check_out_event,
+                },
+            )
+
+    def _seed_outreach(self, programs, students, adults, today):
+        from outreach.models import (
+            OutreachEvent,
+            OutreachLocation,
+            OutreachMentorSignup,
+            OutreachShift,
+            OutreachSignup,
+        )
+
+        program = next(
+            (item for item in programs if item.active),
+            programs[0] if programs else None,
+        )
+        if not program or not students:
+            return
+
+        location, _ = OutreachLocation.objects.get_or_create(
+            organization=self.organization,
+            name=f"Seed Community Center {self.organization.pk}",
+            address=f"{self.organization.pk} Sample Way, Pittsburgh, PA 15213",
+        )
+        event_data = [
+            ("Past Robotics Demo", today - timedelta(days=14)),
+            ("Upcoming Robotics Workshop", today + timedelta(days=14)),
+        ]
+        shifts = []
+        for name, event_date in event_data:
+            event, _ = OutreachEvent.objects.get_or_create(
+                organization=self.organization,
+                name=name,
+                defaults={
+                    "program": program,
+                    "location_name": location.name,
+                    "location_address": location.address,
+                    "description": "Seeded community outreach event for testing.",
+                },
+            )
+            shift = (
+                OutreachShift.objects.filter(
+                    organization=self.organization,
+                    event=event,
+                    start_time=time(10, 0),
+                    end_time=time(12, 0),
+                )
+                .order_by("pk")
+                .first()
+            )
+            if shift:
+                shift.date = event_date
+                shift.max_champions = 2
+                shift.max_helpers = 8
+                shift.save(update_fields=["date", "max_champions", "max_helpers"])
+            else:
+                shift = OutreachShift.objects.create(
+                    organization=self.organization,
+                    event=event,
+                    date=event_date,
+                    start_time=time(10, 0),
+                    end_time=time(12, 0),
+                    max_champions=2,
+                    max_helpers=8,
+                )
+            shifts.append(shift)
+
+        past_shift, upcoming_shift = shifts
+        past_start = timezone.make_aware(
+            datetime.combine(past_shift.date, past_shift.start_time)
+        )
+        OutreachSignup.objects.update_or_create(
+            organization=self.organization,
+            student=students[0],
+            shift=past_shift,
+            defaults={
+                "role": OutreachSignup.CHAMPION,
+                "checked_in_at": past_start,
+                "checked_out_at": past_start + timedelta(hours=2),
+            },
+        )
+        OutreachSignup.objects.get_or_create(
+            organization=self.organization,
+            student=students[1],
+            shift=upcoming_shift,
+            defaults={"role": OutreachSignup.CHAMPION},
+        )
+        OutreachSignup.objects.get_or_create(
+            organization=self.organization,
+            student=students[2],
+            shift=upcoming_shift,
+            defaults={"role": OutreachSignup.HELPER},
+        )
+        if adults["mentors"]:
+            OutreachMentorSignup.objects.get_or_create(
+                organization=self.organization,
+                adult=adults["mentors"][0],
+                shift=upcoming_shift,
+            )
+
+    def _seed_travel(self, programs, students, adults, today):
+        from travel.models import (
+            TravelCompetitionRSVP,
+            TravelCostOption,
+            TravelDeparture,
+            TravelEvent,
+            TravelMentorSignup,
+            TravelParentChaperoneSignup,
+            TravelSignup,
+        )
+
+        program = next(
+            (item for item in programs if item.active),
+            programs[0] if programs else None,
+        )
+        if not program or not students:
+            return
+
+        start_date = today + timedelta(days=45)
+        travel_event, _ = TravelEvent.objects.update_or_create(
+            organization=self.organization,
+            program=program,
+            name="Seed Regional Robotics Championship",
+            defaults={
+                "start_date": start_date,
+                "end_date": start_date + timedelta(days=2),
+                "travel_fee_due_date": start_date - timedelta(days=14),
+                "is_competition": True,
+                "has_organized_travel": True,
+                "needs_hotel": True,
+                "requires_departure": True,
+                "hotel_room_count": 4,
+                "location_name": "Sample Convention Center",
+                "location_address": "200 Example Road, Pittsburgh, PA 15213",
+                "description": "Seeded multi-day trip with transportation and hotel planning.",
+            },
+        )
+        departure, _ = TravelDeparture.objects.update_or_create(
+            organization=self.organization,
+            event=travel_event,
+            label="Team Bus",
+            defaults={
+                "leave_date": start_date,
+                "leave_time": time(7, 0),
+                "meeting_location": "Robotics Lab parking lot",
+            },
+        )
+        required_cost, _ = TravelCostOption.objects.get_or_create(
+            organization=self.organization,
+            event=travel_event,
+            name="Bus and hotel",
+            defaults={
+                "amount": Decimal("125.00"),
+                "is_required": True,
+                "sort_order": 1,
+            },
+        )
+        optional_cost, _ = TravelCostOption.objects.get_or_create(
+            organization=self.organization,
+            event=travel_event,
+            name="Team dinner",
+            defaults={
+                "amount": Decimal("18.00"),
+                "is_required": False,
+                "default_selected": True,
+                "sort_order": 2,
+            },
+        )
+
+        for idx, student in enumerate(students[:4]):
+            signup, _ = TravelSignup.objects.get_or_create(
+                organization=self.organization,
+                student=student,
+                event=travel_event,
+                defaults={
+                    "departure": departure if idx < 2 else None,
+                    "status": (
+                        TravelSignup.DECLINED if idx == 3 else TravelSignup.INTERESTED
+                    ),
+                },
+            )
+            signup.cost_items.add(required_cost)
+            if idx % 2 == 0:
+                signup.cost_items.add(optional_cost)
+
+        if adults["mentors"]:
+            TravelMentorSignup.objects.get_or_create(
+                organization=self.organization,
+                adult=adults["mentors"][0],
+                event=travel_event,
+                defaults={"departure": departure, "is_driver": True},
+            )
+        if adults["parents"]:
+            TravelParentChaperoneSignup.objects.get_or_create(
+                organization=self.organization,
+                adult=adults["parents"][0],
+                event=travel_event,
+                defaults={"departure": departure},
+            )
+
+        local_event, _ = TravelEvent.objects.update_or_create(
+            organization=self.organization,
+            program=program,
+            name="Seed Local Robotics Scrimmage",
+            defaults={
+                "start_date": today + timedelta(days=20),
+                "end_date": today + timedelta(days=20),
+                "is_competition": True,
+                "has_organized_travel": False,
+                "needs_hotel": False,
+                "location_name": "Community Robotics Lab",
+                "location_address": "300 Sample Street, Pittsburgh, PA 15213",
+            },
+        )
+        for student, response in zip(
+            students[:2],
+            (TravelCompetitionRSVP.YES, TravelCompetitionRSVP.NO),
+        ):
+            TravelCompetitionRSVP.objects.get_or_create(
+                organization=self.organization,
+                event=local_event,
+                student=student,
+                defaults={"response": response},
             )
 
 
-def _seed_orders(programs):
+def _seed_orders(programs, organization):
     """Seed a few item requests and one grouped order as demo data.
 
     Skipped entirely if order data already exists so re-running seed_db
     never duplicates or regroups requests.
     """
-    if Order.objects.exists() or OrderItem.objects.exists():
+    if (
+        Order.objects.filter(organization=organization).exists()
+        or OrderItem.objects.filter(organization=organization).exists()
+    ):
         return
     User = get_user_model()
-    mentor_user = User.objects.filter(is_staff=True).first() or (User.objects.first())
+    organization_users = User.objects.filter(
+        organization_memberships__organization=organization,
+        organization_memberships__is_active=True,
+    ).distinct()
+    mentor_user = organization_users.filter(is_staff=True).first()
+    if not mentor_user:
+        mentor_user = organization_users.first()
     if not mentor_user:
         return
     program = next(
@@ -898,59 +1261,62 @@ def _seed_orders(programs):
     items = []
     for i, (name, qty, price, url) in enumerate(item_data):
         item, _ = OrderItem.objects.get_or_create(
+            organization=organization,
             item_name=name,
             requested_by=mentor_user,
             order=None,
             defaults={
+                "organization": organization,
                 "program": program,
                 "quantity": qty,
                 "unit_price": price,
                 "url": url,
-                "team": Team.objects.order_by("?").first(),
+                "team": Team.objects.filter(organization=organization)
+                .order_by("pk")
+                .first(),
             },
         )
         items.append(item)
 
-    vendor = Vendor.objects.first()
+    vendor = Vendor.objects.filter(organization=organization).first()
     order = Order.objects.create(
+        organization=organization,
         program=program,
         vendor=vendor,
         vendor_name=vendor.name if vendor else "",
         vendor_url=vendor.website if vendor else "",
         created_by=mentor_user,
         notes="Demo order — group more items from the Requests list as needed.",
-        shipping_carrier=ShippingCarrier.objects.first(),
+        shipping_carrier=ShippingCarrier.objects.filter(
+            organization=organization
+        ).first(),
         shipping_cost=Decimal("12.99"),
         tax=Decimal("6.34"),
         tracking_number="1Z999AA10123456784",
     )
-    OrderItem.objects.filter(pk__in=[i.pk for i in items[:3]]).update(order=order)
+    OrderItem.objects.filter(
+        organization=organization,
+        pk__in=[i.pk for i in items[:3]],
+    ).update(order=order)
 
 
-def _seed_clearances(adult, paca, patch, fbi, expires):
+def _seed_clearances(adult, paca, patch, fbi, expires, organization):
     """Create BackgroundCheck rows for an adult, one per type."""
-    from organizations.models import Organization
-
-    org = (
-        getattr(adult, "organization", None)
-        or Organization.objects.filter(slug="gos").first()
-    )
-
     types = {
         "patch": BackgroundCheckType.objects.filter(
-            organization=org, name__icontains="State Police"
+            organization=organization, name__icontains="State Police"
         ).first(),
         "paca": BackgroundCheckType.objects.filter(
-            organization=org, name__icontains="Child Abuse"
+            organization=organization, name__icontains="Child Abuse"
         ).first(),
         "fbi": BackgroundCheckType.objects.filter(
-            organization=org, name__icontains="FBI"
+            organization=organization, name__icontains="FBI"
         ).first(),
     }
     if not all(types.values()):
         for item in BackgroundCheckType.DEFAULT_PA_TYPES:
             bct, _ = BackgroundCheckType.objects.get_or_create(
-                organization=org,
+                organization=organization,
                 name=item["name"],
                 defaults={
                     "description": item["description"],
@@ -986,17 +1352,18 @@ def _seed_clearances(adult, paca, patch, fbi, expires):
     for check_type_obj, cleared in mappings:
         if check_type_obj:
             BackgroundCheck.objects.update_or_create(
+                organization=organization,
                 check_type=check_type_obj,
                 adult=adult,
                 defaults={
-                    "organization": org,
+                    "organization": organization,
                     "cleared": cleared,
                     "obtained_date": expires if cleared else None,
                 },
             )
 
 
-def _seed_calendars(programs, today):
+def _seed_calendars(programs, today, organization):
     """Seed default calendar feeds and initial events for development."""
     from datetime import datetime, time, timedelta
 
@@ -1012,8 +1379,10 @@ def _seed_calendars(programs, today):
 
     # 1. Public Feed
     public_feed, _ = CalendarFeed.objects.update_or_create(
+        organization=organization,
         slug="gos-public",
         defaults={
+            "organization": organization,
             "name": "Girls of Steel Public Events",
             "description": "Public workshops, open houses, and community demos.",
             "color": "#198754",
@@ -1025,8 +1394,10 @@ def _seed_calendars(programs, today):
 
     # 2. General Team Meetings Feed
     team_feed, _ = CalendarFeed.objects.update_or_create(
+        organization=organization,
         slug="team-meetings",
         defaults={
+            "organization": organization,
             "name": "Team Meetings & Workshops",
             "description": (
                 "General team meetings, build sessions, and workspace open hours."
@@ -1045,13 +1416,18 @@ def _seed_calendars(programs, today):
         ("Alumni", (False, False)),
     ]:
         CalendarFeedACL.objects.update_or_create(
-            feed=team_feed, role=role, defaults={"can_read": r, "can_write": w}
+            organization=organization,
+            feed=team_feed,
+            role=role,
+            defaults={"organization": organization, "can_read": r, "can_write": w},
         )
 
     # 3. Mentors & Leadership Feed
     mentor_feed, _ = CalendarFeed.objects.update_or_create(
+        organization=organization,
         slug="mentors-calendar",
         defaults={
+            "organization": organization,
             "name": "Mentors & Staff Calendar",
             "description": (
                 "Mentor strategy sessions, registration deadlines, and planning meetings."
@@ -1069,13 +1445,18 @@ def _seed_calendars(programs, today):
         ("Alumni", (False, False)),
     ]:
         CalendarFeedACL.objects.update_or_create(
-            feed=mentor_feed, role=role, defaults={"can_read": r, "can_write": w}
+            organization=organization,
+            feed=mentor_feed,
+            role=role,
+            defaults={"organization": organization, "can_read": r, "can_write": w},
         )
 
     # 4. Outreach Feed
     outreach_feed, _ = CalendarFeed.objects.update_or_create(
+        organization=organization,
         slug="outreach-feed",
         defaults={
+            "organization": organization,
             "name": "Outreach Events",
             "description": "Auto-synced outreach shifts and community demos.",
             "color": "#20c997",
@@ -1089,8 +1470,10 @@ def _seed_calendars(programs, today):
 
     # 5. Travel & Competitions Feed
     travel_feed, _ = CalendarFeed.objects.update_or_create(
+        organization=organization,
         slug="travel-feed",
         defaults={
+            "organization": organization,
             "name": "Competitions & Travel",
             "description": "Auto-synced competition trips and departures.",
             "color": "#fd7e14",
@@ -1109,6 +1492,7 @@ def _seed_calendars(programs, today):
             timezone.UTC,
         )
         CalendarEvent.objects.create(
+            organization=organization,
             feed=team_feed,
             title="Weekly Team Build Session",
             description="All students and mentors assemble in the shop for subsystem builds.",
@@ -1124,6 +1508,7 @@ def _seed_calendars(programs, today):
             timezone.UTC,
         )
         CalendarEvent.objects.create(
+            organization=organization,
             feed=public_feed,
             title="Girls of Steel Annual Open House",
             description="Public STEM demos, robot showcase, and team Q&A for prospective students and families.",
@@ -1138,6 +1523,7 @@ def _seed_calendars(programs, today):
             timezone.UTC,
         )
         CalendarEvent.objects.create(
+            organization=organization,
             feed=mentor_feed,
             title="Monthly Mentor Strategy & Alignment",
             description="Curriculum planning, student progress reviews, and season logistics.",

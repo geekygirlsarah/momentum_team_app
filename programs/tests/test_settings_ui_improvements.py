@@ -1,14 +1,16 @@
 import datetime
 import io
+from unittest.mock import DEFAULT, patch
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from PIL import Image
 
-from organizations.models import Organization, OrganizationDomain
+from organizations.models import Organization, OrganizationDomain, OrganizationSettings
 from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
@@ -26,6 +28,7 @@ from programs.models import (
     Student,
     Team,
 )
+from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettingsView
 
 
 class SettingsUIImprovementsTests(TestCase):
@@ -84,6 +87,29 @@ class SettingsUIImprovementsTests(TestCase):
     def _login(self, user):
         self.client.force_login(user)
 
+    def _active_sender_domain(self, organization, hostname):
+        now = timezone.now()
+        return OrganizationDomain.objects.create(
+            organization=organization,
+            hostname=hostname,
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=now,
+            activated_at=now,
+            activated_by=self.lead_user,
+        )
+
+    def _post_email_settings(self, data, *, follow=True):
+        return self.client.post(reverse("portal_email_settings"), data, follow=follow)
+
+    def _stored_email_settings(self, organization=None):
+        organization = organization or self.program.organization
+        settings_obj = OrganizationSettings.objects.filter(
+            organization=organization
+        ).first()
+        if not settings_obj or not isinstance(settings_obj.data, dict):
+            return {}
+        return settings_obj.data.get("email_settings", {})
+
     def test_portal_time_zone_setting_is_editable_and_organization_scoped(self):
         self._login(self.lead_user)
         organization = self.program.organization
@@ -92,7 +118,9 @@ class SettingsUIImprovementsTests(TestCase):
         )
         update_organization_settings(other_organization, {"time_zone": "Europe/London"})
 
-        settings_response = self.client.get(reverse("portal_settings"))
+        settings_response = self.client.get(
+            reverse("portal_settings"), {"tab": "portal_address"}
+        )
         self.assertEqual(settings_response.status_code, 200)
         self.assertContains(settings_response, "<select")
         self.assertContains(settings_response, 'id="organization_time_zone"')
@@ -131,12 +159,16 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_portal_settings_page_ui_and_sections(self):
-        """Portal Settings should render all categorized tabs, permissions, teams, and imports cleanly."""
+        """Portal Settings renders the grouped rail and only the requested section."""
         self._login(self.lead_user)
         url = reverse("portal_settings")
-        response = self.client.get(url)
+        response = self.client.get(url, {"tab": "teams"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["active_tab"], "teams")
+        self.assertEqual(
+            response.context["active_section_template"],
+            "programs/partials/settings/teams.html",
+        )
 
         # Verify page header and title
         self.assertContains(response, "Portal Settings")
@@ -151,58 +183,277 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(response, 'id="kiosk_configs-tab"')
         self.assertContains(response, 'id="sliding_scale_settings-tab"')
         self.assertContains(response, 'id="agreements-tab"')
+        self.assertContains(response, "nav nav-pills flex-column")
+        nav_groups = response.context["settings_nav_groups"]
+        self.assertEqual(
+            [group["label"] for group in nav_groups],
+            [
+                "People & Access",
+                "Program Operations",
+                "Finance",
+                "Organization",
+            ],
+        )
         tab_order = [
             "teams",
             "groups",
             "lead_mentors",
+            "org_accounts",
+            "permissions",
+            "profile_access",
             "kiosk_configs",
             "imports",
-            "sliding_scale_settings",
-            "payment_instructions",
+            "onboarding",
             "agreements",
             "background_checks",
-            "org_accounts",
+            "sliding_scale_settings",
+            "payment_instructions",
             "portal_address",
             "branding",
             "email",
-            "permissions",
         ]
+        nav_sections = [
+            section for group in nav_groups for section in group["sections"]
+        ]
+        self.assertEqual([section["key"] for section in nav_sections], tab_order)
+        for group in nav_groups:
+            self.assertContains(response, escape(group["label"]))
+            for section in group["sections"]:
+                self.assertContains(response, f'id="{section["key"]}-tab"')
+                self.assertContains(response, f'href="{url}?tab={section["key"]}"')
+
         tab_positions = [
             response.content.index(f'id="{tab_id}-tab"'.encode())
             for tab_id in tab_order
         ]
         self.assertEqual(tab_positions, sorted(tab_positions))
 
-        permissions_response = self.client.get(url, {"tab": "permissions"})
-        self.assertEqual(permissions_response.context["active_tab"], "permissions")
-        groups_response = self.client.get(url, {"tab": "groups"})
-        self.assertEqual(groups_response.context["active_tab"], "groups")
+        # Only the requested section is rendered; the others stay off the page.
+        self.assertContains(response, 'id="teams"')
+        self.assertNotContains(response, 'id="settings-index"')
+        self.assertNotContains(response, 'id="permissions"')
+        self.assertNotContains(response, 'id="imports"')
 
-        # Verify role headers and permission controls
-        self.assertContains(response, "Lead Mentor")
-        self.assertContains(response, "Mentor")
-        self.assertContains(response, "Full Access")
-        self.assertContains(response, "None: No Access")
-        self.assertContains(response, "Read: View Only")
-        self.assertContains(response, "R / W: Full Management")
-        self.assertContains(response, "Save Permissions")
-
-        # Verify teams tab items
+        # Verify teams section items
         self.assertContains(response, "3504")
         self.assertContains(response, "Girls of Steel")
         self.assertContains(response, "Add New Team")
 
-        # Verify imports tab cards
-        self.assertContains(response, "Students")
-        self.assertContains(response, "Parents")
-        self.assertContains(response, "Student-Parent Relationships")
-        self.assertContains(response, "Mentors")
-        self.assertContains(response, "Schools")
-        self.assertContains(response, "Attendance")
+        permissions_response = self.client.get(url, {"tab": "permissions"})
+        self.assertEqual(permissions_response.context["active_tab"], "permissions")
+        self.assertContains(permissions_response, 'id="permissions"')
+        self.assertNotContains(permissions_response, 'id="teams"')
+        self.assertLess(
+            permissions_response.content.index(
+                b"Permission Rules &amp; Security Guardrails"
+            ),
+            permissions_response.content.index(b'name="perm_'),
+        )
+
+        # Verify role headers and permission controls
+        self.assertContains(permissions_response, "Lead Mentor")
+        self.assertContains(permissions_response, "Mentor")
+        self.assertContains(permissions_response, "Full Access")
+        self.assertContains(permissions_response, "None: No Access")
+        self.assertContains(permissions_response, "Read: View Only")
+        self.assertContains(permissions_response, "R / W: Full Management")
+        self.assertContains(permissions_response, "Save Permissions")
+
+        permission_groups = permissions_response.context["permission_groups"]
+        permissions = [
+            item for group in permission_groups for item in group["permissions"]
+        ]
+        self.assertEqual(len(permissions), len(RolePermission.SECTION_CHOICES))
+        self.assertEqual(
+            [group["name"] for group in permission_groups],
+            [
+                "Student",
+                "Adult",
+                "Payments",
+                "Programs",
+                "Messaging",
+                "Badges",
+                "Orders",
+                "Calendar",
+                "Travel",
+            ],
+        )
+        self.assertTrue(all(item["description"] for item in permissions))
+        self.assertContains(
+            permissions_response,
+            "bg-primary-subtle text-primary fw-bold text-uppercase",
+        )
+        self.assertContains(permissions_response, "Student health conditions")
+        self.assertContains(
+            permissions_response, "Program fees and student fee assignments."
+        )
+        self.assertContains(permissions_response, "See requested orders")
+        self.assertNotContains(permissions_response, "Student - Info (General)")
+
+        groups_response = self.client.get(url, {"tab": "groups"})
+        self.assertEqual(groups_response.context["active_tab"], "groups")
+
+        # Verify imports section cards
+        imports_response = self.client.get(url, {"tab": "imports"})
+        self.assertContains(imports_response, "Students")
+        self.assertContains(imports_response, "Parents")
+        self.assertContains(imports_response, "Student-Parent Relationships")
+        self.assertContains(imports_response, "Mentors")
+        self.assertContains(imports_response, "Schools")
+        self.assertContains(imports_response, "Attendance")
+
+        # An unknown section opens the settings landing page.
+        unknown_response = self.client.get(url, {"tab": "not-a-real-section"})
+        self.assertEqual(unknown_response.status_code, 200)
+        self.assertIsNone(unknown_response.context["active_tab"])
+        self.assertContains(unknown_response, 'id="settings-index"')
+        self.assertNotContains(unknown_response, 'id="teams"')
+
+        empty_tab_response = self.client.get(url, {"tab": ""})
+        self.assertEqual(empty_tab_response.status_code, 200)
+        self.assertIsNone(empty_tab_response.context["active_tab"])
+        self.assertContains(empty_tab_response, 'id="settings-index"')
 
         # Verify CSP nonce in script tags
         self.assertIn("csp_nonce", response.context)
         self.assertContains(response, f'nonce="{response.context["csp_nonce"]}"')
+
+    def test_portal_settings_landing_page_shows_all_section_tiles(self):
+        """The default settings page groups every section with its description."""
+        self._login(self.lead_user)
+
+        response = self.client.get(reverse("portal_settings"))
+
+        self.assertEqual(response.status_code, 200)
+        response_html = response.content.decode()
+        self.assertContains(response, 'id="settingsSearch"')
+        self.assertContains(response, 'type="search"')
+        self.assertContains(
+            response,
+            '<label class="visually-hidden" for="settingsSearch">Search settings</label>',
+        )
+        self.assertContains(response, 'aria-controls="settingsTabs"')
+        self.assertContains(response, 'aria-describedby="settingsSearchHelp"')
+        self.assertRegex(
+            response_html,
+            r'<script src="[^"]*js/settings_search\.js" nonce="[^"]*"></script>',
+        )
+        self.assertEqual(response_html.count("data-settings-search-item"), 16)
+        sections = [
+            section
+            for group in SETTINGS_SECTION_GROUPS
+            for section in group["sections"]
+        ]
+        self.assertEqual(len(sections), 16)
+        for section in sections:
+            self.assertTrue(section["keywords"])
+            self.assertIn(
+                f'data-settings-keywords="{" ".join(section["keywords"])}"',
+                response_html,
+            )
+
+        self.assertIsNone(response.context["active_tab"])
+        self.assertEqual(
+            response.context["active_section_template"],
+            "programs/partials/settings/_index.html",
+        )
+        self.assertContains(response, 'id="settings-index"')
+        self.assertEqual(
+            response.content.decode().count('class="settings-index-tile'), 16
+        )
+        self.assertEqual(
+            response.content.decode().count('data-settings-group="true"'), 4
+        )
+        self.assertNotContains(response, 'aria-current="page"')
+        self.assertNotContains(response, 'id="teams"')
+
+        nav_groups = response.context["settings_nav_groups"]
+        self.assertEqual(
+            [group["label"] for group in nav_groups],
+            ["People & Access", "Program Operations", "Finance", "Organization"],
+        )
+        for group in nav_groups:
+            self.assertContains(response, escape(group["label"]))
+            for section in group["sections"]:
+                self.assertTrue(section["description"].strip())
+                self.assertIn(f'id="{section["key"]}-tab"', response_html)
+                self.assertContains(response, escape(section["label"]))
+                self.assertContains(response, escape(section["description"]))
+                self.assertContains(response, section["icon"])
+                self.assertContains(
+                    response,
+                    f'href="{reverse("portal_settings")}?tab={section["key"]}"',
+                )
+
+    def test_portal_settings_landing_page_does_not_build_section_context(self):
+        """The landing page renders using only the base context and navigation."""
+        self._login(self.lead_user)
+        builder_names = (
+            "_teams_context",
+            "_groups_context",
+            "_lead_mentors_context",
+            "_org_accounts_context",
+            "_permissions_context",
+            "_profile_access_context",
+            "_kiosk_configs_context",
+            "_imports_context",
+            "_onboarding_context",
+            "_agreements_context",
+            "_background_checks_context",
+            "_sliding_scale_context",
+            "_payment_instructions_context",
+            "_portal_address_context",
+            "_branding_context",
+            "_email_context",
+        )
+
+        with patch.multiple(
+            PortalSettingsView,
+            **{name: DEFAULT for name in builder_names},
+        ) as builders:
+            response = self.client.get(reverse("portal_settings"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(all(not builder.called for builder in builders.values()))
+        self.assertNotIn("teams", response.context)
+        self.assertNotIn("grouped_permissions", response.context)
+
+    def test_portal_settings_builds_context_only_for_the_active_section(self):
+        """Only the requested section's data is prepared and rendered."""
+        self._login(self.lead_user)
+        url = reverse("portal_settings")
+
+        inactive_section_keys = (
+            "grouped_permissions",
+            "lead_mentor_memberships",
+            "background_check_types",
+            "mentor_agreements",
+            "mentor_onboarding_step_forms",
+            "organization_domains",
+            "kiosk_configs",
+            "payment_settings",
+        )
+
+        teams_response = self.client.get(url, {"tab": "teams"})
+        self.assertEqual(teams_response.status_code, 200)
+        self.assertIn("teams", teams_response.context)
+        for key in inactive_section_keys:
+            self.assertNotIn(key, teams_response.context)
+
+        agreements_response = self.client.get(url, {"tab": "agreements"})
+        self.assertEqual(agreements_response.status_code, 200)
+        self.assertIn("mentor_agreements", agreements_response.context)
+        self.assertNotIn("grouped_permissions", agreements_response.context)
+        self.assertNotIn("lead_mentor_memberships", agreements_response.context)
+
+        # The full navigation remains available from every section.
+        for section_key in (
+            "teams",
+            "permissions",
+            "agreements",
+            "email",
+        ):
+            self.assertContains(agreements_response, f'id="{section_key}-tab"')
 
     def test_program_groups_can_be_created_updated_and_deleted(self):
         self._login(self.lead_user)
@@ -279,13 +530,30 @@ class SettingsUIImprovementsTests(TestCase):
         response = self.client.get(reverse("portal_settings") + "?tab=portal_address")
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Your Momentum portal address")
+        self.assertContains(response, "Your portal addresses")
         self.assertContains(response, 'href="https://gos.momentumteam.app"')
+        self.assertContains(
+            response,
+            "The Momentum address and any active custom domains can be used to reach your portal.",
+        )
+        self.assertLess(
+            response.content.index(b"Requested domains"),
+            response.content.index(
+                b"Your Momentum address keeps working after you connect a domain."
+            ),
+        )
         self.assertContains(
             response,
             "Your Momentum address keeps working after you connect a domain.",
         )
         self.assertContains(response, "Request a domain you own")
+        self.assertContains(response, "How to connect a custom address")
+        self.assertContains(response, "ask your DNS provider or domain administrator")
+        self.assertContains(response, "for the CNAME target")
+        self.assertContains(
+            response, "another organization reserved but never verified"
+        )
+        self.assertContains(response, "Reservations do not expire automatically")
         self.assertContains(response, "Check TXT record")
         self.assertContains(
             response,
@@ -295,7 +563,7 @@ class SettingsUIImprovementsTests(TestCase):
     def test_program_groups_are_managed_within_their_program(self):
         self._login(self.lead_user)
         url = reverse("portal_settings")
-        response = self.client.get(url)
+        response = self.client.get(url, {"tab": "groups"})
         self.assertEqual(response.status_code, 200)
 
         self.assertContains(response, "Program Groups")
@@ -485,6 +753,265 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(response, "Fall Registration Fee")
         self.assertContains(response, "$250.00")
         self.assertContains(response, "Add Fee")
+
+    def test_tenant_from_addresses_require_active_verified_owned_domain(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        self._active_sender_domain(organization, "mail.settings-team.example")
+
+        response = self._post_email_settings(
+            {
+                "action": "update_email_settings",
+                "sender_display_name": "Settings Team",
+                "reply_to_email": "replies@external.example",
+                "notification_from_email": "notices@mail.settings-team.example",
+                "custom_domain_enabled": "on",
+                "custom_domain_domain": "mail.settings-team.example",
+                "custom_domain_from_email": "notices@mail.settings-team.example",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        email_settings = self._stored_email_settings(organization)
+        self.assertEqual(
+            email_settings["notification_from_email"],
+            "notices@mail.settings-team.example",
+        )
+        self.assertEqual(
+            email_settings["custom_domain"]["domain"], "mail.settings-team.example"
+        )
+
+    def test_unverified_and_foreign_from_domains_are_rejected(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        pending = OrganizationDomain.objects.create(
+            organization=organization,
+            hostname="pending.settings-team.example",
+        )
+        other = Organization.objects.create(
+            name="Foreign Sender Organization", slug="foreign-sender-org"
+        )
+        self._active_sender_domain(other, "mail.foreign-sender.example")
+
+        for address in (
+            "notices@pending.settings-team.example",
+            "notices@mail.foreign-sender.example",
+        ):
+            with self.subTest(address=address):
+                response = self._post_email_settings(
+                    {
+                        "action": "update_email_settings",
+                        "notification_from_email": address,
+                        "reply_to_email": "reply@example.test",
+                    }
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "verified domain")
+                self.assertNotEqual(
+                    self._stored_email_settings(organization).get(
+                        "notification_from_email"
+                    ),
+                    address,
+                )
+
+        self.assertEqual(pending.status, OrganizationDomain.STATUS_PENDING_VERIFICATION)
+
+    def test_email_settings_reject_invalid_addresses_and_header_newlines(self):
+        self._login(self.lead_user)
+        invalid_payloads = (
+            (
+                {
+                    "action": "update_email_settings",
+                    "notification_from_email": "not-an-email",
+                    "reply_to_email": "reply@example.test",
+                },
+                "valid email",
+            ),
+            (
+                {
+                    "action": "update_email_settings",
+                    "notification_from_email": "sender@example.test",
+                    "sender_display_name": "Team\r\nBcc: victim@example.test",
+                },
+                "line breaks",
+            ),
+        )
+
+        for payload, expected_message in invalid_payloads:
+            with self.subTest(payload=payload):
+                response = self._post_email_settings(payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected_message)
+                self.assertNotEqual(
+                    self._stored_email_settings().get("notification_from_email"),
+                    payload.get("notification_from_email"),
+                )
+
+    def test_sender_account_requires_valid_email_and_display_name(self):
+        self._login(self.lead_user)
+
+        response = self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "bad-sender",
+                "email": "not-an-email",
+                "reply_to": "reply@example.test",
+                "display_name": "Sender",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid email")
+
+        response = self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "bad-display",
+                "email": "sender@example.test",
+                "reply_to": "reply@example.test",
+                "display_name": "Sender\nBcc: victim@example.test",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "line breaks")
+        self.assertFalse(self._stored_email_settings().get("sender_accounts"))
+
+    def test_sender_account_update_cannot_change_to_unverified_from_domain(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        self._active_sender_domain(organization, "mail.settings-team.example")
+        self._post_email_settings(
+            {
+                "action": "add_sender_account",
+                "key": "notifications",
+                "email": "notices@mail.settings-team.example",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+
+        response = self._post_email_settings(
+            {
+                "action": "update_sender_account",
+                "key": "notifications",
+                "email": "notices@foreign.example",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "verified domain")
+        accounts = self._stored_email_settings(organization)["sender_accounts"]
+        self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
+
+        response = self._post_email_settings(
+            {
+                "action": "update_sender_account",
+                "key": "notifications",
+                "email": "",
+                "reply_to": "replies@external.example",
+                "display_name": "Notifications",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid email")
+        accounts = self._stored_email_settings(organization)["sender_accounts"]
+        self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
+
+    def test_custom_email_domain_is_unique_across_organizations(self):
+        self._login(self.lead_user)
+        domain = "shared.settings-team.example"
+        other = Organization.objects.create(
+            name="Email Domain Owner", slug="email-domain-owner"
+        )
+        OrganizationSettings.objects.create(
+            organization=other,
+            data={
+                "email_settings": {
+                    "custom_domain": {
+                        "enabled": False,
+                        "domain": domain,
+                        "from_email": "",
+                    }
+                }
+            },
+        )
+
+        response = self._post_email_settings(
+            {
+                "action": "update_email_settings",
+                "custom_domain_enabled": "on",
+                "custom_domain_domain": domain,
+                "custom_domain_from_email": f"sender@{domain}",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "already configured")
+        self.assertNotEqual(
+            self._stored_email_settings().get("custom_domain", {}).get("domain"),
+            domain,
+        )
+
+    def test_org_email_domain_rejects_invalid_and_public_provider_domains(self):
+        self._login(self.lead_user)
+        for domain, message in (
+            ("gmail.com", "public email provider"),
+            ("not a hostname", "valid organization email hostname"),
+        ):
+            with self.subTest(domain=domain):
+                response = self.client.post(
+                    reverse("portal_org_account_settings"),
+                    {
+                        "org_account_enabled": "on",
+                        "org_email_domain": domain,
+                    },
+                    follow=True,
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, message)
+                self.assertNotEqual(
+                    self.program.organization.settings.get("org_email_domain"),
+                    domain,
+                )
+
+    def test_branding_urls_must_use_https(self):
+        self._login(self.lead_user)
+
+        for field in ("logo_url", "wordmark_url", "host_logo_url"):
+            with self.subTest(field=field):
+                response = self._post_email_settings(
+                    {
+                        "action": "update_branding",
+                        field: "http://images.example.test/logo.png",
+                    }
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "https")
+                self.assertNotEqual(
+                    self._stored_email_settings().get(field),
+                    "http://images.example.test/logo.png",
+                )
+
+    @patch("programs.utils.notifications.send_templated_notification")
+    def test_test_email_is_sent_only_to_the_acting_user(self, send_notification):
+        self._login(self.lead_user)
+        send_notification.return_value = True
+
+        response = self._post_email_settings(
+            {
+                "action": "send_test_email",
+                "test_recipient": "attacker@example.test",
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        send_notification.assert_called_once()
+        self.assertEqual(
+            send_notification.call_args.kwargs["recipient_list"],
+            [self.lead_user.email],
+        )
 
     def test_sliding_scale_review_list_ui(self):
         """Sliding scale review list should render modern queue cards."""

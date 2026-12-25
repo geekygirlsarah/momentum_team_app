@@ -1,0 +1,22 @@
+<div id="settings-index">
+    {% for group in settings_nav_groups %}
+    <section class="mb-4" aria-labelledby="settings-group-{{ forloop.counter }}">
+        <h2 class="h5 fw-bold mb-3" id="settings-group-{{ forloop.counter }}" data-settings-group="true">{{ group.label }}</h2>
+        <div class="row g-3">
+            {% for section in group.sections %}
+            <div class="col-12 col-md-6">
+                <a class="settings-index-tile card h-100 text-decoration-none text-reset shadow-sm border-0 rounded-3" href="{% url 'portal_settings' %}?tab={{ section.key }}">
+                    <div class="card-body">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <i class="bi {{ section.icon }} fs-4 text-primary" aria-hidden="true"></i>
+                            <h3 class="h6 fw-bold mb-0">{{ section.label }}</h3>
+                        </div>
+                        <p class="text-muted small mb-0">{{ section.description }}</p>
+                    </div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>

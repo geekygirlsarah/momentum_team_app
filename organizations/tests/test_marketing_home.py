@@ -583,7 +583,9 @@ class MarketingHomePageTests(TestCase):
                     response, "slidingscale@girlsofsteelrobotics.org"
                 )
 
-    def test_marketing_navigation_is_only_available_on_the_platform_site(self):
+    def test_marketing_navigation_is_only_available_to_anonymous_platform_visitors(
+        self,
+    ):
         now = timezone.now()
         OrganizationDomain.objects.create(
             organization=self.gos,
@@ -598,6 +600,7 @@ class MarketingHomePageTests(TestCase):
             ("momentumteam.app", "marketing_features", True),
             ("momentumteam.app", "marketing_pricing", True),
             ("momentumteam.app", "marketing_onboarding", True),
+            ("momentumteam.app", "about", True),
             ("www.momentumteam.app", "marketing_features", True),
             ("gos.momentumteam.app", "marketing_features", False),
             ("gos.momentumteam.app", "marketing_pricing", False),
@@ -636,6 +639,7 @@ class MarketingHomePageTests(TestCase):
                     for nav_name, label in (
                         ("marketing_features", "Features"),
                         ("marketing_pricing", "Pricing"),
+                        ("about", "About"),
                         ("marketing_onboarding", "Getting Started"),
                     ):
                         active = url_name == nav_name
@@ -645,10 +649,10 @@ class MarketingHomePageTests(TestCase):
                             f'<a class="{link_class}" href="{reverse(nav_name)}"'
                             f"{aria_current}>{label}</a>"
                         )
-                        if show_marketing_links:
+                        if show_marketing_links and not authenticated:
                             self.assertIn(link, navbar)
                         else:
-                            self.assertNotIn(link, navbar)
+                            self.assertNotIn(f">{label}</a>", navbar)
 
                     if authenticated:
                         self.assertIn('href="/accounts/logout/"', navbar)
@@ -679,6 +683,7 @@ class MarketingHomePageTests(TestCase):
                         self.assertEqual(response.wsgi_request.organization, self.gos)
                         self.assertNotIn(">Features</a>", navbar)
                         self.assertNotIn(">Pricing</a>", navbar)
+                        self.assertNotIn(">About</a>", navbar)
                         self.assertNotIn(">Getting Started</a>", navbar)
 
     def test_feature_page_groups_supported_workflows_and_qualifies_limits(self):

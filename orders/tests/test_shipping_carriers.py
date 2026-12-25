@@ -8,6 +8,7 @@ order's tracking number into a clickable link.
 from django.test import TestCase
 from django.urls import reverse
 
+from orders.forms import ShippingCarrierForm
 from orders.models import Order, ShippingCarrier
 from orders.tests.base import (
     make_carrier,
@@ -39,6 +40,23 @@ class ShippingCarrierModelTests(TestCase):
             carrier.format_tracking_url("1Z999AA10123456784"),
             "https://www.ups.com/track?track=yes&trackNums=1Z999AA10123456784",
         )
+
+    def test_format_tracking_url_encodes_tracking_number(self):
+        carrier = make_carrier(
+            "Test Carrier", tracking_url_template="https://tracking.example/{number}"
+        )
+
+        self.assertEqual(
+            carrier.format_tracking_url("ABC/123?next=evil#fragment"),
+            "https://tracking.example/ABC%2F123%3Fnext%3Devil%23fragment",
+        )
+
+    def test_format_tracking_url_rejects_non_http_schemes_in_legacy_rows(self):
+        carrier = make_carrier(
+            "Legacy Carrier", tracking_url_template="javascript:alert(1){number}"
+        )
+
+        self.assertEqual(carrier.format_tracking_url("123"), "")
 
     def test_format_tracking_url_none_without_template(self):
         carrier = make_carrier("UPS")
@@ -142,6 +160,17 @@ class ShippingCarrierManageTests(TestCase):
         self.assertContains(resp, "{number}")
         self.assertFalse(ShippingCarrier.objects.filter(name="UPS").exists())
 
+    def test_javascript_tracking_template_is_rejected(self):
+        form = ShippingCarrierForm(
+            data={
+                "name": "Unsafe Carrier",
+                "tracking_url_template": "javascript:alert(1){number}",
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("tracking_url_template", form.errors)
+
     def test_lead_edits_carrier(self):
         carrier = make_carrier("UPS")
         self.login(self.lead)
@@ -235,3 +264,24 @@ class TrackingLinkViewTests(TestCase):
         resp = self.client.get(detail_url)
         self.assertContains(resp, "1Z999AA10123456784")
         self.assertNotContains(resp, "www.ups.com")
+
+    def test_legacy_javascript_tracking_template_renders_no_link(self):
+        carrier = make_carrier(
+            "Unsafe Carrier", tracking_url_template="javascript:alert(1){number}"
+        )
+        order = make_order(
+            self.program,
+            created_by=self.mentor,
+            shipping_carrier=carrier,
+            tracking_number="123",
+        )
+        order.status = Order.STATUS_SHIPPED
+        order.save(update_fields=["status"])
+        self.login(self.student)
+
+        response = self.client.get(
+            reverse("orders:order_detail", args=[self.program.id, order.id])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "javascript:")

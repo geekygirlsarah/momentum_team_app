@@ -140,7 +140,7 @@
                     <div class="mb-3">
                         <div class="form-check">
                             {{ form.agreed_legal_notices }}
-                            <label class="form-check-label" for="{{ form.agreed_legal_notices.id_for_label }}">{{ form.agreed_legal_notices.label|safe }}</label>
+                            <label class="form-check-label" for="{{ form.agreed_legal_notices.id_for_label }}">{{ form.agreed_legal_notices.label }}</label>
                         </div>
                         {% if form.agreed_legal_notices.errors %}
                             <div class="invalid-feedback d-block">{{ form.agreed_legal_notices.errors }}</div>
@@ -149,7 +149,7 @@
                     <div class="mb-3">
                         <div class="form-check">
                             {{ form.agreed_safety_guidelines }}
-                            <label class="form-check-label" for="{{ form.agreed_safety_guidelines.id_for_label }}">{{ form.agreed_safety_guidelines.label|safe }}</label>
+                            <label class="form-check-label" for="{{ form.agreed_safety_guidelines.id_for_label }}">{{ form.agreed_safety_guidelines.label }}</label>
                         </div>
                         {% if form.agreed_safety_guidelines.errors %}
                             <div class="invalid-feedback d-block">{{ form.agreed_safety_guidelines.errors }}</div>

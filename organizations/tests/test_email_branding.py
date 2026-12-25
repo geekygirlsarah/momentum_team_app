@@ -7,6 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from organizations.models import (
@@ -191,6 +192,17 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(cfg.get("portal_url"), "https://old.example.com")
 
     def test_portal_branding_and_delivery_actions_preserve_each_others_settings(self):
+        now = timezone.now()
+        OrganizationDomain.objects.update_or_create(
+            organization=self.org,
+            hostname="mail.example.test",
+            defaults={
+                "status": OrganizationDomain.STATUS_ACTIVE,
+                "dns_verified_at": now,
+                "activated_at": now,
+                "activated_by": self.user,
+            },
+        )
         self.org_settings.data = {
             "email_settings": {
                 "primary_color": "#112233",
@@ -210,10 +222,10 @@ class OrganizationEmailBrandingTests(TestCase):
                 "action": "update_email_settings",
                 "sender_display_name": "New Sender",
                 "reply_to_email": "new-reply@example.test",
-                "notification_from_email": "new-from@example.test",
+                "notification_from_email": "new-from@mail.example.test",
                 "custom_domain_enabled": "on",
                 "custom_domain_domain": "mail.example.test",
-                "custom_domain_from_email": "portal@example.test",
+                "custom_domain_from_email": "portal@mail.example.test",
             },
         )
         self.client.post(
@@ -231,7 +243,9 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(email_cfg["logo_url"], "https://example.test/brand.png")
         self.assertEqual(email_cfg["sender_display_name"], "New Sender")
         self.assertEqual(email_cfg["reply_to_email"], "new-reply@example.test")
-        self.assertEqual(email_cfg["notification_from_email"], "new-from@example.test")
+        self.assertEqual(
+            email_cfg["notification_from_email"], "new-from@mail.example.test"
+        )
         self.assertTrue(email_cfg["custom_domain"]["enabled"])
         self.assertEqual(
             self.org_settings.data["payment_settings"]["instructions"],

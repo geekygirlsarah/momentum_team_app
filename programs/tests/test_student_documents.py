@@ -167,7 +167,45 @@ class StudentDocumentDownloadViewTests(TestCase):
         self.client.force_login(self.lead_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertIn("inline", resp["Content-Disposition"])
+        self.assertEqual(resp["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
         self.assertEqual(b"".join(resp.streaming_content), self.file_content)
+
+    def test_html_and_svg_documents_are_forced_to_attachments(self):
+        self.client.force_login(self.lead_user)
+
+        for index, (filename, content) in enumerate(
+            (
+                ("payload.html", b"<script>alert(1)</script>"),
+                ("payload.svg", b"<svg onload='alert(1)'></svg>"),
+            )
+        ):
+            with self.subTest(filename=filename):
+                program_document = ProgramDocument.objects.create(
+                    program=self.program,
+                    name=f"Unsafe upload {index}",
+                    file=SimpleUploadedFile(f"template-{index}.pdf", b"template"),
+                )
+                student_document = StudentDocument.objects.create(
+                    student=self.student,
+                    program_document=program_document,
+                    file=SimpleUploadedFile(filename, content),
+                )
+
+                response = self.client.get(
+                    reverse("student_document_download", args=[student_document.pk])
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], "application/octet-stream")
+                self.assertTrue(
+                    response["Content-Disposition"].startswith("attachment;")
+                )
+                self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(response["Cache-Control"], "private, no-store")
+                b"".join(response.streaming_content)
 
     def test_mentor_can_download(self):
         self.client.force_login(self.mentor_user)

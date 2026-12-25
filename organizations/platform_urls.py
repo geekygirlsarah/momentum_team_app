@@ -12,6 +12,7 @@ from programs.views.notifications import (
 )
 from programs.views.support import PlatformSupportQueueView, PlatformSupportTicketView
 
+from . import platform_repair_views as repair_views
 from . import platform_views as views
 from .ingress_ip_probe import IngressIPProbeView
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
@@ -173,6 +174,101 @@ urlpatterns = [
         "users/account-readiness/profiles/<str:profile_type>/<int:pk>/",
         views.PlatformReadinessProfileView.as_view(),
         name="readiness_profile",
+    ),
+    path(
+        "users/disconnected-accounts/",
+        views.PlatformDisconnectedAccountsView.as_view(),
+        name="disconnected_accounts",
+    ),
+    path(
+        "users/<int:pk>/investigate/",
+        views.PlatformUserInvestigationView.as_view(),
+        name="investigate_user",
+    ),
+    path(
+        "users/profiles/<str:profile_type>/<int:pk>/investigate/",
+        views.PlatformProfileInvestigationView.as_view(),
+        name="investigate_profile",
+    ),
+    path(
+        "users/profiles/<str:profile_type>/<int:pk>/link/",
+        views.PlatformProfileLinkView.as_view(),
+        name="link_profile",
+    ),
+    path(
+        "users/<int:pk>/retire/",
+        views.PlatformRetireUserView.as_view(),
+        name="retire_user",
+    ),
+    path(
+        "users/<int:pk>/clear-legacy-groups/",
+        views.PlatformClearLegacyGroupsView.as_view(),
+        name="clear_legacy_groups",
+    ),
+    path(
+        "users/<int:pk>/merge/",
+        repair_views.PlatformAccountMergeView.as_view(),
+        name="merge_user",
+    ),
+    path(
+        "users/duplicate-parents/",
+        repair_views.PlatformDuplicateParentsView.as_view(),
+        name="duplicate_parents",
+    ),
+    path(
+        "users/duplicate-parents/merge/",
+        repair_views.PlatformParentMergeView.as_view(),
+        name="merge_parents",
+    ),
+    path(
+        "users/disassociated-parents/",
+        repair_views.PlatformDisassociatedParentsView.as_view(),
+        name="disassociated_parents",
+    ),
+    path(
+        "users/disassociated-parents/<int:application_pk>/<str:slot>/link/",
+        repair_views.PlatformParentRelinkView.as_view(),
+        name="relink_parent",
+    ),
+    path(
+        "users/membership-gaps/",
+        repair_views.PlatformMembershipGapsView.as_view(),
+        name="membership_gaps",
+    ),
+    path(
+        "users/membership-gaps/<str:profile_type>/<int:pk>/",
+        repair_views.PlatformMembershipGapsView.as_view(),
+        name="membership_gap",
+    ),
+    path(
+        "users/duplicate-students/",
+        repair_views.PlatformDuplicateStudentsView.as_view(),
+        name="duplicate_students",
+    ),
+    path(
+        "users/unbacked-memberships/",
+        repair_views.PlatformUnbackedMembershipsView.as_view(),
+        name="unbacked_memberships",
+    ),
+    path(
+        "users/unbacked-memberships/<int:pk>/deactivate/",
+        repair_views.PlatformMembershipDeactivateView.as_view(),
+        name="deactivate_membership",
+    ),
+    path(
+        "users/address-conflicts/",
+        repair_views.PlatformAddressConflictsView.as_view(),
+        name="address_conflicts",
+    ),
+    path(
+        "users/legacy-groups/",
+        repair_views.PlatformLegacyGroupAccountsView.as_view(),
+        name="legacy_group_accounts",
+    ),
+    path(
+        "users/abandoned/",
+        repair_views.PlatformAbandonedAccountsView.as_view(),
+        name="abandoned_accounts",
     ),
     path(
         "users/<int:pk>/ownership/",

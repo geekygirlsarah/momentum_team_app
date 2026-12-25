@@ -2,9 +2,65 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-25
+
+### Changed
+- Portal Settings explains the DNS and support steps for connecting a custom address and when reserved-domain recovery applies.
+- The custom-address instructions open the Help pane with an editable portal-support request for domain setup.
+
+## 2026-12-22
+
+### Added
+- Platform announcements can include a scheduled public banner for maintenance warnings, visible across the site including to signed-out visitors.
+- Platform Admin Account Investigation can now retire a floating duplicate account, remove legacy role groups from an account without memberships, and link an unlinked profile to an account. Each repair shows a preview, requires a reason and confirmation, refuses stale previews, and records the operator in the audit log. Matching `retire_user_account` and `clear_legacy_role_groups` commands preview by default.
+- Platform Admin can merge one account into another from Account Investigation, with a side-by-side membership comparison and a link to retire the account when memberships differ.
+- Platform Admin Profile Cleanup pages list duplicate parents, converted applications with missing parent links, and missing or outdated organization memberships, and fix one reviewed finding at a time with a reason, a stale-preview check, and an audit entry naming the operator.
+- Platform Admin Profile Cleanup also lists likely duplicate students, with a link to each organization's student merge page, and active Student, Mentor, Parent, or Alumni memberships with no matching profile, which can be deactivated one at a time with a reason and an audit entry.
+- Platform Admin Account Health reports login addresses shared across accounts or organizations, accounts still relying on legacy role groups, and unused accounts with no profile or membership.
+- The Missing memberships preview warns when applying it would end Lead Mentor access that an account gets from the legacy LeadMentor group.
+
+### Changed
+- Merge Students and Merge Parents now show a side-by-side preview to confirm before merging, warn when a login account will move to the kept record, refuse if either record changed after the preview, and refuse to merge two records that both have login accounts (which previously left one account behind without a profile).
+- `find_disconnected_accounts --fix` accepts an operator actor, a reason, and expected profile revision and account fingerprint, and refuses retired accounts.
+- `merge_user_accounts` no longer rewrites profile history snapshots; they keep the source account id.
+- `merge_user_accounts` now writes a `RECORDS_MERGED` audit entry, accepts `--reason`, `--actor-id`, and `--expected-fingerprint`, and refuses staff or superuser sources, sources with staged ownership, retired targets, and accounts that both hold a one-to-one record.
+
+## 2026-12-21
+
+### Added
+- Platform Admin has read-only Account Investigation pages for accounts and Student/Adult profiles. They show login addresses, memberships, legacy-role fallback, current and historical profile links, the link audit trail, records referencing the account, and which profile the next code login would link. A disconnected-accounts report checks `find_disconnected_accounts` suggestions against profile history.
+
+### Changed
+- The navigation bar hides public marketing links when users are logged in.
+- Organizations can choose a default messaging identity and opt in to the Momentum sender; messaging forms display sender and reply-to addresses.
+- Portal Settings now lets users search section names and keywords in the navigation rail.
+- Portal Settings now opens a grouped settings landing page when no tab is provided or an unknown tab is requested, instead of selecting Teams.
+
+## 2026-12-20
+
+### Changed
+- Portal Settings' pending sliding-scale badge now counts only applications owned by the requesting organization.
+- Portal Settings navigation now badges pending Lead Mentor invitations and domains awaiting DNS verification for the current organization.
+- Portal Settings loads one section at a time: the selected section is the only one rendered, and its data is the only data prepared for the page.
+- Settings navigation entries are links to each section instead of in-page tab toggles; existing `?tab=` addresses, section links, and redirects are unchanged, and an unrecognized section falls back to Teams.
+- Role permission rows are now created when the Permissions section is opened rather than on any Portal Settings visit.
+
+## 2026-12-19
+
+### Changed
+- Live code login no longer resolves accounts from profile contact emails or transfers verified addresses; unclaimed profiles link only after successful code authentication.
+- The live authentication routes are code-only: password, signup, and email-management routes return 404, and `/admin/login/` redirects to code login.
+- Security rate limits and kiosk/sign-out unlock state now use a shared database cache, client IPs resolve only through Cloudflare's header, and unlock codes are stored as keyed hashes.
+- Public guest-form submissions are throttled per tenant and client IP and per tenant and email address.
+- Student documents serve only PDF and raster images inline; guest-form and application uploads are checked for allowed extensions, signatures, and a 10 MiB default size cap.
+- Tenant email settings validate sender domains against the organization's active DNS-verified domains; custom email domains, logo URLs, address formats, and test-email recipients are restricted.
+- Django admin is restricted to active superusers; organization-owned program, school, and payment lookups now stay within the request tenant, and unscoped objects fail closed.
+- Organization email domain settings now explain that subdomains are included.
+
 ## 2026-12-18
 
 ### Added
+- A default-off scoped-authentication cutover candidate that closes global login paths when enabled and preserves separate tenant and platform sign-in.
 - A temporary, default-off platform-superuser tool for checking the public ingress client-IP header.
 - Staged tenant first login can create a scoped account for an unambiguous role profile after email verification; scoped routes remain disabled.
 - Platform administrators can inspect readiness profiles and prepare reviewed tenant ownership for existing accounts.

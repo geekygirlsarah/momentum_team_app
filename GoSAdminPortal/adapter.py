@@ -5,165 +5,183 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.forms import RequestLoginCodeForm
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef, Q
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.utils.crypto import get_random_string
 
 logger = logging.getLogger(__name__)
 
 
 def _find_or_provision_user_for_email(email):
-    """
-    Role-aware login policy and auto-provisioning.
+    """Resolve a login address without linking profiles before authentication."""
+    if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+        raise PermissionDenied("Global account provisioning is disabled.")
 
-    Sources checked (with role enforcement when applicable):
-      - Adult.personal_email or Adult.andrew_email
-        * Mentors: andrew_email only
-        * Others: personal_email only
-      - Student.personal_email or Student.andrew_email (both allowed)
-      - Existing User/EmailAddress fallback (non-modeled accounts)
-
-    If a match is found and allowed by any source, the login proceeds.
-    If multiple sources match (e.g. both a Student and an Adult), both are linked
-    to the User if possible.
-
-    Returns True if login should proceed for this email, False otherwise.
-    """
     from allauth.account.models import EmailAddress
 
     User = get_user_model()
     email_lower = email.strip().lower()
-
-    # Find candidate modeled accounts
-    from programs.models import Adult, Student
-
-    # A. Adult check
-    # We check for any Adult with this email, but prefer one already linked to a User
-    # to avoid UNIQUE constraint conflicts if duplicates exist.
-    # We also prefer the "primary" adult (one who is a primary_contact for a student)
-    # as requested by the user.
-    adult_qs = (
-        Adult.objects.filter(
-            Q(personal_email__iexact=email_lower) | Q(org_email__iexact=email_lower)
-        )
-        .annotate(
-            is_primary_contact=Exists(
-                Student.objects.filter(
-                    primary_contact_relationship__adult=OuterRef("pk")
-                )
-            )
-        )
-        .order_by("-is_primary_contact", "last_name", "preferred_first_name")
-    )
-
-    adult = adult_qs.filter(user__isnull=False).first() or adult_qs.first()
-
-    adult_allowed = False
-    if adult:
-        adult_org = adult.organization
-        is_personal = bool(
-            adult.personal_email and adult.personal_email.lower() == email_lower
-        )
-        is_org_email = adult_org.is_org_email(email_lower) if adult_org else False
-        matches_org = bool(adult.org_email and adult.org_email.lower() == email_lower)
-
-        if adult.is_mentor:
-            if adult_org and adult_org.is_role_forced_org_email("mentor"):
-                adult_allowed = is_org_email or matches_org
-            else:
-                adult_allowed = is_personal or is_org_email or matches_org
-        elif adult.is_parent:
-            if adult_org and adult_org.is_role_forced_org_email("parent"):
-                adult_allowed = is_org_email or matches_org
-            else:
-                adult_allowed = is_personal
-        elif adult.is_alumni:
-            if adult_org and adult_org.is_role_forced_org_email("alumni"):
-                adult_allowed = is_org_email or matches_org
-            else:
-                adult_allowed = is_personal
-        else:
-            adult_allowed = is_personal
-
-    # B. Student check
-    # Prefer a Student already linked to a User if multiple exist with this email.
-    student_qs = Student.objects.filter(
-        Q(personal_email__iexact=email_lower) | Q(org_email__iexact=email_lower)
-    )
-    student = student_qs.filter(user__isnull=False).first() or student_qs.first()
-    student_allowed = False
-    if student:
-        student_org = student.organization
-        is_student_personal = bool(
-            student.personal_email and student.personal_email.lower() == email_lower
-        )
-        is_student_org_email = (
-            student_org.is_org_email(email_lower) if student_org else False
-        )
-        matches_student_org = bool(
-            student.org_email and student.org_email.lower() == email_lower
-        )
-
-        if student_org and student_org.is_role_forced_org_email("student"):
-            student_allowed = is_student_org_email or matches_student_org
-        else:
-            student_allowed = (
-                is_student_personal or is_student_org_email or matches_student_org
-            )
-
-    # C. Fallback check
-    fallback_allowed = (
-        User.objects.filter(email__iexact=email_lower).exists()
-        or EmailAddress.objects.filter(email__iexact=email_lower).exists()
-    )
-
-    # Determine final allowance
-    if not (adult_allowed or student_allowed or fallback_allowed):
+    if not email_lower:
         return False
 
-    # Allowed! Now ensure User and link sources.
-    # We need a User object. Find existing one from adult, student, or email.
-    user = None
-    if adult and adult.user_id:
-        user = adult.user
-    elif student and student.user_id:
-        user = student.user
+    from programs.models import Adult, Student
+
+    verified_address_exists = EmailAddress.objects.filter(
+        email__iexact=email_lower, verified=True
+    ).exists()
+    if verified_address_exists:
+        return True
+
+    matching_users = list(User.objects.filter(email__iexact=email_lower)[:2])
+    if len(matching_users) == 1:
+        return _ensure_email_address(matching_users[0], email_lower)
+    if matching_users:
+        return False
+
+    # Never let an unconfirmed allauth address establish identity or be silently
+    # transferred to a newly provisioned account.
+    if EmailAddress.objects.filter(email__iexact=email_lower).exists():
+        return False
+
+    adult_matches = [
+        adult
+        for adult in Adult.objects.filter(
+            user__isnull=True,
+        )
+        .filter(
+            Q(personal_email__iexact=email_lower) | Q(org_email__iexact=email_lower)
+        )
+        .select_related("organization")
+        if _adult_email_allowed(adult, email_lower)
+    ]
+    student_matches = [
+        student
+        for student in Student.objects.filter(
+            user__isnull=True,
+        )
+        .filter(
+            Q(personal_email__iexact=email_lower) | Q(org_email__iexact=email_lower)
+        )
+        .select_related("organization")
+        if _student_email_allowed(student, email_lower)
+    ]
+
+    # Multiple profiles of the same kind make the intended account ambiguous.
+    # One Adult and one Student may represent the same person (e.g. an alumnus).
+    if len(adult_matches) > 1 or len(student_matches) > 1:
+        return False
+    if not adult_matches and not student_matches:
+        return False
+
+    profile = (student_matches or adult_matches)[0]
+    if isinstance(profile, Student):
+        first = profile.preferred_first_name or profile.legal_first_name
+        last = profile.last_name
     else:
-        user = User.objects.filter(email__iexact=email_lower).first()
-        if not user:
-            # Check allauth EmailAddress too
-            ea = EmailAddress.objects.filter(email__iexact=email_lower).first()
-            if ea:
-                user = ea.user
+        first = profile.preferred_first_name or profile.legal_first_name
+        last = profile.last_name
+    user = _provision_user(email_lower, first, last)
+    return _ensure_email_address(user, email_lower)
 
-    # If still no user, provision one
-    if not user:
-        first = ""
-        last = ""
-        if student:
-            first = student.preferred_first_name or student.legal_first_name
-            last = student.last_name
-        elif adult:
-            first = adult.preferred_first_name or adult.legal_first_name
-            last = adult.last_name
-        user = _provision_user(email_lower, first, last)
 
-    # Link Student if matched
-    if student and not student.user_id:
-        # Avoid IntegrityError if the user is already linked to another Student record.
-        # This can happen if duplicate Student records exist for the same email.
-        if not Student.objects.filter(user=user).exists():
-            student.user = user
-            student.save(update_fields=["user"])
+def _adult_email_allowed(adult, email):
+    organization = adult.organization
+    is_personal = bool(adult.personal_email and adult.personal_email.lower() == email)
+    is_org_email = organization.is_org_email(email) if organization else False
+    matches_org = bool(adult.org_email and adult.org_email.lower() == email)
 
-    # Link Adult if matched AND ALLOWED (we only link if the login identifier is valid for the role)
-    if adult and adult_allowed and not adult.user_id:
-        # Avoid IntegrityError if the user is already linked to another Adult record.
-        if not Adult.objects.filter(user=user).exists():
-            adult.user = user
-            adult.save(update_fields=["user"])
+    if adult.is_mentor:
+        if organization and organization.is_role_forced_org_email("mentor"):
+            return is_org_email or matches_org
+        return is_personal or is_org_email or matches_org
+    if adult.is_parent:
+        if organization and organization.is_role_forced_org_email("parent"):
+            return is_org_email or matches_org
+        return is_personal
+    if adult.is_alumni:
+        if organization and organization.is_role_forced_org_email("alumni"):
+            return is_org_email or matches_org
+        return is_personal
+    return is_personal
 
-    _ensure_email_address(user, email_lower)
-    return True
+
+def _student_email_allowed(student, email):
+    organization = student.organization
+    is_personal = bool(
+        student.personal_email and student.personal_email.lower() == email
+    )
+    is_org_email = organization.is_org_email(email) if organization else False
+    matches_org = bool(student.org_email and student.org_email.lower() == email)
+
+    if organization and organization.is_role_forced_org_email("student"):
+        return is_org_email or matches_org
+    return is_personal or is_org_email or matches_org
+
+
+def link_unclaimed_profiles(user, email):
+    """Link unclaimed matching profiles after allauth verifies the login email."""
+    from allauth.account.models import EmailAddress
+
+    from programs.models import Adult, Student
+
+    if email is None:
+        emails = set(
+            EmailAddress.objects.filter(user=user, verified=True).values_list(
+                "email", flat=True
+            )
+        )
+    else:
+        email = email.strip().lower()
+        if not EmailAddress.objects.filter(
+            user=user, email__iexact=email, verified=True
+        ).exists():
+            return
+        emails = {email}
+    emails = {value.lower() for value in emails if value}
+    if not emails:
+        return
+
+    adult_filter = Q()
+    student_filter = Q()
+    for address in emails:
+        adult_filter |= Q(personal_email__iexact=address) | Q(org_email__iexact=address)
+        student_filter |= Q(personal_email__iexact=address) | Q(
+            org_email__iexact=address
+        )
+
+    if not Adult.objects.filter(user=user).exists():
+        adults = [
+            adult
+            for adult in Adult.objects.filter(user__isnull=True)
+            .filter(adult_filter)
+            .select_related("organization")
+            if any(
+                (adult.personal_email and adult.personal_email.lower() == address)
+                or (adult.org_email and adult.org_email.lower() == address)
+                for address in emails
+                if _adult_email_allowed(adult, address)
+            )
+        ]
+        if len(adults) == 1:
+            adults[0].user = user
+            adults[0].save(update_fields=["user"])
+
+    if not Student.objects.filter(user=user).exists():
+        students = [
+            student
+            for student in Student.objects.filter(user__isnull=True)
+            .filter(student_filter)
+            .select_related("organization")
+            if any(
+                (student.personal_email and student.personal_email.lower() == address)
+                or (student.org_email and student.org_email.lower() == address)
+                for address in emails
+                if _student_email_allowed(student, address)
+            )
+        ]
+        if len(students) == 1:
+            students[0].user = user
+            students[0].save(update_fields=["user"])
 
 
 def _provision_user(email, first_name, last_name):
@@ -188,32 +206,13 @@ def _provision_user(email, first_name, last_name):
 
 
 def _ensure_email_address(user, email):
-    """Ensure an allauth EmailAddress record exists for this user+email.
-
-    At most one EmailAddress row can exist per (user, email) and at most one
-    verified row per email overall, so if a row already exists for this email on
-    a *different* user, move it to point at the correct user. Otherwise the
-    partial unique index "unique_verified_email" (one verified email per email,
-    across users) rejects a new row when a stale/orphaned verified record
-    belongs to a different user, which previously crashed login with an
-    IntegrityError.
-    """
+    """Ensure this user owns a verified address without reassigning another user's."""
     from allauth.account.models import EmailAddress
 
     email_l = email.lower()
     existing = EmailAddress.objects.filter(email__iexact=email_l).first()
     if existing:
-        if existing.user_id == user.id:
-            return
-        existing.user = user
-        # Only one primary per user: the moved email can only be primary if the
-        # receiving user has no primary yet (avoids unique_primary_email conflict).
-        if existing.primary:
-            has_primary = EmailAddress.objects.filter(user=user, primary=True).exists()
-            if has_primary:
-                existing.primary = False
-        existing.save(update_fields=["user", "primary"])
-        return
+        return existing.user_id == user.id and existing.verified
     # Only one primary per user: set primary=True only if none exists yet
     has_primary = EmailAddress.objects.filter(user=user, primary=True).exists()
     EmailAddress.objects.create(
@@ -222,9 +221,18 @@ def _ensure_email_address(user, email):
         primary=not has_primary,
         verified=True,
     )
+    return True
 
 
 class AccountAdapter(DefaultAccountAdapter):
+    def pre_login(self, request, user, *, email, **kwargs):
+        from allauth.account.internal.flows.login import get_authentication_records
+
+        methods = get_authentication_records(request, user)
+        if user.is_active and any(record.get("method") == "code" for record in methods):
+            link_unclaimed_profiles(user, email)
+        return super().pre_login(request, user, email=email, **kwargs)
+
     def is_open_for_signup(self, request):
         """
         No new accounts should be allowed.
@@ -393,8 +401,21 @@ class ProvisioningRequestLoginCodeForm(RequestLoginCodeForm):
 
     def clean_email(self):
         email = self.cleaned_data.get("email", "")
+        allowed = False
         if email:
-            # Provision a User (and link to Student/Adult) if the email belongs
-            # to a known person in the system but has no User account yet.
-            _find_or_provision_user_for_email(email)
-        return super().clean_email()
+            allowed = _find_or_provision_user_for_email(email)
+        email = super().clean_email()
+        self._user = None
+        if allowed and email:
+            from allauth.account.models import EmailAddress
+
+            User = get_user_model()
+            verified_user_ids = EmailAddress.objects.filter(
+                email__iexact=email, verified=True, user__is_active=True
+            ).values_list("user_id", flat=True)
+            matching_users = User.objects.filter(
+                pk__in=verified_user_ids, is_active=True
+            ).distinct()
+            if matching_users.count() == 1:
+                self._user = matching_users.first()
+        return email

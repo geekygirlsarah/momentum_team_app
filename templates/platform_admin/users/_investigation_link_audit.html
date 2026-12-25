@@ -1,0 +1,25 @@
+<h5 class="fw-bold mt-4">Profile link audit trail</h5>
+<p class="text-muted small">Most recent {{ link_audit|length }} <code>PROFILE_LINK_CHANGED</code> entries.</p>
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>When</th><th>Profile</th><th>Before</th><th>After</th><th>Actor</th><th>Notes</th></tr></thead>
+        <tbody>
+        {% for entry in link_audit %}
+        <tr>
+            <td class="small">{{ entry.timestamp|date:"Y-m-d H:i" }}</td>
+            <td>
+                {% if entry.resource_type == "Adult" %}<a href="{% url 'platform_admin:investigate_profile' 'adult' entry.resource_id %}">Adult #{{ entry.resource_id }}</a>
+                {% elif entry.resource_type == "Student" %}<a href="{% url 'platform_admin:investigate_profile' 'student' entry.resource_id %}">Student #{{ entry.resource_id }}</a>
+                {% else %}{{ entry.resource_type }} #{{ entry.resource_id }}{% endif %}
+            </td>
+            <td>{% if entry.before.user_id %}<a href="{% url 'platform_admin:investigate_user' entry.before.user_id %}">User #{{ entry.before.user_id }}</a>{% else %}<span class="text-muted">None</span>{% endif %}</td>
+            <td>{% if entry.after.user_id %}<a href="{% url 'platform_admin:investigate_user' entry.after.user_id %}">User #{{ entry.after.user_id }}</a>{% else %}<span class="text-muted">None</span>{% endif %}</td>
+            <td class="small">{% if entry.actor_id %}User #{{ entry.actor_id }}{% else %}<span class="text-muted">System</span>{% endif %}</td>
+            <td class="small text-muted">{{ entry.notes }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-muted">No profile link changes recorded.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>

@@ -13,19 +13,29 @@ Read-only by default; ``--execute`` actually performs the merge.
 from io import StringIO
 
 from allauth.account.models import EmailAddress
+from cryptography.fernet import Fernet
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
 
+from audit.events import AuditEvent
+from audit.models import AuditLog, LoginAddressAuditDetail
 from badges.models import Badge, StudentBadge
-from organizations.models import Organization, UserOrganizationMembership
+from organizations.models import (
+    AccountOwnership,
+    Organization,
+    UserOrganizationMembership,
+)
 from programs.models import Student
 
 User = get_user_model()
 
 
+@override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
 class MergeUserAccountsTests(TestCase):
     def _run(self, source, target, execute=False):
         out = StringIO()
@@ -123,6 +133,29 @@ class MergeUserAccountsTests(TestCase):
 
         award.refresh_from_db()
         self.assertEqual(award.awarded_by_id, andrew.pk)
+
+    def test_history_snapshots_keep_source_account_id(self):
+        personal, andrew = self._users()
+        student = Student.objects.create(legal_first_name="Alice", last_name="Zhou")
+        event_model = apps.get_model("programs", "StudentEvent")
+        names = {field.attname for field in event_model._meta.fields}
+        snapshot = {
+            field.attname: getattr(student, field.attname)
+            for field in Student._meta.fields
+            if field.attname in names
+        }
+        snapshot.update(pgh_label="merge-test", pgh_obj=student, user_id=personal.pk)
+        event = event_model._base_manager.create(**snapshot)
+
+        preview = self._run(personal, andrew)
+        self.assertIn("History rows left unchanged", preview)
+        self.assertNotIn("programs.studentevent.user", preview.split("History")[0])
+
+        self._run(personal, andrew, execute=True)
+
+        event.refresh_from_db()
+        self.assertEqual(event.user_id, personal.pk)
+        self.assertFalse(User.objects.filter(pk=personal.pk).exists())
 
     def test_merge_refuses_different_organization_memberships(self):
         personal, andrew = self._users()
@@ -252,6 +285,18 @@ class MergeUserAccountsTests(TestCase):
         andrew.refresh_from_db()
         self.assertEqual(andrew.first_name, "Alice")
         self.assertEqual(andrew.last_name, "Zhou")
+        detail = LoginAddressAuditDetail.objects.get(
+            audit_log__event=AuditEvent.LOGIN_ADDRESS_REPLACED,
+            audit_log__resource_id=str(andrew.pk),
+        )
+        self.assertEqual(detail.old_address, "alice@example.com")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT old_address FROM audit_loginaddressauditdetail WHERE id = %s",
+                [detail.pk],
+            )
+            stored_address = cursor.fetchone()[0]
+        self.assertNotIn("alice@example.com", stored_address)
 
     # ── fully reconciled Jeannine-style scenario ─────────────────────────
 
@@ -287,3 +332,63 @@ class MergeUserAccountsTests(TestCase):
         )
         student.refresh_from_db()
         self.assertEqual(student.user_id, andrew.pk)
+
+    # ?? audit and refusals ???????????????????????????????????????????????
+
+    def test_merge_is_audited_without_plaintext_addresses(self):
+        personal, andrew = self._users()
+        operator = User.objects.create_superuser(username="operator")
+        out = StringIO()
+        call_command(
+            "merge_user_accounts",
+            source=personal.pk,
+            target=andrew.pk,
+            execute=True,
+            reason="Same person signed in with two addresses.",
+            actor_id=operator.pk,
+            stdout=out,
+        )
+
+        entry = AuditLog.objects.get(
+            event=AuditEvent.RECORDS_MERGED, resource_id=str(andrew.pk)
+        )
+        self.assertEqual(entry.actor, operator)
+        self.assertIn("Same person signed in", entry.notes)
+        for text in (str(entry.before), str(entry.after), entry.notes):
+            self.assertNotIn("alice@example.com", text)
+
+    def test_merge_refuses_protected_source_or_target(self):
+        personal, andrew = self._users()
+        organization = Organization.objects.create(
+            name="Merge Org", slug="merge-org", subdomain="merge-org"
+        )
+        staff = User.objects.create_user(username="staff-source", is_staff=True)
+        owned = User.objects.create_user(username="owned-source")
+        AccountOwnership.objects.create(user=owned, organization=organization)
+        retired = User.objects.create_user(username="retired-placeholder")
+        retired.username = f"retired-user-{retired.pk}"
+        retired.save(update_fields=["username"])
+        cases = [
+            (staff, andrew),
+            (owned, andrew),
+            (personal, personal),
+            (personal, retired),
+        ]
+        for source, target in cases:
+            with self.subTest(source=source.username, target=target.username):
+                with self.assertRaises(CommandError):
+                    self._run(source, target, execute=True)
+                self.assertTrue(User.objects.filter(pk=source.pk).exists())
+
+    def test_stale_fingerprint_blocks_execution(self):
+        personal, andrew = self._users()
+        with self.assertRaisesMessage(CommandError, "changed"):
+            call_command(
+                "merge_user_accounts",
+                source=personal.pk,
+                target=andrew.pk,
+                execute=True,
+                expected_fingerprint="0" * 64,
+                stdout=StringIO(),
+            )
+        self.assertTrue(User.objects.filter(pk=personal.pk).exists())

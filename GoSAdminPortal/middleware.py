@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.http import (
@@ -9,7 +10,7 @@ from django.http import (
 )
 from django.shortcuts import redirect
 from django.template.loader import render_to_string
-from django.urls import Resolver404, resolve, reverse
+from django.urls import Resolver404, resolve, reverse, set_urlconf
 
 from applications.rate_limiting import (
     get_client_ip,
@@ -131,6 +132,15 @@ class LoginRequiredMiddleware:
         # exhausted Postgres connection slots in production.
         if self._is_exempt(request.path, request) or request.user.is_authenticated:
             return self.get_response(request)
+        if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            name = (
+                "platform_admin:login"
+                if getattr(request, "_is_platform_domain", False)
+                else "tenant_login"
+            )
+            return redirect(
+                reverse(name) + "?" + urlencode({"next": request.get_full_path()})
+            )
         return redirect(settings.LOGIN_URL + f"?next={request.get_full_path()}")
 
     def _is_exempt(self, path, request=None):
@@ -184,13 +194,6 @@ class TenantMembershipGuardMiddleware:
         "account_email_verification_sent",
         "account_request_login_code",
         "account_confirm_login_code",
-        "account_reset_password",
-        "account_reset_password_done",
-        "account_reset_password_from_key",
-        "account_reset_password_from_key_done",
-        "account_confirm_password_reset_code",
-        "account_complete_password_reset",
-        "account_password_reset_completed",
         "privacy_policy",
         "terms_of_service",
         "organizations:accept_invitation",
@@ -319,6 +322,119 @@ class RootDomainGuardMiddleware:
             and not is_static_or_media
         ):
             return redirect("home")
+        return self.get_response(request)
+
+
+class ScopedAuthenticationRoutingMiddleware:
+    """Keep global authentication routes unreachable in scoped mode."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if not getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return self.get_response(request)
+
+        request.urlconf = "GoSAdminPortal.scoped_urls"
+        set_urlconf(request.urlconf)
+        try:
+            path = request.path_info.rstrip("/")
+            if path == "/accounts/login" and request.method in {"GET", "HEAD"}:
+                name = (
+                    "platform_admin:login"
+                    if getattr(request, "_is_platform_domain", False)
+                    else "tenant_login"
+                )
+                target = reverse(name)
+                if request.GET.get("next"):
+                    target += "?" + urlencode({"next": request.GET["next"]})
+                return redirect(target)
+            if path == "/accounts" or path.startswith("/accounts/"):
+                return HttpResponseNotFound("Not Found")
+            if path == "/admin/login":
+                if not getattr(
+                    request, "_is_platform_domain", False
+                ) or request.method not in {"GET", "HEAD"}:
+                    return HttpResponseNotFound("Not Found")
+                if (
+                    request.user.is_authenticated
+                    and request.user.is_active
+                    and request.user.is_staff
+                ):
+                    return redirect("admin:index")
+                target = reverse("platform_admin:login")
+                return redirect(
+                    target
+                    + "?"
+                    + urlencode({"next": request.GET.get("next", "/admin/")})
+                )
+            return self.get_response(request)
+        finally:
+            set_urlconf(None)
+
+
+class LegacyAuthenticationLockdownMiddleware:
+    """Keep the live authentication routes code-only before scoped cutover."""
+
+    ALLOWED_ACCOUNT_VIEWS = {
+        "account_request_login_code",
+        "account_confirm_login_code",
+        "account_logout",
+    }
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return self.get_response(request)
+
+        if request.path_info == "/accounts" or request.path_info.startswith(
+            "/accounts/"
+        ):
+            try:
+                view_name = resolve(request.path_info).view_name
+            except Resolver404:
+                return HttpResponseNotFound("Not Found")
+
+            if view_name == "account_login" and request.method == "GET":
+                return self.get_response(request)
+            if view_name in self.ALLOWED_ACCOUNT_VIEWS:
+                return self.get_response(request)
+            return HttpResponseNotFound("Not Found")
+
+        if request.path_info.rstrip("/") == "/admin/login":
+            if request.method not in {"GET", "HEAD"}:
+                return HttpResponseNotFound("Not Found")
+            user = request.user
+            if user.is_authenticated and user.is_active and user.is_superuser:
+                return redirect("admin:index")
+
+            from programs.utils.urls import get_safe_url
+
+            login_url = reverse("account_login")
+            safe_next = get_safe_url(request, request.GET.get("next"))
+            if safe_next:
+                login_url += "?" + urlencode({"next": safe_next})
+            return redirect(login_url)
+
+        return self.get_response(request)
+
+
+class AdminSuperuserOnlyMiddleware:
+    """Deny every Django admin page to users other than active superusers."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path_info
+        if path == "/admin" or path.startswith("/admin/"):
+            user = request.user
+            if not user.is_authenticated:
+                return self.get_response(request)
+            if not (user.is_active and user.is_superuser):
+                return HttpResponseNotFound("Not Found")
         return self.get_response(request)
 
 

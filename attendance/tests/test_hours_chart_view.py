@@ -69,6 +69,18 @@ class AttendanceHoursChartViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Attendance Hours Chart")
 
+    def test_student_name_cannot_break_out_of_chart_script_data(self):
+        malicious_name = '</script><script>alert("chart-xss")</script>'
+        self.student1.preferred_first_name = malicious_name
+        self.student1.save(update_fields=["preferred_first_name"])
+
+        response = self.client.get(self.program_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(f"{malicious_name} Smith", response.context["chart_labels"])
+        self.assertNotContains(response, '</script><script>alert("chart-xss")')
+        self.assertContains(response, r"\u003C/script\u003E")
+
     def test_mentor_can_access(self):
         make_mentor_user()
         self.client.login(username="mentor", password="password123")  # nosec B106
@@ -355,8 +367,8 @@ class AttendanceHoursChartViewTests(TestCase):
         self.assertEqual(charlie_entry["avg_per_week"], 0.0)
 
         # Charlie should be in chart labels with 0 in chart data
-        chart_labels = json.loads(response.context["chart_labels_json"])
-        chart_data = json.loads(response.context["chart_data_json"])
+        chart_labels = response.context["chart_labels"]
+        chart_data = response.context["chart_data"]
         self.assertIn("Charlie Brown", chart_labels)
         charlie_idx = chart_labels.index("Charlie Brown")
         self.assertEqual(chart_data[charlie_idx], 0.0)
@@ -373,7 +385,7 @@ class AttendanceHoursChartViewTests(TestCase):
         response = self.client.get(self.program_url)
         self.assertEqual(response.status_code, 200)
 
-        chart_labels = json.loads(response.context["chart_labels_json"])
+        chart_labels = response.context["chart_labels"]
         self.assertNotIn("Charlie Brown", chart_labels)
         student_list = response.context["student_list"]
         self.assertFalse(any(s["name"] == "Charlie Brown" for s in student_list))
@@ -419,7 +431,7 @@ class AttendanceHoursChartViewTests(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
-        chart_labels = json.loads(response.context["chart_labels_json"])
+        chart_labels = response.context["chart_labels"]
         self.assertNotIn("Inactive User", chart_labels)
         self.assertNotIn("Graduated Senior", chart_labels)
 
@@ -457,7 +469,7 @@ class AttendanceHoursChartViewTests(TestCase):
         response = self.client.get(self.program_url)
         self.assertEqual(response.status_code, 200)
 
-        chart_labels = json.loads(response.context["chart_labels_json"])
+        chart_labels = response.context["chart_labels"]
         self.assertNotIn("Former Member", chart_labels)
         self.assertNotIn("Alum Senior", chart_labels)
         student_list = response.context["student_list"]
@@ -472,7 +484,7 @@ class AttendanceHoursChartViewTests(TestCase):
         url_alpha = f"{self.program_url}&include_unlogged=1&sort=alpha"
         response = self.client.get(url_alpha)
         student_list = response.context["student_list"]
-        chart_labels = json.loads(response.context["chart_labels_json"])
+        chart_labels = response.context["chart_labels"]
         self.assertEqual(student_list[0]["name"], "Aaron Adams")
         self.assertEqual(chart_labels[0], "Aaron Adams")
 
@@ -480,7 +492,7 @@ class AttendanceHoursChartViewTests(TestCase):
         url_hours = f"{self.program_url}&include_unlogged=1&sort=hours"
         response = self.client.get(url_hours)
         student_list = response.context["student_list"]
-        chart_labels = json.loads(response.context["chart_labels_json"])
+        chart_labels = response.context["chart_labels"]
         self.assertEqual(student_list[-1]["name"], "Aaron Adams")
         self.assertEqual(chart_labels[-1], "Aaron Adams")
 

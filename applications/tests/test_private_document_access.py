@@ -316,7 +316,9 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse("apply_step10", kwargs={"app_id": self.application.application_id}),
             {
                 "document_id": self.document.pk,
-                "file": SimpleUploadedFile("replacement.pdf", b"signed content"),
+                "file": SimpleUploadedFile(
+                    "replacement.pdf", b"%PDF-1.4 signed content"
+                ),
             },
             HTTP_HOST=self.host,
         )

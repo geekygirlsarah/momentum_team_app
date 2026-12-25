@@ -127,7 +127,7 @@ class ListViewQueryOptimizationTest(TestCase):
         self.client = Client()
         self.client.force_login(self.user)
 
-        programs = [Program.objects.create(name=f"Program {i}") for i in range(3)]
+        self.programs = [Program.objects.create(name=f"Program {i}") for i in range(3)]
         schools = [School.objects.create(name=f"School {i}") for i in range(self.NUM)]
 
         self.students = []
@@ -138,8 +138,8 @@ class ListViewQueryOptimizationTest(TestCase):
                 school=schools[i],
             )
             # Two enrollments per student to stress the reverse FK prefetch.
-            Enrollment.objects.create(student=student, program=programs[0])
-            Enrollment.objects.create(student=student, program=programs[1])
+            Enrollment.objects.create(student=student, program=self.programs[0])
+            Enrollment.objects.create(student=student, program=self.programs[1])
             self.students.append(student)
 
         # Link the same two adults to every student as primary/secondary.
@@ -205,11 +205,30 @@ class ListViewQueryOptimizationTest(TestCase):
         response = fetch()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["students"]), self.NUM)
+        initial_queries = _count_queries(fetch)
         self.assertLess(
-            _count_queries(fetch),
-            13,  # fixed overhead includes the scoped Group prefetch
+            initial_queries,
+            14,  # includes the public banner query
             "student_list is performing an N+1 query pattern",
         )
+        for i in range(3):
+            school = School.objects.create(name=f"Additional School {i}")
+            student = Student.objects.create(
+                legal_first_name=f"Additional Student {i}",
+                last_name="Zebra",
+                school=school,
+            )
+            for program in self.programs[:2]:
+                Enrollment.objects.create(student=student, program=program)
+            primary, secondary = [
+                AdultStudentRelationship.objects.create(adult=adult, student=student)
+                for adult in self.adults
+            ]
+            student.primary_contact_relationship = primary
+            student.secondary_contact_relationship = secondary
+            student.save()
+        self.assertEqual(len(fetch().context["students"]), self.NUM + 3)
+        self.assertEqual(_count_queries(fetch), initial_queries)
 
     def test_badge_count_resolves_memberships_once(self):
         organization = self.students[0].organization
@@ -235,11 +254,22 @@ class ListViewQueryOptimizationTest(TestCase):
         response = fetch()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["mentors"]), self.NUM)
+        initial_queries = _count_queries(fetch)
         self.assertLessEqual(
-            _count_queries(fetch),
-            10,
+            initial_queries,
+            11,  # includes the public banner query
             "mentor_list is performing an N+1 query pattern",
         )
+        for i in range(3):
+            mentor = Adult.objects.create(
+                legal_first_name=f"Additional Mentor {i}",
+                last_name="Doe",
+                is_mentor=True,
+            )
+            for student in self.students[:2]:
+                AdultStudentRelationship.objects.create(adult=mentor, student=student)
+        self.assertEqual(len(fetch().context["mentors"]), self.NUM + 3)
+        self.assertEqual(_count_queries(fetch), initial_queries)
 
     def test_alumni_list_query_count_is_bounded(self):
         def fetch():
@@ -248,11 +278,20 @@ class ListViewQueryOptimizationTest(TestCase):
         response = fetch()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["alumni"]), self.NUM)
+        initial_queries = _count_queries(fetch)
         self.assertLessEqual(
-            _count_queries(fetch),
-            11,
+            initial_queries,
+            12,  # includes the public banner query
             "alumni_list is performing an N+1 query pattern",
         )
+        for i in range(3):
+            alum = Adult.objects.create(
+                legal_first_name=f"Additional Alum {i}", last_name="Doe", is_alumni=True
+            )
+            for student in self.students[:2]:
+                AdultStudentRelationship.objects.create(adult=alum, student=student)
+        self.assertEqual(len(fetch().context["alumni"]), self.NUM + 3)
+        self.assertEqual(_count_queries(fetch), initial_queries)
 
 
 class ProgramPhotoGridQueryOptimizationTest(TestCase):
@@ -291,11 +330,23 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
 
         response = fetch()
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["enrollments"]), self.NUM)
+        initial_queries = _count_queries(fetch)
         self.assertLessEqual(
-            _count_queries(fetch),
-            13,  # fixed overhead includes the scoped Group prefetch
+            initial_queries,
+            14,  # includes the public banner query
             "program_student_photos is performing an N+1 query pattern",
         )
+        for i in range(3):
+            student = Student.objects.create(
+                legal_first_name=f"Additional Student {i}", last_name="Zebra"
+            )
+            enrollment = Enrollment.objects.create(
+                student=student, program=self.program
+            )
+            enrollment.groups.add(self.group)
+        self.assertEqual(len(fetch().context["enrollments"]), self.NUM + 3)
+        self.assertEqual(_count_queries(fetch), initial_queries)
 
 
 class StudentDetailQueryOptimizationTest(TestCase):
@@ -346,11 +397,26 @@ class StudentDetailQueryOptimizationTest(TestCase):
 
         response = fetch()
         self.assertEqual(response.status_code, 200)
+        initial_queries = _count_queries(fetch)
         self.assertLess(
-            _count_queries(fetch),
-            19,  # fixed overhead includes the scoped Group prefetch
+            initial_queries,
+            20,  # includes the public banner query
             "student_detail is performing an N+1 query pattern",
         )
+        for i in range(3):
+            program = Program.objects.create(name=f"Additional Program {i}")
+            Enrollment.objects.create(student=self.student, program=program)
+            adult = Adult.objects.create(
+                legal_first_name=f"Additional Parent {i}",
+                last_name="Doe",
+                is_parent=True,
+            )
+            AdultStudentRelationship.objects.create(adult=adult, student=self.student)
+        response = fetch()
+        self.assertEqual(len(response.context["enrollments"]), 4)
+        self.assertContains(response, "Additional Program 2")
+        self.assertContains(response, "Additional Parent 2")
+        self.assertEqual(_count_queries(fetch), initial_queries)
 
 
 class AdultDetailQueryOptimizationTest(TestCase):
@@ -385,8 +451,17 @@ class AdultDetailQueryOptimizationTest(TestCase):
 
         response = fetch()
         self.assertEqual(response.status_code, 200)
+        initial_queries = _count_queries(fetch)
         self.assertLess(
-            _count_queries(fetch),
-            16,  # fixed overhead incl. the adult's organization lookup
+            initial_queries,
+            17,  # includes the public banner query
             "adult_detail is performing an N+1 query pattern",
         )
+        for i in range(3):
+            student = Student.objects.create(
+                legal_first_name=f"Additional Student {i}", last_name="Zebra"
+            )
+            AdultStudentRelationship.objects.create(adult=self.adult, student=student)
+        response = fetch()
+        self.assertContains(response, "Additional Student 2")
+        self.assertEqual(_count_queries(fetch), initial_queries)

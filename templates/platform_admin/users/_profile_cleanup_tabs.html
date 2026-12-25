@@ -1,0 +1,9 @@
+{% with view_name=request.resolver_match.view_name %}
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link {% if view_name == 'platform_admin:duplicate_parents' %}active{% endif %}" href="{% url 'platform_admin:duplicate_parents' %}">Duplicate parents</a></li>
+    <li class="nav-item"><a class="nav-link {% if view_name == 'platform_admin:duplicate_students' %}active{% endif %}" href="{% url 'platform_admin:duplicate_students' %}">Duplicate students</a></li>
+    <li class="nav-item"><a class="nav-link {% if view_name == 'platform_admin:disassociated_parents' %}active{% endif %}" href="{% url 'platform_admin:disassociated_parents' %}">Missing parent links</a></li>
+    <li class="nav-item"><a class="nav-link {% if view_name == 'platform_admin:membership_gaps' or view_name == 'platform_admin:membership_gap' %}active{% endif %}" href="{% url 'platform_admin:membership_gaps' %}">Missing memberships</a></li>
+    <li class="nav-item"><a class="nav-link {% if view_name == 'platform_admin:unbacked_memberships' %}active{% endif %}" href="{% url 'platform_admin:unbacked_memberships' %}">Unbacked memberships</a></li>
+</ul>
+{% endwith %}

@@ -1,0 +1,40 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_account_health_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Legacy role groups</h4>
+        <p class="text-muted mb-0">Accounts with no membership rows whose LeadMentor, Mentor, Parent, or Student group still gives them that role in every organization. Finish these before adding another organization. {{ inert_count }} other account(s) still have these groups, but because they have membership rows the role fallback does not apply to them.</p>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Account</th><th>Legacy groups</th><th>Profiles</th><th>Last login</th><th>Suggested fix</th></tr></thead>
+                <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_user' row.user.pk %}">User #{{ row.user.pk }}</a> @{{ row.user.username }}{% if not row.user.is_active %} <span class="badge bg-secondary">inactive</span>{% endif %}{% if row.protected %} <span class="badge bg-dark">staff</span>{% endif %}</td>
+                    <td>{{ row.groups|join:", " }}</td>
+                    <td class="small">{% include "platform_admin/users/_profile_refs.html" with profiles=row.profiles %}</td>
+                    <td class="small">{{ row.user.last_login|date:"Y-m-d"|default:"Never" }}</td>
+                    <td class="small">
+                        {% if "LeadMentor" in row.groups and not row.protected %}<div class="text-danger mb-1">Lead Mentor: first add a Lead Mentor membership on the right organization's page. Profile memberships never include Lead Mentor, so syncing or removing groups alone ends Lead Mentor access.</div>{% endif %}
+                        {% if row.protected %}
+                        Staff account: review manually.
+                        {% elif row.profiles %}
+                        {% for profile_type, profile_pk, organization in row.profiles %}<a href="{% url 'platform_admin:membership_gap' profile_type profile_pk %}">Add memberships from {{ profile_type|title }} #{{ profile_pk }}</a>{% if not forloop.last %}<br>{% endif %}{% endfor %}
+                        {% else %}
+                        <a href="{% url 'platform_admin:clear_legacy_groups' row.user.pk %}">Remove groups</a> or <a href="{% url 'platform_admin:retire_user' row.user.pk %}">retire</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-muted">No account relies on the legacy role-group fallback.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

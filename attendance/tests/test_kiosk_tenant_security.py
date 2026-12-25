@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import signing
-from django.core.cache import cache
+from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.test import Client, RequestFactory, TestCase, override_settings
@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from attendance.kiosk_utils import (
     _COOKIE_MAX_AGE,
+    _hash_unlock_code,
     _otp_cache_key,
     _otp_ready_cache_key,
 )
@@ -36,12 +37,16 @@ from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "kiosk-tenant-security-tests",
-        }
+        },
+        "security": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "kiosk-tenant-security-security-tests",
+        },
     },
 )
 class KioskTenantSecurityTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.client = Client()
         self.alpha = Organization.objects.create(
             name="Alpha", slug="kiosk-alpha", subdomain="kiosk-alpha"
@@ -111,12 +116,13 @@ class KioskTenantSecurityTests(TestCase):
         )
         self.client.cookies[f"kiosk_unlocked_{kiosk.pk}"] = value
 
-    def post_json(self, url, data, host=None):
+    def post_json(self, url, data, host=None, **extra_headers):
         return self.client.post(
             url,
             data=json.dumps(data),
             content_type="application/json",
             HTTP_HOST=host or self.alpha_host,
+            **extra_headers,
         )
 
     def test_kiosk_index_lists_only_current_organization(self):
@@ -310,6 +316,28 @@ class KioskTenantSecurityTests(TestCase):
         )
         self.assertEqual(adapter.send_mail.call_count, 3)
 
+    @override_settings(DEBUG=False, TESTING=False)
+    @patch("api.kiosk_views._CODE_REQUEST_IP_LIMIT", 2)
+    @patch("api.kiosk_views._CODE_REQUEST_LIMIT", 50)
+    @patch("allauth.account.adapter.get_adapter")
+    def test_code_request_ip_limit_ignores_spoofed_forwarded_for(self, get_adapter):
+        get_adapter.return_value.generate_login_code.return_value = "654321"
+        url = reverse("api_kiosk_request_code", args=[self.alpha_kiosk.pk])
+        responses = [
+            self.post_json(
+                url,
+                {"email": self.mentor_user.email},
+                REMOTE_ADDR=f"192.0.2.{index + 1}",
+                HTTP_CF_CONNECTING_IP="203.0.113.44",
+                HTTP_X_FORWARDED_FOR=f"198.51.100.{index + 1}",
+            )
+            for index in range(3)
+        ]
+
+        self.assertEqual(
+            [response.status_code for response in responses], [200, 200, 429]
+        )
+
     @patch("allauth.account.adapter.get_adapter")
     def test_requesting_a_new_code_does_not_reset_failed_attempt_limit(
         self, get_adapter
@@ -337,12 +365,14 @@ class KioskTenantSecurityTests(TestCase):
         )
         self.assertEqual(response.status_code, 429)
 
-    @patch.object(cache, "add", side_effect=RuntimeError("cache unavailable"))
-    def test_code_request_fails_closed_when_cache_is_unavailable(self, cache_add):
-        response = self.post_json(
-            reverse("api_kiosk_request_code", args=[self.alpha_kiosk.pk]),
-            {"email": self.mentor_user.email},
-        )
+    def test_code_request_fails_closed_when_cache_is_unavailable(self):
+        with patch.object(
+            caches["security"], "add", side_effect=RuntimeError("cache unavailable")
+        ) as cache_add:
+            response = self.post_json(
+                reverse("api_kiosk_request_code", args=[self.alpha_kiosk.pk]),
+                {"email": self.mentor_user.email},
+            )
         self.assertEqual(response.status_code, 503)
         cache_add.assert_called_once()
 
@@ -352,7 +382,9 @@ class KioskTenantSecurityTests(TestCase):
         adapter.generate_login_code.return_value = "654321"
         adapter.send_mail.side_effect = RuntimeError("delivery unavailable")
         with patch.object(
-            cache, "delete", side_effect=RuntimeError("cache unavailable")
+            caches["security"],
+            "delete",
+            side_effect=RuntimeError("cache unavailable"),
         ) as delete:
             response = self.post_json(
                 reverse("api_kiosk_request_code", args=[self.alpha_kiosk.pk]),
@@ -419,7 +451,8 @@ class KioskTenantSecurityTests(TestCase):
     ):
         email = self.mentor_user.email
         get_adapter.return_value.generate_login_code.return_value = "654321"
-        original_add = cache.add
+        security_cache = caches["security"]
+        original_add = security_cache.add
         cache_key = _otp_cache_key(self.alpha_kiosk, email)
 
         def fail_readiness_marker(key, value, timeout=None, **kwargs):
@@ -427,7 +460,7 @@ class KioskTenantSecurityTests(TestCase):
                 raise RuntimeError("cache unavailable")
             return original_add(key, value, timeout, **kwargs)
 
-        with patch.object(cache, "add", side_effect=fail_readiness_marker):
+        with patch.object(security_cache, "add", side_effect=fail_readiness_marker):
             response = self.post_json(
                 reverse("api_kiosk_request_code", args=[self.alpha_kiosk.pk]),
                 {"email": email},
@@ -446,12 +479,16 @@ class KioskTenantSecurityTests(TestCase):
         email = self.mentor_user.email
         cache_key = _otp_cache_key(self.alpha_kiosk, email)
         nonce = secrets.token_urlsafe(16)
-        cache.set(
+        caches["security"].set(
             cache_key,
-            {"code": "654321", "nonce": nonce, "user_id": self.mentor_user.pk},
+            {
+                "code_hash": _hash_unlock_code("654321"),
+                "nonce": nonce,
+                "user_id": self.mentor_user.pk,
+            },
             timeout=0,
         )
-        cache.set(
+        caches["security"].set(
             _otp_ready_cache_key(self.alpha_kiosk, email, nonce), True, timeout=600
         )
 
@@ -467,16 +504,16 @@ class KioskTenantSecurityTests(TestCase):
     def test_code_redemption_rechecks_membership_and_does_not_unlock(self, get_adapter):
         cache_key = _otp_cache_key(self.alpha_kiosk, self.mentor_user.email)
         nonce = secrets.token_urlsafe(16)
-        cache.set(
+        caches["security"].set(
             cache_key,
             {
-                "code": "654321",
+                "code_hash": _hash_unlock_code("654321"),
                 "nonce": nonce,
                 "user_id": self.mentor_user.pk,
             },
             600,
         )
-        cache.set(
+        caches["security"].set(
             _otp_ready_cache_key(self.alpha_kiosk, self.mentor_user.email, nonce),
             True,
             600,
@@ -489,7 +526,7 @@ class KioskTenantSecurityTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertNotIn(f"kiosk_unlocked_{self.alpha_kiosk.pk}", response.cookies)
-        self.assertIsNotNone(cache.get(f"{cache_key}_redeeming_{nonce}"))
+        self.assertIsNotNone(caches["security"].get(f"{cache_key}_redeeming_{nonce}"))
         self.membership.is_active = True
         self.membership.save(update_fields=["is_active"])
         response = self.post_json(
@@ -521,8 +558,8 @@ class KioskTenantSecurityTests(TestCase):
         self.assertEqual(cookie["domain"], "")
         self.assertNotEqual(cookie.value, "1")
         cache_key = _otp_cache_key(self.alpha_kiosk, self.mentor_user.email)
-        nonce = cache.get(cache_key)["nonce"]
-        self.assertIsNotNone(cache.get(f"{cache_key}_redeeming_{nonce}"))
+        nonce = caches["security"].get(cache_key)["nonce"]
+        self.assertIsNotNone(caches["security"].get(f"{cache_key}_redeeming_{nonce}"))
         response = self.post_json(unlock_url, payload)
         self.assertEqual(response.status_code, 403)
 
@@ -576,17 +613,17 @@ class KioskTenantSecurityTests(TestCase):
     @patch("api.kiosk_views._acquire_redemption_lock", return_value=None)
     def test_redemption_fails_closed_when_one_use_marker_is_unavailable(self, acquire):
         cache_key = _otp_cache_key(self.alpha_kiosk, self.mentor_user.email)
-        cache.set(
+        caches["security"].set(
             cache_key,
             {
-                "code": "654321",
+                "code_hash": _hash_unlock_code("654321"),
                 "nonce": secrets.token_urlsafe(16),
                 "user_id": self.mentor_user.pk,
             },
             600,
         )
-        record = cache.get(cache_key)
-        cache.set(
+        record = caches["security"].get(cache_key)
+        caches["security"].set(
             _otp_ready_cache_key(
                 self.alpha_kiosk, self.mentor_user.email, record["nonce"]
             ),
@@ -601,12 +638,14 @@ class KioskTenantSecurityTests(TestCase):
         self.assertNotIn(f"kiosk_unlocked_{self.alpha_kiosk.pk}", response.cookies)
         acquire.assert_called_once()
 
-    @patch.object(cache, "add", side_effect=RuntimeError("cache unavailable"))
-    def test_code_redemption_fails_closed_when_cache_is_unavailable(self, cache_add):
-        response = self.post_json(
-            reverse("api_kiosk_unlock", args=[self.alpha_kiosk.pk]),
-            {"email": self.mentor_user.email, "code": "654321"},
-        )
+    def test_code_redemption_fails_closed_when_cache_is_unavailable(self):
+        with patch.object(
+            caches["security"], "add", side_effect=RuntimeError("cache unavailable")
+        ) as cache_add:
+            response = self.post_json(
+                reverse("api_kiosk_unlock", args=[self.alpha_kiosk.pk]),
+                {"email": self.mentor_user.email, "code": "654321"},
+            )
         self.assertEqual(response.status_code, 503)
         self.assertNotIn(f"kiosk_unlocked_{self.alpha_kiosk.pk}", response.cookies)
         self.assertGreaterEqual(cache_add.call_count, 1)

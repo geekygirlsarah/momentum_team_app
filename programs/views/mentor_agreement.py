@@ -2,6 +2,7 @@ import mimetypes
 import os
 
 import markdown as md
+import nh3
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
@@ -28,6 +29,44 @@ from programs.models import (
 from programs.permission_views import user_is_lead_mentor
 
 
+def _render_agreement_markdown(content):
+    rendered = md.markdown(content, extensions=["extra"])
+    return nh3.clean(
+        rendered,
+        tags={
+            "a",
+            "blockquote",
+            "br",
+            "code",
+            "del",
+            "em",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "hr",
+            "i",
+            "li",
+            "ol",
+            "p",
+            "pre",
+            "strong",
+            "table",
+            "tbody",
+            "td",
+            "th",
+            "thead",
+            "tr",
+            "ul",
+        },
+        attributes={"a": {"href", "title"}},
+        url_schemes={"http", "https", "mailto"},
+        link_rel="noopener noreferrer",
+    )
+
+
 def mentor_data_access_policy_view(request):
     """Display the current organization's active data access policy."""
     organization = getattr(request, "organization", None)
@@ -45,7 +84,7 @@ def mentor_data_access_policy_view(request):
         raise Http404
 
     content_html = (
-        md.markdown(policy.content, extensions=["extra"]) if policy.content else None
+        _render_agreement_markdown(policy.content) if policy.content else None
     )
     return render(
         request,
@@ -104,7 +143,7 @@ def mentor_agreement_view(request):
     for agreement in pending:
         content_html = None
         if agreement.content:
-            content_html = md.markdown(agreement.content, extensions=["extra"])
+            content_html = _render_agreement_markdown(agreement.content)
         submission = submissions_by_agreement.get(agreement.id)
         pending_details.append(
             {
@@ -138,6 +177,8 @@ def mentor_agreement_view(request):
                 "You must agree to the required mentor agreements to access "
                 "the portal. If you have questions, please contact a Lead Mentor.",
             )
+            if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+                return redirect("tenant_login")
             return redirect(settings.LOGIN_URL)
 
     return render(

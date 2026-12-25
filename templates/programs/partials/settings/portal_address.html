@@ -1,0 +1,123 @@
+        <div class="tab-pane fade show active" id="portal_address" role="tabpanel" aria-labelledby="portal_address-tab">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-globe2 text-primary me-2"></i>Your portal addresses</h5>
+                    <p class="text-muted small mb-0">The Momentum address and any active custom domains can be used to reach your portal.</p>
+                </div>
+                <div class="card-body p-4">
+                    <div class="mb-4">
+                        <div class="form-label fw-semibold small">Your team's Momentum address</div>
+                        {% if momentum_portal_url %}
+                        <a class="fs-5" href="{{ momentum_portal_url }}">{{ momentum_portal_url }}</a>
+                        {% else %}
+                        <span class="text-danger">Address unavailable. Contact your Momentum administrator.</span>
+                        {% endif %}
+                    </div>
+                    {% if organization_domains %}
+                    <h6 class="fw-bold mb-3">Requested domains</h6>
+                    <div class="list-group mb-4">
+                        {% for domain in organization_domains %}
+                        <div class="list-group-item py-3">
+                            <div class="d-flex justify-content-between align-items-start gap-3">
+                                <div>
+                                    {% if domain.status == 'active' %}
+                                    <a class="fw-semibold" href="https://{{ domain.hostname }}">{{ domain.hostname }}</a>
+                                    {% else %}
+                                    <span class="fw-semibold">{{ domain.hostname }}</span>
+                                    {% endif %}
+                                    <div class="small text-muted">{{ domain.get_status_display }}</div>
+                                </div>
+                                {% if domain.status == 'active' %}
+                                <span class="badge text-bg-success">Ready</span>
+                                {% elif domain.status == 'dns_verified' %}
+                                <span class="badge text-bg-info">Waiting for setup</span>
+                                {% elif domain.status == 'disabled' %}
+                                <span class="badge text-bg-secondary">Disabled</span>
+                                {% else %}
+                                <span class="badge text-bg-warning">DNS check needed</span>
+                                {% endif %}
+                            </div>
+                            {% if domain.status != 'active' %}
+                            <div class="mt-3 small">
+                                <div class="fw-semibold">DNS ownership check</div>
+                                <p class="mb-2">Add a TXT record with this name and value at your DNS provider, wait for it to update, then select “Check TXT record.”</p>
+                                <div class="mb-1">Name: <code>{{ domain.verification_txt_name }}</code></div>
+                                <div>Value: <code>{{ domain.verification_txt_value }}</code></div>
+                                <p class="text-muted mt-2 mb-2">This proves you control the domain. It does not configure the CNAME, HTTPS, or activate the portal. Contact your Momentum administrator for the CNAME target and final setup.</p>
+                                <form method="post" action="{% url 'portal_domains' %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="verify">
+                                    <input type="hidden" name="domain_id" value="{{ domain.pk }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Check TXT record</button>
+                                </form>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    <div class="alert alert-info mb-3" role="alert">
+                        Your Momentum address keeps working after you connect a domain. New custom addresses need DNS, HTTPS, and host routing checked by a Momentum administrator; existing legacy addresses may already work during the transition.
+                    </div>
+                    <form method="post" action="{% url 'portal_time_zone_settings' %}" class="border rounded-3 p-3 mb-4">
+                        {% csrf_token %}
+                        <label for="organization_time_zone" class="form-label fw-semibold">Organization time zone</label>
+                        <p class="small text-muted">Used for calendar dates and times in weekly digest emails.</p>
+                        <div class="input-group">
+                            {{ organization_time_zone_form.time_zone }}
+                            <button type="submit" class="btn btn-outline-primary">Save time zone</button>
+                        </div>
+                        <div class="form-text">Enter an IANA time-zone name, such as America/New_York or America/Chicago.</div>
+                    </form>
+                    <form method="post" action="{% url 'portal_domains' %}" class="border rounded-3 p-3 mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request">
+                        <h6 class="fw-semibold">How to connect a custom address</h6>
+                        <ol class="small">
+                            <li>Choose an address on a domain your organization controls, such as <code>portal.example.org</code>. You will need access to its DNS settings; ask your DNS provider or domain administrator for help if needed.</li>
+                            <li>Enter the hostname below and select “Add domain.” Enter only the hostname, not <code>https://</code> or a path.</li>
+                            <li>In your DNS settings, add the TXT record shown under Requested domains. Wait for DNS to update, then select “Check TXT record” to prove you control the address. Keep the TXT record in place for activation.</li>
+                            <li>{% if navbar_can_request_support %}<a id="portalAddressSupport" href="{% url 'support_ticket_create' %}" data-bs-toggle="offcanvas" data-bs-target="#helpPane" aria-controls="helpPane">Contact Momentum support</a>{% else %}Contact Momentum support{% endif %} for the CNAME target and add the CNAME record in your DNS settings. The TXT record alone does not route visitors to your portal.</li>
+                            <li>After DNS updates, Momentum support must check routing, HTTPS, and host configuration and activate the address. Your Momentum address continues to work.</li>
+                        </ol>
+                        <label for="portal_domain_hostname" class="form-label fw-semibold">Request a domain you own</label>
+                        <div class="input-group">
+                            <input type="text" name="hostname" id="portal_domain_hostname" class="form-control" maxlength="253" placeholder="portal.example.org" required>
+                            <button type="submit" class="btn btn-outline-primary">Add domain</button>
+                        </div>
+                        <div class="form-text">Enter only the hostname, not a URL. You can request more than one address; each must be verified and enabled separately.</div>
+                    </form>
+
+                    <form method="post" action="{% url 'portal_domains' %}" class="border rounded-3 p-3 mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_recovery">
+                        <label for="recovery_hostname" class="form-label fw-semibold">Recover a reserved domain you own</label>
+                        <div class="input-group">
+                            <input type="text" name="hostname" id="recovery_hostname" class="form-control" maxlength="253" placeholder="portal.example.org" required>
+                            <button type="submit" class="btn btn-outline-primary">Request recovery</button>
+                        </div>
+                        <div class="form-text">Use this only if you own a hostname that another organization reserved but never verified or activated, for example after a mistaken request. Reservations do not expire automatically. Request recovery, add the new TXT record shown, and check it here. Momentum support must review the request; approval and activation are separate. Verified, active, disabled, or legacy addresses cannot be recovered this way; contact Momentum support for help.</div>
+                    </form>
+                    {% for recovery in organization.domain_recoveries.all %}
+                    {% if recovery.status == 'pending' %}
+                    <div class="border rounded-3 p-3 mb-3">
+                        <div class="fw-semibold">Recovery request: {{ recovery.hostname }}</div>
+                        {% if recovery.dns_verified_at %}<div class="small text-muted">DNS proof checked; waiting for operator review.</div>{% endif %}
+                        <div class="small mt-2">Name: <code>{{ recovery.verification_txt_name }}</code></div>
+                        <div class="small">Value: <code>{{ recovery.verification_txt_value }}</code></div>
+                        <form method="post" action="{% url 'portal_domains' %}" class="d-inline-block mt-2">
+                            {% csrf_token %}<input type="hidden" name="action" value="verify_recovery"><input type="hidden" name="recovery_id" value="{{ recovery.pk }}">
+                            <button type="submit" class="btn btn-sm btn-outline-primary">Check TXT record</button>
+                        </form>
+                        <form method="post" action="{% url 'portal_domains' %}" class="d-inline-block mt-2">
+                            {% csrf_token %}<input type="hidden" name="action" value="revoke_recovery"><input type="hidden" name="recovery_id" value="{{ recovery.pk }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Revoke request</button>
+                        </form>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+
+                    <p class="text-muted small mb-0">Your portal address and your email sending domain are configured separately.</p>
+                </div>
+            </div>
+        </div>

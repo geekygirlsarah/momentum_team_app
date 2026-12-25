@@ -1147,6 +1147,162 @@ class NotificationTests(TestCase):
         self.assertFalse(empty_form.is_valid())
         self.assertIn("message", empty_form.errors)
 
+    def test_platform_banner_is_explicit_public_text_and_can_be_scheduled(self):
+        now = timezone.localtime()
+        data = {
+            "title": "Maintenance details",
+            "message": "Details for mentors only.",
+            "notification_type": "warning",
+            "audience": ["mentor"],
+            "banner_text": "The site may be unavailable this week.",
+            "banner_starts_at": (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+            "expires_at": (now + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"),
+        }
+        form = NotificationForm(data=data, scope="platform")
+        self.assertTrue(form.is_valid(), form.errors)
+        hook_uid = f"default-test-org-{Notification._meta.label}"
+        if post_init.disconnect(sender=Notification, dispatch_uid=hook_uid):
+            self.addCleanup(install_default_test_org_hook)
+        notice = form.save(organization=None, created_by=self.staff)
+        self.assertEqual(notice.banner_text, data["banner_text"])
+        self.assertIsNotNone(notice.banner_starts_at)
+        self.assertEqual(notice.target_roles, ["mentor"])
+
+        data["banner_starts_at"] = (now + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+        invalid = NotificationForm(data=data, scope="platform")
+        self.assertFalse(invalid.is_valid())
+        self.assertIn("banner_starts_at", invalid.errors)
+
+        data["banner_text"] = ""
+        invalid = NotificationForm(data=data, scope="platform")
+        self.assertFalse(invalid.is_valid())
+        self.assertIn("banner_text", invalid.errors)
+        self.assertNotIn("banner_text", NotificationForm(scope="tenant").fields)
+
+        data["banner_text"] = "Not a public banner"
+        data["banner_starts_at"] = ""
+        tenant_form = NotificationForm(data=data, scope="tenant")
+        self.assertTrue(tenant_form.is_valid(), tenant_form.errors)
+        tenant_notice = tenant_form.save(
+            organization=self.organization, created_by=self.lead
+        )
+        self.assertEqual(tenant_notice.banner_text, "")
+
+    def test_platform_admin_can_preview_then_publish_banner_without_preview_side_effects(
+        self,
+    ):
+        hook_uid = f"default-test-org-{Notification._meta.label}"
+        if post_init.disconnect(sender=Notification, dispatch_uid=hook_uid):
+            self.addCleanup(install_default_test_org_hook)
+        self.client.force_login(self.staff)
+        data = {
+            "title": "Maintenance notice",
+            "message": "Announcement details",
+            "notification_type": "warning",
+            "audience": ["all"],
+            "banner_text": "Scheduled maintenance",
+            "preview_banner": "1",
+            "send_email": "on",
+        }
+        url = reverse("platform_admin:notification_create")
+        response = self.client.post(url, data, HTTP_HOST="localhost")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Banner preview")
+        self.assertContains(response, "Scheduled maintenance")
+        self.assertFalse(Notification.objects.filter(title=data["title"]).exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+        data.pop("preview_banner")
+        data.pop("send_email")
+        response = self.client.post(url, data, HTTP_HOST="localhost")
+        self.assertEqual(response.status_code, 302)
+        notice = Notification.objects.get(title=data["title"])
+        self.assertTrue(notice.is_platform_wide)
+        self.assertIsNone(notice.organization)
+        self.assertEqual(notice.banner_text, data["banner_text"])
+        self.assertEqual(len(mail.outbox), 0)
+
+        response = self.client.get(
+            reverse("platform_admin:notification_management"), HTTP_HOST="localhost"
+        )
+        self.assertContains(response, "Public banner:")
+        self.assertContains(response, data["banner_text"])
+        response = self.client.post(
+            reverse("platform_admin:notification_withdraw", kwargs={"pk": notice.pk}),
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.client.logout()
+        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        self.assertNotContains(response, data["banner_text"])
+
+        self.client.force_login(self.lead)
+        response = self.client.post(url, data, HTTP_HOST="localhost")
+        self.assertEqual(response.status_code, 403)
+
+    def test_public_banner_is_global_escaped_and_independent_of_notification_audience(
+        self,
+    ):
+        notice = self.create_platform_notice(
+            title="Private announcement title",
+            message="Private announcement body",
+            target_roles=["mentor"],
+            banner_text="Maintenance <script>unsafe</script> this week",
+        )
+        Notification.objects.create(
+            organization=self.other_organization,
+            title="Tenant banner",
+            message="Private",
+            banner_text="Tenant-only text must not appear",
+        )
+        for host in ("localhost", f"{self.organization.slug}.localhost"):
+            with self.subTest(host=host):
+                response = self.client.get("/accounts/login/", HTTP_HOST=host)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;"
+                )
+                self.assertNotContains(response, "Private announcement body")
+                self.assertNotContains(response, "Tenant-only text must not appear")
+        UserNotificationStatus.objects.create(
+            user=self.student, notification=notice, is_dismissed=True
+        )
+        self.client.force_login(self.student)
+        response = self.client.get(
+            reverse("notification_list"),
+            HTTP_HOST=f"{self.organization.slug}.localhost",
+        )
+        self.assertContains(response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;")
+        self.assertNotContains(response, "Private announcement body")
+        notice.is_active = False
+        notice.save(update_fields=["is_active"])
+        self.client.logout()
+        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        self.assertNotContains(
+            response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;"
+        )
+
+    def test_banner_respects_start_and_expiration_times(self):
+        notice = self.create_platform_notice(
+            title="Scheduled",
+            message="Details",
+            banner_text="Scheduled maintenance banner",
+            banner_starts_at=timezone.now() + timedelta(hours=1),
+            expires_at=timezone.now() + timedelta(hours=2),
+        )
+        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        self.assertNotContains(response, "Scheduled maintenance banner")
+
+        notice.banner_starts_at = timezone.now() - timedelta(hours=1)
+        notice.save(update_fields=["banner_starts_at"])
+        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        self.assertContains(response, "Scheduled maintenance banner")
+
+        notice.expires_at = timezone.now() - timedelta(minutes=1)
+        notice.save(update_fields=["expires_at"])
+        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        self.assertNotContains(response, "Scheduled maintenance banner")
+
     def test_notification_page_separates_new_and_previous_updates_and_escapes_legacy(
         self,
     ):

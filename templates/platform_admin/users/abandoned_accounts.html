@@ -1,0 +1,46 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_account_health_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Unused accounts</h4>
+        <p class="text-muted mb-0">Accounts with no profile, no membership, and no staged ownership that have not signed in for the chosen period (or never signed in and were created before it). Staff, superuser, and retired accounts are excluded. Retiring is done one account at a time and repeats its own checks.</p>
+    </div>
+    <div class="card-body">
+        <form method="get" class="d-flex gap-2 align-items-center mb-3">
+            <label for="abandoned-days" class="text-nowrap">Not used for</label>
+            <select id="abandoned-days" name="days" class="form-select" style="width: auto">
+                {% for choice in day_choices %}<option value="{{ choice }}"{% if choice == days %} selected{% endif %}>{{ choice }} days</option>{% endfor %}
+            </select>
+            <button type="submit" class="btn btn-outline-secondary">Show</button>
+            <span class="text-muted small">{{ total }} account(s)</span>
+        </form>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Account</th><th>Created</th><th>Last login</th><th>Groups</th><th></th></tr></thead>
+                <tbody>
+                {% for account in page_obj %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_user' account.pk %}">User #{{ account.pk }}</a> @{{ account.username }}{% if not account.is_active %} <span class="badge bg-secondary">inactive</span>{% endif %}</td>
+                    <td class="small">{{ account.date_joined|date:"Y-m-d" }}</td>
+                    <td class="small">{{ account.last_login|date:"Y-m-d"|default:"Never" }}</td>
+                    <td class="small">{% for group in account.groups.all %}{{ group.name }}{% if not forloop.last %}, {% endif %}{% empty %}-{% endfor %}</td>
+                    <td class="text-end"><a class="btn btn-outline-danger btn-sm" href="{% url 'platform_admin:retire_user' account.pk %}">Review retirement</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-muted">No unused accounts for this period.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <nav class="d-flex gap-2 align-items-center">
+            {% if page_obj.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="?days={{ days }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+            <span class="small text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}<a class="btn btn-outline-secondary btn-sm" href="?days={{ days }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

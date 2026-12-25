@@ -1,6 +1,14 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.db.models import BooleanField, CharField, F, IntegerField, TextField, Value
+from django.db.models import (
+    BooleanField,
+    CharField,
+    F,
+    IntegerField,
+    Q,
+    TextField,
+    Value,
+)
 
 from organizations.models import UserOrganizationMembership
 
@@ -83,6 +91,7 @@ def populate_mentor_onboarding_progress(adults, organization):
             "id",
             "title",
             "description",
+            "is_required",
             "display_order",
             "mentor_can_complete",
             "applies_to_mentors",
@@ -98,6 +107,7 @@ def populate_mentor_onboarding_progress(adults, organization):
         .annotate(
             onboarding_kind=Value("agreement", output_field=CharField()),
             description=Value("", output_field=TextField()),
+            is_required=Value(True, output_field=BooleanField()),
             display_order=Value(0, output_field=IntegerField()),
             mentor_can_complete=Value(False, output_field=BooleanField()),
             applies_to_mentors=Value(False, output_field=BooleanField()),
@@ -112,6 +122,7 @@ def populate_mentor_onboarding_progress(adults, organization):
             "id",
             "title",
             "description",
+            "is_required",
             "display_order",
             "mentor_can_complete",
             "applies_to_mentors",
@@ -127,6 +138,7 @@ def populate_mentor_onboarding_progress(adults, organization):
         .annotate(
             onboarding_kind=Value("clearance_type", output_field=CharField()),
             title=F("name"),
+            is_required=Value(True, output_field=BooleanField()),
             mentor_can_complete=Value(False, output_field=BooleanField()),
         )
         .order_by()
@@ -135,6 +147,7 @@ def populate_mentor_onboarding_progress(adults, organization):
             "id",
             "title",
             "description",
+            "is_required",
             "display_order",
             "mentor_can_complete",
             "applies_to_mentors",
@@ -160,6 +173,7 @@ def populate_mentor_onboarding_progress(adults, organization):
                     organization=organization,
                     title=row["title"],
                     description=row["description"],
+                    is_required=row["is_required"],
                     display_order=row["display_order"],
                     mentor_can_complete=row["mentor_can_complete"],
                     is_active=True,
@@ -361,6 +375,7 @@ def populate_mentor_onboarding_progress(adults, organization):
                     "by a lead for older records."
                 ),
                 "is_complete": approved,
+                "is_required": True,
                 "completed_by": application_actor,
                 "completed_at": application_completed_at,
                 "can_confirm_manually": application is None,
@@ -380,9 +395,11 @@ def populate_mentor_onboarding_progress(adults, organization):
                     "key": "background_clearances",
                     "title": "Background clearances",
                     "description": (
-                        "All active clearances configured for this mentor must be current."
+                        "All active clearances configured for this mentor "
+                        "must be current."
                     ),
                     "is_complete": not clearance_incomplete,
+                    "is_required": True,
                     "completed_by": None,
                     "completed_at": None,
                     "can_confirm_manually": False,
@@ -398,6 +415,7 @@ def populate_mentor_onboarding_progress(adults, organization):
                     "title": "Organization agreements",
                     "description": "Accept all active mentor agreement versions.",
                     "is_complete": active_agreement_ids.issubset(accepted_ids),
+                    "is_required": True,
                     "completed_by": None,
                     "completed_at": None,
                     "can_confirm_manually": False,
@@ -413,6 +431,7 @@ def populate_mentor_onboarding_progress(adults, organization):
                     "title": step.title,
                     "description": step.description,
                     "is_complete": completion is not None,
+                    "is_required": step.is_required,
                     "completed_by": completion.completed_by if completion else None,
                     "completed_at": completion.completed_at if completion else None,
                     "can_confirm_manually": False,
@@ -421,9 +440,13 @@ def populate_mentor_onboarding_progress(adults, organization):
                 }
             )
 
+        for number, row in enumerate(rows, start=1):
+            row["number"] = number
+
         adult.onboarding_steps = rows
-        adult.onboarding_total = len(rows)
-        adult.onboarding_completed = sum(row["is_complete"] for row in rows)
+        required_rows = [row for row in rows if row["is_required"]]
+        adult.onboarding_total = len(required_rows)
+        adult.onboarding_completed = sum(row["is_complete"] for row in required_rows)
         adult.onboarding_percent = (
             adult.onboarding_completed * 100 // adult.onboarding_total
             if adult.onboarding_total
@@ -432,3 +455,111 @@ def populate_mentor_onboarding_progress(adults, organization):
         adult.onboarding_clearance_incomplete = clearance_incomplete
 
     return adults
+
+
+def build_mentor_onboarding_overview(adults, organization):
+    """Group mentor checklist rows by step for the lead-only overview."""
+    adults = list(adults)
+    populate_mentor_onboarding_progress(adults, organization)
+
+    items = {}
+
+    def add_item(key, title, description, is_required, sort_key):
+        return items.setdefault(
+            key,
+            {
+                "key": key,
+                "title": title,
+                "description": description,
+                "is_required": is_required,
+                "sort_key": sort_key,
+                "applicable_mentor_ids": set(),
+                "pending_mentor_ids": set(),
+            },
+        )
+
+    add_item(
+        "application_approved",
+        "Application approved",
+        (
+            "Approval is linked to the mentor application, or confirmed by a "
+            "lead for older records."
+        ),
+        True,
+        (0, 0, "application approved", 0),
+    )
+
+    custom_steps = MentorOnboardingStep.objects.for_organization(organization).filter(
+        organization=organization, is_active=True
+    )
+    for step in custom_steps:
+        add_item(
+            f"custom_{step.pk}",
+            step.title,
+            step.description,
+            step.is_required,
+            (3, step.display_order, step.title.casefold(), step.pk),
+        )
+
+    if (
+        MentorAgreement.objects.for_organization(organization)
+        .filter(organization=organization, is_active=True)
+        .exists()
+    ):
+        add_item(
+            "organization_agreements",
+            "Organization agreements",
+            "Accept all active mentor agreement versions.",
+            True,
+            (2, 0, "organization agreements", 0),
+        )
+
+    clearance_type_query = BackgroundCheckType.objects.for_organization(
+        organization
+    ).filter(organization=organization, is_active=True)
+    if clearance_type_query.filter(
+        Q(applies_to_mentors=True) | Q(applies_to_lead_mentors=True)
+    ).exists():
+        add_item(
+            "background_clearances",
+            "Background clearances",
+            "All active clearances configured for this mentor must be current.",
+            True,
+            (1, 0, "background clearances", 0),
+        )
+
+    for adult in adults:
+        for row in adult.onboarding_steps:
+            item = items.get(row["key"])
+            if item is None:
+                rank = {"application": 0, "clearances": 1, "agreements": 2}.get(
+                    row["kind"], 3
+                )
+                onboarding_step = row.get("step")
+                item = add_item(
+                    row["key"],
+                    row["title"],
+                    row["description"],
+                    row["is_required"],
+                    (
+                        rank,
+                        0,
+                        row["title"].casefold(),
+                        onboarding_step.pk if onboarding_step else 0,
+                    ),
+                )
+            item["applicable_mentor_ids"].add(adult.pk)
+            if not row["is_complete"]:
+                item["pending_mentor_ids"].add(adult.pk)
+
+    ordered_items = []
+    for number, item in enumerate(
+        sorted(items.values(), key=lambda value: value["sort_key"]), start=1
+    ):
+        item["number"] = number
+        item["applicable_mentor_count"] = len(item["applicable_mentor_ids"])
+        item["pending_mentors"] = [
+            adult for adult in adults if adult.pk in item["pending_mentor_ids"]
+        ]
+        ordered_items.append(item)
+    return ordered_items

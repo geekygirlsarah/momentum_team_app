@@ -29,6 +29,7 @@ from programs.models import (
     SlidingScale,
     Student,
 )
+from programs.utils.notifications import get_sender_connection
 from programs.views.finances import ProgramEmailBalancesView
 
 
@@ -139,11 +140,15 @@ class BalanceEmailTenantIsolationTests(TestCase):
 
     def post_statement(self, program=None, host=None, **extra):
         program = program or self.program
+        email_settings = OrganizationSettings.objects.get(
+            organization=program.organization
+        ).data.get("email_settings", {})
+        accounts = email_settings.get("sender_accounts") or []
         data = {
             "program": extra.pop("hidden_program", str(program.pk)),
             "subject": "Balance statement",
             "recipient_filter": "all",
-            "from_account": "DEFAULT",
+            "from_account": accounts[0]["key"] if accounts else "DEFAULT",
             **extra,
         }
         return self.client.post(self.url(program), data, HTTP_HOST=host or self.host)
@@ -173,7 +178,7 @@ class BalanceEmailTenantIsolationTests(TestCase):
                 self.post_statement(hidden_program=str(program.pk))
                 self.assertEqual(mail.outbox, [])
 
-    def test_sender_choices_are_only_current_organization_and_default(self):
+    def test_sender_choices_are_only_current_organization(self):
         for host, url, expected in (
             (self.host, self.url(), "alpha-sender"),
             (self.beta_host, self.url(self.foreign_program), "beta-sender"),
@@ -181,7 +186,7 @@ class BalanceEmailTenantIsolationTests(TestCase):
             with self.subTest(host=host):
                 response = self.client.get(url, HTTP_HOST=host)
                 choices = dict(response.context["form"].fields["from_account"].choices)
-                self.assertEqual(set(choices), {"DEFAULT", expected})
+                self.assertEqual(set(choices), {"", expected})
 
     def test_unconfigured_tenant_does_not_offer_platform_named_sender(self):
         OrganizationSettings.objects.filter(organization=self.alpha).update(
@@ -250,6 +255,7 @@ class BalanceEmailTenantIsolationTests(TestCase):
 
     def test_explicit_balance_branding_is_preserved(self):
         org_settings = OrganizationSettings.objects.get(organization=self.alpha)
+        org_settings.data["email_settings"]["sender_accounts"] = []
         org_settings.data["email_settings"].update(
             address_line1="Alpha Address",
             contact_name="Alpha Contact",
@@ -272,11 +278,44 @@ class BalanceEmailTenantIsolationTests(TestCase):
             self.assertIn(value, html)
 
     def test_foreign_sender_submission_is_rejected(self):
-        for sender in ("beta-sender", "gos-sender", "platform-named"):
+        for sender in (
+            "beta-sender",
+            "gos-sender",
+            "platform-named",
+            "DEFAULT",
+            "MOMENTUM",
+            "",
+        ):
             with self.subTest(sender=sender):
                 mail.outbox = []
                 self.post_statement(from_account=sender)
                 self.assertEqual(mail.outbox, [])
+
+    def test_enabled_momentum_sender_uses_platform_address_not_override(self):
+        config = OrganizationSettings.objects.get(organization=self.alpha)
+        config.data["email_settings"]["allow_momentum_sender"] = True
+        config.save(update_fields=["data"])
+
+        self.post_statement(from_account="MOMENTUM", test_email="preview@example.test")
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("platform@example.test", mail.outbox[0].from_email)
+        self.assertEqual(mail.outbox[0].reply_to, ["alpha-sender-reply@example.test"])
+
+    def test_removed_sender_does_not_send_balance_statement(self):
+        config = OrganizationSettings.objects.get(organization=self.alpha)
+
+        def remove_sender(*args, **kwargs):
+            config.data["email_settings"]["sender_accounts"] = []
+            config.save(update_fields=["data"])
+            return get_sender_connection(*args, **kwargs)
+
+        with patch(
+            "programs.views.finances.get_sender_connection", side_effect=remove_sender
+        ):
+            response = self.post_statement(test_email="preview@example.test")
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_foreign_student_and_mismatched_enrollments_are_not_selectable(self):
         bad_local = self.make_student(self.alpha, "BadEnrollment")
@@ -328,6 +367,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
         self.assertEqual(len(message.bcc), 0)
 
     def test_actual_statement_uses_local_recipient_brand_sender_and_no_bcc(self):
+        org_settings = OrganizationSettings.objects.get(organization=self.alpha)
+        org_settings.data["email_settings"]["sender_accounts"] = []
+        org_settings.save(update_fields=["data"])
         self.post_statement()
         self.assertEqual(len(mail.outbox), 1)
         self.assert_message_is_local(
@@ -455,6 +497,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
         self.assertContains(response, "No sample data available")
 
     def test_preview_uses_local_brand_sender_and_no_bcc(self):
+        org_settings = OrganizationSettings.objects.get(organization=self.alpha)
+        org_settings.data["email_settings"]["sender_accounts"] = []
+        org_settings.save(update_fields=["data"])
         self.post_statement(test_email="preview@example.test")
         self.assertEqual(len(mail.outbox), 1)
         self.assert_message_is_local(

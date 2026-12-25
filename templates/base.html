@@ -1,5 +1,6 @@
 {% load static %}
 {% load permission_tags %}
+{% load announcement_tags %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -46,7 +47,8 @@
 </div>
 {% endif %}
 
-<nav class="navbar navbar-expand-xl navbar-dark bg-dark mb-4">
+{% public_banner_messages as public_banners %}
+<nav class="navbar navbar-expand-xl navbar-dark bg-dark{% if not public_banners %} mb-4{% endif %}">
     <div class="container">
         <a class="navbar-brand" href="{% if is_platform_admin %}{% url 'platform_admin:dashboard' %}{% else %}/{% endif %}">
             {% if is_platform_admin %}
@@ -66,20 +68,6 @@
             {% user_role user as current_navbar_user_role %}
             <div class="collapse navbar-collapse" id="mainNavbar">
                 <ul class="navbar-nav me-auto mb-2 mb-xl-0">
-                    {% if not request.organization %}
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_features' %} active{% endif %}" href="{% url 'marketing_features' %}"{% if request.resolver_match.view_name == 'marketing_features' %} aria-current="page"{% endif %}>Features</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_pricing' %} active{% endif %}" href="{% url 'marketing_pricing' %}"{% if request.resolver_match.view_name == 'marketing_pricing' %} aria-current="page"{% endif %}>Pricing</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'about' %} active{% endif %}" href="{% url 'about' %}"{% if request.resolver_match.view_name == 'about' %} aria-current="page"{% endif %}>About</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link{% if request.resolver_match.view_name == 'marketing_onboarding' %} active{% endif %}" href="{% url 'marketing_onboarding' %}"{% if request.resolver_match.view_name == 'marketing_onboarding' %} aria-current="page"{% endif %}>Getting Started</a>
-                    </li>
-                    {% endif %}
                     <li class="nav-item">
                         <a class="nav-link px-2{% if 'notifications' in request.path or 'announcements' in request.path %} active{% endif %}" href="{% if is_platform_admin or not request.organization and request.user.is_authenticated and request.user.is_active and request.user.is_superuser %}{% url 'platform_admin:notification_list' %}{% else %}{% url 'notification_list' %}{% endif %}" aria-label="Announcements{% if unread_notification_count %}, {{ unread_notification_count }} unread{% endif %}" title="Announcements{% if unread_notification_count %} ({{ unread_notification_count }} unread){% endif %}">
                             <i class="bi bi-bell" aria-hidden="true"></i>
@@ -289,6 +277,7 @@
                                 <li><a class="dropdown-item" href="{% url 'adult_list' %}">All Adults</a></li>
                                 <li><a class="dropdown-item" href="{% url 'parent_list' %}">All Parents</a></li>
                                 <li><a class="dropdown-item" href="{% url 'mentor_list' %}">All Mentors</a></li>
+                                <li><a class="dropdown-item" href="{% url 'mentor_onboarding_overview' %}">Mentor Onboarding</a></li>
                                 <li><a class="dropdown-item" href="{% url 'alumni_list' %}">All Alumni</a></li>
                             </ul>
                         </li>
@@ -344,7 +333,11 @@
                     {% if user_has_any_badge_program and not is_platform_admin %}
                     <a class="btn btn-outline-light w-100 mb-1 text-start" href="{% url 'badges:list' %}{% if current_program %}?program={{ current_program.pk }}{% endif %}">My Badges{% if navbar_badge_count %} <span class="badge bg-info text-dark">{{ navbar_badge_count }}</span>{% endif %}</a>
                     {% endif %}
+                    {% if scoped_auth_enabled %}
+                    <form method="post" action="{{ scoped_logout_url }}">{% csrf_token %}<button type="submit" class="btn btn-outline-light w-100 text-start">Logout</button></form>
+                    {% else %}
                     <a class="btn btn-outline-light w-100 text-start" href="/accounts/logout/">Logout</a>
+                    {% endif %}
                 </div>
             </div>
         {% else %}
@@ -369,9 +362,14 @@
                     {% if "/apply" not in request.path %}
                     {% if request.organization %}
                     <a class="btn btn-warning w-100 mb-1 text-start" href="/apply/">Apply to the Program</a>
-                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="/accounts/login/">Log In</a>
+                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="{% if scoped_auth_enabled %}{{ scoped_login_url }}{% else %}/accounts/login/{% endif %}">Log In</a>
+                    {% else %}
+                    {% if scoped_auth_enabled %}
+                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="{% url 'home' %}#teams">Team Log In</a>
+                    <a class="btn btn-outline-light w-100 mb-1 text-start" href="{{ scoped_login_url }}">Platform Log In</a>
                     {% else %}
                     <a class="btn btn-outline-light w-100 mb-1 text-start" href="/accounts/login/">Team Log In</a>
+                    {% endif %}
                     {% endif %}
                     {% endif %}
                 </div>
@@ -387,9 +385,14 @@
             {% if not user.is_authenticated and "/apply" not in request.path %}
             {% if request.organization %}
             <a class="btn btn-warning" href="/apply/">Apply to the Program</a>
-            <a class="btn btn-outline-light" href="/accounts/login/">Log In</a>
+            <a class="btn btn-outline-light" href="{% if scoped_auth_enabled %}{{ scoped_login_url }}{% else %}/accounts/login/{% endif %}">Log In</a>
+            {% else %}
+            {% if scoped_auth_enabled %}
+            <a class="btn btn-outline-light" href="{% url 'home' %}#teams">Team Log In</a>
+            <a class="btn btn-outline-light" href="{{ scoped_login_url }}">Platform Log In</a>
             {% else %}
             <a class="btn btn-outline-light" href="/accounts/login/">Team Log In</a>
+            {% endif %}
             {% endif %}
             {% endif %}
             {% if user.is_authenticated %}
@@ -417,7 +420,11 @@
                     {% endif %}
                     {% endif %}
                     <li><hr class="dropdown-divider"></li>
+                    {% if scoped_auth_enabled %}
+                    <li><form method="post" action="{{ scoped_logout_url }}">{% csrf_token %}<button type="submit" class="dropdown-item">Logout</button></form></li>
+                    {% else %}
                     <li><a class="dropdown-item" href="/accounts/logout/">Logout</a></li>
+                    {% endif %}
                 </ul>
             </div>
             {% endif %}
@@ -427,6 +434,12 @@
         </button>
     </div>
 </nav>
+
+{% for banner in public_banners %}
+<div class="bg-warning text-dark py-2 px-3 border-bottom">
+    <div class="container"><i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>{{ banner }}</div>
+</div>
+{% endfor %}
 
 {% if navbar_can_request_support or navbar_can_manage_platform_support %}
 {% include 'programs/support_pane.html' %}

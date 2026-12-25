@@ -35,6 +35,8 @@ handler403 = "GoSAdminPortal.views.handler403"
 handler400 = "GoSAdminPortal.views.handler400"
 handler500 = "GoSAdminPortal.views.handler500"
 
+legacy_account_urls = path("accounts/", include("allauth.urls"))
+
 urlpatterns = [
     # Health endpoint is public; also serve it without a trailing slash since
     # infrastructure probes (e.g. Render) may not follow redirects.
@@ -43,7 +45,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("audit/", include("audit.urls")),
     path("platform-admin/", include("organizations.platform_urls")),
-    path("accounts/", include("allauth.urls")),
+    legacy_account_urls,
     path("tenant-login/", TenantLoginView.as_view(), name="tenant_login"),
     path("tenant-logout/", TenantLogoutView.as_view(), name="tenant_logout"),
     path(

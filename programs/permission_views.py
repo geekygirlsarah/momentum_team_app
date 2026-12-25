@@ -252,10 +252,14 @@ def _object_organization_id(obj):
 
 
 def _object_matches_organization(obj, org):
-    if obj is None or org is None:
+    if obj is None:
         return True
     object_org_id = _object_organization_id(obj)
-    return object_org_id is None or object_org_id == getattr(org, "pk", org)
+    if object_org_id is None:
+        return False
+    if org is None:
+        return True
+    return object_org_id == getattr(org, "pk", org)
 
 
 def _parent_relationships(adult, org):
@@ -698,6 +702,23 @@ def can_user_write(user, section, obj=None, org=None):
     # would otherwise let parents/mentors/students edit their own clearances.
     if section == "background_checks":
         return False
+
+    if isinstance(obj, Adult) and role != "LeadMentor":
+        target_is_platform_admin = bool(
+            obj.user_id and getattr(obj.user, "is_superuser", False)
+        )
+        target_is_lead_mentor = False
+        if obj.user_id and obj.organization_id:
+            from organizations.models import UserOrganizationMembership
+
+            target_is_lead_mentor = UserOrganizationMembership.objects.filter(
+                user_id=obj.user_id,
+                organization_id=obj.organization_id,
+                role="LeadMentor",
+                is_active=True,
+            ).exists()
+        if target_is_platform_admin or target_is_lead_mentor:
+            return False
 
     # Always allow writing own profile and children (except for protected
     # parent/emergency contact linkages which require Lead Mentor review)

@@ -23,6 +23,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from programs.models import Program, ProgramDocument
+from programs.utils.notifications import get_sender_connection
 
 User = get_user_model()
 
@@ -807,6 +808,73 @@ class ApplicationMessagingTests(TestCase):
             return self.client.post(self.url, data, HTTP_HOST=http_host)
         return self.client.post(self.url, data)
 
+    @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
+    def test_configured_sender_is_required_for_applicant_messages(self):
+        organization = Organization.objects.get(slug="gos")
+        OrganizationSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "default_sender_account": "team",
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ],
+                    }
+                }
+            },
+        )
+        response = self.client.get(self.url)
+        field = response.context["form"].fields["from_account"]
+        self.assertEqual(field.initial, "team")
+        self.assertNotIn("DEFAULT", dict(field.choices))
+        for sender in ("", "DEFAULT", "MOMENTUM", "foreign"):
+            with self.subTest(sender=sender):
+                response = self._post(
+                    test_email="preview@example.test", from_account=sender
+                )
+                self.assertIn("from_account", response.context["form"].errors)
+                self.assertEqual(mail.outbox, [])
+        self._post(test_email="preview@example.test", from_account="team")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("team@example.test", mail.outbox[0].from_email)
+        mail.outbox = []
+        config = OrganizationSettings.objects.get(organization=organization)
+        config.data["email_settings"]["allow_momentum_sender"] = True
+        config.save(update_fields=["data"])
+        self._post(test_email="preview@example.test", from_account="MOMENTUM")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+
+    def test_removed_sender_does_not_send_applicant_message(self):
+        organization = Organization.objects.get(slug="gos")
+        config, _ = OrganizationSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ]
+                    }
+                }
+            },
+        )
+
+        def remove_sender(*args, **kwargs):
+            config.data["email_settings"]["sender_accounts"] = []
+            config.save(update_fields=["data"])
+            return get_sender_connection(*args, **kwargs)
+
+        with patch(
+            "applications.views.review.get_sender_connection", side_effect=remove_sender
+        ):
+            response = self._post(
+                test_email="preview@example.test", from_account="team"
+            )
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
+
     def test_sends_normalized_html_and_plain_text(self):
         response = self._post()
         self.assertEqual(response.status_code, 302)
@@ -987,7 +1055,9 @@ class StaffDocumentUploadTests(TestCase):
         from applications.models import ApplicationDocumentSubmission
 
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertEqual(response.status_code, 302)
@@ -1001,13 +1071,29 @@ class StaffDocumentUploadTests(TestCase):
         )
         self.assertEqual(submission.organization_id, self.app.organization_id)
 
+    @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
+    def test_staff_upload_rejects_unverified_content(self):
+        from applications.models import ApplicationDocumentSubmission
+
+        upload = SimpleUploadedFile("payload.pdf", b"<html>not a PDF</html>")
+        response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            ApplicationDocumentSubmission.objects.filter(
+                application=self.app, document=self.doc
+            ).exists()
+        )
+
     def test_staff_upload_for_submitted_application_does_not_approve_it(self):
         from applications.models import ApplicationDocumentSubmission
 
         self.app.status = Application.Status.SUBMITTED
         self.app.save(update_fields=["status", "updated_at"])
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
 
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
@@ -1026,7 +1112,9 @@ class StaffDocumentUploadTests(TestCase):
 
         self.assertEqual(self.app.status, Application.Status.APPROVED)
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.app.refresh_from_db()
@@ -1043,7 +1131,9 @@ class StaffDocumentUploadTests(TestCase):
             is_active=True,
         )
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.app.refresh_from_db()
@@ -1077,7 +1167,9 @@ class StaffDocumentUploadTests(TestCase):
         _add_membership(plain, "Student")
         self.client.force_login(plain)
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertIn(response.status_code, (302, 403))
@@ -1086,7 +1178,9 @@ class StaffDocumentUploadTests(TestCase):
         from applications.models import ApplicationDocumentSubmission
 
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": 99999, "file": upload})
         self.assertEqual(response.status_code, 302)
@@ -1106,7 +1200,9 @@ class StaffDocumentUploadTests(TestCase):
 
     def test_upload_redirects_back_to_detail(self):
         upload = SimpleUploadedFile(
-            "signed_release.pdf", b"signed-content", content_type="application/pdf"
+            "signed_release.pdf",
+            b"%PDF-1.4 signed-content",
+            content_type="application/pdf",
         )
         response = self.client.post(self.url, {"document": self.doc.pk, "file": upload})
         self.assertEqual(response.status_code, 302)

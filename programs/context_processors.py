@@ -7,11 +7,14 @@ from programs.permission_views import get_user_role
 
 def active_program(request):
     user = getattr(request, "user", None)
-    if not getattr(user, "is_authenticated", False):
+    organization = getattr(request, "organization", None)
+    if not getattr(user, "is_authenticated", False) or organization is None:
         return {"current_program": None}
 
     program = None
     program_id = None
+    organization_programs = Program.objects.for_organization(organization)
+    organization_enrollments = Enrollment.objects.for_organization(organization)
 
     # 1. Check if we are in a program-specific URL
     try:
@@ -26,35 +29,43 @@ def active_program(request):
         pass
 
     # 2. Check session
-    if not program_id:
+    if program_id is None:
         program_id = request.session.get("active_program_id")
 
     # 3. If still no program_id, check if user has only one program
-    if not program_id:
-        role = get_user_role(user, org=getattr(request, "organization", None))
+    if program_id is None:
+        role = get_user_role(user, org=organization)
         if role == "Parent":
-            enrollments = Enrollment.objects.filter(
-                student__adults__user=user
+            enrollments = organization_enrollments.filter(
+                student__adults__user=user,
+                student__organization=organization,
             ).distinct()
-            programs = Program.objects.filter(enrollment__in=enrollments).distinct()
+            programs = organization_programs.filter(
+                enrollment__in=enrollments
+            ).distinct()
             if programs.count() == 1:
                 program = programs.first()
         elif role == "Student":
-            programs = Program.objects.filter(enrollment__student__user=user).distinct()
+            programs = organization_programs.filter(
+                enrollment__in=organization_enrollments.filter(
+                    student__user=user,
+                    student__organization=organization,
+                )
+            ).distinct()
             if programs.count() == 1:
                 program = programs.first()
         elif role == "LeadMentor":
-            active_programs = Program.objects.filter(active=True)
+            active_programs = organization_programs.filter(active=True)
             if active_programs.count() == 1:
                 program = active_programs.first()
 
         if program:
             program_id = program.id
 
-    if program_id and not program:
+    if program_id is not None and not program:
         try:
-            program = Program.objects.get(id=program_id)
-        except (Program.DoesNotExist, ValueError):
+            program = organization_programs.filter(pk=program_id).first()
+        except (TypeError, ValueError):
             pass
 
     return {

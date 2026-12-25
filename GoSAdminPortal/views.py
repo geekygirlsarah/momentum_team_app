@@ -138,6 +138,8 @@ def home(request):
     if getattr(request, "organization", None) is not None:
         if request.user.is_authenticated:
             return redirect("profile_dashboard")
+        if getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
+            return redirect("tenant_login")
         return redirect(settings.LOGIN_URL + "?next=/profile/")
 
     active_orgs = _active_organizations_with_portal_urls()

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.core import mail
 from django.http import Http404
@@ -18,6 +20,7 @@ from programs.models import (
     Student,
     Team,
 )
+from programs.utils.notifications import SenderUnavailableError, get_sender_connection
 from programs.views.programs import ProgramEmailView
 
 
@@ -116,7 +119,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             "recipient_groups": recipient_groups,
             "subject": "Tenant announcement",
             "body": "<p>Tenant-only message</p>",
-            "from_account": "DEFAULT",
+            "from_account": "alpha-sender",
             **extra,
         }
         return self.client.post(
@@ -233,6 +236,104 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(mail.outbox, [])
         self.assertIn("from_account", response.context["form"].errors)
+
+    @override_settings(
+        EMAIL_SENDER_ACCOUNTS=[{"key": "alpha-sender", "email": "global@example.test"}]
+    )
+    def test_sender_changes_after_validation_do_not_send(self):
+        account = {"key": "alpha-sender", "email": "alpha@example.test"}
+        scenarios = (
+            ("alpha-sender", {"sender_accounts": [account]}, {"sender_accounts": []}),
+            ("DEFAULT", {"sender_accounts": []}, {"sender_accounts": [account]}),
+            (
+                "MOMENTUM",
+                {"sender_accounts": [account], "allow_momentum_sender": True},
+                {"sender_accounts": [account], "allow_momentum_sender": False},
+            ),
+        )
+        for selected, initial, changed in scenarios:
+            with self.subTest(selected=selected):
+                settings_obj = OrganizationSettings.objects.get(organization=self.alpha)
+                settings_obj.data = {"email_settings": initial}
+                settings_obj.save(update_fields=["data"])
+                mail.outbox = []
+
+                def change_sender(*args, **kwargs):
+                    settings_obj.data = {"email_settings": changed}
+                    settings_obj.save(update_fields=["data"])
+                    return get_sender_connection(*args, **kwargs)
+
+                with patch(
+                    "programs.views.programs.get_sender_connection",
+                    side_effect=change_sender,
+                ):
+                    response = self.client.post(
+                        reverse("program_messaging"),
+                        {
+                            "test_email": "preview@example.test",
+                            "subject": "Preview",
+                            "body": "<p>Preview</p>",
+                            "from_account": selected,
+                        },
+                        HTTP_HOST=self.host,
+                    )
+
+                self.assertIn("from_account", response.context["form"].errors)
+                self.assertEqual(mail.outbox, [])
+
+    @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
+    def test_momentum_sender_requires_organization_opt_in(self):
+        data = {
+            "test_email": "preview@example.test",
+            "subject": "Preview",
+            "body": "<p>Preview</p>",
+        }
+        for sender in ("DEFAULT", "MOMENTUM", ""):
+            with self.subTest(sender=sender):
+                response = self.client.post(
+                    reverse("program_messaging"),
+                    {**data, "from_account": sender},
+                    HTTP_HOST=self.host,
+                )
+                self.assertIn("from_account", response.context["form"].errors)
+                self.assertEqual(mail.outbox, [])
+
+        config = OrganizationSettings.objects.get(organization=self.alpha)
+        config.data["email_settings"].update(
+            allow_momentum_sender=True,
+            default_sender_account="MOMENTUM",
+            notification_from_email="override@example.test",
+            reply_to_email="reply@example.test",
+        )
+        config.save(update_fields=["data"])
+        response = self.client.get(reverse("program_messaging"), HTTP_HOST=self.host)
+        field = response.context["form"].fields["from_account"]
+        self.assertEqual(field.initial, "MOMENTUM")
+        self.assertIn("momentum@example.test", dict(field.choices)["MOMENTUM"])
+        self.assertIn("reply@example.test", dict(field.choices)["MOMENTUM"])
+
+        response = self.client.post(
+            reverse("program_messaging"),
+            {**data, "from_account": "MOMENTUM"},
+            HTTP_HOST=self.host,
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+        self.assertEqual(mail.outbox[0].reply_to, ["reply@example.test"])
+
+        mail.outbox = []
+        with patch(
+            "programs.views.programs.get_sender_connection",
+            side_effect=SenderUnavailableError(),
+        ):
+            response = self.client.post(
+                reverse("program_messaging"),
+                {**data, "from_account": "MOMENTUM"},
+                HTTP_HOST=self.host,
+            )
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     @override_settings(
         EMAIL_SENDER_ACCOUNTS=[

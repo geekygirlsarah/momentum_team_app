@@ -66,7 +66,7 @@ def _make_blank_pdf(name="form.pdf"):
     )
 
 
-def _make_signed_upload(name="signed.pdf", content=b"signed-bytes"):
+def _make_signed_upload(name="signed.pdf", content=b"%PDF-1.4 signed content"):
     return SimpleUploadedFile(
         name=name, content=content, content_type="application/pdf"
     )
@@ -342,14 +342,14 @@ class Step9DocumentsTests(TestCase):
             url,
             {
                 "document_id": self.doc_required.pk,
-                "file": _make_signed_upload("first.pdf", b"first"),
+                "file": _make_signed_upload("first.pdf", b"%PDF-1.4 first"),
             },
         )
         self.client.post(
             url,
             {
                 "document_id": self.doc_required.pk,
-                "file": _make_signed_upload("second.pdf", b"second"),
+                "file": _make_signed_upload("second.pdf", b"%PDF-1.4 second"),
             },
         )
         # Still exactly one submission row for that (application, document).

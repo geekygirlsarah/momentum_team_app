@@ -1,0 +1,65 @@
+{% comment %}
+Merge confirmation step. Expects ``merge_preview`` (from RecordMergePreviewMixin),
+``form``, ``record_label`` ("parent" or "student"), and ``cancel_url``.
+{% endcomment %}
+<form method="post" class="card border-warning mb-4">
+  {% csrf_token %}
+  <div class="card-body">
+    <h2 class="h5">Review this merge</h2>
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <p>
+      <strong>{{ merge_preview.source.display_name }} ({{ merge_preview.source.pk }})</strong>
+      will be merged into
+      <strong>{{ merge_preview.keep.display_name }} ({{ merge_preview.keep.pk }})</strong>
+      and then deleted. The kept {{ record_label }}'s information is preserved and
+      empty fields are filled from the merged {{ record_label }}. This cannot be undone.
+    </p>
+    {% if merge_preview.names_differ %}
+      <div class="alert alert-warning">The names differ. Confirm these records are the same person.</div>
+    {% endif %}
+    {% if merge_preview.login_moves %}
+      <div class="alert alert-warning">
+        The {{ record_label }} being merged has a login account. After the merge, that
+        account signs in to <strong>{{ merge_preview.keep.display_name }}</strong> and can
+        see and edit what that {{ record_label }} can. Only continue if it belongs to the
+        same person.
+      </div>
+    {% endif %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Keep: {{ merge_preview.keep.display_name }} ({{ merge_preview.keep.pk }})</th>
+            <th>Merge and delete: {{ merge_preview.source.display_name }} ({{ merge_preview.source.pk }})</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for label, keep_value, source_value in merge_preview.rows %}
+            <tr>
+              <th scope="row">{{ label }}</th>
+              <td>{{ keep_value|default:'—' }}</td>
+              <td>{{ source_value|default:'—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <input type="hidden" name="keep" value="{{ merge_preview.keep.pk }}">
+    <input type="hidden" name="source" value="{{ merge_preview.source.pk }}">
+    <input type="hidden" name="keep_revision" value="{{ merge_preview.keep.profile_revision }}">
+    <input type="hidden" name="source_revision" value="{{ merge_preview.source.profile_revision }}">
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" name="confirmed" id="merge-confirmed" required>
+      <label class="form-check-label" for="merge-confirmed">
+        I checked that these are the same person and want to merge them.
+      </label>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-danger" type="submit">Merge</button>
+      <a class="btn btn-secondary" href="{{ cancel_url }}">Choose different records</a>
+    </div>
+  </div>
+</form>

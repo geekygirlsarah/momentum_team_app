@@ -1,11 +1,17 @@
 """Tests for Platform Administration Dashboard, Org Health, Metrics, Impersonation, and Support Tools."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import date, timedelta
+from io import StringIO
 from threading import Event
 from unittest.mock import patch
 
-from django.contrib.auth.models import User
+from allauth.account.models import EmailAddress
+from cryptography.fernet import Fernet
+from django.apps import apps
+from django.contrib.auth.models import Group, Permission, User
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import close_old_connections, connection
 from django.http import Http404
 from django.test import (
@@ -18,8 +24,22 @@ from django.test import (
 from django.urls import reverse
 from django.utils import timezone
 
+from applications.models import Application
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from calendar_feeds.models import UserCalendarToken
+from GoSAdminPortal.adapter import link_unclaimed_profiles
+from organizations.account_investigation import (
+    investigate_user,
+    predict_code_login_links,
+)
+from organizations.account_repair import (
+    RepairRefused,
+    account_fingerprint,
+    apply_retirement,
+    plan_legacy_group_removal,
+    plan_retirement,
+)
 from organizations.models import (
     AccountOwnership,
     LoginEmailChangeRequest,
@@ -37,6 +57,7 @@ from organizations.platform_views import (
 from organizations.scoped_auth_session import bind_authenticated_session
 from programs.models import (
     Adult,
+    AdultStudentRelationship,
     BackgroundCheck,
     BackgroundCheckType,
     Enrollment,
@@ -649,6 +670,19 @@ class PlatformAdminAccessControlTests(TestCase):
         for url in urls:
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, f"Superuser denied for {url}")
+
+    def test_platform_admin_navbar_excludes_public_marketing_links(self):
+        self.client.force_login(self.superuser)
+        response = self.client.get(
+            reverse("platform_admin:dashboard"), HTTP_HOST="momentumteam.app"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        navbar = response.content.decode().split("<nav", 1)[1].split("</nav>", 1)[0]
+        for label in ("Features", "Pricing", "About", "Getting Started"):
+            with self.subTest(label=label):
+                self.assertNotIn(f">{label}</a>", navbar)
+        self.assertIn(">Overview", navbar)
 
     def test_platform_admin_denied_on_tenant_subdomain(self):
         """Platform admin views must raise Http404 with generic message when requested via tenant subdomain."""
@@ -1523,3 +1557,1271 @@ class PlatformProfileContactConcurrencyTests(TransactionTestCase):
             ).count(),
             1,
         )
+
+
+class FloatingStudentAccountFixture:
+    """A floating former student login whose family address matches a parent."""
+
+    host = "momentumteam.app"
+    family_address = "family@example.test"
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username="investigator")
+        self.org = Organization.objects.create(
+            name="Review team", slug="review-team", subdomain="review-team"
+        )
+        self.old_account = User.objects.create_user(
+            username="old-student-login", email=self.family_address
+        )
+        EmailAddress.objects.create(
+            user=self.old_account,
+            email=self.family_address,
+            verified=True,
+            primary=True,
+        )
+        self.current_account = User.objects.create_user(
+            username="current-student-login", email="student@example.test"
+        )
+        self.student = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Sam",
+            last_name="Example",
+            personal_email="student@example.test",
+            user=self.old_account,
+        )
+        self.record_link(self.student, self.old_account)
+        self.student.user = self.current_account
+        self.student.save()
+        self.record_link(self.student, self.current_account)
+        UserOrganizationMembership.objects.filter(user=self.old_account).delete()
+        self.old_account.groups.add(Group.objects.get_or_create(name="Student")[0])
+        self.parent = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Pat",
+            last_name="Example",
+            personal_email=self.family_address,
+            is_parent=True,
+        )
+        self.client.force_login(self.admin)
+
+    @staticmethod
+    def record_link(profile, user):
+        # SQLite test runs have no pghistory triggers, so record the snapshot.
+        event_model = apps.get_model("programs", f"{type(profile).__name__}Event")
+        names = {field.attname for field in event_model._meta.fields}
+        data = {
+            field.attname: getattr(profile, field.attname)
+            for field in type(profile)._meta.fields
+            if field.attname in names
+        }
+        data.update(pgh_label="investigation-test", pgh_obj=profile, user_id=user.pk)
+        event_model._base_manager.create(**data)
+
+    def get(self, name, *args, **kwargs):
+        return self.client.get(
+            reverse(f"platform_admin:{name}", args=args),
+            HTTP_HOST=kwargs.get("host", self.host),
+        )
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
+class PlatformAccountInvestigationTests(FloatingStudentAccountFixture, TestCase):
+    def test_user_investigation_explains_floating_account_and_pending_link(self):
+        response = self.get("investigate_user", self.old_account.pk)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        investigation = response.context["investigation"]
+        self.assertEqual(investigation.linked_profiles, [])
+        self.assertEqual(
+            [(link.type, link.profile_id) for link in investigation.history],
+            [("student", self.student.pk)],
+        )
+        self.assertFalse(investigation.history[0].currently_linked)
+        [link_entry] = investigation.link_audit
+        self.assertEqual(link_entry.before["user_id"], self.old_account.pk)
+        self.assertEqual(link_entry.after["user_id"], self.current_account.pk)
+        self.assertIn(
+            ("Student", self.org.pk),
+            {(role, org.pk) for org, role in investigation.legacy_roles},
+        )
+        [outcome] = investigation.code_login
+        self.assertTrue(outcome.would_link)
+        self.assertEqual(outcome.candidates[0].profile, self.parent)
+        danger = [f.message for f in investigation.findings if f.level == "danger"]
+        self.assertTrue(
+            any(
+                f"would automatically link Adult #{self.parent.pk}" in message
+                and "never linked this account" in message
+                for message in danger
+            )
+        )
+        self.assertTrue(any("legacy profile/group fallback" in m for m in danger))
+        self.assertContains(response, f"user #{self.current_account.pk}")
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.admin,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource_type="User",
+                resource_id=str(self.old_account.pk),
+            ).exists()
+        )
+        self.parent.refresh_from_db()
+        self.assertIsNone(self.parent.user_id)
+        self.assertContains(
+            self.get("user_support"),
+            reverse("platform_admin:investigate_user", args=[self.old_account.pk]),
+        )
+
+    def test_prediction_matches_live_code_login_linking(self):
+        [outcome] = predict_code_login_links(self.old_account)
+        self.assertEqual(outcome.candidates[0].profile, self.parent)
+
+        link_unclaimed_profiles(self.old_account, self.family_address)
+
+        self.parent.refresh_from_db()
+        self.assertEqual(self.parent.user_id, self.old_account.pk)
+
+    def test_prediction_reports_shared_address_as_ambiguous_like_live_login(self):
+        second_parent = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Robin",
+            last_name="Example",
+            personal_email=self.family_address,
+            is_parent=True,
+        )
+
+        [outcome] = predict_code_login_links(self.old_account)
+        self.assertFalse(outcome.would_link)
+        self.assertEqual(len(outcome.candidates), 2)
+
+        link_unclaimed_profiles(self.old_account, self.family_address)
+        self.assertFalse(
+            Adult.all_objects.filter(
+                pk__in=[self.parent.pk, second_parent.pk], user__isnull=False
+            ).exists()
+        )
+
+    def test_profile_investigation_shows_matching_accounts_and_history(self):
+        response = self.get("investigate_profile", "adult", self.parent.pk)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        investigation = response.context["investigation"]
+        [entry] = investigation.matching_accounts
+        self.assertEqual(entry["user"], self.old_account)
+        self.assertTrue(entry["would_link"])
+        self.assertTrue(
+            any(
+                f"User #{self.old_account.pk} would be linked" in f.message
+                for f in investigation.findings
+                if f.level == "danger"
+            )
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.admin,
+                event=AuditEvent.SENSITIVE_DATA_VIEW,
+                resource_type="Adult",
+                resource_id=str(self.parent.pk),
+            ).exists()
+        )
+
+        student_page = self.get("investigate_profile", "student", self.student.pk)
+        history_users = {
+            link.user_id for link in student_page.context["investigation"].history
+        }
+        self.assertEqual(history_users, {self.old_account.pk, self.current_account.pk})
+        self.assertTrue(
+            any(
+                f"user #{self.old_account.pk}" in f.message
+                for f in student_page.context["investigation"].findings
+            )
+        )
+
+    def test_disconnected_report_flags_suggestion_contradicted_by_history(self):
+        response = self.get("disconnected_accounts")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        [suggestion] = [
+            s for s in response.context["suggestions"] if s.user == self.old_account
+        ]
+        self.assertEqual(suggestion.ref.profile, self.parent)
+        self.assertEqual(suggestion.assessment, "contradicted")
+        self.assertIn(f"Student #{self.student.pk}", suggestion.detail)
+        [row] = [
+            r for r in response.context["floating"] if r["user"] == self.old_account
+        ]
+        self.assertTrue(row["legacy_role_risk"])
+        self.assertEqual(
+            [(link.type, link.profile_id) for link in row["history"]],
+            [("student", self.student.pk)],
+        )
+        self.assertNotContains(response, self.family_address)
+
+    def test_pages_require_platform_superuser_and_are_read_only(self):
+        urls = [
+            reverse("platform_admin:investigate_user", args=[self.old_account.pk]),
+            reverse(
+                "platform_admin:investigate_profile", args=["adult", self.parent.pk]
+            ),
+            reverse("platform_admin:disconnected_accounts"),
+        ]
+        member = User.objects.create_user(username="tenant-member")
+        for url in urls:
+            with self.subTest(url=url):
+                self.client.force_login(self.admin)
+                self.assertNotEqual(
+                    self.client.get(
+                        url, HTTP_HOST="review-team.momentumteam.app"
+                    ).status_code,
+                    200,
+                )
+                self.assertEqual(
+                    self.client.post(url, HTTP_HOST=self.host).status_code, 405
+                )
+                self.client.force_login(member)
+                self.assertEqual(
+                    self.client.get(url, HTTP_HOST=self.host).status_code, 403
+                )
+                self.client.logout()
+                self.assertEqual(
+                    self.client.get(url, HTTP_HOST=self.host).status_code, 302
+                )
+        self.client.force_login(self.admin)
+        # The project's handler404 redirects unknown profile types to home.
+        self.assertRedirects(
+            self.get("investigate_profile", "invalid", self.parent.pk),
+            "/",
+            fetch_redirect_response=False,
+        )
+
+
+@override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
+class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
+    reason = "Duplicate login from before the student changed address."
+
+    def post(self, name, *args, data=None, query="", host=None):
+        return self.client.post(
+            reverse(f"platform_admin:{name}", args=args) + query,
+            data or {},
+            HTTP_HOST=host or self.host,
+        )
+
+    def repair_data(self, user, **extra):
+        data = {
+            "reason": self.reason,
+            "confirmed": "on",
+            "fingerprint": account_fingerprint(user),
+        }
+        data.update(extra)
+        return data
+
+    def test_retire_previews_then_retires_floating_account(self):
+        self.old_account.user_permissions.add(
+            Permission.objects.filter(codename="view_student").first()
+        )
+        UserCalendarToken.objects.create(user=self.old_account)
+        preview = self.get("retire_user", self.old_account.pk)
+
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("no-store", preview["Cache-Control"])
+        self.assertTrue(preview.context["plan"].allowed)
+        self.assertContains(preview, self.family_address)
+        self.assertTrue(
+            self.get("investigate_user", self.old_account.pk).context["can_retire"]
+        )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+
+        missing_reason = self.post(
+            "retire_user",
+            self.old_account.pk,
+            data=self.repair_data(self.old_account, reason=""),
+        )
+        self.assertEqual(missing_reason.status_code, 200)
+        self.assertTrue(EmailAddress.objects.filter(user=self.old_account).exists())
+
+        response = self.post(
+            "retire_user", self.old_account.pk, data=self.repair_data(self.old_account)
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:investigate_user", args=[self.old_account.pk]),
+            fetch_redirect_response=False,
+        )
+        self.old_account.refresh_from_db()
+        self.assertFalse(self.old_account.is_active)
+        self.assertEqual(
+            self.old_account.username, f"retired-user-{self.old_account.pk}"
+        )
+        self.assertEqual(self.old_account.email, "")
+        self.assertFalse(self.old_account.has_usable_password())
+        self.assertFalse(EmailAddress.objects.filter(user=self.old_account).exists())
+        self.assertFalse(self.old_account.groups.exists())
+        self.assertFalse(self.old_account.user_permissions.exists())
+        self.assertFalse(
+            UserCalendarToken.objects.filter(user=self.old_account).exists()
+        )
+        self.assertEqual(predict_code_login_links(self.old_account), [])
+        # History snapshots keep the account id.
+        self.assertTrue(
+            apps.get_model("programs", "StudentEvent")
+            ._base_manager.filter(user_id=self.old_account.pk)
+            .exists()
+        )
+
+        deactivation = AuditLog.objects.get(
+            event=AuditEvent.ACCOUNT_DEACTIVATED,
+            actor=self.admin,
+            resource_id=str(self.old_account.pk),
+            notes__contains=self.reason,
+        )
+        self.assertEqual(deactivation.before["groups"], ["Student"])
+        self.assertEqual(deactivation.before["calendar_token"], "[REDACTED]")
+        self.assertEqual(deactivation.after["calendar_token"], "[REDACTED]")
+        removed = AuditLog.objects.filter(
+            event=AuditEvent.LOGIN_ADDRESS_REPLACED,
+            actor=self.admin,
+            resource_id=str(self.old_account.pk),
+        )
+        self.assertEqual(
+            {entry.login_address_detail.old_address for entry in removed},
+            {self.family_address},
+        )
+        for entry in [deactivation, *removed]:
+            self.assertNotIn(self.family_address, str(entry.before))
+            self.assertNotIn(self.family_address, str(entry.after))
+            self.assertNotIn(self.family_address, entry.notes)
+
+        self.assertFalse(
+            self.get("investigate_user", self.old_account.pk).context["can_retire"]
+        )
+
+    def test_retire_refuses_stale_preview_and_protected_accounts(self):
+        stale = self.repair_data(self.old_account)
+        EmailAddress.objects.create(
+            user=self.old_account, email="other@example.test", verified=False
+        )
+
+        response = self.post("retire_user", self.old_account.pk, data=stale)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "changed after the preview")
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+
+        staff = User.objects.create_user(username="staff-login", is_staff=True)
+        owned = User.objects.create_user(username="owned-login")
+        AccountOwnership.objects.create(user=owned, organization=self.org)
+        for user in (self.admin, staff, self.current_account, owned):
+            with self.subTest(user=user.username):
+                plan = plan_retirement(user)
+                self.assertFalse(plan.allowed)
+                with self.assertRaises(RepairRefused):
+                    apply_retirement(
+                        user.pk,
+                        reason=self.reason,
+                        expected_fingerprint=plan.fingerprint,
+                        actor=self.admin,
+                    )
+                user.refresh_from_db()
+                self.assertTrue(user.is_active)
+
+    def test_clear_legacy_groups_ends_fallback_roles(self):
+        preview = self.get("clear_legacy_groups", self.old_account.pk)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.context["plan"].groups, ["Student"])
+        self.assertTrue(
+            self.get("investigate_user", self.old_account.pk).context[
+                "can_clear_legacy_groups"
+            ]
+        )
+
+        response = self.post(
+            "clear_legacy_groups",
+            self.old_account.pk,
+            data=self.repair_data(self.old_account),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(self.old_account.groups.exists())
+        self.assertEqual(
+            investigate_user(User.objects.get(pk=self.old_account.pk)).legacy_roles,
+            [],
+        )
+        entry = AuditLog.objects.get(
+            event=AuditEvent.ROLE_CHANGED,
+            actor=self.admin,
+            resource_id=str(self.old_account.pk),
+        )
+        self.assertEqual(entry.before["groups"], ["Student"])
+        self.assertEqual(entry.after["groups"], [])
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+
+        UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="Student"
+        )
+        self.old_account.groups.add(Group.objects.get(name="Student"))
+        self.assertFalse(plan_legacy_group_removal(self.old_account).allowed)
+
+    def test_link_requires_history_acknowledgement_and_records_actor(self):
+        query = f"?user_id={self.old_account.pk}"
+        preview = self.client.get(
+            reverse("platform_admin:link_profile", args=["adult", self.parent.pk])
+            + query,
+            HTTP_HOST=self.host,
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.context["plan"].assessment, "contradicted")
+
+        data = self.repair_data(
+            self.old_account,
+            user_id=self.old_account.pk,
+            confirmed_identity="on",
+            confirmed_quiescent="on",
+            profile_revision=self.parent.profile_revision,
+        )
+        unacknowledged = self.post("link_profile", "adult", self.parent.pk, data=data)
+        self.assertEqual(unacknowledged.status_code, 200)
+        self.assertIn("acknowledge_history", unacknowledged.context["form"].errors)
+        self.parent.refresh_from_db()
+        self.assertIsNone(self.parent.user_id)
+
+        stale = self.post(
+            "link_profile",
+            "adult",
+            self.parent.pk,
+            data={
+                **data,
+                "acknowledge_history": "on",
+                "profile_revision": self.parent.profile_revision + 1,
+            },
+        )
+        self.assertContains(stale, "profile changed after it was reviewed")
+        self.parent.refresh_from_db()
+        self.assertIsNone(self.parent.user_id)
+
+        response = self.post(
+            "link_profile",
+            "adult",
+            self.parent.pk,
+            data={**data, "acknowledge_history": "on"},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "platform_admin:investigate_profile", args=["adult", self.parent.pk]
+            ),
+            fetch_redirect_response=False,
+        )
+        self.parent.refresh_from_db()
+        self.assertEqual(self.parent.user_id, self.old_account.pk)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.PROFILE_LINK_CHANGED,
+                actor=self.admin,
+                resource_id=str(self.parent.pk),
+                notes__contains=self.reason,
+            ).exists()
+        )
+
+    def test_retired_account_cannot_be_linked(self):
+        apply_retirement(
+            self.old_account.pk,
+            reason=self.reason,
+            expected_fingerprint=account_fingerprint(self.old_account),
+            actor=self.admin,
+        )
+        with self.assertRaisesMessage(CommandError, "Retired accounts"):
+            call_command(
+                "find_disconnected_accounts",
+                fix=True,
+                organization_id=self.org.pk,
+                profile_type="adult",
+                profile_id=self.parent.pk,
+                user_id=self.old_account.pk,
+                confirm_link=True,
+                confirm_quiescent=True,
+                stdout=StringIO(),
+            )
+
+    def test_retire_command_previews_and_requires_reason(self):
+        out = StringIO()
+        call_command("retire_user_account", user_id=self.old_account.pk, stdout=out)
+        self.assertIn(account_fingerprint(self.old_account), out.getvalue())
+        self.assertIn("Dry run", out.getvalue())
+        with self.assertRaisesMessage(CommandError, "--reason"):
+            call_command(
+                "retire_user_account",
+                user_id=self.old_account.pk,
+                execute=True,
+                expected_fingerprint=account_fingerprint(self.old_account),
+                actor_id=self.admin.pk,
+                stdout=StringIO(),
+            )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+
+    def test_repair_pages_require_platform_superuser(self):
+        urls = [
+            reverse("platform_admin:retire_user", args=[self.old_account.pk]),
+            reverse("platform_admin:clear_legacy_groups", args=[self.old_account.pk]),
+            reverse("platform_admin:link_profile", args=["adult", self.parent.pk])
+            + f"?user_id={self.old_account.pk}",
+        ]
+        member = User.objects.create_user(username="tenant-member")
+        data = self.repair_data(self.old_account)
+        for url in urls:
+            with self.subTest(url=url):
+                self.client.force_login(self.admin)
+                for method in (self.client.get, self.client.post):
+                    self.assertNotEqual(
+                        method(
+                            url, data, HTTP_HOST="review-team.momentumteam.app"
+                        ).status_code,
+                        200,
+                    )
+                self.client.force_login(member)
+                self.assertEqual(
+                    self.client.get(url, HTTP_HOST=self.host).status_code, 403
+                )
+                self.assertEqual(
+                    self.client.post(url, data, HTTP_HOST=self.host).status_code, 403
+                )
+                self.client.logout()
+                self.assertEqual(
+                    self.client.post(url, data, HTTP_HOST=self.host).status_code, 302
+                )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+        self.assertTrue(self.old_account.groups.exists())
+        self.parent.refresh_from_db()
+        self.assertIsNone(self.parent.user_id)
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
+class PlatformProfileCleanupTests(FloatingStudentAccountFixture, TestCase):
+    reason = "Cleaning up duplicate records found in review."
+
+    def post(self, name, *args, data=None, query=""):
+        return self.client.post(
+            reverse(f"platform_admin:{name}", args=args) + query,
+            data or {},
+            HTTP_HOST=self.host,
+        )
+
+    def confirm(self, **extra):
+        data = {"reason": self.reason, "confirmed": "on"}
+        data.update(extra)
+        return data
+
+    # --- account merge -----------------------------------------------------
+    def spare_account(self):
+        spare = User.objects.create_user(username="spare-login")
+        EmailAddress.objects.create(
+            user=spare, email="spare@example.test", verified=True, primary=True
+        )
+        for membership in UserOrganizationMembership.objects.filter(
+            user=self.current_account
+        ):
+            UserOrganizationMembership.objects.create(
+                user=spare,
+                organization=membership.organization,
+                role=membership.role,
+                is_active=membership.is_active,
+            )
+        return spare
+
+    def test_account_merge_previews_then_merges_with_actor_and_reason(self):
+        spare = self.spare_account()
+        investigate = self.get("investigate_user", spare.pk)
+        self.assertTrue(investigate.context["can_merge"])
+        self.assertEqual(self.get("merge_user", spare.pk).context["plan"], None)
+
+        preview = self.client.get(
+            reverse("platform_admin:merge_user", args=[spare.pk]),
+            {"target": self.current_account.pk},
+            HTTP_HOST=self.host,
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("no-store", preview["Cache-Control"])
+        plan = preview.context["plan"]
+        self.assertTrue(plan.allowed)
+        self.assertTrue(User.objects.filter(pk=spare.pk).exists())
+
+        response = self.post(
+            "merge_user",
+            spare.pk,
+            data=self.confirm(
+                target=self.current_account.pk, fingerprint=plan.fingerprint
+            ),
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:investigate_user", args=[self.current_account.pk]),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(User.objects.filter(pk=spare.pk).exists())
+        self.assertTrue(
+            EmailAddress.objects.filter(
+                user=self.current_account, email="spare@example.test"
+            ).exists()
+        )
+        entry = AuditLog.objects.get(
+            event=AuditEvent.RECORDS_MERGED,
+            resource_id=str(self.current_account.pk),
+        )
+        self.assertEqual(entry.actor, self.admin)
+        self.assertIn(self.reason, entry.notes)
+
+    def test_account_merge_refuses_stale_preview_and_membership_mismatch(self):
+        spare = self.spare_account()
+        preview = self.client.get(
+            reverse("platform_admin:merge_user", args=[spare.pk]),
+            {"target": self.current_account.pk},
+            HTTP_HOST=self.host,
+        )
+        stale = self.confirm(
+            target=self.current_account.pk,
+            fingerprint=preview.context["plan"].fingerprint,
+        )
+        EmailAddress.objects.create(user=spare, email="late@example.test")
+
+        response = self.post("merge_user", spare.pk, data=stale)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "changed")
+        self.assertTrue(User.objects.filter(pk=spare.pk).exists())
+
+        mismatch = self.client.get(
+            reverse("platform_admin:merge_user", args=[self.old_account.pk]),
+            {"target": self.current_account.pk},
+            HTTP_HOST=self.host,
+        )
+        self.assertFalse(mismatch.context["plan"].allowed)
+        self.assertFalse(mismatch.context["plan"].memberships_match)
+        self.assertContains(
+            mismatch,
+            reverse("platform_admin:retire_user", args=[self.old_account.pk]),
+        )
+        response = self.post(
+            "merge_user",
+            self.old_account.pk,
+            data=self.confirm(
+                target=self.current_account.pk,
+                fingerprint=mismatch.context["plan"].fingerprint,
+            ),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(User.objects.filter(pk=self.old_account.pk).exists())
+        self.assertFalse(
+            AuditLog.objects.filter(event=AuditEvent.RECORDS_MERGED).exists()
+        )
+
+    # --- duplicate parents -------------------------------------------------
+    def duplicate_parent(self):
+        duplicate = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Pat",
+            last_name="Example",
+            personal_email=self.family_address,
+            is_parent=True,
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.org, adult=duplicate, student=self.student
+        )
+        return duplicate
+
+    def merge_parent_data(self, keep, source, **extra):
+        keep.refresh_from_db()
+        source.refresh_from_db()
+        return self.confirm(
+            keep=keep.pk,
+            source=source.pk,
+            confirmed_identity="on",
+            keep_revision=keep.profile_revision,
+            source_revision=source.profile_revision,
+            **extra,
+        )
+
+    def test_duplicate_parent_report_and_merge(self):
+        duplicate = self.duplicate_parent()
+        report = self.get("duplicate_parents")
+        self.assertEqual(report.status_code, 200)
+        grouped = {
+            row["adult"].pk
+            for group in report.context["strong"]
+            for row in group["rows"]
+        }
+        self.assertEqual(grouped, {self.parent.pk, duplicate.pk})
+        self.assertContains(report, reverse("platform_admin:merge_parents"))
+
+        query = f"?keep={self.parent.pk}&source={duplicate.pk}"
+        preview = self.client.get(
+            reverse("platform_admin:merge_parents") + query, HTTP_HOST=self.host
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.context["plan"].allowed)
+
+        missing_identity = self.merge_parent_data(self.parent, duplicate)
+        del missing_identity["confirmed_identity"]
+        self.assertEqual(
+            self.post("merge_parents", data=missing_identity).status_code, 200
+        )
+        self.assertTrue(Adult.all_objects.filter(pk=duplicate.pk).exists())
+
+        response = self.post(
+            "merge_parents", data=self.merge_parent_data(self.parent, duplicate)
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:duplicate_parents"),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(Adult.all_objects.filter(pk=duplicate.pk).exists())
+        self.assertTrue(
+            AdultStudentRelationship.objects.filter(
+                adult=self.parent, student=self.student
+            ).exists()
+        )
+        entry = AuditLog.objects.get(
+            event=AuditEvent.RECORDS_MERGED, resource_id=str(self.parent.pk)
+        )
+        self.assertEqual(entry.actor, self.admin)
+        self.assertEqual(entry.organization, self.org)
+        self.assertIn(self.reason, entry.notes)
+
+    def test_parent_merge_refuses_stale_preview_and_two_logins(self):
+        duplicate = self.duplicate_parent()
+        stale = self.merge_parent_data(self.parent, duplicate)
+        self.parent.city = "Pittsburgh"
+        self.parent.save()
+
+        response = self.post("merge_parents", data=stale)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "changed after the preview")
+        self.assertTrue(Adult.all_objects.filter(pk=duplicate.pk).exists())
+
+        self.parent.user = User.objects.create_user(username="parent-login")
+        self.parent.save()
+        duplicate.user = User.objects.create_user(username="duplicate-login")
+        duplicate.save()
+        response = self.post(
+            "merge_parents", data=self.merge_parent_data(self.parent, duplicate)
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Both records have login accounts")
+        self.assertTrue(Adult.all_objects.filter(pk=duplicate.pk).exists())
+
+    # --- disassociated parents ---------------------------------------------
+    def converted_application(self):
+        program = Program.objects.create(
+            organization=self.org, name="Summer", start_date=timezone.localdate()
+        )
+        return Application.objects.create(
+            organization=self.org,
+            applicant_type=Application.Type.STUDENT,
+            program=program,
+            status=Application.Status.CONVERTED,
+            converted_student=self.student,
+            email="student@example.test",
+            data={
+                "step7-primaryparent": {
+                    "legal_first_name": "Pat",
+                    "last_name": "Example",
+                    "email": self.family_address,
+                    "relationship_to_student": "parent",
+                }
+            },
+        )
+
+    def test_disassociated_parent_report_and_relink(self):
+        application = self.converted_application()
+        report = self.get("disassociated_parents")
+        self.assertEqual(report.status_code, 200)
+        rows = [
+            row
+            for item in report.context["applications"]
+            if item["application"].pk == application.pk
+            for row in item["rows"]
+        ]
+        self.assertTrue(rows[0]["relinkable"])
+        self.assertEqual(rows[0]["adult"], self.parent)
+
+        url = reverse("platform_admin:relink_parent", args=[application.pk, "primary"])
+        preview = self.client.get(url, {"adult": self.parent.pk}, HTTP_HOST=self.host)
+        self.assertTrue(preview.context["plan"].allowed)
+
+        response = self.client.post(
+            url, self.confirm(adult=self.parent.pk), HTTP_HOST=self.host
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:disassociated_parents"),
+            fetch_redirect_response=False,
+        )
+        self.assertTrue(
+            AdultStudentRelationship.objects.filter(
+                adult=self.parent, student=self.student
+            ).exists()
+        )
+        entry = AuditLog.objects.get(event=AuditEvent.GUARDIAN_ADDED)
+        self.assertEqual(entry.actor, self.admin)
+        self.assertEqual(entry.organization, self.org)
+
+        again = self.client.post(
+            url, self.confirm(adult=self.parent.pk), HTTP_HOST=self.host
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertFalse(again.context["plan"].allowed)
+        self.assertEqual(
+            AuditLog.objects.filter(event=AuditEvent.GUARDIAN_ADDED).count(), 1
+        )
+
+    def test_relink_refuses_other_adults_and_unknown_slots(self):
+        application = self.converted_application()
+        other = Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Other",
+            last_name="Person",
+            is_parent=True,
+        )
+        url = reverse("platform_admin:relink_parent", args=[application.pk, "primary"])
+        response = self.client.post(
+            url, self.confirm(adult=other.pk), HTTP_HOST=self.host
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(AdultStudentRelationship.objects.filter(adult=other).exists())
+        bad_slot = reverse(
+            "platform_admin:relink_parent", args=[application.pk, "tertiary"]
+        )
+        self.assertNotEqual(
+            self.client.get(
+                bad_slot, {"adult": self.parent.pk}, HTTP_HOST=self.host
+            ).status_code,
+            200,
+        )
+
+    # --- membership gaps ---------------------------------------------------
+    def test_membership_gaps_preview_and_apply(self):
+        UserOrganizationMembership.objects.filter(user=self.current_account).delete()
+        preview = self.get("membership_gaps")
+        self.assertEqual(preview.status_code, 200)
+        gaps = preview.context["gaps"]
+        self.assertEqual(
+            [(gap.profile_type, gap.profile.pk) for gap in gaps],
+            [("student", self.student.pk)],
+        )
+        fingerprint = preview.context["form"].initial["fingerprint"]
+
+        stale = self.post("membership_gaps", data=self.confirm(fingerprint="0" * 64))
+        self.assertEqual(stale.status_code, 200)
+        self.assertContains(stale, "changed after the preview")
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account
+            ).exists()
+        )
+
+        response = self.post(
+            "membership_gaps", data=self.confirm(fingerprint=fingerprint)
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:membership_gaps"),
+            fetch_redirect_response=False,
+        )
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account,
+                organization=self.org,
+                role="Student",
+                is_active=True,
+            ).exists()
+        )
+        entry = AuditLog.objects.get(event=AuditEvent.ROLE_CHANGED, actor=self.admin)
+        self.assertEqual(entry.organization, self.org)
+        self.assertEqual(entry.before, {"memberships": []})
+        self.assertEqual(self.get("membership_gaps").context["gaps"], [])
+
+    def test_single_profile_membership_scope(self):
+        UserOrganizationMembership.objects.filter(user=self.current_account).delete()
+        other_user = User.objects.create_user(username="other-student-login")
+        other = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Other",
+            last_name="Student",
+            user=other_user,
+        )
+        UserOrganizationMembership.objects.filter(user=other_user).delete()
+        page = self.get("membership_gap", "student", self.student.pk)
+        self.assertEqual(
+            [gap.profile.pk for gap in page.context["gaps"]], [self.student.pk]
+        )
+
+        self.post(
+            "membership_gap",
+            "student",
+            self.student.pk,
+            data=self.confirm(fingerprint=page.context["form"].initial["fingerprint"]),
+        )
+
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account
+            ).exists()
+        )
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(user=other_user).exists()
+        )
+        self.assertNotEqual(
+            self.get("membership_gap", "mentor", other.pk).status_code, 200
+        )
+
+    # --- access --------------------------------------------------------------
+    def test_cleanup_pages_require_platform_superuser(self):
+        spare = self.spare_account()
+        duplicate = self.duplicate_parent()
+        application = self.converted_application()
+        UserOrganizationMembership.objects.filter(user=self.current_account).delete()
+        urls = [
+            reverse("platform_admin:merge_user", args=[spare.pk])
+            + f"?target={self.current_account.pk}",
+            reverse("platform_admin:duplicate_parents"),
+            reverse("platform_admin:merge_parents")
+            + f"?keep={self.parent.pk}&source={duplicate.pk}",
+            reverse("platform_admin:disassociated_parents"),
+            reverse("platform_admin:relink_parent", args=[application.pk, "primary"])
+            + f"?adult={self.parent.pk}",
+            reverse("platform_admin:membership_gaps"),
+            reverse("platform_admin:membership_gap", args=["student", self.student.pk]),
+        ]
+        member = User.objects.create_user(username="tenant-member")
+        data = self.confirm(
+            target=self.current_account.pk,
+            keep=self.parent.pk,
+            source=duplicate.pk,
+            adult=self.parent.pk,
+            confirmed_identity="on",
+            keep_revision=self.parent.profile_revision,
+            source_revision=duplicate.profile_revision,
+            fingerprint="x",
+        )
+        for url in urls:
+            with self.subTest(url=url):
+                for method in (self.client.get, self.client.post):
+                    self.client.force_login(self.admin)
+                    self.assertNotEqual(
+                        method(
+                            url, data, HTTP_HOST="review-team.momentumteam.app"
+                        ).status_code,
+                        200,
+                    )
+                    self.client.force_login(member)
+                    self.assertEqual(
+                        method(url, data, HTTP_HOST=self.host).status_code, 403
+                    )
+                    self.client.logout()
+                    self.assertEqual(
+                        method(url, data, HTTP_HOST=self.host).status_code, 302
+                    )
+        self.assertTrue(User.objects.filter(pk=spare.pk).exists())
+        self.assertTrue(Adult.all_objects.filter(pk=duplicate.pk).exists())
+        self.assertFalse(
+            AdultStudentRelationship.objects.filter(adult=self.parent).exists()
+        )
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account
+            ).exists()
+        )
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
+class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
+    reason = "Cleaning up access found in the account health review."
+
+    def confirm(self):
+        return {"reason": self.reason, "confirmed": "on"}
+
+    def linked_adult(self, username, organization=None, **flags):
+        user = User.objects.create_user(username=username)
+        adult = Adult.objects.create(
+            organization=organization or self.org,
+            legal_first_name=username.title(),
+            last_name="Adult",
+            user=user,
+            **flags,
+        )
+        return user, adult
+
+    # --- address conflicts -------------------------------------------------
+    def test_address_conflicts_report(self):
+        other = User.objects.create_user(username="other-login")
+        EmailAddress.objects.create(user=other, email="FAMILY@example.test")
+        parent_user = User.objects.create_user(username="parent-login")
+        self.parent.user = parent_user
+        self.parent.save()
+        other_org = Organization.objects.create(
+            name="Second team", slug="second-team", subdomain="second-team"
+        )
+        foreign = Adult.objects.create(
+            organization=other_org,
+            legal_first_name="Pat",
+            last_name="Example",
+            personal_email=self.family_address,
+            is_parent=True,
+        )
+
+        response = self.get("address_conflicts")
+
+        self.assertEqual(response.status_code, 200)
+        shared = {
+            item["address"]: {row["user_id"] for row in item["accounts"]}
+            for item in response.context["shared_logins"]
+        }
+        self.assertEqual(shared, {self.family_address: {self.old_account.pk, other.pk}})
+        claimed = response.context["claimed_elsewhere"]
+        self.assertEqual(
+            [(row["profile"].pk, row["owner_ids"]) for row in claimed],
+            [(self.parent.pk, [self.old_account.pk])],
+        )
+        cross = response.context["cross_organization"]
+        self.assertEqual(
+            {match["profile"].pk for match in cross[0]["profiles"]},
+            {self.parent.pk, foreign.pk},
+        )
+
+    # --- legacy role groups ------------------------------------------------
+    def test_legacy_group_report_lists_only_fallback_accounts(self):
+        self.current_account.groups.add(Group.objects.get(name="Student"))
+        lead_user, lead_adult = self.linked_adult("lead", is_mentor=True)
+        UserOrganizationMembership.objects.filter(user=lead_user).delete()
+        lead_user.groups.add(Group.objects.get_or_create(name="LeadMentor")[0])
+
+        response = self.get("legacy_group_accounts")
+
+        self.assertEqual(response.status_code, 200)
+        rows = {row["user"].pk: row for row in response.context["rows"]}
+        self.assertEqual(set(rows), {self.old_account.pk, lead_user.pk})
+        self.assertEqual(rows[self.old_account.pk]["profiles"], [])
+        self.assertEqual(
+            rows[lead_user.pk]["profiles"], [("adult", lead_adult.pk, self.org.name)]
+        )
+        self.assertEqual(response.context["inert_count"], 1)
+        self.assertContains(
+            response,
+            reverse("platform_admin:clear_legacy_groups", args=[self.old_account.pk]),
+        )
+        self.assertContains(
+            response,
+            reverse("platform_admin:membership_gap", args=["adult", lead_adult.pk]),
+        )
+        self.assertContains(response, "first add a Lead Mentor membership")
+
+    def test_membership_gap_warns_before_ending_lead_mentor_fallback(self):
+        lead_user, lead_adult = self.linked_adult("lead", is_mentor=True)
+        UserOrganizationMembership.objects.filter(user=lead_user).delete()
+        lead_user.groups.add(Group.objects.get_or_create(name="LeadMentor")[0])
+
+        response = self.get("membership_gap", "adult", lead_adult.pk)
+
+        self.assertTrue(response.context["gaps"][0].ends_lead_mentor_fallback)
+        self.assertContains(response, "legacy LeadMentor group")
+
+    # --- unused accounts ---------------------------------------------------
+    def test_abandoned_accounts_lists_only_unused_floating_accounts(self):
+        old = timezone.now() - timedelta(days=400)
+        User.objects.filter(pk=self.old_account.pk).update(
+            last_login=old, date_joined=old
+        )
+        staff = User.objects.create_user(username="old-staff", is_staff=True)
+        retired = User.objects.create_user(username="to-retire")
+        retired.username = f"retired-user-{retired.pk}"
+        retired.save(update_fields=["username"])
+        recent = User.objects.create_user(username="recent-login")
+        User.objects.filter(
+            pk__in=[staff.pk, retired.pk, self.current_account.pk]
+        ).update(last_login=old, date_joined=old)
+
+        response = self.get("abandoned_accounts")
+        listed = [account.pk for account in response.context["page_obj"]]
+
+        self.assertEqual(listed, [self.old_account.pk])
+        self.assertNotIn(recent.pk, listed)
+        self.assertContains(
+            response, reverse("platform_admin:retire_user", args=[self.old_account.pk])
+        )
+        longer = self.client.get(
+            reverse("platform_admin:abandoned_accounts"),
+            {"days": "730"},
+            HTTP_HOST=self.host,
+        )
+        self.assertEqual(list(longer.context["page_obj"]), [])
+        invalid = self.client.get(
+            reverse("platform_admin:abandoned_accounts"),
+            {"days": "-5"},
+            HTTP_HOST=self.host,
+        )
+        self.assertEqual(invalid.context["days"], 365)
+
+    # --- duplicate students ------------------------------------------------
+    def test_duplicate_students_grouped_within_organization_without_dob(self):
+        birthday = date(2008, 5, 17)
+        Student.objects.filter(pk=self.student.pk).update(date_of_birth=birthday)
+        twin = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Sam",
+            last_name="Example",
+            date_of_birth=birthday,
+        )
+        other_org = Organization.objects.create(
+            name="Second team", slug="second-team", subdomain="second-team"
+        )
+        Student.objects.create(
+            organization=other_org, legal_first_name="Sam", last_name="Example"
+        )
+
+        response = self.get("duplicate_students")
+
+        self.assertEqual(response.status_code, 200)
+        strong = response.context["strong"]
+        self.assertEqual(
+            [[s.pk for s in group["students"]] for group in strong],
+            [[self.student.pk, twin.pk]],
+        )
+        self.assertTrue(strong[0]["same_dob"])
+        self.assertTrue(strong[0]["merge_url"].endswith(reverse("student_merge")))
+        self.assertIn("review-team", strong[0]["merge_url"])
+        self.assertEqual(response.context["review"], [])
+        self.assertNotContains(response, "2008-05-17")
+        self.assertNotContains(response, "May 17")
+
+    # --- unbacked memberships ----------------------------------------------
+    def test_unbacked_membership_listed_and_deactivated_with_audit(self):
+        stray = UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="Parent"
+        )
+
+        report = self.get("unbacked_memberships")
+        self.assertEqual(
+            [row["membership"].pk for row in report.context["rows"]], [stray.pk]
+        )
+
+        preview = self.get("deactivate_membership", stray.pk)
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.context["plan"].allowed)
+        self.assertContains(preview, "only active membership")
+        stray.refresh_from_db()
+        self.assertTrue(stray.is_active)
+
+        url = reverse("platform_admin:deactivate_membership", args=[stray.pk])
+        missing_reason = self.client.post(url, {"confirmed": "on"}, HTTP_HOST=self.host)
+        self.assertEqual(missing_reason.status_code, 200)
+        stray.refresh_from_db()
+        self.assertTrue(stray.is_active)
+
+        response = self.client.post(url, self.confirm(), HTTP_HOST=self.host)
+
+        self.assertRedirects(
+            response,
+            reverse("platform_admin:unbacked_memberships"),
+            fetch_redirect_response=False,
+        )
+        stray.refresh_from_db()
+        self.assertFalse(stray.is_active)
+        entry = AuditLog.objects.get(event=AuditEvent.ROLE_CHANGED, actor=self.admin)
+        self.assertEqual(entry.organization, self.org)
+        self.assertEqual(entry.resource_id, str(self.old_account.pk))
+        self.assertIn(self.reason, entry.notes)
+        self.assertEqual(self.get("unbacked_memberships").context["rows"], [])
+
+        again = self.client.post(url, self.confirm(), HTTP_HOST=self.host)
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(
+            AuditLog.objects.filter(event=AuditEvent.ROLE_CHANGED).count(), 1
+        )
+
+    def test_backed_or_direct_memberships_cannot_be_deactivated(self):
+        backed = UserOrganizationMembership.objects.get(
+            user=self.current_account, role="Student"
+        )
+        lead = UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="LeadMentor"
+        )
+        self.assertEqual(self.get("unbacked_memberships").context["rows"], [])
+        for membership in (backed, lead):
+            with self.subTest(role=membership.role):
+                response = self.client.post(
+                    reverse(
+                        "platform_admin:deactivate_membership", args=[membership.pk]
+                    ),
+                    self.confirm(),
+                    HTTP_HOST=self.host,
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.context["plan"].allowed)
+                membership.refresh_from_db()
+                self.assertTrue(membership.is_active)
+
+    # --- access --------------------------------------------------------------
+    def test_account_health_pages_require_platform_superuser(self):
+        stray = UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="Parent"
+        )
+        urls = [
+            reverse("platform_admin:address_conflicts"),
+            reverse("platform_admin:legacy_group_accounts"),
+            reverse("platform_admin:abandoned_accounts"),
+            reverse("platform_admin:duplicate_students"),
+            reverse("platform_admin:unbacked_memberships"),
+            reverse("platform_admin:deactivate_membership", args=[stray.pk]),
+        ]
+        member = User.objects.create_user(username="tenant-member")
+        for url in urls:
+            with self.subTest(url=url):
+                for method in (self.client.get, self.client.post):
+                    self.client.force_login(self.admin)
+                    self.assertNotEqual(
+                        method(
+                            url,
+                            self.confirm(),
+                            HTTP_HOST="review-team.momentumteam.app",
+                        ).status_code,
+                        200,
+                    )
+                    self.client.force_login(member)
+                    self.assertEqual(
+                        method(url, self.confirm(), HTTP_HOST=self.host).status_code,
+                        403,
+                    )
+                    self.client.logout()
+                    self.assertEqual(
+                        method(url, self.confirm(), HTTP_HOST=self.host).status_code,
+                        302,
+                    )
+        stray.refresh_from_db()
+        self.assertTrue(stray.is_active)

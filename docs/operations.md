@@ -120,12 +120,21 @@ rejects client-supplied `CF-Connecting-IP` values and applies that header, while
 private-network requests do not include it. The staged login and recovery
 rate-limit paths use only `CF-Connecting-IP`; they fail closed if it is absent
 or invalid and never fall back to `REMOTE_ADDR`, `X-Forwarded-For`, or another
-header. Do not treat this support response as live-path verification: confirm
-the behavior through the deployed request path before enabling scoped
-authentication. Keep `SCOPED_AUTH_ROUTES_ENABLED` false until that check, the
-reviewed account map, and the independent end-to-end security review have
-passed their release checks. The allauth routes at `/accounts/` remain live;
+header. A root-host probe matched the operator's known client IP for a normal
+request, and a request carrying a forged header received Cloudflare error 1000.
+That observation does not establish behavior on all other relevant paths.
+Keep `SCOPED_AUTH_ROUTES_ENABLED` false until ingress evidence, the reviewed
+account map, and the independent end-to-end security review have passed their
+release checks. The allauth routes at `/accounts/` remain live while disabled;
 adding the separate routes does not complete tenant isolation.
+
+The staged enabled mode selects a URL configuration without allauth routes.
+Legacy login GETs redirect to tenant or platform login, other allauth requests
+are rejected, and Django admin password-login POSTs are blocked. Scoped
+logout is POST-only; unbound sessions must sign out and authenticate again.
+`SCOPED_AUTH_ROUTES_ENABLED` is a hard-coded setting, not an environment
+variable. Enabling it requires a separately reviewed cutover release; do not
+enable it or onboard another organization until all gates pass.
 
 When scoped routes are enabled, a Lead Mentor invitation may create a new
 tenant-owned account after verification at the invitation address. An existing
@@ -344,8 +353,11 @@ of local tests or this checklist alone.
    request actually sent the test header. A normal result of `matches_expected`
    for both requests is consistent with the header being replaced; a
    `matches_test_value` result is a failure. A different, missing, invalid,
-   blocked, or failed result is inconclusive and requires investigation; an
-   HTTP rejection alone does not establish which layer rejected the request.
+   blocked, or failed result requires investigation; an HTTP rejection alone
+   does not establish which layer rejected the request. The operator observed a
+   root-host normal match and a forged-header request rejected with Cloudflare
+   error 1000, which Cloudflare documents as a possible response to that header.
+   The operator reported no intended private-network web callers.
    The probe tests only its root host and route and does not by itself prove
    behavior on custom domains, direct-origin paths, or duplicate headers.
    Set `INGRESS_IP_PROBE_ENABLED=false` or remove it and restart/redeploy
@@ -580,7 +592,7 @@ those separately; do not broaden this command's scope as part of a routine run.
 | Install dependencies     | `pip install -r requirements.txt` then `pip install -r requirements-dev.txt` | Local development and CI                                      |
 | Run migrations           | `python manage.py migrate`                                                   | Local development; follow deployment procedures in production |
 | Create superuser         | `python manage.py createsuperuser`                                           | Local development unless explicitly approved                  |
-| Seed development data    | `python manage.py seed_db`                                                   | Development only; must remain idempotent                      |
+| Seed development data    | `python manage.py seed_db --organization <slug>`                             | Existing organization only; development only; idempotent      |
 | Seed mentor agreement    | `python manage.py seed_mentor_agreement`                                     | Development/test only unless explicitly approved              |
 | Start development server | `python manage.py runserver`                                                 | Development only                                              |
 | Start production server  | `./start.sh`                                                                 | Deployment-managed environments only                          |
@@ -751,13 +763,151 @@ operationally guaranteed.
 These commands may inspect, alter, merge, or anonymize application data. Run
 their read-only or `--dry-run` form first whenever available.
 
+### Platform Account Investigation
+
+Before running the account commands below, platform superusers can review the
+evidence read-only under Platform Admin → Account Investigation
+(`/platform-admin/users/disconnected-accounts/`), or from the Investigate
+button in the user directory. The account and profile pages show login
+addresses, memberships, roles granted by the legacy group fallback, current and
+historical profile links (from profile history snapshots), the
+`PROFILE_LINK_CHANGED` audit trail, records referencing the account, and which
+profile live code login would automatically link next. The disconnected
+accounts report labels each `find_disconnected_accounts` suggestion as
+supported, contradicted, or unknown by profile history. A suggestion that
+history contradicts should not be linked without independent verification.
+Opening an account or profile page writes a `SENSITIVE_DATA_VIEW` audit entry.
+Viewing these pages never changes data; changes happen only through the
+confirmed repair actions below.
+
+### Platform Account Repairs
+
+The investigation pages offer three repairs for floating accounts (accounts
+not linked to any Student or Adult profile). Each opens a preview page, also
+audited as `SENSITIVE_DATA_VIEW`, and applies only after the operator enters a
+reason and confirms. The preview carries a fingerprint of the account's login
+addresses, groups, permissions, memberships, profile links, and ownership; if
+any of these change before confirmation, the repair is refused and a fresh
+preview is shown. Staff, superuser, and profile-linked accounts are always
+refused. Every repair records the signed-in superuser as audit actor and the
+reason in the audit notes, and rolls back if that audit entry fails. Do not put
+email addresses in the reason.
+
+- **Retire account** (`retire_user_account`): for a duplicate login that should
+  no longer exist. It deactivates the account, sets an unusable password,
+  replaces the username with `retired-user-<id>`, clears the account email,
+  deletes its login addresses and calendar feed token, removes its groups and
+  user permissions, and deactivates its memberships. Accounts with staged
+  ownership are refused. The account row, history snapshots, audit entries,
+  and records that reference it are kept, so nothing is deleted from the
+  history. Removed addresses are recorded only in encrypted
+  `LOGIN_ADDRESS_REPLACED` audit details, never in the plaintext audit
+  payload. A retired account cannot be linked to a profile. To undo, restore
+  the account manually from the encrypted audit details after review.
+- **Remove legacy role groups** (`clear_legacy_role_groups`): for an account
+  with no membership rows whose LeadMentor, Mentor, Parent, or Student group
+  gives it that role in every organization. It removes only those groups,
+  records `ROLE_CHANGED` with the group names before and after, and leaves the
+  account active.
+- **Link profile**: available from an unlinked profile page (enter a user id)
+  or from **Review link** on a disconnected-accounts suggestion. It runs
+  `find_disconnected_accounts --fix` with the operator as actor, the reason,
+  and the reviewed profile revision and account fingerprint. When profile
+  history contradicts the pair, the operator must also acknowledge that
+  history before the link is applied.
+
+Both commands can also be run from a shell. Without `--execute` they print the
+preview and fingerprint and change nothing:
+
+```bash
+python manage.py retire_user_account --user-id <pk>
+python manage.py retire_user_account --user-id <pk> --execute \
+  --reason "<why>" --expected-fingerprint <fingerprint> --actor-id <superuser-pk>
+python manage.py clear_legacy_role_groups --user-id <pk> [same --execute options]
+```
+
+`--execute` requires `--reason`, `--expected-fingerprint` from the preview,
+and `--actor-id` of an active superuser.
+
+### Platform Profile Cleanup
+
+Platform Admin **Profile Cleanup** has five tabs, mostly built on the commands
+below.
+Report pages are read-only. Each repair opens a preview (audited as
+`SENSITIVE_DATA_VIEW`) and applies one finding at a time only after the operator
+enters a reason and confirms. The repair rechecks the preview under row locks,
+records the operator as audit actor with the reason, and rolls back if that
+audit entry fails.
+
+- **Duplicate parents** lists the same groups as `find_duplicate_parents`. Each
+  non-kept record has **Review merge**, which shows both records side by side
+  (with a link to swap which is kept) and requires confirming they are the same
+  person. Records in different organizations or that both have login accounts
+  are refused, and the merge is refused if either record was saved after the
+  preview. It uses the same merge as the tenant parent-merge page and writes an
+  organization-attributed `RECORDS_MERGED` entry.
+- **Missing parent links** lists the same findings as
+  `find_disassociated_parents`. Only unlinked same-organization matches can be
+  linked; manual-review rows keep the parent's identity hidden. Linking adds the
+  relationship, marks the record as a parent, and fills the student's contact
+  slot only when it is empty. It writes an organization-attributed
+  `GUARDIAN_ADDED` entry.
+- **Missing memberships** lists the changes `backfill_profile_memberships`
+  would make for each linked profile, plus memberships the profile's flags say
+  should be inactive. Apply all listed changes, or open one profile and apply
+  only its changes; the request is refused if the list changed after the
+  preview. Adding a membership gives that role in the organization, exactly as
+  saving the profile would. Existing inactive memberships are never
+  reactivated. Each profile gets an organization-attributed `ROLE_CHANGED`
+  entry with its memberships before and after.
+
+  If the account has no membership rows and is in the legacy `LeadMentor`
+  group, the preview warns that applying ends its Lead Mentor access: profile
+  memberships never include Lead Mentor, so add that membership on the
+  organization page first.
+- **Duplicate students** groups students in the same organization by name or by
+  shared contact address. A group is strong when names match and the date of
+  birth matches or an address is shared; the rest need review (for example a
+  date-of-birth conflict). Dates of birth are compared but never shown. Merging
+  stays on the tenant site: each group links to that organization's student
+  merge page, which requires a Lead Mentor there.
+- **Unbacked memberships** lists active Student, Mentor, Parent, or Alumni
+  memberships with no linked profile of that role in that organization (an
+  incomplete application profile counts as backing). Lead Mentor and Staff are
+  granted directly and are not listed. **Deactivate** sets the membership
+  inactive; it is never deleted, and profile syncing never reactivates it. The
+  preview warns when it is the account's only active membership in that
+  organization or when that organization owns the account. Each deactivation
+  writes an organization-attributed `ROLE_CHANGED` entry.
+
+### Platform Account Health
+
+Platform Admin **Account Health** has three read-only reports. They link to the
+existing one-at-a-time repairs and change nothing themselves.
+
+- **Login address conflicts** lists addresses verified on more than one
+  account, linked profiles whose contact address is verified on a different
+  account (a code login with that address reaches the other account), and
+  addresses used by profiles in more than one organization.
+- **Legacy role groups** lists accounts with no membership rows whose
+  LeadMentor, Mentor, Parent, or Student group still grants that role in every
+  organization. Suggested fixes: add memberships from the linked profile,
+  remove the groups, or retire a floating account. Staff accounts are left for
+  manual review. Finish this list before adding another organization.
+- **Unused accounts** lists non-staff accounts with no linked profile,
+  membership, or organization ownership that have not logged in (or never
+  logged in and joined) within 180, 365, 730, or 1095 days. Retired accounts
+  are excluded. Each row links to the retirement preview.
+
 ### Find Disconnected Accounts
 
 ```bash
 python manage.py find_disconnected_accounts
 python manage.py find_disconnected_accounts --fix --organization-id <org-id> \
   --profile-type <student|adult> --profile-id <profile-id> --user-id <user-id> \
-  --confirm-link --confirm-quiescent
+  --confirm-link --confirm-quiescent \
+  [--actor-id <superuser-pk> --reason "<why>" \
+   --expected-profile-revision <rev> --expected-fingerprint <fingerprint>]
 ```
 
 The default report is read-only. Email and name matches are suggestions only;
@@ -781,8 +931,12 @@ inactive membership. It can also change the linked account's name and active
 status. A separate, organization-attributed recovery audit entry is required;
 the link and database side effects roll back if that entry fails. The standard
 profile-save signal may also produce an audit entry. The recovery entry records
-the system as actor, so retain the operator's identity in the operational
-record. Treat command output as sensitive: it can include names and account
+the system as actor unless `--actor-id` names an active superuser, and includes
+`--reason` in its notes when given; the Platform Admin link page always supplies
+both. `--expected-profile-revision` and `--expected-fingerprint` refuse the link
+if the profile or account changed after review. Retired accounts are refused.
+When the actor is not recorded, retain the operator's identity in the
+operational record. Treat command output as sensitive: it can include names and account
 identifiers. Do not run this command against production data without the
 required operational review and approval.
 
@@ -817,11 +971,17 @@ data operation is part of this documentation or code change.
 
 ```bash
 python manage.py merge_user_accounts --source <pk> --target <pk>
-python manage.py merge_user_accounts --source <pk> --target <pk> --execute
+python manage.py merge_user_accounts --source <pk> --target <pk> --execute \
+  [--reason "<why>" --actor-id <superuser-pk> --expected-fingerprint <fingerprint>]
 ```
 
-Transfers emails, memberships, permissions, and related records from the source
-account to the target account.
+Moves login addresses, groups, user permissions, and records that reference the
+source account to the target account, fills the target's empty name fields, and
+deletes the source account. The dry run prints the plan and a fingerprint of
+both accounts; `--expected-fingerprint` refuses the merge if either account
+changed after review. The Platform Admin **Merge into user #** action on the
+account investigation page runs this command with the operator as actor and a
+required reason.
 
 Before using `--execute`, confirm both account identities, organization
 memberships, permissions, and linked records. Treat account merges as
@@ -829,7 +989,20 @@ potentially irreversible. The command reports and refuses to execute if the
 accounts have different organization membership sets (organization, role, or
 active state). When the sets match, duplicate source membership rows are
 discarded while the target's memberships remain. Reconcile mismatches separately;
-this command will not transfer an additional tenant role to the target.
+this command will not transfer an additional tenant role to the target. If the
+source is an unneeded floating duplicate, retire it instead. The command also
+refuses a staff or superuser source, a source with staged ownership, a retired
+target, merging an account into itself, and accounts that both hold a one-to-one
+record (for example a profile or calendar token).
+Profile history snapshot rows are reported as "history rows left unchanged"
+and keep the source account id, so history still shows which account was
+linked at the time.
+
+Every executed merge writes a `RECORDS_MERGED` audit entry on the target account
+with reference counts, the actor (system unless `--actor-id` names an active
+superuser), and the reason. Login addresses that were already on the target and
+are dropped are recorded only in encrypted `LOGIN_ADDRESS_REPLACED` audit
+details. The merge rolls back if either audit entry fails.
 
 ### Anonymize Emails
 
@@ -859,7 +1032,9 @@ python manage.py backfill_profile_memberships
 Idempotently creates missing `UserOrganizationMembership` rows for legacy Adult
 and Student profiles so organization-scoped permission checks resolve correctly.
 
-This command must never modify or reactivate existing membership rows. Accounts
+This command must never reactivate existing membership rows. The Platform
+Admin **Missing memberships** page also applies deactivations implied by profile
+flags, as a profile save would. Accounts
 without membership rows retain legacy group/profile access until backfilled. See
 `docs/architecture/permissions.md`.
 
@@ -926,6 +1101,13 @@ runtimes and increase the shard count only after accounting for repeated setup
 and database migration costs.
 
 ### Frontend Tests
+
+Use the Node.js version pinned in the root `.node-version` file for local
+frontend builds and tests. GitHub Actions and Render both read this file.
+On Render, a service-level `NODE_VERSION` environment variable takes precedence;
+remove an existing override or keep it aligned with `.node-version`.
+Render selects Node before running `build.sh`; the build script does not
+install or upgrade Node.
 
 ```bash
 npm run test:js

@@ -7,7 +7,7 @@ import math
 import time
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ def check_profile_rate_limit(
     now = time.time()
     earliest_expiration = None
     key_prefix = f"{profile_type}_profile_rate_limit:{organization_id}:{user_id}"
+    cache = caches["security"]
 
     try:
         for slot in range(limit):

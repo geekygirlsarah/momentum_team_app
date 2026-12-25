@@ -141,6 +141,24 @@ class Command(BaseCommand):
             action="store_true",
             help="Confirm account, profile, ownership and membership writers are stopped.",
         )
+        parser.add_argument(
+            "--actor-id",
+            type=int,
+            help="ID of the operator recorded as the audit actor (with --fix).",
+        )
+        parser.add_argument(
+            "--reason",
+            help="Operator reason recorded in the audit notes (with --fix).",
+        )
+        parser.add_argument(
+            "--expected-profile-revision",
+            type=int,
+            help="Refuse the link if the profile changed after it was reviewed.",
+        )
+        parser.add_argument(
+            "--expected-fingerprint",
+            help="Refuse the link if the account changed after it was reviewed.",
+        )
 
     def handle(self, *args, **options):
         fix = options["fix"]
@@ -154,6 +172,10 @@ class Command(BaseCommand):
             any(value is not None for value in selectors)
             or options["confirm_link"]
             or options["confirm_quiescent"]
+            or options["actor_id"] is not None
+            or options["reason"]
+            or options["expected_profile_revision"] is not None
+            or options["expected_fingerprint"]
         ):
             raise CommandError("Recovery selectors require --fix.")
         if fix:
@@ -203,6 +225,10 @@ class Command(BaseCommand):
                 options["profile_type"],
                 options["profile_id"],
                 options["user_id"],
+                actor_id=options["actor_id"],
+                reason=options["reason"],
+                expected_profile_revision=options["expected_profile_revision"],
+                expected_fingerprint=options["expected_fingerprint"],
             )
 
         if not floating and not unambiguous and not ambiguous:
@@ -309,11 +335,33 @@ class Command(BaseCommand):
                 )
 
     # ----------------------------------------------------------------- apply
-    def _apply_confirmed_link(self, organization_id, profile_type, profile_id, user_id):
+    def _apply_confirmed_link(
+        self,
+        organization_id,
+        profile_type,
+        profile_id,
+        user_id,
+        *,
+        actor_id=None,
+        reason=None,
+        expected_profile_revision=None,
+        expected_fingerprint=None,
+    ):
         """Link one confirmed pair after locking and rechecking its records."""
+        from organizations.account_repair import account_fingerprint
+
         profile_model = {"student": Student, "adult": Adult}.get(profile_type)
         if profile_model is None:
             raise CommandError("Unsupported profile type.")
+        reason = (reason or "").strip()
+
+        actor = None
+        if actor_id is not None:
+            actor = User._base_manager.filter(
+                pk=actor_id, is_active=True, is_superuser=True
+            ).first()
+            if actor is None:
+                raise CommandError("--actor-id must identify an active superuser.")
 
         with transaction.atomic():
             organization = (
@@ -329,6 +377,8 @@ class Command(BaseCommand):
                 raise CommandError("The selected user account does not exist.")
             if user.is_staff or user.is_superuser:
                 raise CommandError("Staff and superuser accounts cannot be linked.")
+            if user.username == f"retired-user-{user.pk}":
+                raise CommandError("Retired accounts cannot be linked.")
 
             ownership = (
                 AccountOwnership.objects.select_for_update().filter(user=user).first()
@@ -377,16 +427,33 @@ class Command(BaseCommand):
                 raise CommandError(
                     "The selected user account is already linked to a profile."
                 )
+            if (
+                expected_profile_revision is not None
+                and profile.profile_revision != expected_profile_revision
+            ):
+                raise CommandError(
+                    "The selected profile changed after it was reviewed."
+                )
+            if expected_fingerprint and (
+                account_fingerprint(user) != expected_fingerprint
+            ):
+                raise CommandError(
+                    "The selected account changed after it was reviewed."
+                )
 
             profile.user = user
             profile.save(update_fields=["user"])
+            notes = "Operator-confirmed disconnected account recovery."
+            if reason:
+                notes += f" Reason: {reason}"
             audit = log_event(
                 event=AuditEvent.PROFILE_LINK_CHANGED,
                 resource=profile,
+                actor=actor,
                 organization=organization,
                 before={"user_id": None},
                 after={"user_id": user.pk},
-                notes="Operator-confirmed disconnected account recovery.",
+                notes=notes,
             )
             if audit is None:
                 raise CommandError("Audit logging failed; profile was not linked.")

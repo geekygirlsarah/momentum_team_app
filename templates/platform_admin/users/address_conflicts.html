@@ -1,0 +1,63 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_account_health_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Address conflicts</h4>
+        <p class="text-muted mb-0">Addresses that point at more than one account or person. These are how second accounts usually get created. Investigate each account, then merge, retire, or link from its investigation page.</p>
+    </div>
+    <div class="card-body">
+        <h5 class="fw-bold">Login address on several accounts ({{ shared_logins|length }})</h5>
+        <p class="text-muted small">The same address (ignoring case) is a login address on more than one account.</p>
+        {% for item in shared_logins %}
+        <div class="border rounded-3 p-3 mb-2">
+            <strong>{{ item.address }}</strong>
+            <ul class="mb-0 small">
+                {% for row in item.accounts %}
+                <li>{% if row.user %}<a href="{% url 'platform_admin:investigate_user' row.user_id %}">User #{{ row.user_id }}</a> @{{ row.user.username }}{% if not row.user.is_active %} <span class="badge bg-secondary">inactive</span>{% endif %}{% else %}User #{{ row.user_id }}{% endif %}
+                    &mdash; {{ row.verified|yesno:"verified,unverified" }}{% if row.primary %}, primary{% endif %}
+                    &mdash; {% include "platform_admin/users/_profile_refs.html" with profiles=row.profiles %}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+
+        <h5 class="fw-bold mt-4">Profile address verified on a different account ({{ claimed_elsewhere|length }})</h5>
+        <p class="text-muted small">A linked profile's contact address is a verified login address of another account. The other account is often an older duplicate.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Profile</th><th>Linked account</th><th>Address</th><th>Also verified on</th></tr></thead>
+                <tbody>
+                {% for row in claimed_elsewhere %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_profile' row.profile_type row.profile.pk %}">{{ row.profile_type|title }} #{{ row.profile.pk }}</a> {{ row.profile.display_name }} <span class="text-muted">({{ row.profile.organization.name|default:"no organization" }})</span></td>
+                    <td><a href="{% url 'platform_admin:investigate_user' row.profile.user_id %}">User #{{ row.profile.user_id }}</a></td>
+                    <td class="small">{{ row.address }}</td>
+                    <td class="small">
+                        {% for owner in row.owners %}
+                        {% if owner.user %}<a href="{% url 'platform_admin:investigate_user' owner.user.pk %}">User #{{ owner.user.pk }}</a> ({% include "platform_admin/users/_profile_refs.html" with profiles=owner.profiles %}){% endif %}{% if not forloop.last %}<br>{% endif %}
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-muted">None.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold mt-4">Contact address used in several organizations ({{ cross_organization|length }})</h5>
+        <p class="text-muted small">For awareness only: families in more than one organization legitimately share an address. Check that each organization's profile is linked to the account you expect.</p>
+        {% for item in cross_organization %}
+        <div class="border rounded-3 p-2 mb-2 small">
+            <strong>{{ item.address }}</strong>:
+            {% for match in item.profiles %}
+            <a href="{% url 'platform_admin:investigate_profile' match.profile_type match.profile.pk %}">{{ match.profile_type|title }} #{{ match.profile.pk }}</a>
+            ({{ match.profile.organization.name|default:"no organization" }}{% if match.profile.user_id %}, user #{{ match.profile.user_id }}{% else %}, unlinked{% endif %}){% if not forloop.last %}; {% endif %}
+            {% endfor %}
+        </div>
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+    </div>
+</div>
+{% endblock %}

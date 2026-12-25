@@ -199,6 +199,9 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     # After MessageMiddleware: the custom 404 handler posts a message.
     "GoSAdminPortal.middleware.RootDomainGuardMiddleware",
+    "GoSAdminPortal.middleware.ScopedAuthenticationRoutingMiddleware",
+    "GoSAdminPortal.middleware.LegacyAuthenticationLockdownMiddleware",
+    "GoSAdminPortal.middleware.AdminSuperuserOnlyMiddleware",
     # Enforce host/account binding only when the staged auth routes are enabled.
     "organizations.scoped_auth_session.ScopedSessionGuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -334,6 +337,9 @@ else:
 # Media files (user uploads)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = "media/"
+MAX_DOCUMENT_UPLOAD_BYTES = int(
+    os.getenv("MAX_DOCUMENT_UPLOAD_BYTES", str(10 * 1024 * 1024))
+)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field
@@ -499,6 +505,9 @@ TESTING = (
     or os.getenv("DJANGO_TESTING", "").lower() in ("1", "true", "yes")
 )
 
+if not DEBUG and not TESTING:
+    ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"
+
 # No organization is implicitly selected in normal operation. Tests retain the
 # legacy GoS tenant unless they explicitly override this setting.
 DEFAULT_ORGANIZATION_SLUG = os.getenv("DEFAULT_ORGANIZATION_SLUG", "").strip()
@@ -511,16 +520,26 @@ if TESTING:
         "django.contrib.auth.hashers.MD5PasswordHasher",
     ]
 
-# Caching. LocMemCache is fine for single-process development and tests; in
-# production configure a shared backend (e.g. Redis via CACHE_BACKEND /
-# CACHE_LOCATION) so rate-limit counters apply across all app servers.
+# General-purpose cache stays process-local so health checks remain database-free.
+# Security counters, unlock challenges, and cooldowns use DatabaseCache in
+# production so web and cron processes share durable state.
 CACHES = {
     "default": {
         "BACKEND": os.getenv(
             "CACHE_BACKEND", "django.core.cache.backends.locmem.LocMemCache"
         ),
         "LOCATION": os.getenv("CACHE_LOCATION", "gos-admin-portal"),
-    }
+    },
+    "security": {
+        "BACKEND": (
+            "django.core.cache.backends.locmem.LocMemCache"
+            if TESTING
+            else "django.core.cache.backends.db.DatabaseCache"
+        ),
+        "LOCATION": "security-test-cache" if TESTING else "security_cache",
+        "TIMEOUT": 300,
+        "OPTIONS": {"MAX_ENTRIES": 100000},
+    },
 }
 
 # Public application wizard throttling (see applications/rate_limiting.py and
@@ -528,9 +547,8 @@ CACHES = {
 # - APPLY_IP_POST_LIMIT: max /apply/* POSTs per client IP per minute.
 # - APPLY_OTP_SEND_LIMIT: max OTP codes issued per email per hour.
 # - APPLY_OTP_VERIFY_LIMIT: max OTP verify attempts per application per hour.
-# Disabled during the automated test run: the test client shares one IP and a
-# single process-local cache, so one test's hits would otherwise leak into the
-# next test's counters and cause spurious 429s.
+# Disabled during automated tests; tests that exercise throttling explicitly
+# enable it and clear the isolated security cache.
 APPLY_RATE_LIMIT_ENABLED = (
     os.getenv("APPLY_RATE_LIMIT_ENABLED", "").strip().lower()
     not in ("0", "false", "no")
@@ -563,6 +581,16 @@ PROFILE_ACCESS_ALERT_WINDOW_SECONDS = int(
 )
 PROFILE_ACCESS_ALERT_COOLDOWN_SECONDS = int(
     os.getenv("PROFILE_ACCESS_ALERT_COOLDOWN_SECONDS", "21600")
+)
+GUEST_FORM_RATE_LIMIT_ENABLED = (
+    os.getenv("GUEST_FORM_RATE_LIMIT_ENABLED", "true").strip().lower()
+    not in ("0", "false", "no")
+    and not TESTING
+)
+GUEST_FORM_IP_LIMIT = int(os.getenv("GUEST_FORM_IP_LIMIT", "10"))
+GUEST_FORM_EMAIL_LIMIT = int(os.getenv("GUEST_FORM_EMAIL_LIMIT", "5"))
+GUEST_FORM_RATE_LIMIT_WINDOW_SECONDS = int(
+    os.getenv("GUEST_FORM_RATE_LIMIT_WINDOW_SECONDS", "3600")
 )
 APPLY_IP_POST_LIMIT = int(os.getenv("APPLY_IP_POST_LIMIT", "10"))
 APPLY_IP_POST_WINDOW_SECONDS = int(os.getenv("APPLY_IP_POST_WINDOW_SECONDS", "60"))

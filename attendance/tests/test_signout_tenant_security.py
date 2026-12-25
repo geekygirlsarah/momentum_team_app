@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.http import Http404, HttpResponse
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -46,7 +46,11 @@ TEST_FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "signout-tenant-security-tests",
-        }
+        },
+        "security": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "signout-tenant-security-security-tests",
+        },
     },
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
@@ -57,7 +61,7 @@ TEST_FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 )
 class SignoutTenantSecurityTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.client = Client()
         self.alpha = Organization.objects.create(
             name="Alpha", slug="signout-alpha", subdomain="signout-alpha"
@@ -353,7 +357,7 @@ class SignoutTenantSecurityTests(TestCase):
             {"email": self.mentor.email},
         )
         cache_key = _otp_cache_key(self.alpha_config, self.mentor.email)
-        cache.set(cache_key, cache.get(cache_key), timeout=0)
+        caches["security"].set(cache_key, caches["security"].get(cache_key), timeout=0)
         response = self.post_json(
             reverse("api_signout_unlock", args=[self.alpha_config.pk]),
             {"email": self.mentor.email, "code": "123456"},
@@ -369,7 +373,9 @@ class SignoutTenantSecurityTests(TestCase):
             reverse("api_signout_request_code", args=[self.alpha_config.pk]),
             {"email": self.mentor.email},
         )
-        with patch.object(cache, "get", side_effect=RuntimeError("cache down")):
+        with patch.object(
+            caches["security"], "get", side_effect=RuntimeError("cache down")
+        ):
             response = self.post_json(
                 reverse("api_signout_unlock", args=[self.alpha_config.pk]),
                 {"email": self.mentor.email, "code": "123456"},

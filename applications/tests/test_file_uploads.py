@@ -77,7 +77,9 @@ class FileUploadTests(TestCase):
         url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
 
         upload = SimpleUploadedFile(
-            name=long_name, content=b"signed-bytes", content_type="application/pdf"
+            name=long_name,
+            content=b"%PDF-1.4 signed bytes",
+            content_type="application/pdf",
         )
 
         response = self.client.post(
@@ -100,6 +102,30 @@ class FileUploadTests(TestCase):
         )
         self.assertNotIn("a" * 40, submission.file.name)
 
+    @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
+    def test_applicant_document_upload_rejects_invalid_and_oversized_files(self):
+        from applications.models import ApplicationDocumentSubmission
+
+        url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
+        invalid_uploads = (
+            SimpleUploadedFile("payload.svg", b"<svg onload='alert(1)'></svg>"),
+            SimpleUploadedFile("payload.pdf", b"<html>not a PDF</html>"),
+            SimpleUploadedFile("large.pdf", b"%PDF-1.4 " + b"x" * 80),
+        )
+
+        for upload in invalid_uploads:
+            with self.subTest(filename=upload.name):
+                response = self.client.post(
+                    url,
+                    {"document_id": self.doc.pk, "file": upload},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(
+                    ApplicationDocumentSubmission.objects.filter(
+                        application=self.app, document=self.doc
+                    ).exists()
+                )
+
     def test_sanitize_utility_directly(self):
         from programs.utils.files import sanitize_upload_filename
 
@@ -121,7 +147,9 @@ class FileUploadTests(TestCase):
 
         url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
         upload = SimpleUploadedFile(
-            name="test.pdf", content=b"content", content_type="application/pdf"
+            name="test.pdf",
+            content=b"%PDF-1.4 content",
+            content_type="application/pdf",
         )
 
         # Ensure the submission already exists so get_or_create doesn't call save()
@@ -131,7 +159,7 @@ class FileUploadTests(TestCase):
             application=self.app,
             document=self.doc,
             file=SimpleUploadedFile(
-                "existing.pdf", b"content", content_type="application/pdf"
+                "existing.pdf", b"%PDF-1.4 content", content_type="application/pdf"
             ),
         )
 

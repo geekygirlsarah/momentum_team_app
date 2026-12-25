@@ -26,6 +26,10 @@
                 <div>
                     <h2 class="h5 mb-2">{{ notification.title }}</h2>
                     <div class="mb-3">{{ notification.display_message|linebreaksbr }}</div>
+                    {% if platform_scope and notification.banner_text %}
+                    <div class="alert alert-warning py-2"><strong>Public banner:</strong> {{ notification.banner_text }}</div>
+                    {% if notification.banner_starts_at %}<p class="small text-body-secondary">Banner starts {{ notification.banner_starts_at|date:"M j, Y, g:i a T" }}</p>{% endif %}
+                    {% endif %}
                     <p class="small text-body-secondary mb-0">
                         {% if notification.is_platform_wide %}
                         Platform-wide
@@ -40,7 +44,7 @@
                         {% endif %}
                         ·
                         {% if notification.expires_at %}
-                        Expires {{ notification.expires_at|date:"M j, Y" }}
+                        Expires {{ notification.expires_at|date:"M j, Y, g:i a T" }}
                         {% else %}
                         No automatic expiry
                         {% endif %}

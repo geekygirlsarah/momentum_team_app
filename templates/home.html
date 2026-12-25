@@ -418,7 +418,7 @@
         <p class="lead">Students can apply without logging in.</p>
         <p>
           <a class="btn btn-success btn-lg me-2" href="{% url 'apply_start' %}">Apply to a Program</a>
-          <a class="btn btn-primary btn-lg" href="{% url 'account_login' %}">Admin/Mentor Login</a>
+          <a class="btn btn-primary btn-lg" href="{% if scoped_auth_enabled %}{{ scoped_login_url }}{% else %}{% url 'account_login' %}{% endif %}">Admin/Mentor Login</a>
         </p>
       </div>
     {% endif %}

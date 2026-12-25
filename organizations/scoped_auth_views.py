@@ -79,6 +79,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
         code_form=None,
         next_url=None,
     ):
+        next_url = next_url or self.redirect_target(request, request.GET.get("next"))
         return {
             "scope_label": self.scope_label,
             "request_form": request_form or ScopedLoginRequestForm(),
@@ -89,8 +90,8 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             ),
             "login_url_name": self.login_url_name,
             "logout_url_name": self.logout_url_name,
-            "next_url": next_url
-            or self.redirect_target(request, request.GET.get("next")),
+            "next_url": next_url,
+            "reauth_login_url": self.login_location(next_url),
         }
 
     def render_login(

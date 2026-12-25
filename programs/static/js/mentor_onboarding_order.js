@@ -19,17 +19,19 @@
     });
   }
 
-  function updateDisplayOrder(list) {
+  function updateStepNumbers(list) {
+    const startNumber = Number(list.dataset.startNumber) || 0;
     getSteps(list).forEach((step, index) => {
-      const orderInput = step.querySelector('input[name$="-display_order"]');
-      if (orderInput) {
-        orderInput.value = String(index);
+      const number = step.querySelector("[data-onboarding-step-number]");
+      if (number) {
+        number.textContent = `${startNumber + index + 1}.`;
       }
     });
   }
 
   function initializeStepLists() {
     document.querySelectorAll("[data-mentor-onboarding-step-list]").forEach((list) => {
+      updateStepNumbers(list);
       updateMoveButtons(list);
     });
 
@@ -59,7 +61,7 @@
         list.insertBefore(neighbor, step);
       }
 
-      updateDisplayOrder(list);
+      updateStepNumbers(list);
       updateMoveButtons(list);
     });
   }

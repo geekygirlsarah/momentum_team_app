@@ -3,6 +3,7 @@
 import uuid
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
@@ -15,6 +16,8 @@ from calendar_feeds.tests.factories import (
     make_parent_user,
     make_student_user,
 )
+
+User = get_user_model()
 
 
 def _within_feed_window(days_from_today=7, hour=10):
@@ -146,6 +149,29 @@ class FeedICSViewTokenAuthTests(TestCase):
         url = f"/calendar/{self.mentor_feed.slug}/feed.ics?token={token}"
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 403)
+
+    def test_inactive_user_token_is_denied(self):
+        token = UserCalendarToken.for_user(self.mentor).token
+        self.mentor.is_active = False
+        self.mentor.save(update_fields=["is_active"])
+
+        response = self.client.get(
+            f"/calendar/{self.mentor_feed.slug}/feed.ics?token={token}"
+        )
+
+        self.assertIn(response.status_code, (403, 404))
+
+    def test_active_nonmember_token_is_denied(self):
+        outsider = User.objects.create_user(
+            username="calendar-outsider", email="outsider@example.test"
+        )
+        token = UserCalendarToken.for_user(outsider).token
+
+        response = self.client.get(
+            f"/calendar/{self.mentor_feed.slug}/feed.ics?token={token}"
+        )
+
+        self.assertIn(response.status_code, (403, 404))
 
     def test_unauthenticated_with_invalid_token_denied(self):
         bad_token = uuid.uuid4()

@@ -1,0 +1,109 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% with inv=investigation profile=investigation.ref.profile %}
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h4 class="fw-bold mb-1">Investigate {{ inv.ref.label }}</h4>
+            <p class="text-muted mb-0">{{ profile.display_name }} &bull; {{ profile.organization.name|default:"No organization" }}</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'platform_admin:readiness_profile' inv.ref.type profile.pk %}">Edit contact emails</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'platform_admin:disconnected_accounts' %}">Disconnected accounts</a>
+        </div>
+    </div>
+    <div class="card-body">
+        {% include "platform_admin/users/_investigation_findings.html" with findings=inv.findings %}
+
+        <dl class="row small">
+            <dt class="col-sm-3">Roles</dt><dd class="col-sm-9">{{ inv.ref.roles|join:", " }}</dd>
+            {% if inv.ref.type == "adult" %}
+            <dt class="col-sm-3">Login enabled</dt><dd class="col-sm-9">{{ profile.login_enabled|yesno:"Yes,No" }}</dd>
+            {% endif %}
+            <dt class="col-sm-3">Personal email</dt><dd class="col-sm-9">{{ profile.personal_email|default:"Not provided" }}</dd>
+            <dt class="col-sm-3">Organization email</dt><dd class="col-sm-9">{{ profile.org_email|default:"Not provided" }}</dd>
+            <dt class="col-sm-3">Live-login policy</dt>
+            <dd class="col-sm-9">
+                {% for address, allowed in inv.contact_policy %}{{ address }}: {{ allowed|yesno:"allowed,not allowed" }}{% if not forloop.last %}; {% endif %}
+                {% empty %}No contact emails{% endfor %}
+            </dd>
+            <dt class="col-sm-3">Linked account</dt>
+            <dd class="col-sm-9">
+                {% if profile.user_id %}
+                <a href="{% url 'platform_admin:investigate_user' profile.user_id %}">User #{{ profile.user_id }}</a>
+                {{ profile.user.email }} {% if not profile.user.is_active %}<span class="badge bg-secondary">inactive</span>{% endif %}
+                {% else %}<span class="text-warning">Not linked</span>{% endif %}
+            </dd>
+            <dt class="col-sm-3">Revision</dt><dd class="col-sm-9">{{ profile.profile_revision }}</dd>
+        </dl>
+
+        {% if not profile.user_id %}
+        <form method="get" action="{% url 'platform_admin:link_profile' inv.ref.type profile.pk %}" class="border rounded-3 p-3 mb-4 bg-light">
+            <h5 class="fw-bold">Link an account</h5>
+            <p class="small text-muted">Enter the id of a floating account to preview linking it to this profile. Nothing changes until you confirm on the next page.</p>
+            <div class="d-flex gap-2 align-items-center">
+                <label for="link-user-id" class="small">User id</label>
+                <input id="link-user-id" type="number" name="user_id" min="1" required class="form-control form-control-sm" style="max-width: 10rem;">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Preview link</button>
+            </div>
+        </form>
+        {% endif %}
+
+        <h5 class="fw-bold mt-4">Account history</h5>
+        <p class="text-muted small">Accounts this profile's snapshots (pghistory) recorded as its linked user.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Account</th><th>Snapshots</th><th>First seen</th><th>Last seen</th><th>Account state</th></tr></thead>
+                <tbody>
+                {% for link in inv.history %}
+                <tr>
+                    <td>{% if link.user %}<a href="{% url 'platform_admin:investigate_user' link.user_id %}">User #{{ link.user_id }}</a> {{ link.user.email }}{% else %}User #{{ link.user_id }} <span class="text-muted">(deleted)</span>{% endif %}</td>
+                    <td>{{ link.rows }}</td>
+                    <td class="small">{{ link.first_seen|date:"Y-m-d" }}</td>
+                    <td class="small">{{ link.last_seen|date:"Y-m-d" }}</td>
+                    <td class="small">{% if link.user_id == profile.user_id %}<span class="text-success">Current link</span>{% elif link.user %}{{ link.user.is_active|yesno:"Active,Inactive" }}{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-muted">This profile has never recorded a linked account.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold mt-4">Accounts using this profile's contact emails</h5>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Account</th><th>Matching addresses</th><th>Next code login</th></tr></thead>
+                <tbody>
+                {% for entry in inv.matching_accounts %}
+                <tr>
+                    <td><a href="{% url 'platform_admin:investigate_user' entry.user.pk %}">User #{{ entry.user.pk }}</a>
+                        {% if entry.user.pk == profile.user_id %}<span class="badge bg-success">linked</span>{% endif %}</td>
+                    <td class="small">
+                        {% for address, verified, source in entry.addresses %}{{ address }} ({{ source }}{% if not verified %}, unverified{% endif %}){% if not forloop.last %}<br>{% endif %}{% endfor %}
+                    </td>
+                    <td class="small">{% if entry.would_link %}<span class="text-danger fw-semibold">Would link this profile</span>{% else %}<span class="text-muted">No link to this profile</span>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="3" class="text-muted">No accounts use these addresses.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h5 class="fw-bold mt-4">Other profiles sharing contact emails</h5>
+        <ul class="small">
+            {% for match in inv.shared_profiles %}
+            <li><a href="{% url 'platform_admin:investigate_profile' match.ref.type match.ref.profile.pk %}">{{ match.ref.label }}</a>
+                {{ match.ref.profile.display_name }} &bull; {{ match.ref.profile.organization.name|default:"No organization" }}
+                &bull; {{ match.address }} ({{ match.fields|join:", " }})
+                &bull; {% if match.ref.profile.user_id %}user #{{ match.ref.profile.user_id }}{% else %}unlinked{% endif %}</li>
+            {% empty %}<li class="text-muted">None</li>{% endfor %}
+        </ul>
+
+        {% include "platform_admin/users/_investigation_link_audit.html" with link_audit=inv.link_audit %}
+    </div>
+</div>
+{% endwith %}
+{% endblock %}

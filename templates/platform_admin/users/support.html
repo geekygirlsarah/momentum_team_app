@@ -95,6 +95,7 @@
                     </td>
                     <td class="text-end">
                         <div class="btn-group btn-group-sm">
+                            <a class="btn btn-outline-dark" href="{% url 'platform_admin:investigate_user' u.pk %}" title="Investigate account links and history"><i class="bi bi-search"></i> Investigate</a>
                             {% if not u.is_superuser %}
                             <a class="btn btn-outline-primary" href="{% url 'platform_admin:account_ownership' u.pk %}">Review ownership</a>
                             {% if u.is_active %}

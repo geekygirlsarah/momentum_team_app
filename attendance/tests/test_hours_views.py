@@ -1,4 +1,3 @@
-import json
 from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
 from unittest import mock
@@ -103,10 +102,8 @@ class StudentHoursViewTests(TestCase):
         ):
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            json.loads(response.context["chart_labels_json"]), ["Mar 03", "Mar 10"]
-        )
-        self.assertEqual(json.loads(response.context["chart_data_json"]), [3.0, 29.0])
+        self.assertEqual(response.context["chart_labels"], ["Mar 03", "Mar 10"])
+        self.assertEqual(response.context["chart_data"], [3.0, 29.0])
 
     def test_weekly_chart_respects_program_and_organization(self):
         AttendanceSession.objects.filter(student=self.student).delete()
@@ -138,14 +135,10 @@ class StudentHoursViewTests(TestCase):
         selected_response = self.client.get(self.url, {"program_id": self.program.pk})
         foreign_response = self.client.get(self.url, {"program_id": foreign_program.pk})
         self.assertEqual(all_response.status_code, 200)
-        self.assertEqual(json.loads(all_response.context["chart_data_json"])[-1], 3.0)
-        self.assertEqual(
-            json.loads(selected_response.context["chart_data_json"])[-1], 1.0
-        )
+        self.assertEqual(all_response.context["chart_data"][-1], 3.0)
+        self.assertEqual(selected_response.context["chart_data"][-1], 1.0)
         self.assertIsNone(foreign_response.context["selected_program"])
-        self.assertEqual(
-            json.loads(foreign_response.context["chart_data_json"])[-1], 3.0
-        )
+        self.assertEqual(foreign_response.context["chart_data"][-1], 3.0)
 
     def test_student_can_access_own_page(self):
         user = User.objects.create_user(

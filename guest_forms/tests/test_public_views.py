@@ -2,7 +2,7 @@
 
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from guest_forms.models import GuestForm, GuestFormSubmission
@@ -92,6 +92,21 @@ class GuestFormSubmissionEmailTests(TestCase):
         )
         self.assertContains(resp, 'name="participant_type"')
 
+    def test_safety_guidelines_url_is_escaped_in_the_form_label(self):
+        self.guest_form.safety_guidelines_url = (
+            'https://example.test/"><img src=x onerror=alert(1)>'
+        )
+        self.guest_form.save(update_fields=["safety_guidelines_url"])
+
+        response = self.client.get(
+            reverse("guest_form_detail", args=[self.guest_form.slug])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "<img src=x onerror=")
+        self.assertContains(response, "&lt;img")
+        self.assertContains(response, 'rel="noopener"')
+
     def test_invalid_submission_sends_no_email(self):
         data = self._valid_post_data()
         data["agreed_legal_notices"] = ""
@@ -100,3 +115,91 @@ class GuestFormSubmissionEmailTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
+    def test_guest_submission_rejects_bad_signatures_extensions_and_oversize(self):
+        invalid_uploads = (
+            SimpleUploadedFile("payload.svg", b"<svg onload='alert(1)'></svg>"),
+            SimpleUploadedFile("payload.pdf", b"<html>not a PDF</html>"),
+            SimpleUploadedFile("large.pdf", b"%PDF-1.4 " + b"x" * 80),
+        )
+        url = reverse("guest_form_detail", args=[self.guest_form.slug])
+
+        for upload in invalid_uploads:
+            with self.subTest(filename=upload.name):
+                response = self.client.post(
+                    url,
+                    {**self._valid_post_data(), "file": upload},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(GuestFormSubmission.objects.exists())
+
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(
+        DEBUG=False,
+        TESTING=True,
+        GUEST_FORM_RATE_LIMIT_ENABLED=True,
+        GUEST_FORM_IP_LIMIT=20,
+        GUEST_FORM_EMAIL_LIMIT=2,
+        GUEST_FORM_RATE_LIMIT_WINDOW_SECONDS=3600,
+    )
+    def test_guest_form_submission_is_limited_per_email(self):
+        url = reverse("guest_form_detail", args=[self.guest_form.slug])
+        headers = {"HTTP_CF_CONNECTING_IP": "203.0.113.18"}
+
+        for _ in range(2):
+            response = self.client.post(url, self._valid_post_data(), **headers)
+            self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(url, self._valid_post_data(), **headers)
+
+        self.assertEqual(response.status_code, 429)
+        self.assertTrue(response["Retry-After"])
+        self.assertEqual(
+            GuestFormSubmission.objects.filter(email="alex@example.com").count(), 2
+        )
+        self.assertEqual(len(mail.outbox), 2)
+
+    @override_settings(
+        DEBUG=False,
+        TESTING=True,
+        GUEST_FORM_RATE_LIMIT_ENABLED=True,
+        GUEST_FORM_IP_LIMIT=2,
+        GUEST_FORM_EMAIL_LIMIT=20,
+        GUEST_FORM_RATE_LIMIT_WINDOW_SECONDS=3600,
+    )
+    def test_guest_form_submission_is_limited_per_client_ip(self):
+        url = reverse("guest_form_detail", args=[self.guest_form.slug])
+        headers = {
+            "HTTP_CF_CONNECTING_IP": "203.0.113.18",
+            "HTTP_X_FORWARDED_FOR": "198.51.100.1",
+        }
+
+        for index in range(2):
+            data = self._valid_post_data()
+            data["email"] = f"alex{index}@example.com"
+            response = self.client.post(url, data, **headers)
+            self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            url,
+            {**self._valid_post_data(), "email": "another@example.com"},
+            HTTP_CF_CONNECTING_IP="203.0.113.18",
+            HTTP_X_FORWARDED_FOR="198.51.100.99",
+        )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(GuestFormSubmission.objects.count(), 2)
+
+    @override_settings(DEBUG=False, TESTING=True)
+    def test_submission_ip_uses_cloudflare_header_not_forwarded_for(self):
+        self.client.post(
+            reverse("guest_form_detail", args=[self.guest_form.slug]),
+            self._valid_post_data(),
+            HTTP_CF_CONNECTING_IP="203.0.113.18",
+            HTTP_X_FORWARDED_FOR="198.51.100.99",
+        )
+
+        submission = GuestFormSubmission.objects.get(email="alex@example.com")
+        self.assertEqual(submission.submitted_ip, "203.0.113.18")

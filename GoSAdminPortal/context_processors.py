@@ -214,11 +214,28 @@ def navbar_context(request):
         or request.path.startswith("/platform-admin/")
     )
 
+    scoped_auth_enabled = getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False)
+    scoped_login_url = ""
+    scoped_logout_url = ""
+    if scoped_auth_enabled:
+        scoped_login_url = reverse(
+            "tenant_login"
+            if getattr(request, "organization", None)
+            else "platform_admin:login"
+        )
+        scoped_logout_url = reverse(
+            "tenant_logout"
+            if getattr(request, "organization", None)
+            else "platform_admin:logout"
+        )
     if not hasattr(request, "user") or not request.user.is_authenticated:
         return {
             "site_base_url": site_base_url,
             "momentum_root_url": momentum_root_url,
             "is_platform_admin": is_platform_admin,
+            "scoped_auth_enabled": scoped_auth_enabled,
+            "scoped_login_url": scoped_login_url,
+            "scoped_logout_url": scoped_logout_url,
         }
 
     org = getattr(request, "organization", None)
@@ -429,6 +446,9 @@ def navbar_context(request):
         "navbar_is_alumni": navbar_is_alumni,
         "navbar_is_student": navbar_is_student,
         "is_platform_admin": is_platform_admin,
+        "scoped_auth_enabled": scoped_auth_enabled,
+        "scoped_login_url": scoped_login_url,
+        "scoped_logout_url": scoped_logout_url,
         "site_base_url": site_base_url,
         "momentum_root_url": momentum_root_url,
     }

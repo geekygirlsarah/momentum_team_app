@@ -1,4 +1,6 @@
 from django import forms
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 
 from orders.models import Order, OrderItem, ShippingCarrier, Vendor
 from programs.models import Group, Program, Team
@@ -379,4 +381,13 @@ class ShippingCarrierForm(forms.ModelForm):
             raise forms.ValidationError(
                 "Include {number} in the URL where the tracking number should go."
             )
+        if template:
+            try:
+                URLValidator(schemes=["http", "https"])(
+                    template.replace("{number}", "sample")
+                )
+            except ValidationError as exc:
+                raise forms.ValidationError(
+                    "Use a valid http or https URL for the tracking link."
+                ) from exc
         return template

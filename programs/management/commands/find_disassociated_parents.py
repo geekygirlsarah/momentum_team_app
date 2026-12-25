@@ -397,6 +397,113 @@ def analyze_application(application):
     return rows
 
 
+def converted_applications():
+    """Converted student/parent applications that produced a Student."""
+    return (
+        Application._base_manager.filter(
+            status=Application.Status.CONVERTED,
+            applicant_type__in=(
+                Application.Type.STUDENT,
+                Application.Type.PARENT,
+            ),
+        )
+        .exclude(converted_student__isnull=True)
+        .select_related("converted_student", "program")
+        .order_by("application_id")
+    )
+
+
+def link_disassociated_parent(application_id, slot, expected_adult_id):
+    """Lock, recheck, and link one still-valid local parent recovery."""
+    with transaction.atomic():
+        application = (
+            Application._base_manager.select_for_update()
+            .filter(pk=application_id, status=Application.Status.CONVERTED)
+            .first()
+        )
+        if application is None or application.converted_student_id is None:
+            return None
+
+        student = (
+            Student._base_manager.select_for_update()
+            .filter(pk=application.converted_student_id)
+            .first()
+        )
+        if student is None:
+            return None
+        application.converted_student = student
+
+        if application.program_id:
+            program = (
+                Program._base_manager.select_for_update()
+                .filter(pk=application.program_id)
+                .first()
+            )
+            if program is None:
+                return None
+            application.program = program
+
+        if not _application_scope_is_consistent(application):
+            return None
+
+        adult = (
+            Adult._base_manager.select_for_update().filter(pk=expected_adult_id).first()
+        )
+        if adult is None or adult.organization_id != application.organization_id:
+            return None
+
+        pointer_ids = {
+            relation_id
+            for relation_id in (
+                student.primary_contact_relationship_id,
+                student.secondary_contact_relationship_id,
+            )
+            if relation_id
+        }
+        list(
+            AdultStudentRelationship._base_manager.select_for_update()
+            .filter(Q(student_id=student.pk) | Q(pk__in=pointer_ids))
+            .values_list("pk", flat=True)
+        )
+
+        matching_row = next(
+            (row for row in analyze_application(application) if row[0] == slot),
+            None,
+        )
+        if (
+            matching_row is None
+            or matching_row[1] != DISASSOCIATED
+            or matching_row[2] is None
+            or matching_row[2].pk != adult.pk
+        ):
+            return None
+
+        step = matching_row[4] or {}
+        relationship_label = (step.get("relationship_to_student") or "parent")[:20]
+        specific = (step.get("specific_relationship") or "")[:100]
+        relationship, _ = AdultStudentRelationship.objects.for_organization(
+            application.organization
+        ).get_or_create(
+            organization_id=application.organization_id,
+            adult=adult,
+            student=student,
+            defaults={
+                "relationship_to_student": relationship_label,
+                "specific_relationship": specific,
+            },
+        )
+
+        if not adult.is_parent:
+            adult.is_parent = True
+            adult.save(update_fields=["is_parent"])
+
+        if getattr(student, f"{slot}_contact_relationship_id") is None:
+            setattr(student, f"{slot}_contact", adult)
+            student.save()
+
+        return application, student, adult, relationship, relationship_label
+
+
 class Command(BaseCommand):
     help = (
         "Find converted applications whose students lost their parent links "
@@ -419,18 +526,7 @@ class Command(BaseCommand):
         fix = options["fix"]
         show_all = options["all"]
 
-        applications = (
-            Application._base_manager.filter(
-                status=Application.Status.CONVERTED,
-                applicant_type__in=(
-                    Application.Type.STUDENT,
-                    Application.Type.PARENT,
-                ),
-            )
-            .exclude(converted_student__isnull=True)
-            .select_related("converted_student", "program")
-            .order_by("application_id")
-        )
+        applications = converted_applications()
 
         rows_by_app = {}
         for application in applications:
@@ -478,7 +574,7 @@ class Command(BaseCommand):
             ]:
                 if status != DISASSOCIATED or adult is None:
                     continue
-                linked_pair = self._link_one_disassociated(
+                linked_pair = link_disassociated_parent(
                     reported_application.pk, slot, adult.pk
                 )
                 if linked_pair is None:
@@ -514,98 +610,6 @@ class Command(BaseCommand):
                 )
                 self.stdout.write(self.style.WARNING(message))
         return linked
-
-    def _link_one_disassociated(self, application_id, slot, expected_adult_id):
-        """Lock, recheck, and link one still-valid local parent recovery."""
-        with transaction.atomic():
-            application = (
-                Application._base_manager.select_for_update()
-                .filter(pk=application_id, status=Application.Status.CONVERTED)
-                .first()
-            )
-            if application is None or application.converted_student_id is None:
-                return None
-
-            student = (
-                Student._base_manager.select_for_update()
-                .filter(pk=application.converted_student_id)
-                .first()
-            )
-            if student is None:
-                return None
-            application.converted_student = student
-
-            if application.program_id:
-                program = (
-                    Program._base_manager.select_for_update()
-                    .filter(pk=application.program_id)
-                    .first()
-                )
-                if program is None:
-                    return None
-                application.program = program
-
-            if not _application_scope_is_consistent(application):
-                return None
-
-            adult = (
-                Adult._base_manager.select_for_update()
-                .filter(pk=expected_adult_id)
-                .first()
-            )
-            if adult is None or adult.organization_id != application.organization_id:
-                return None
-
-            pointer_ids = {
-                relation_id
-                for relation_id in (
-                    student.primary_contact_relationship_id,
-                    student.secondary_contact_relationship_id,
-                )
-                if relation_id
-            }
-            list(
-                AdultStudentRelationship._base_manager.select_for_update()
-                .filter(Q(student_id=student.pk) | Q(pk__in=pointer_ids))
-                .values_list("pk", flat=True)
-            )
-
-            matching_row = next(
-                (row for row in analyze_application(application) if row[0] == slot),
-                None,
-            )
-            if (
-                matching_row is None
-                or matching_row[1] != DISASSOCIATED
-                or matching_row[2] is None
-                or matching_row[2].pk != adult.pk
-            ):
-                return None
-
-            step = matching_row[4] or {}
-            relationship_label = (step.get("relationship_to_student") or "parent")[:20]
-            specific = (step.get("specific_relationship") or "")[:100]
-            relationship, _ = AdultStudentRelationship.objects.for_organization(
-                application.organization
-            ).get_or_create(
-                organization_id=application.organization_id,
-                adult=adult,
-                student=student,
-                defaults={
-                    "relationship_to_student": relationship_label,
-                    "specific_relationship": specific,
-                },
-            )
-
-            if not adult.is_parent:
-                adult.is_parent = True
-                adult.save(update_fields=["is_parent"])
-
-            if getattr(student, f"{slot}_contact_relationship_id") is None:
-                setattr(student, f"{slot}_contact", adult)
-                student.save()
-
-            return application, student, adult, relationship, relationship_label
 
     # ---------------------------------------------------------------- report
     def _print_report(self, applications, rows_by_app):

@@ -6,12 +6,16 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from organizations.models import Organization, UserOrganizationMembership
+from organizations.models import (
+    Organization,
+    OrganizationSettings,
+    UserOrganizationMembership,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -30,6 +34,7 @@ from programs.utils.mail_merge import (
     substitute_subject,
     substitute_text_fields,
 )
+from programs.utils.notifications import get_sender_connection
 
 
 class MailMergeRenderingTests(SimpleTestCase):
@@ -702,6 +707,93 @@ class ProgramMailMergeViewTests(TestCase):
         self.assertNotIn("first row", mail.outbox[0].body)
         self.assertFalse(getattr(mail.outbox[0], "_momentum_delivery_tracking", True))
 
+    @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
+    def test_mail_merge_requires_available_sender_identity(self):
+        self.allow_mail_merge()
+        OrganizationSettings.objects.update_or_create(
+            organization=self.organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ]
+                    }
+                }
+            },
+        )
+        rows = [{"student_id": self.first_student.pk, "note": "Hello"}]
+        for sender in ("DEFAULT", "MOMENTUM", ""):
+            with self.subTest(sender=sender):
+                response = self.post_merge(
+                    rows,
+                    action="test_send",
+                    subject="Hello",
+                    body="<p>{{ note }}</p>",
+                    from_account=sender,
+                )
+                self.assertContains(
+                    response, "Choose an option from the Send from list"
+                )
+                self.assertEqual(mail.outbox, [])
+
+        self.post_merge(
+            rows,
+            action="test_send",
+            subject="Hello",
+            body="<p>{{ note }}</p>",
+            from_account="team",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("team@example.test", mail.outbox[0].from_email)
+
+        mail.outbox = []
+        config = OrganizationSettings.objects.get(organization=self.organization)
+        config.data["email_settings"]["allow_momentum_sender"] = True
+        config.save(update_fields=["data"])
+        self.post_merge(
+            rows,
+            action="test_send",
+            subject="Hello",
+            body="<p>{{ note }}</p>",
+            from_account="MOMENTUM",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+
+    def test_removed_sender_does_not_send_mail_merge(self):
+        self.allow_mail_merge()
+        config, _ = OrganizationSettings.objects.update_or_create(
+            organization=self.organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "sender_accounts": [
+                            {"key": "team", "email": "team@example.test"}
+                        ]
+                    }
+                }
+            },
+        )
+
+        def remove_sender(*args, **kwargs):
+            config.data["email_settings"]["sender_accounts"] = []
+            config.save(update_fields=["data"])
+            return get_sender_connection(*args, **kwargs)
+
+        with patch(
+            "programs.views.mail_merge.get_sender_connection", side_effect=remove_sender
+        ):
+            response = self.post_merge(
+                [{"student_id": self.first_student.pk, "note": "Hello"}],
+                action="test_send",
+                subject="Hello",
+                body="<p>{{ note }}</p>",
+                from_account="team",
+            )
+        self.assertContains(response, "This sender is no longer available")
+        self.assertEqual(mail.outbox, [])
+
     def test_grid_hides_student_email_and_program_but_keeps_merge_fields(self):
         self.allow_mail_merge()
 
@@ -957,6 +1049,7 @@ class MailMergePermissionSettingsTests(TestCase):
 
         response = self.client.get(
             reverse("portal_settings"),
+            {"tab": "permissions"},
             HTTP_HOST="mail-merge-settings.localhost",
         )
 

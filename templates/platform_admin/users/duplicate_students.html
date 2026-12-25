@@ -1,0 +1,24 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+{% include "platform_admin/users/_profile_cleanup_tabs.html" %}
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white py-3">
+        <h4 class="fw-bold mb-1">Duplicate students</h4>
+        <p class="text-muted mb-0">Student records in the same organization that may be the same person. Dates of birth are compared but not shown. Merge them on the organization's Students &rsaquo; Merge page, which a Lead Mentor of that organization can use.</p>
+    </div>
+    <div class="card-body">
+        <h5 class="fw-bold">Likely duplicates ({{ strong|length }})</h5>
+        <p class="text-muted small">Same name plus the same date of birth or a shared contact address.</p>
+        {% for group in strong %}
+        {% include "platform_admin/users/_duplicate_student_group.html" %}
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+
+        <h5 class="fw-bold mt-4">Needs review ({{ review|length }})</h5>
+        <p class="text-muted small">Same name only, or a shared contact address under different names (for example siblings sharing a family address).</p>
+        {% for group in review %}
+        {% include "platform_admin/users/_duplicate_student_group.html" %}
+        {% empty %}<p class="text-muted">None.</p>{% endfor %}
+    </div>
+</div>
+{% endblock %}

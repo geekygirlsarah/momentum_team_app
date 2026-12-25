@@ -12,27 +12,27 @@ are read from settings at call time so ``override_settings`` works in tests.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import math
 import time
 
 from django.conf import settings
+from django.core.cache import caches
 from django.db import DatabaseError
 from django.shortcuts import render
 from django.urls import reverse
 
+from GoSAdminPortal.client_ip import get_client_ip
 from organizations.models import Organization, OrganizationSettings
 
-
-def get_client_ip(request):
-    """Best-effort client IP, honoring X-Forwarded-For when behind a proxy."""
-    xff = request.META.get("HTTP_X_FORWARDED_FOR")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR") or "unknown"
+logger = logging.getLogger(__name__)
 
 
 def _cache_key(scope: str, key: str) -> str:
-    return f"gos_rate_limit:{scope}:{key}"
+    value = f"{scope}\0{key or 'unresolved'}".encode("utf-8")
+    digest = hashlib.sha256(value).hexdigest()
+    return f"gos_rate_limit:{scope}:{digest}"
 
 
 def rate_limit_hit(scope: str, key: str, limit: int, window_seconds: int):
@@ -42,20 +42,34 @@ def rate_limit_hit(scope: str, key: str, limit: int, window_seconds: int):
     more than ``limit`` hits land inside ``window_seconds``; in that case
     ``retry_after_seconds`` is how long until the window resets.
     """
-    from django.core.cache import cache
-
+    cache = caches["security"]
     cache_key = _cache_key(scope, key)
+    start_key = f"{cache_key}:start"
     now = time.time()
-    data = cache.get(cache_key)
-    if data is None or now - data["start"] >= window_seconds:
-        data = {"start": now, "count": 0}
-    data["count"] += 1
-    cache.set(cache_key, data, window_seconds)
+    window_seconds = max(1, int(window_seconds))
+    try:
+        if not cache.add(start_key, now, timeout=window_seconds):
+            start = cache.get(start_key)
+            if start is None:
+                start = now
+                cache.add(start_key, start, timeout=window_seconds)
+        else:
+            start = now
 
-    if data["count"] <= limit:
+        if cache.add(cache_key, 1, timeout=window_seconds):
+            count = 1
+        else:
+            count = cache.incr(cache_key)
+    except Exception as exc:
+        logger.warning(
+            "Rate-limit cache unavailable; denying request (%s).", type(exc).__name__
+        )
+        return False, window_seconds
+
+    if count <= limit:
         return True, 0
 
-    elapsed = now - data["start"]
+    elapsed = max(0, now - float(start))
     retry_after = max(1, int(math.ceil(window_seconds - elapsed)))
     return False, retry_after
 

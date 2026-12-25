@@ -118,7 +118,7 @@ jobs:
     - name: Set up Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
-        node-version: '20'
+        node-version-file: '.node-version'
         cache: 'npm'
     - name: Install frontend dependencies
       run: npm ci
@@ -169,7 +169,7 @@ jobs:
     - name: Set up Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
-        node-version: '20'
+        node-version-file: '.node-version'
         cache: 'npm'
     - name: Install frontend dependencies
       run: npm ci
@@ -186,3 +186,18 @@ jobs:
           exit 1
         fi
         python manage.py test --noinput "${test_labels[@]}" --parallel auto --timing --durations 20
+
+  frontend-tests:
+    name: Frontend JavaScript tests
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+      with:
+        node-version-file: '.node-version'
+        cache: 'npm'
+    - name: Install frontend dependencies
+      run: npm ci
+    - name: Run JavaScript tests
+      run: npm run test:js

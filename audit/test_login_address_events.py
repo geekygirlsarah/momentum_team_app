@@ -132,7 +132,7 @@ class LoginAddressAuditEventTests(TestCase):
             user=lead, organization=self.organization, role="LeadMentor"
         )
         self.client.force_login(lead)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 404)
         self.assertFalse(
             AuditLog.objects.filter(
                 event=AuditEvent.SENSITIVE_DATA_VIEW,

@@ -1,0 +1,107 @@
+        <div class="tab-pane fade show active" id="onboarding" role="tabpanel" aria-labelledby="onboarding-tab">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h2 class="h5 fw-bold mb-1">Mentor onboarding steps</h2>
+                    <p class="text-muted small mb-0">Configure additional checklist items. Onboarding progress does not add access or mentoring restrictions; existing agreement requirements continue to follow their current portal policy.</p>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'portal_onboarding_steps' %}" class="border rounded-3 p-3 mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="add_step">
+                        <h3 class="h6 fw-bold">Add a step</h3>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="onboarding-title">Title</label>
+                                <input class="form-control" id="onboarding-title" name="title" maxlength="255" required>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="onboarding-description">Description</label>
+                                <textarea class="form-control" id="onboarding-description" name="description" rows="2"></textarea>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
+                                <input type="hidden" name="is_required" value="false">
+                                <input class="form-check-input" id="onboarding-required" name="is_required" type="checkbox" value="true" checked>
+                                <label class="form-check-label" for="onboarding-required">Required (counts as incomplete until done)</label>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
+                                <input class="form-check-input" id="onboarding-mentor-can-complete" name="mentor_can_complete" type="checkbox">
+                                <label class="form-check-label" for="onboarding-mentor-can-complete">Mentors may mark this step complete for themselves</label>
+                            </div>
+                            <div class="col-md-6 form-check ms-2">
+                                <input class="form-check-input" id="onboarding-active" name="is_active" type="checkbox" checked>
+                                <label class="form-check-label" for="onboarding-active">Active</label>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm mt-3">Add onboarding step</button>
+                    </form>
+
+                    <div class="mb-4">
+                        <h3 class="h6 fw-bold">Required built-in steps</h3>
+                        <p class="text-muted small">These steps appear before custom steps and cannot be reordered. Clearance and agreement steps appear on mentor checklists when applicable.</p>
+                        <div class="list-group">
+                            {% for step in mentor_onboarding_builtin_steps %}
+                                <div class="list-group-item d-flex justify-content-between align-items-center" data-mentor-onboarding-built-in-step>
+                                    <span>{{ forloop.counter }}. {{ step }}</span>
+                                    <span class="badge bg-primary">Required</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    {% if mentor_onboarding_step_forms %}
+                        <form method="post" action="{% url 'portal_onboarding_steps' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="update_steps">
+                            <div class="d-flex flex-column gap-3" data-mentor-onboarding-step-list data-start-number="{{ mentor_onboarding_builtin_step_count }}">
+                                {% for item in mentor_onboarding_step_forms %}
+                                    {% with step=item.step step_form=item.form %}
+                                    <div class="border rounded-3 p-3" data-mentor-onboarding-step>
+                                        <input type="hidden" name="step_ids" value="{{ step.pk }}">
+                                        {{ step_form.non_field_errors }}
+                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                                            <h4 class="h6 fw-bold mb-0"><span data-onboarding-step-number>{{ item.number }}.</span> {{ step.title }}</h4>
+                                            <div class="d-flex justify-content-end gap-2">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="up" aria-label="Move {{ step.title }} up" hidden>Move up</button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" data-onboarding-move="down" aria-label="Move {{ step.title }} down" hidden>Move down</button>
+                                            </div>
+                                        </div>
+                                        <div class="row g-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="{{ step_form.title.id_for_label }}">Title</label>
+                                                {{ step_form.title }}
+                                                {% for error in step_form.title.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                            <div class="col-12">
+                                                <label class="form-label" for="{{ step_form.description.id_for_label }}">Description</label>
+                                                {{ step_form.description }}
+                                                {% for error in step_form.description.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                            <div class="col-md-4 form-check ms-2">
+                                                <input type="hidden" name="{{ step_form.is_required.html_name }}" value="false">
+                                                {{ step_form.is_required }}
+                                                <label class="form-check-label" for="{{ step_form.is_required.id_for_label }}">Required</label>
+                                                {% for error in step_form.is_required.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                            <div class="col-md-5 form-check ms-2">
+                                                {{ step_form.mentor_can_complete }}
+                                                <label class="form-check-label" for="{{ step_form.mentor_can_complete.id_for_label }}">Mentors may complete their own step</label>
+                                                {% for error in step_form.mentor_can_complete.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                            <div class="col-md-3 form-check ms-2">
+                                                {{ step_form.is_active }}
+                                                <label class="form-check-label" for="{{ step_form.is_active.id_for_label }}">Active</label>
+                                                {% for error in step_form.is_active.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    {% endwith %}
+                                {% endfor %}
+                            </div>
+                            <button type="submit" class="btn btn-primary mt-3">Save onboarding steps</button>
+                        </form>
+                    {% else %}
+                        <p class="text-muted mb-0">No custom onboarding steps have been configured yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>

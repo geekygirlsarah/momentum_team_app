@@ -158,6 +158,11 @@ denied.
 
 When checking access for a specific instance, **always pass `obj`** to `can_user_read` and `can_user_write`.
 If an explicit request organization is supplied, the object must belong to that same organization; mismatches are denied before role permissions are evaluated.
+Objects without an organization fail closed. Non-Lead-Mentors cannot edit an
+Adult profile linked to a platform superuser or an active Lead Mentor in the
+same organization, even when their general `adult_info` write permission is
+enabled; this target-role guard runs before the own-profile and child-profile
+write shortcuts.
 
 ### Students
 - Read-only access to their own profile, attendance, enrollments, and balances.

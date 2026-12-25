@@ -1,4 +1,5 @@
 from decimal import Decimal
+from urllib.parse import quote, urlsplit
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
@@ -84,7 +85,13 @@ class ShippingCarrier(models.Model):
         template is configured."""
         if not self.tracking_url_template:
             return None
-        return self.tracking_url_template.replace("{number}", tracking_number or "")
+        url = self.tracking_url_template.replace(
+            "{number}", quote(tracking_number or "", safe="")
+        )
+        parsed_url = urlsplit(url)
+        if parsed_url.scheme.lower() not in {"http", "https"} or not parsed_url.netloc:
+            return ""
+        return url
 
 
 class Order(models.Model):

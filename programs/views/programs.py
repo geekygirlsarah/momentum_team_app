@@ -50,7 +50,7 @@ from ..utils import (
 )
 from ..utils.email_async import send_messages_in_background
 from ..utils.email_html import build_email_parts
-from ..utils.notifications import get_sender_connection
+from ..utils.notifications import SenderUnavailableError, get_sender_connection
 from .mixins import (
     DynamicReadPermissionMixin,
     LogFormSaveMixin,
@@ -1537,9 +1537,18 @@ class ProgramEmailView(LoginRequiredMixin, View):
 
             # Determine sender connection (selected sender account, or default)
             selected = form.cleaned_data.get("from_account")
-            connection, from_email, reply_to = get_sender_connection(
-                selected, organization=prog.organization if prog else organization
-            )
+            try:
+                connection, from_email, reply_to = get_sender_connection(
+                    selected,
+                    organization=prog.organization if prog else organization,
+                    for_messaging=True,
+                )
+            except SenderUnavailableError:
+                form.add_error(
+                    "from_account",
+                    "This sender is no longer available. Reload the page to see current options.",
+                )
+                return self._render(form, prog, pk=pk)
             from programs.utils.notifications import _mark_delivery_tracking
 
             delivery_organization = (

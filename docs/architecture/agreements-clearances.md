@@ -61,9 +61,10 @@ Tracks clearances for Students and Adults (parents, mentors, lead mentors, alumn
 
 ## Mentor Onboarding Tracking
 
-Mentor onboarding progress is a tracking summary on the mentor roster and a
-checklist on eligible mentor profiles. It does not add an onboarding access or
-mentoring gate; existing mentor-agreement middleware behavior remains unchanged.
+Mentor onboarding progress is a tracking summary on the mentor roster, a
+checklist on eligible mentor profiles, and a lead-only overview grouped by
+onboarding step. It does not add an onboarding access or mentoring gate;
+existing mentor-agreement middleware behavior remains unchanged.
 
 - Application approval counts automatically only when a mentor application is
   explicitly linked to that Adult profile. A lead may confirm approval for an
@@ -77,5 +78,11 @@ mentoring gate; existing mentor-agreement middleware behavior remains unchanged.
 - Active custom steps are organization-scoped. Their completion records retain
   the completing user and timestamp; leads may update any mentor's steps, and a
   mentor may update only their own steps when the lead allows it.
+- Custom steps can be required or optional. Existing steps default to required;
+  optional steps remain visible as reminders but do not count as incomplete or
+  affect progress totals. Agreement, clearance, and application approval items
+  remain required when applicable.
 - Checklist details are shown only to the mentor themself or a lead mentor.
-  The roster exposes only the completed/total count, not clearance details.
+  The roster exposes only the required completed/total count, not clearance
+  details. The step overview is available only to a Lead Mentor in the current
+  organization and shows pending mentor names without exposing clearance data.

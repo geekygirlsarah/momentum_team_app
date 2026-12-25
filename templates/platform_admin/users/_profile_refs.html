@@ -1,0 +1,1 @@
+{% for profile_type, profile_pk, organization in profiles %}<a href="{% url 'platform_admin:investigate_profile' profile_type profile_pk %}">{{ profile_type|title }} #{{ profile_pk }}</a> <span class="text-muted">({{ organization|default:"no organization" }})</span>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">No profile</span>{% endfor %}

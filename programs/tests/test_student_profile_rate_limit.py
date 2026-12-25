@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -26,7 +26,7 @@ RATE_LIMIT_SETTINGS = {
 @override_settings(**RATE_LIMIT_SETTINGS)
 class StudentProfileRateLimitViewTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.organization = Organization.objects.get(slug="gos")
         self.mentor = self._create_user("mentor", "Mentor")
         self.students = [
@@ -213,7 +213,11 @@ class StudentProfileRateLimitViewTests(TestCase):
         )
 
     def test_cache_failure_fails_closed_with_service_unavailable(self):
-        with patch.object(cache, "add", side_effect=RuntimeError("cache unavailable")):
+        with patch.object(
+            caches["security"],
+            "add",
+            side_effect=RuntimeError("cache unavailable"),
+        ):
             response = self._get_student(self.students[0])
 
         self.assertEqual(response.status_code, 503)
@@ -227,7 +231,7 @@ class StudentProfileRateLimitViewTests(TestCase):
 @override_settings(**RATE_LIMIT_SETTINGS)
 class StudentProfileRateLimitSlotTests(TestCase):
     def setUp(self):
-        cache.clear()
+        caches["security"].clear()
         self.user_id = 42
         self.organization_id = 7
 

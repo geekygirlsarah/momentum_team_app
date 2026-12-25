@@ -9,6 +9,8 @@ from django.contrib.auth.signals import (
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
+from GoSAdminPortal.client_ip import get_client_ip
+
 from .events import AuditEvent
 from .models import AuditLog
 from .service import log_event
@@ -159,7 +161,7 @@ def log_user_login_failed(sender, credentials, request, **kwargs):
             resource_type="User",
             resource_id="0",
             resource_repr=f"Non-existent user: {email}",
-            ip_address=request.META.get("REMOTE_ADDR") if request else None,
+            ip_address=get_client_ip(request) if request else None,
             outcome=AuditLog.FAILURE,
             notes=f"Failed login attempt for non-existent user: {email}",
         )

@@ -300,6 +300,16 @@ class PortalOrgAccountSettingsViewTests(TestCase):
             email="student@apex.org",
         )
 
+    def test_domain_help_explains_subdomain_matching(self):
+        self.client.force_login(self.lead_mentor_user)
+        response = self.client.get(
+            reverse("portal_settings"),
+            {"tab": "org_accounts"},
+            HTTP_HOST="apex.localhost",
+        )
+        self.assertContains(response, "Each domain also allows all of its subdomains.")
+        self.assertContains(response, "example.edu and department.example.edu")
+
     def test_lead_mentor_can_update_org_account_settings(self):
         self.client.force_login(self.lead_mentor_user)
         response = self.client.post(

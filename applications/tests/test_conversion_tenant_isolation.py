@@ -20,6 +20,7 @@ from programs.models import (
     Enrollment,
     Program,
     ProgramDocument,
+    School,
     Student,
     StudentDocument,
 )
@@ -173,6 +174,21 @@ class ApplicationConversionTenantIsolationTests(TestCase):
         foreign_parent.refresh_from_db()
         self.assertIsNone(foreign_student.preferred_first_name)
         self.assertFalse(foreign_parent.is_parent)
+
+    def test_school_lookup_does_not_reuse_another_organizations_school(self):
+        foreign_school = School.objects.create(
+            organization=self.beta, name="Shared District High School"
+        )
+        data = self._student_data()
+        data["step5-student"]["school_name"] = foreign_school.name
+        application = self._student_application(data=data)
+
+        student = convert_application_to_student(application)
+
+        self.assertEqual(student.organization_id, self.alpha.pk)
+        self.assertIsNotNone(student.school_id)
+        self.assertNotEqual(student.school_id, foreign_school.pk)
+        self.assertEqual(student.school.organization_id, self.alpha.pk)
 
     def test_mentor_conversion_does_not_update_foreign_adult_match(self):
         foreign_mentor = Adult.objects.create(
