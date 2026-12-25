@@ -15,6 +15,7 @@ from django.db import close_old_connections
 from programs.utils.email_history import (
     complete_email_history,
     mark_email_history_attempted,
+    mark_email_history_failed,
     queue_email_history,
 )
 
@@ -47,11 +48,17 @@ def _dispatch_worker(
     """
     sent_count = 0
     err: Exception | None = None
+    backend_called = False
     try:
         if manage_connections:
             close_old_connections()
-        mark_email_history_attempted(email_messages)
+        from organizations.sending_domains import require_approved_message_sender
+
+        for message in email_messages:
+            require_approved_message_sender(message)
         backend = connection or get_connection()
+        mark_email_history_attempted(email_messages)
+        backend_called = True
         sent_count = backend.send_messages(email_messages)
         complete_email_history(email_messages, sent_count)
         logger.info(
@@ -61,7 +68,10 @@ def _dispatch_worker(
         )
     except Exception as exc:
         err = exc
-        complete_email_history(email_messages, sent_count, error=exc)
+        if backend_called:
+            complete_email_history(email_messages, sent_count, error=exc)
+        else:
+            mark_email_history_failed(email_messages)
         logger.error(
             "Background email dispatch failed | message_count=%d | error=%s",
             len(email_messages),

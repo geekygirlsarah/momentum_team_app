@@ -10,12 +10,14 @@ from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.transaction import TransactionManagementError
 from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.utils import timezone
 
 from GoSAdminPortal.middleware import OrganizationMiddleware
 from organizations.models import (
     AccountOwnership,
     LoginIssueRateLimit,
     Organization,
+    OrganizationEmailDomain,
     OrganizationSettings,
     ScopedLoginChallenge,
     UserOrganizationMembership,
@@ -41,6 +43,16 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
         )
         self.beta = Organization.objects.create(
             name="Beta", slug="delivery-beta", subdomain="delivery-beta"
+        )
+        operator = get_user_model().objects.create_superuser(
+            username="delivery-operator", email="operator@example.test"
+        )
+        self.domain = OrganizationEmailDomain.objects.create(
+            organization=self.alpha,
+            hostname="example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
         )
         for username, org, address in (
             ("delivery-alpha", self.alpha, "Same@example.test"),
@@ -270,6 +282,17 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
                         self.request(), "same@example.test", client_ip="192.0.2.1"
                     )
         self.assertIsNotNone(ScopedLoginChallenge.objects.get().consumed_at)
+
+    def test_unapproved_sender_invalidates_login_challenge_without_sending(self):
+        self.domain.status = OrganizationEmailDomain.STATUS_DISABLED
+        self.domain.save(update_fields=["status"])
+        with self.assertLogs("organizations.scoped_login_delivery", level="ERROR"):
+            with self.assertRaises(LoginCodeDeliveryError):
+                request_scoped_login_code(
+                    self.request(), "same@example.test", client_ip="192.0.2.1"
+                )
+        self.assertIsNotNone(ScopedLoginChallenge.objects.get().consumed_at)
+        self.assertEqual(len(mail.outbox), 0)
 
     def test_backend_zero_sent_marks_history_unknown(self):
         with patch("django.core.mail.EmailMultiAlternatives.send", return_value=0):

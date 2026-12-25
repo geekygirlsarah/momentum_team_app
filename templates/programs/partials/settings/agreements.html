@@ -2,6 +2,7 @@
             <div class="card shadow-sm border-0 rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-file-earmark-check text-primary me-2"></i>Existing Mentor Agreements</h5>
+                    <p class="text-muted small mb-0">Activate the agreements mentors should accept. Versions with the same identifier are kept together; deleting an agreement removes all its versions and acceptance records.</p>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -25,7 +26,7 @@
                                     <td>{{ agreement.effective_date|date:"M j, Y" }}</td>
                                     <td>
                                         <span class="badge {% if agreement.is_active %}bg-success{% else %}bg-secondary{% endif %}">
-                                            {{ agreement.is_active|yesno:"Active,Draft" }}
+                                            {{ agreement.is_active|yesno:"Active,Inactive" }}
                                         </span>
                                     </td>
                                     <td class="text-end">
@@ -38,7 +39,7 @@
                                                     {% if agreement.is_active %}Deactivate{% else %}Activate{% endif %}
                                                 </button>
                                             </form>
-                                            <form method="post" class="d-inline js-confirm" data-confirm="Delete this agreement and all its versions? This cannot be undone." action="{% url 'portal_agreements' %}">
+                                            <form method="post" class="d-inline js-confirm" data-confirm="Delete this agreement, all its versions, and acceptance records? This cannot be undone." action="{% url 'portal_agreements' %}">
                                                 {% csrf_token %}
                                                 <input type="hidden" name="action" value="delete_agreement">
                                                 <input type="hidden" name="agreement_id" value="{{ agreement.id }}">
@@ -60,6 +61,7 @@
             <div class="card shadow-sm border-0 rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-plus-circle text-success me-2"></i>Create New Agreement</h5>
+                    <p class="text-muted small mb-0">Provide the text mentors must see and choose when it becomes effective.</p>
                 </div>
                 <div class="card-body p-4">
                     <form method="post" action="{% url 'portal_agreements' %}" enctype="multipart/form-data">
@@ -67,18 +69,18 @@
                         <input type="hidden" name="action" value="add_agreement">
                         <div class="row g-3">
                             <div class="col-md-4">
-                                <label for="new_slug" class="form-label fw-semibold small">Slug Identifier</label>
+                                <label for="new_slug" class="form-label fw-semibold small">Agreement Identifier</label>
                                 <input type="text" name="slug" id="new_slug" class="form-control" placeholder="e.g. data-access-policy" required pattern="[a-z0-9\-]+" title="Lowercase letters, numbers, and hyphens only">
-                                <div class="form-text">URL-friendly identifier. All versions of this agreement share the same slug.</div>
+                                <div class="form-text">A short internal name using lowercase letters, numbers, and hyphens. Reuse it only when creating later versions of the same agreement.</div>
                             </div>
                             <div class="col-md-8">
                                 <label for="new_title" class="form-label fw-semibold small">Document Title</label>
                                 <input type="text" name="title" id="new_title" class="form-control" required placeholder="e.g. Mentor Code of Conduct">
                             </div>
                             <div class="col-12">
-                                <label for="new_content" class="form-label fw-semibold small">Content (Markdown)</label>
+                                <label for="new_content" class="form-label fw-semibold small">Agreement Text</label>
                                 <textarea name="content" id="new_content" class="form-control font-monospace small" rows="6" placeholder="Write agreement content in Markdown, or upload a document below."></textarea>
-                                <div class="form-text">Leave blank if uploading a document instead.</div>
+                                <div class="form-text">Enter the terms here, or leave blank and upload a PDF/DOCX. Markdown can format headings and lists.</div>
                             </div>
                             <div class="col-md-6">
                                 <label for="new_document" class="form-label fw-semibold small">Upload Document (PDF / DOCX)</label>
@@ -92,7 +94,8 @@
                             <div class="col-md-3 d-flex align-items-center pt-3">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" name="is_active" id="new_is_active" checked>
-                                    <label class="form-check-label fw-semibold small" for="new_is_active">Make Active</label>
+                                    <label class="form-check-label fw-semibold small" for="new_is_active">Available to mentors</label>
+                                    <div class="form-text">Active agreements can be presented for acceptance.</div>
                                 </div>
                             </div>
                             <div class="col-12 d-flex justify-content-end">
@@ -115,6 +118,7 @@
                     <span class="badge bg-info text-dark">{{ group.list|length }} version{{ group.list|length|pluralize }}</span>
                 </div>
                 <div class="card-body p-4">
+                    <p class="text-muted small">Changing the agreement text or uploading a replacement document creates a new version. Changing the title, effective date, or active setting updates the latest agreement metadata.</p>
                     <form method="post" action="{% url 'portal_agreements' %}" enctype="multipart/form-data">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="update_agreement">
@@ -122,7 +126,7 @@
                         <input type="hidden" name="slug" value="{{ current.slug }}">
                         <div class="row g-3">
                             <div class="col-md-4">
-                                <label class="form-label fw-semibold small">Slug Identifier</label>
+                                <label class="form-label fw-semibold small">Agreement Identifier</label>
                                 <input type="text" class="form-control" value="{{ current.slug }}" disabled>
                             </div>
                             <div class="col-md-8">
@@ -130,11 +134,11 @@
                                 <input type="text" name="title" id="edit_title_{{ current.id }}" class="form-control" value="{{ current.title }}" required>
                             </div>
                             <div class="col-12">
-                                <label for="edit_content_{{ current.id }}" class="form-label fw-semibold small">Content (Markdown)</label>
+                                <label for="edit_content_{{ current.id }}" class="form-label fw-semibold small">Agreement Text</label>
                                 <textarea name="content" id="edit_content_{{ current.id }}" class="form-control font-monospace small" rows="6">{{ current.content }}</textarea>
                                 <div class="form-text">
                                     {% if current.document %}
-                                    Currently attached document: <a href="{{ current.document.url }}" target="_blank">{{ current.document.name }}</a>.
+                                    Currently attached document: <a href="{{ current.document.url }}" target="_blank">{{ current.document.name }}</a>. Replacing it creates a new version.
                                     {% endif %}
                                 </div>
                             </div>
@@ -151,11 +155,12 @@
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" name="is_active" id="edit_is_active_{{ current.id }}" {% if current.is_active %}checked{% endif %}>
                                     <label class="form-check-label fw-semibold small" for="edit_is_active_{{ current.id }}">Active</label>
+                                    <div class="form-text">Inactive agreements are not available for new acceptance.</div>
                                 </div>
                             </div>
                             <div class="col-12 d-flex justify-content-end">
                                 <button type="submit" class="btn btn-primary px-4 fw-semibold">
-                                    <i class="bi bi-save me-1"></i> Save Changes &amp; New Version
+                                    <i class="bi bi-save me-1"></i> Save Agreement Changes
                                 </button>
                             </div>
                         </div>

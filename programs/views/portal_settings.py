@@ -26,9 +26,15 @@ from organizations.domain_verification import verify_domain_txt
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationEmailDomain,
     OrganizationInvitation,
     OrganizationSettings,
     organization_user_display_name,
+)
+from organizations.sending_domains import (
+    UnapprovedSenderError,
+    is_platform_sender,
+    sender_mailbox,
 )
 from organizations.utils import (
     get_organization_email_settings,
@@ -175,14 +181,14 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Groups",
                 "icon": "bi-tags",
                 "keywords": ["program", "categories"],
-                "description": "Manage program groups for active, upcoming, past, and inactive programs.",
+                "description": "Organize students into smaller groups within each program.",
             },
             {
                 "key": "lead_mentors",
                 "label": "Lead Mentors",
                 "icon": "bi-person-badge",
                 "keywords": ["invitations", "administrators", "staff"],
-                "description": "Assign existing users or invite and manage organization Lead Mentors.",
+                "description": "Give trusted people Lead Mentor access or invite them to join your organization.",
                 "badge_key": "pending_lead_mentor_invitation_count",
                 "badge_label": "Unaccepted Lead Mentor invitations",
                 "badge_variant": "bg-danger",
@@ -192,21 +198,21 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Org Accounts",
                 "icon": "bi-person-badge-fill",
                 "keywords": ["username", "login", "accounts", "domains"],
-                "description": "Configure organization account labels and email-domain restrictions for member roles.",
+                "description": "Name organization accounts and optionally require certain roles to use an organization email.",
             },
             {
                 "key": "permissions",
                 "label": "Permissions",
                 "icon": "bi-shield-lock",
                 "keywords": ["roles", "access", "authorization"],
-                "description": "Set role-based read and write access for system sections.",
+                "description": "Choose what people in each role can view or change in the portal.",
             },
             {
                 "key": "profile_access",
                 "label": "Profile Access",
                 "icon": "bi-shield-lock-fill",
                 "keywords": ["rate limit", "profiles", "requests"],
-                "description": "Limit rapid student and adult profile-page requests from regular mentors.",
+                "description": "Set a limit on how quickly regular mentors can open student and adult profiles.",
             },
         ),
     },
@@ -218,35 +224,35 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Kiosk Sign-In",
                 "icon": "bi-tablet",
                 "keywords": ["kiosk", "attendance", "station"],
-                "description": "Create and manage public sign-in stations linked to programs.",
+                "description": "Set up shared devices where participants can sign in to a program.",
             },
             {
                 "key": "imports",
                 "label": "Imports",
                 "icon": "bi-cloud-upload",
                 "keywords": ["csv", "excel", "upload", "data"],
-                "description": "Import student, parent, mentor, and relationship records from CSV or Excel.",
+                "description": "Add students, parents, mentors, and family relationships from a spreadsheet.",
             },
             {
                 "key": "onboarding",
                 "label": "Mentor Onboarding",
                 "icon": "bi-list-check",
                 "keywords": ["checklist", "steps", "mentors"],
-                "description": "Configure built-in and custom mentor onboarding checklist steps.",
+                "description": "Choose the checklist steps mentors complete when joining your organization.",
             },
             {
                 "key": "agreements",
                 "label": "Agreements",
                 "icon": "bi-file-earmark-check",
                 "keywords": ["contracts", "mentor", "documents"],
-                "description": "Create, update, and activate mentor agreements and document versions.",
+                "description": "Manage the agreements mentors are asked to sign.",
             },
             {
                 "key": "background_checks",
                 "label": "Clearances",
                 "icon": "bi-shield-check",
                 "keywords": ["background checks", "screening", "expiration"],
-                "description": "Define clearance types, validity periods, applicable roles, and age criteria.",
+                "description": "Set up the background checks or other clearances your members need.",
             },
         ),
     },
@@ -258,7 +264,7 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Sliding Scale",
                 "icon": "bi-percent",
                 "keywords": ["financial aid", "discount", "income", "fees"],
-                "description": "Review sliding-scale applications and configure income-based discount guidelines.",
+                "description": "Review requests for help with fees and set guidelines for suggested discounts.",
                 "badge_key": "pending_sliding_scale_count",
                 "badge_label": "Pending sliding-scale applications",
                 "badge_variant": "bg-danger",
@@ -268,7 +274,7 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Payment Instructions",
                 "icon": "bi-credit-card",
                 "keywords": ["payments", "parent", "online", "fees"],
-                "description": "Set parent payment guidance and an optional online payment destination.",
+                "description": "Tell parents how to pay fees and optionally provide a link to pay online.",
             },
         ),
     },
@@ -280,7 +286,7 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Portal Address",
                 "icon": "bi-globe2",
                 "keywords": ["domain", "timezone", "url", "dns"],
-                "description": "View your portal address, set its time zone, and request custom domains.",
+                "description": "Find your portal's web address, set its time zone, or connect an address you own.",
                 "badge_key": "pending_domain_verification_count",
                 "badge_label": "Domains awaiting DNS verification",
                 "badge_variant": "bg-danger",
@@ -290,14 +296,14 @@ SETTINGS_SECTION_GROUPS = (
                 "label": "Branding",
                 "icon": "bi-palette",
                 "keywords": ["logo", "colors", "appearance"],
-                "description": "Customize portal and email logos, colors, contact details, and template appearance.",
+                "description": "Add your organization's logos, colors, and contact details to the portal and emails.",
             },
             {
                 "key": "email",
                 "label": "Email Settings",
                 "icon": "bi-envelope-at",
                 "keywords": ["sender", "notifications", "reply-to", "emails"],
-                "description": "Configure sender and reply-to details, notification options, and sender identities.",
+                "description": "Choose how your team's emails appear and where replies should go.",
             },
         ),
     },
@@ -379,51 +385,29 @@ def _validate_sender_display_name(value):
 
 def _active_sender_domains(organization):
     return set(
-        OrganizationDomain.objects.filter(
-            organization=organization,
-            status=OrganizationDomain.STATUS_ACTIVE,
-            dns_verified_at__isnull=False,
-            activated_at__isnull=False,
-        ).values_list("hostname", flat=True)
+        OrganizationEmailDomain.objects.for_organization(organization)
+        .filter(
+            status="approved",
+        )
+        .values_list("hostname", flat=True)
     )
 
 
 def _validate_sender_address(
-    value, label, organization, *, expected_domain=None, allow_blank=True
+    value, label, organization, *, allow_blank=True, allow_platform_sender=False
 ):
     value = _validate_email_address(value, label, allow_blank=allow_blank)
     if not value:
         return value
+    if allow_platform_sender and is_platform_sender(value):
+        return value
     sender_domain = value.rsplit("@", 1)[1].lower().rstrip(".")
-    if expected_domain and sender_domain != expected_domain:
-        raise ValidationError(
-            f"The {label} must use the configured custom email domain."
-        )
     if sender_domain not in _active_sender_domains(organization):
         raise ValidationError(
-            "Sender addresses must use an active, DNS-verified domain "
-            "registered to this organization."
+            "Sender addresses must use a sending domain approved for this "
+            "organization. Request email setup and contact Momentum support."
         )
     return value
-
-
-def _validate_unique_email_domain(domain, organization):
-    for data in OrganizationSettings.objects.exclude(
-        organization=organization
-    ).values_list("data", flat=True):
-        email_settings = data.get("email_settings") if isinstance(data, dict) else None
-        custom_domain = (
-            email_settings.get("custom_domain")
-            if isinstance(email_settings, dict)
-            else None
-        )
-        existing_domain = (
-            custom_domain.get("domain") if isinstance(custom_domain, dict) else ""
-        )
-        if str(existing_domain or "").strip().lower().rstrip(".") == domain:
-            raise ValidationError(
-                "This email custom domain is already configured for another organization."
-            )
 
 
 def _validate_https_logo_url(value, request):
@@ -905,9 +889,36 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         return {"email_settings": get_organization_email_settings(org)}
 
     def _email_context(self, request, org):
+        domains = list(OrganizationEmailDomain.objects.for_organization(org))
+        approved = {
+            domain.hostname for domain in domains if domain.status == "approved"
+        }
+        notification_sender = _stored_notification_sender(org)
+
+        def needs_approval(value):
+            if not value:
+                return False
+            try:
+                _, domain = sender_mailbox(value)
+                return (
+                    not is_platform_sender(value)
+                    and normalize_domain_hostname(domain) not in approved
+                )
+            except (UnapprovedSenderError, ValidationError):
+                return True
+
+        email_settings = get_organization_email_settings(org)
+        unapproved_sender_keys = {
+            account.get("key")
+            for account in (email_settings["sender_accounts"] or [])
+            if isinstance(account, dict) and needs_approval(account.get("email"))
+        }
         return {
-            "email_settings": get_organization_email_settings(org),
-            "notification_from_override": _stored_notification_sender(org),
+            "email_settings": email_settings,
+            "email_sending_domains": domains,
+            "unapproved_sender_keys": unapproved_sender_keys,
+            "notification_sender_needs_approval": needs_approval(notification_sender),
+            "notification_from_override": notification_sender,
             "momentum_sender_email": getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
             or settings.DEFAULT_FROM_EMAIL,
         }
@@ -1711,76 +1722,34 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             )
             return redirect("/programs/settings/?tab=branding")
 
-        elif action == "update_email_settings":
-            sender_display_name = request.POST.get("sender_display_name", "")
-            reply_to_email = request.POST.get("reply_to_email", "")
-            notification_from_email = request.POST.get("notification_from_email", "")
-
-            custom_domain_enabled = request.POST.get("custom_domain_enabled") in (
-                "on",
-                "true",
-                "1",
-                True,
-            )
-            custom_domain_domain = request.POST.get("custom_domain_domain", "")
-            custom_domain_from_email = request.POST.get("custom_domain_from_email", "")
-
+        elif action in (
+            "update_email_settings",
+            "update_general_email_settings",
+            "update_notification_sender",
+        ):
+            email_updates = {}
             try:
-                sender_display_name = _validate_sender_display_name(sender_display_name)
-                reply_to_email = _validate_email_address(
-                    reply_to_email, "reply-to address"
-                )
-                notification_from_email = _validate_sender_address(
-                    notification_from_email,
-                    "notification sender",
-                    org,
-                )
-                custom_domain_domain = (
-                    normalize_domain_hostname(custom_domain_domain)
-                    if custom_domain_domain
-                    else ""
-                )
-                if custom_domain_domain:
-                    _validate_unique_email_domain(custom_domain_domain, org)
-                if custom_domain_enabled and not custom_domain_domain:
-                    raise ValidationError(
-                        "Enter a custom email domain before enabling it."
+                if action != "update_notification_sender":
+                    email_updates["sender_display_name"] = (
+                        _validate_sender_display_name(
+                            request.POST.get("sender_display_name", "")
+                        )
                     )
-                if (
-                    custom_domain_enabled
-                    and custom_domain_domain not in _active_sender_domains(org)
-                ):
-                    raise ValidationError(
-                        "The custom email domain must be active and DNS-verified "
-                        "for this organization before it can be enabled."
+                    email_updates["reply_to_email"] = _validate_email_address(
+                        request.POST.get("reply_to_email", ""), "reply-to address"
                     )
-                if custom_domain_from_email and not custom_domain_domain:
-                    raise ValidationError(
-                        "Set the custom email domain before its sender address."
+                if action != "update_general_email_settings":
+                    email_updates["notification_from_email"] = _validate_sender_address(
+                        request.POST.get("notification_from_email", ""),
+                        "notification sender",
+                        org,
+                        allow_platform_sender=True,
                     )
-                custom_domain_from_email = _validate_sender_address(
-                    custom_domain_from_email,
-                    "custom-domain sender",
-                    org,
-                    expected_domain=custom_domain_domain or None,
-                )
             except ValidationError as exc:
                 messages.error(request, exc.messages[0])
                 return redirect("/programs/settings/?tab=email")
 
-            update_organization_email_settings(
-                org,
-                {
-                    "sender_display_name": sender_display_name,
-                    "reply_to_email": reply_to_email,
-                    "notification_from_email": notification_from_email,
-                    "custom_domain": {
-                        "enabled": custom_domain_enabled,
-                        "domain": custom_domain_domain,
-                        "from_email": custom_domain_from_email,
-                    },
-                },
-            )
+            update_organization_email_settings(org, email_updates)
             messages.success(request, "Email settings updated successfully.")
             return redirect("/programs/settings/?tab=email")
 

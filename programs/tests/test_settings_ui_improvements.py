@@ -10,7 +10,12 @@ from django.utils import timezone
 from django.utils.html import escape
 from PIL import Image
 
-from organizations.models import Organization, OrganizationDomain, OrganizationSettings
+from organizations.models import (
+    Organization,
+    OrganizationDomain,
+    OrganizationEmailDomain,
+    OrganizationSettings,
+)
 from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
@@ -89,13 +94,12 @@ class SettingsUIImprovementsTests(TestCase):
 
     def _active_sender_domain(self, organization, hostname):
         now = timezone.now()
-        return OrganizationDomain.objects.create(
+        return OrganizationEmailDomain.objects.create(
             organization=organization,
             hostname=hostname,
-            status=OrganizationDomain.STATUS_ACTIVE,
-            dns_verified_at=now,
-            activated_at=now,
-            activated_by=self.lead_user,
+            status="approved",
+            approved_at=now,
+            approved_by=self.lead_user,
         )
 
     def _post_email_settings(self, data, *, follow=True):
@@ -109,6 +113,31 @@ class SettingsUIImprovementsTests(TestCase):
         if not settings_obj or not isinstance(settings_obj.data, dict):
             return {}
         return settings_obj.data.get("email_settings", {})
+
+    def test_settings_explain_purpose_and_important_consequences(self):
+        self._login(self.lead_user)
+        explanations = {
+            "teams": "Teams help identify students",
+            "groups": "Groups organize students within a program",
+            "lead_mentors": "Assign this role only to trusted, authorized administrators",
+            "org_accounts": "require selected roles to use an approved organization email address",
+            "permissions": "Parents and Students are restricted to their own linked records",
+            "profile_access": "directory browsing and authorized exports are not included",
+            "kiosk_configs": "The link is public",
+            "imports": "Some imports also accept Excel files",
+            "onboarding": "they do not restrict mentoring or change portal access",
+            "agreements": "all its versions and acceptance records",
+            "background_checks": "which roles or student ages they apply to",
+            "sliding_scale_settings": "including the first",
+            "payment_instructions": "the portal does not collect the payment",
+            "portal_address": "You can keep using the Momentum address",
+            "branding": "the small icon on the browser tab",
+            "email": "Staff can choose one when composing a message",
+        }
+        for tab, explanation in explanations.items():
+            with self.subTest(tab=tab):
+                response = self.client.get(reverse("portal_settings"), {"tab": tab})
+                self.assertContains(response, explanation)
 
     def test_portal_time_zone_setting_is_editable_and_organization_scoped(self):
         self._login(self.lead_user)
@@ -754,7 +783,7 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertContains(response, "$250.00")
         self.assertContains(response, "Add Fee")
 
-    def test_tenant_from_addresses_require_active_verified_owned_domain(self):
+    def test_tenant_from_address_uses_approved_sending_domain(self):
         self._login(self.lead_user)
         organization = self.program.organization
         self._active_sender_domain(organization, "mail.settings-team.example")
@@ -765,9 +794,6 @@ class SettingsUIImprovementsTests(TestCase):
                 "sender_display_name": "Settings Team",
                 "reply_to_email": "replies@external.example",
                 "notification_from_email": "notices@mail.settings-team.example",
-                "custom_domain_enabled": "on",
-                "custom_domain_domain": "mail.settings-team.example",
-                "custom_domain_from_email": "notices@mail.settings-team.example",
             }
         )
 
@@ -777,9 +803,42 @@ class SettingsUIImprovementsTests(TestCase):
             email_settings["notification_from_email"],
             "notices@mail.settings-team.example",
         )
-        self.assertEqual(
-            email_settings["custom_domain"]["domain"], "mail.settings-team.example"
+        self.assertNotIn("custom_domain", email_settings)
+
+    def test_sending_domain_page_shows_status_and_legacy_sender_warning(self):
+        self._login(self.lead_user)
+        organization = self.program.organization
+        self._active_sender_domain(organization, "approved.settings-team.example")
+        other = Organization.objects.create(
+            name="Other Email Organization", slug="other-email-org"
         )
+        self._active_sender_domain(other, "private.other.example")
+        OrganizationSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "email_settings": {
+                        "notification_from_email": "sender@old.settings-team.example",
+                        "sender_accounts": [
+                            {
+                                "key": "old",
+                                "display_name": "Old",
+                                "email": "sender@old.settings-team.example",
+                            }
+                        ],
+                    }
+                }
+            },
+        )
+
+        response = self.client.get(reverse("portal_settings"), {"tab": "email"})
+
+        self.assertContains(response, "approved.settings-team.example")
+        self.assertNotContains(response, "private.other.example")
+        self.assertContains(response, "This saved address is not approved for sending")
+        self.assertContains(response, "Sending domain not approved")
+        self.assertContains(response, "does not contact support")
+        self.assertNotContains(response, 'name="custom_domain_enabled"')
 
     def test_unverified_and_foreign_from_domains_are_rejected(self):
         self._login(self.lead_user)
@@ -788,6 +847,15 @@ class SettingsUIImprovementsTests(TestCase):
             organization=organization,
             hostname="pending.settings-team.example",
         )
+        now = timezone.now()
+        OrganizationDomain.objects.create(
+            organization=organization,
+            hostname="portal-only.settings-team.example",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=now,
+            activated_at=now,
+            activated_by=self.lead_user,
+        )
         other = Organization.objects.create(
             name="Foreign Sender Organization", slug="foreign-sender-org"
         )
@@ -795,6 +863,7 @@ class SettingsUIImprovementsTests(TestCase):
 
         for address in (
             "notices@pending.settings-team.example",
+            "notices@portal-only.settings-team.example",
             "notices@mail.foreign-sender.example",
         ):
             with self.subTest(address=address):
@@ -806,7 +875,7 @@ class SettingsUIImprovementsTests(TestCase):
                     }
                 )
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(response, "verified domain")
+                self.assertContains(response, "sending domain approved")
                 self.assertNotEqual(
                     self._stored_email_settings(organization).get(
                         "notification_from_email"
@@ -900,7 +969,7 @@ class SettingsUIImprovementsTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "verified domain")
+        self.assertContains(response, "sending domain approved")
         accounts = self._stored_email_settings(organization)["sender_accounts"]
         self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
 
@@ -918,7 +987,7 @@ class SettingsUIImprovementsTests(TestCase):
         accounts = self._stored_email_settings(organization)["sender_accounts"]
         self.assertEqual(accounts[0]["email"], "notices@mail.settings-team.example")
 
-    def test_custom_email_domain_is_unique_across_organizations(self):
+    def test_legacy_domain_fields_cannot_authorize_foreign_sender(self):
         self._login(self.lead_user)
         domain = "shared.settings-team.example"
         other = Organization.objects.create(
@@ -943,14 +1012,15 @@ class SettingsUIImprovementsTests(TestCase):
                 "custom_domain_enabled": "on",
                 "custom_domain_domain": domain,
                 "custom_domain_from_email": f"sender@{domain}",
+                "notification_from_email": f"sender@{domain}",
             }
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "already configured")
+        self.assertContains(response, "sending domain approved")
         self.assertNotEqual(
-            self._stored_email_settings().get("custom_domain", {}).get("domain"),
-            domain,
+            self._stored_email_settings().get("notification_from_email"),
+            f"sender@{domain}",
         )
 
     def test_org_email_domain_rejects_invalid_and_public_provider_domains(self):

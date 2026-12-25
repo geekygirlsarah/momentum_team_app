@@ -14,6 +14,7 @@ from programs.views.support import PlatformSupportQueueView, PlatformSupportTick
 
 from . import platform_repair_views as repair_views
 from . import platform_views as views
+from .email_domain_views import PlatformEmailSendingDomainActionView
 from .ingress_ip_probe import IngressIPProbeView
 from .login_email_recovery_views import PlatformLoginEmailRecoveryView
 from .platform_account_transition_views import (
@@ -123,6 +124,11 @@ urlpatterns = [
         "organizations/<int:pk>/domains/<int:domain_pk>/",
         views.PlatformOrganizationDomainActionView.as_view(),
         name="organization_domain_action",
+    ),
+    path(
+        "organizations/<int:pk>/email-domains/<int:domain_pk>/",
+        PlatformEmailSendingDomainActionView.as_view(),
+        name="organization_email_domain_action",
     ),
     path(
         "organizations/<int:pk>/domain-recoveries/<int:recovery_pk>/",

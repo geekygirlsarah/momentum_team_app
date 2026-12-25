@@ -3,8 +3,9 @@
                 <div class="card-header bg-white py-3 border-bottom">
                     <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-tablet text-primary me-2"></i>Kiosk Sign-In Stations</h5>
                     <p class="text-muted small mb-0">
-                        Public sign-in stations at <code>/kiosk/&lt;id&gt;/</code> let students and visitors tap RFID cards or check in without logging into the portal.
+                        Set up a shared sign-in screen for a program. Each station has a public link that can record attendance without requiring a portal sign-in.
                     </p>
+                    <div class="form-text mt-1">The link is public and should be used only in a trusted, supervised location. Deactivate a station instead of deleting it if you may need it again.</div>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -73,9 +74,10 @@
                         <div class="col-md-5">
                             <label for="kioskLabel" class="form-label fw-semibold small">Station Label</label>
                             <input type="text" id="kioskLabel" name="label" class="form-control" placeholder="e.g. Build Space Entry" required>
+                            <div class="form-text">Use a name that staff will recognize, such as a room or entrance.</div>
                         </div>
                         <div class="col-md-5">
-                            <label for="kioskProgram" class="form-label fw-semibold small">Program</label>
+                            <label for="kioskProgram" class="form-label fw-semibold small">Program this station records</label>
                             <select id="kioskProgram" name="program_id" class="form-select" required>
                                 <option value="">Select program…</option>
                                 {% for p in attendance_programs %}

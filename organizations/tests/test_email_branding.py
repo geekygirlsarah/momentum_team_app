@@ -13,6 +13,7 @@ from PIL import Image
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -203,6 +204,15 @@ class OrganizationEmailBrandingTests(TestCase):
                 "activated_by": self.user,
             },
         )
+        OrganizationEmailDomain.objects.create(
+            organization=self.org,
+            hostname="mail.example.test",
+            status="approved",
+            approved_at=now,
+            approved_by=User.objects.create_superuser(
+                username="sender-operator", email="operator@example.test"
+            ),
+        )
         self.org_settings.data = {
             "email_settings": {
                 "primary_color": "#112233",
@@ -210,6 +220,7 @@ class OrganizationEmailBrandingTests(TestCase):
                 "sender_display_name": "Old Sender",
                 "reply_to_email": "old-reply@example.test",
                 "notification_from_email": "old-from@example.test",
+                "custom_domain": {"enabled": True, "domain": "old.example.test"},
             },
             "payment_settings": {"instructions": "Keep these instructions"},
         }
@@ -223,9 +234,6 @@ class OrganizationEmailBrandingTests(TestCase):
                 "sender_display_name": "New Sender",
                 "reply_to_email": "new-reply@example.test",
                 "notification_from_email": "new-from@mail.example.test",
-                "custom_domain_enabled": "on",
-                "custom_domain_domain": "mail.example.test",
-                "custom_domain_from_email": "portal@mail.example.test",
             },
         )
         self.client.post(
@@ -247,6 +255,7 @@ class OrganizationEmailBrandingTests(TestCase):
             email_cfg["notification_from_email"], "new-from@mail.example.test"
         )
         self.assertTrue(email_cfg["custom_domain"]["enabled"])
+        self.assertEqual(email_cfg["custom_domain"]["domain"], "old.example.test")
         self.assertEqual(
             self.org_settings.data["payment_settings"]["instructions"],
             "Keep these instructions",

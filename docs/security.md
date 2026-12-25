@@ -93,14 +93,16 @@ policy; audit and travel admin retain their stricter root-host checks.
 
 ### Tenant Email and Branding
 
-Tenant `From` addresses and sender-account email addresses must use a hostname
-registered to the same organization with an active domain record and successful
-DNS verification. Changing the email domain on an existing sender identity is
-subject to the same check. Reply-to and contact addresses are format-validated
-but may use an external domain; the test-email action always sends to the acting
-user's own account email. Tenant custom email domains must be unique across
-organizations. Logo, wordmark, and host-logo URLs must use `https` or a stored
-uploaded image, and display names must not contain header line breaks.
+Tenant custom `From` addresses and sender-account email addresses require an
+approved sending-domain record for the same organization. Portal-hostname DNS
+verification alone is not email-provider approval. A platform operator must
+confirm the organization's authorization, delivery-provider verification, and
+sending-key permission before approving a domain. Approval is an operator
+attestation, not a live check of provider status. Reply-to and contact
+addresses are format-validated but may use an external domain; the test-email
+action always sends to the acting user's own account email. Logo, wordmark, and
+host-logo URLs must use `https` or a stored uploaded image, and display names
+must not contain header line breaks.
 
 ---
 

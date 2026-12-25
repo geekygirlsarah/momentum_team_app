@@ -4,7 +4,7 @@
                 <div class="card-body p-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
                     <div>
                         <h5 class="fw-bold text-dark mb-1"><i class="bi bi-percent text-primary me-2"></i>Sliding Scale Application Review</h5>
-                        <p class="text-muted small mb-0">Review submitted household income questionnaires, decrypt tax forms, and record decisions.</p>
+                        <p class="text-muted small mb-0">Review families' requests for help with fees, including the income information and any tax forms they submit, and record your decisions.</p>
                     </div>
                     <a href="{% url 'sliding_scale_review_list' %}" class="btn btn-primary px-4 fw-semibold">
                         <i class="bi bi-inbox me-1"></i> Review Applications
@@ -16,10 +16,11 @@
             <!-- Settings Card -->
             <div class="card shadow-sm border-0 rounded-3 mb-4">
                 <div class="card-header bg-white py-3 border-bottom">
-                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-calculator text-primary me-2"></i>Income Guideline Formula &amp; Parameters</h5>
-                    <p class="text-muted small mb-0">These values determine the suggested tuition discount percentage based on household size and AGI.</p>
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-calculator text-primary me-2"></i>Suggested Discount Guidelines</h5>
+                    <p class="text-muted small mb-0">These settings suggest a fee discount based on household size and adjusted gross income (AGI). They help reviewers make a decision; they do not approve an application.</p>
                 </div>
                 <div class="card-body p-4">
+                    <p class="small text-muted">The calculation starts with the base amount and adds the per-person amount for every household member. The lower and upper multipliers set income boundaries based on that total. When the upper boundary is higher than the lower one, the suggestion ranges from a 100% discount at or below the lower boundary to 0% at or above the upper boundary, with a gradual change in between. If the boundaries are equal, the suggestion is 0%. Review these values with the person who manages your financial aid guidelines before changing them.</p>
                     <div class="bg-light p-3 rounded-3 mb-4 font-monospace small border">
                         <div class="text-dark"><strong>Formula:</strong></div>
                         <code>fed_base = base_amount + household_size * additional_member_amount</code><br>
@@ -32,22 +33,22 @@
                         <div class="col-md-3">
                             <label for="base_amount" class="form-label fw-semibold small">Base Amount ($)</label>
                             <input type="number" step="0.01" class="form-control" id="base_amount" name="base_amount" value="{{ sliding_scale_settings.base_amount }}" required>
-                            <div class="form-text">Poverty guideline base for 1 person.</div>
+                            <div class="form-text">Starting amount before adding household members.</div>
                         </div>
                         <div class="col-md-3">
-                            <label for="additional_member_amount" class="form-label fw-semibold small">Per Additional Member ($)</label>
+                            <label for="additional_member_amount" class="form-label fw-semibold small">Per Household Member ($)</label>
                             <input type="number" step="0.01" class="form-control" id="additional_member_amount" name="additional_member_amount" value="{{ sliding_scale_settings.additional_member_amount }}" required>
-                            <div class="form-text">Added for each additional person.</div>
+                            <div class="form-text">Added for every person in the household, including the first.</div>
                         </div>
                         <div class="col-md-3">
                             <label for="low_multiplier" class="form-label fw-semibold small">Lower Multiplier</label>
                             <input type="number" step="0.01" class="form-control" id="low_multiplier" name="low_multiplier" value="{{ sliding_scale_settings.low_multiplier }}" required>
-                            <div class="form-text">e.g. 1.5 = 150% of poverty base.</div>
+                            <div class="form-text">e.g. 1.5 means 150% of the household total.</div>
                         </div>
                         <div class="col-md-3">
                             <label for="high_multiplier" class="form-label fw-semibold small">Upper Multiplier</label>
                             <input type="number" step="0.01" class="form-control" id="high_multiplier" name="high_multiplier" value="{{ sliding_scale_settings.high_multiplier }}" required>
-                            <div class="form-text">e.g. 4.0 = 400% of poverty base.</div>
+                            <div class="form-text">e.g. 4.0 means 400% of the household total.</div>
                         </div>
                         <div class="col-12 d-flex justify-content-end">
                             <button type="submit" class="btn btn-primary px-4 fw-semibold">

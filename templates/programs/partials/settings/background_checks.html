@@ -3,7 +3,7 @@
                 <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-shield-check text-primary me-2"></i>Background Clearance Requirements</h5>
-                        <p class="text-muted small mb-0">Configure required background checks, duration periods, role applicability, and age criteria for your organization.</p>
+                        <p class="text-muted small mb-0">Define which clearances people need, how long results remain valid, and which roles or student ages they apply to.</p>
                     </div>
                     <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addBackgroundCheckTypeModal">
                         <i class="bi bi-plus-lg me-1"></i> Add Clearance Type
@@ -34,7 +34,7 @@
                                         {% if bct.validity_years > 0 %}
                                             <span class="badge bg-light text-dark border">{{ bct.validity_years }} Year{{ bct.validity_years|pluralize }}</span>
                                         {% else %}
-                                            <span class="badge bg-light text-dark border">Does not expire</span>
+                                            <span class="badge bg-light text-dark border">No expiration period</span>
                                         {% endif %}
                                     </td>
                                     <td>
@@ -95,7 +95,7 @@
                                                         <input type="hidden" name="action" value="update_type">
                                                         <input type="hidden" name="type_id" value="{{ bct.id }}">
                                                         <div class="modal-header">
-                                                            <h5 class="modal-title" id="editBctModalLabel{{ bct.id }}">Edit Clearance Type</h5>
+                                                            <h5 class="modal-title" id="editBctModalLabel{{ bct.id }}">Edit Clearance Requirement</h5>
                                                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                                         </div>
                                                         <div class="modal-body">
@@ -111,7 +111,7 @@
                                                                 <div class="col-md-6">
                                                                     <label class="form-label fw-semibold">Validity (Years)</label>
                                                                     <input type="number" name="validity_years" class="form-control" value="{{ bct.validity_years }}" min="0">
-                                                                    <div class="form-text small">Enter 0 for non-expiring.</div>
+                                                                    <div class="form-text small">How many years a recorded clearance remains valid. Enter 0 if it has no expiration period.</div>
                                                                 </div>
                                                                 <div class="col-md-6">
                                                                     <label class="form-label fw-semibold">Display Order</label>
@@ -125,7 +125,7 @@
                                                                     <label class="form-check-label" for="edit_applies_students_{{ bct.id }}">Students</label>
                                                                 </div>
                                                                 <div class="ms-4 mb-3 border-start ps-3 py-1 bg-light rounded-end">
-                                                                    <div class="small fw-semibold text-muted mb-2">Student Age Criteria (choose one, both, or leave blank for all students):</div>
+                                                                    <div class="small fw-semibold text-muted mb-2">Apply this clearance to students based on age (leave both age rules blank to include all students):</div>
                                                                     <div class="row g-2 align-items-center mb-2">
                                                                         <div class="col-auto">
                                                                             <label class="form-label small mb-0 text-muted">Minimum age:</label>
@@ -134,7 +134,7 @@
                                                                             <input type="number" name="student_min_age_by_date" class="form-control form-control-sm" style="width: 75px;" value="{{ bct.student_min_age_by_date|default_if_none:'' }}" placeholder="Age (e.g. 17)" min="0">
                                                                         </div>
                                                                         <div class="col-auto">
-                                                                            <span class="small text-muted">by</span>
+                                                                            <span class="small text-muted">on or by</span>
                                                                         </div>
                                                                         <div class="col-auto">
                                                                             <select name="student_min_age_cutoff_month" class="form-select form-select-sm" style="width: auto;">
@@ -222,7 +222,8 @@
                                                             </div>
                                                             <div class="form-check form-switch mt-2">
                                                                 <input class="form-check-input" type="checkbox" name="is_active" id="edit_is_active_{{ bct.id }}" {% if bct.is_active %}checked{% endif %}>
-                                                                <label class="form-check-label fw-semibold" for="edit_is_active_{{ bct.id }}">Active Requirement</label>
+                                                                <label class="form-check-label fw-semibold" for="edit_is_active_{{ bct.id }}">Requirement is active</label>
+                                                                <div class="form-text small">Inactive requirements are no longer applied when checking whether a person needs a clearance.</div>
                                                             </div>
                                                         </div>
                                                         <div class="modal-footer">
@@ -281,7 +282,7 @@
                         {% csrf_token %}
                         <input type="hidden" name="action" value="add_type">
                         <div class="modal-header">
-                            <h5 class="modal-title" id="addBackgroundCheckTypeModalLabel"><i class="bi bi-shield-plus text-primary me-2"></i>Add Background Clearance Type</h5>
+                            <h5 class="modal-title" id="addBackgroundCheckTypeModalLabel"><i class="bi bi-shield-plus text-primary me-2"></i>Add Clearance Requirement</h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body">
@@ -292,12 +293,13 @@
                             <div class="mb-3">
                                 <label class="form-label fw-semibold">Description / Instructions (Optional)</label>
                                 <textarea name="description" class="form-control" rows="2" placeholder="Details or link for obtaining this clearance..."></textarea>
+                                <div class="form-text small">This text can tell staff or members how to obtain or record the clearance.</div>
                             </div>
                             <div class="row g-3 mb-3">
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold">Validity (Years)</label>
                                     <input type="number" name="validity_years" class="form-control" value="5" min="0">
-                                    <div class="form-text small">Enter 0 for non-expiring.</div>
+                                    <div class="form-text small">How many years a recorded clearance remains valid. Enter 0 if it has no expiration period.</div>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold">Display Order</label>
@@ -311,16 +313,16 @@
                                     <label class="form-check-label" for="add_applies_students">Students</label>
                                 </div>
                                 <div class="ms-4 mb-3 border-start ps-3 py-1 bg-light rounded-end">
-                                    <div class="small fw-semibold text-muted mb-2">Student Age Criteria (choose one, both, or leave blank for all students):</div>
+                                    <div class="small fw-semibold text-muted mb-2">Apply this clearance to students based on age (leave both age rules blank to include all students):</div>
                                     <div class="row g-2 align-items-center mb-2">
                                         <div class="col-auto">
-                                            <label class="form-label small mb-0 text-muted">Minimum age:</label>
+                                            <label class="form-label small mb-0 text-muted">Student must be at least:</label>
                                         </div>
                                         <div class="col-auto">
                                             <input type="number" name="student_min_age_by_date" class="form-control form-control-sm" style="width: 75px;" placeholder="Age (e.g. 17)" min="0">
                                         </div>
                                         <div class="col-auto">
-                                            <span class="small text-muted">by</span>
+                                            <span class="small text-muted">on or by</span>
                                         </div>
                                         <div class="col-auto">
                                             <select name="student_min_age_cutoff_month" class="form-select form-select-sm" style="width: auto;">
@@ -379,7 +381,7 @@
                                     </div>
                                     <div class="row g-2 align-items-center">
                                         <div class="col-auto">
-                                            <label class="form-label small mb-0 text-muted">Minimum age during program enrollment:</label>
+                                            <label class="form-label small mb-0 text-muted">Student must be at least this age during a program:</label>
                                         </div>
                                         <div class="col-auto">
                                             <input type="number" name="student_min_age_during_program" class="form-control form-control-sm" style="width: 80px;" placeholder="Age (e.g. 18)" min="0">
@@ -408,7 +410,7 @@
                             </div>
                             <div class="form-check form-switch mt-2">
                                 <input class="form-check-input" type="checkbox" name="is_active" id="add_is_active" checked>
-                                <label class="form-check-label fw-semibold" for="add_is_active">Active Requirement</label>
+                                <label class="form-check-label fw-semibold" for="add_is_active">Requirement is active</label>
                             </div>
                         </div>
                         <div class="modal-footer">

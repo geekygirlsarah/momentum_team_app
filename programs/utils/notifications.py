@@ -11,6 +11,11 @@ import string
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, mailers
 
+from organizations.sending_domains import (
+    SenderUnavailableError,
+    require_approved_sender,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -101,7 +106,9 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
 
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(organization)
+    org_cfg = get_organization_email_settings(
+        organization, raise_database_errors=organization is not None
+    )
     from_email = (
         org_cfg.get("notification_from_email")
         or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
@@ -112,6 +119,7 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
     )
     if name and "<" not in from_email:
         from_email = f'"{name}" <{from_email}>'
+    require_approved_sender(organization, from_email)
 
     reply_to = org_cfg.get("reply_to_email") or getattr(
         settings, "DEFAULT_REPLY_TO_EMAIL", None
@@ -148,10 +156,6 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
     from programs.utils.email_history import send_messages_with_history
 
     return send_messages_with_history([msg])
-
-
-class SenderUnavailableError(ValueError):
-    """A messaging sender is no longer available."""
 
 
 def get_messaging_sender_choices(org_cfg):
@@ -210,12 +214,12 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
     configured sender account by key or email. Messaging selections are
     checked against current organization settings and never fall back.
     """
-    from organizations.utils import get_organization_email_settings, get_sender_accounts
+    from organizations.utils import get_organization_email_settings
 
     if for_messaging and organization is None:
         raise SenderUnavailableError("An organization is required for messaging.")
     org_cfg = get_organization_email_settings(
-        organization, raise_database_errors=for_messaging
+        organization, raise_database_errors=organization is not None
     )
     if for_messaging:
         accounts = org_cfg.get("sender_accounts")
@@ -228,7 +232,9 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
         if from_account in (None, "", "DEFAULT") and accounts:
             raise SenderUnavailableError("The default sender is no longer available.")
     else:
-        accounts = get_sender_accounts(organization)
+        accounts = org_cfg.get("sender_accounts") or (
+            getattr(settings, "EMAIL_SENDER_ACCOUNTS", []) or []
+        )
 
     acc = None
     if accounts and from_account and from_account not in ("DEFAULT", "MOMENTUM"):
@@ -297,6 +303,7 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
             or getattr(settings, "DEFAULT_REPLY_TO_EMAIL", None)
             or raw_email
         )
+    require_approved_sender(organization, from_email)
     try:
         backend_conn = mailers[alias]
     except Exception:
@@ -328,7 +335,9 @@ def send_templated_notification(
 
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(organization)
+    org_cfg = get_organization_email_settings(
+        organization, raise_database_errors=organization is not None
+    )
 
     if from_email is None:
         from_email = (
@@ -341,6 +350,8 @@ def send_templated_notification(
         )
         if name and "<" not in from_email:
             from_email = f'"{name}" <{from_email}>'
+
+    require_approved_sender(organization, from_email)
 
     if reply_to is None:
         default_reply_to = org_cfg.get("reply_to_email") or getattr(

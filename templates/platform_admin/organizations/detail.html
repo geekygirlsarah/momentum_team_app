@@ -113,6 +113,36 @@
     </div>
 </div>
 
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="sending-domains">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-1">Email sending domains</h5>
+        <p class="small text-muted mb-0">Manual review only; approval does not verify the domain or configure the provider.</p>
+    </div>
+    <div class="card-body p-4">
+        {% for domain in organization_email_domains %}
+        <div class="border rounded p-3 mb-3">
+            <div class="fw-semibold">{{ domain.hostname }} — {{ domain.get_status_display }}</div>
+            <div class="small text-muted">Requested {{ domain.requested_at }} by {{ domain.requested_by|default:"unknown" }}{% if domain.approved_at %}; last approved {{ domain.approved_at }} by {{ domain.approved_by|default:"unknown" }}{% endif %}</div>
+            {% if domain.status != 'approved' %}
+            <form method="post" action="{% url 'platform_admin:organization_email_domain_action' organization.pk domain.pk %}" class="mt-2">
+                {% csrf_token %}<input type="hidden" name="action" value="approve">
+                <div><label><input type="checkbox" name="confirm_tenant_authorization" required> I confirmed the tenant is authorized to use this domain.</label></div>
+                <div><label><input type="checkbox" name="confirm_tosend_verification" required> I confirmed toSend has verified this domain.</label></div>
+                <div><label><input type="checkbox" name="confirm_sending_key_permission" required> I confirmed the sending key is permitted to use this domain.</label></div>
+                <button class="btn btn-sm btn-primary mt-2" type="submit">Approve sending domain</button>
+            </form>
+            {% endif %}
+            {% if domain.status != 'disabled' %}
+            <form method="post" action="{% url 'platform_admin:organization_email_domain_action' organization.pk domain.pk %}" class="mt-2">
+                {% csrf_token %}<input type="hidden" name="action" value="disable">
+                <button class="btn btn-sm btn-outline-danger" type="submit">Disable sending domain</button>
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}<p class="text-muted mb-0">No sending domains requested.</p>{% endfor %}
+    </div>
+</div>
+
 <!-- Health Diagnostics & Overview Row -->
 <div class="row g-4 mb-4">
     <!-- Health Diagnostics Card -->

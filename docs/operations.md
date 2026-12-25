@@ -22,6 +22,25 @@ Never run development seed commands or test-data anonymization against productio
 data. Do not use `--fix`, `--execute`, or `--force` until the proposed changes
 have been reviewed.
 
+## Team sending-domain approvals
+
+Before deploying the sending-domain approval requirement, inventory existing
+organization notification senders and named sender identities and coordinate
+their review. Existing portal-domain verification and legacy custom-domain
+preferences do not automatically approve email sending. Unapproved custom
+senders can fail, including senders used for login codes; do not assume that
+the system sender will be substituted.
+
+For each request, independently confirm that the requesting organization is
+authorized to use the domain, that the configured email provider has verified
+it, and that the actual sending key is allowed to use it. Only then should a
+platform operator approve the request. The approval is a record of that
+review, not a live check; revoke it if authorization or provider readiness is
+lost. For toSend, obtain domain-specific DNS records from the correct
+workspace rather than copying records from another domain or workspace. The
+portal does not create toSend domains, install DNS records, or notify support
+when a request is recorded.
+
 ## Support request retention
 
 Closed help requests and their replies are eligible for deletion one year after

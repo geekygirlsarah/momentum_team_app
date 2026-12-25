@@ -15,6 +15,8 @@ Before adding a new pattern, inspect the nearest comparable model, view, form,
 template, and test. Reuse existing project helpers, mixins, managers, and
 utilities where possible.
 
+The project owner is currently the sole developer, maintainer, site administrator, and operator of Render infrastructure, CI/CD, and deployments. They personally test releases. Do not assume a separate operations, testing, or review team exists. Distinguish recommended outside review from an explicitly required independent-review gate, and explain practical options when one is required.
+
 ## Approval required before implementation
 
 Stop and request explicit approval before:

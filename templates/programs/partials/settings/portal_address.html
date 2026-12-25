@@ -57,25 +57,26 @@
                     </div>
                     {% endif %}
                     <div class="alert alert-info mb-3" role="alert">
-                        Your Momentum address keeps working after you connect a domain. New custom addresses need DNS, HTTPS, and host routing checked by a Momentum administrator; existing legacy addresses may already work during the transition.
+                        Your Momentum address keeps working after you connect a domain. For a new custom address, a Momentum administrator must check that it points to your portal and that the connection is secure before activating it. Older custom addresses may already work during the transition.
                     </div>
                     <form method="post" action="{% url 'portal_time_zone_settings' %}" class="border rounded-3 p-3 mb-4">
                         {% csrf_token %}
                         <label for="organization_time_zone" class="form-label fw-semibold">Organization time zone</label>
-                        <p class="small text-muted">Used for calendar dates and times in weekly digest emails.</p>
+                        <p class="small text-muted">Choose your organization's local time zone for calendar dates and times in weekly digest emails.</p>
                         <div class="input-group">
                             {{ organization_time_zone_form.time_zone }}
                             <button type="submit" class="btn btn-outline-primary">Save time zone</button>
                         </div>
-                        <div class="form-text">Enter an IANA time-zone name, such as America/New_York or America/Chicago.</div>
+                        <div class="form-text">Choose the option that matches your location, such as America/New_York or America/Chicago.</div>
                     </form>
                     <form method="post" action="{% url 'portal_domains' %}" class="border rounded-3 p-3 mb-4">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="request">
                         <h6 class="fw-semibold">How to connect a custom address</h6>
+                        <p class="small text-muted">This optional feature lets people visit your portal using an address your organization owns, such as portal.example.org. You can keep using the Momentum address without setting this up. Connecting your own address requires changes to its DNS settings, which control where the address leads. You may need help from whoever manages your organization's website address.</p>
                         <ol class="small">
                             <li>Choose an address on a domain your organization controls, such as <code>portal.example.org</code>. You will need access to its DNS settings; ask your DNS provider or domain administrator for help if needed.</li>
-                            <li>Enter the hostname below and select “Add domain.” Enter only the hostname, not <code>https://</code> or a path.</li>
+                            <li>Enter the address below and select “Add domain.” Enter only the hostname (for example, <code>portal.example.org</code>), not <code>https://</code> or a path.</li>
                             <li>In your DNS settings, add the TXT record shown under Requested domains. Wait for DNS to update, then select “Check TXT record” to prove you control the address. Keep the TXT record in place for activation.</li>
                             <li>{% if navbar_can_request_support %}<a id="portalAddressSupport" href="{% url 'support_ticket_create' %}" data-bs-toggle="offcanvas" data-bs-target="#helpPane" aria-controls="helpPane">Contact Momentum support</a>{% else %}Contact Momentum support{% endif %} for the CNAME target and add the CNAME record in your DNS settings. The TXT record alone does not route visitors to your portal.</li>
                             <li>After DNS updates, Momentum support must check routing, HTTPS, and host configuration and activate the address. Your Momentum address continues to work.</li>
@@ -85,7 +86,7 @@
                             <input type="text" name="hostname" id="portal_domain_hostname" class="form-control" maxlength="253" placeholder="portal.example.org" required>
                             <button type="submit" class="btn btn-outline-primary">Add domain</button>
                         </div>
-                        <div class="form-text">Enter only the hostname, not a URL. You can request more than one address; each must be verified and enabled separately.</div>
+                        <div class="form-text">Enter only the address name, without https:// or anything after the domain. You can request more than one address; each must be verified and enabled separately.</div>
                     </form>
 
                     <form method="post" action="{% url 'portal_domains' %}" class="border rounded-3 p-3 mb-4">

@@ -51,9 +51,12 @@ def normalize_email(email: str) -> str:
 
 
 def _from_email(organization=None) -> str:
+    from organizations.sending_domains import require_approved_sender
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(organization)
+    org_cfg = get_organization_email_settings(
+        organization, raise_database_errors=organization is not None
+    )
     email = (
         org_cfg.get("notification_from_email")
         or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
@@ -64,8 +67,8 @@ def _from_email(organization=None) -> str:
         settings, "DEFAULT_FROM_NAME", None
     )
     if name and "<" not in email:
-        return f'"{name}" <{email}>'
-    return email
+        email = f'"{name}" <{email}>'
+    return require_approved_sender(organization, email)
 
 
 def _build_app_email_ctx(

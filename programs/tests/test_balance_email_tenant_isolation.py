@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from organizations.models import (
     Organization,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -54,6 +55,16 @@ class BalanceEmailTenantIsolationTests(TestCase):
         self.host = "balance-alpha.localhost"
         self.beta_host = "balance-beta.localhost"
         self.user = User.objects.create_user(username="balance-lead")
+        operator = User.objects.create_superuser(
+            username="balance-operator", email="operator@example.test"
+        )
+        self.sending_domain = OrganizationEmailDomain.objects.create(
+            organization=self.alpha,
+            hostname="example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
+        )
         for org in (self.gos, self.alpha, self.beta):
             UserOrganizationMembership.objects.create(
                 organization=org, user=self.user, role="LeadMentor", is_active=True
@@ -314,6 +325,15 @@ class BalanceEmailTenantIsolationTests(TestCase):
             "programs.views.finances.get_sender_connection", side_effect=remove_sender
         ):
             response = self.post_statement(test_email="preview@example.test")
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
+
+    def test_disabled_sending_domain_does_not_send_balance_statement(self):
+        self.sending_domain.status = OrganizationEmailDomain.STATUS_DISABLED
+        self.sending_domain.save(update_fields=["status"])
+
+        response = self.post_statement(test_email="preview@example.test")
+
         self.assertIn("from_account", response.context["form"].errors)
         self.assertEqual(mail.outbox, [])
 

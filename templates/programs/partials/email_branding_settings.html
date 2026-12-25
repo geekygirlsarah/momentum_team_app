@@ -39,7 +39,7 @@
 
                     <div class="mb-3">
                         <label for="branding_logo_file" class="form-label fw-semibold small">Team Icon</label>
-                        <div class="form-text small mb-2">Square logo used in email, the navigation bar, and favicon.</div>
+                        <div class="form-text small mb-2">Square logo used in email, the navigation bar, and the small icon on the browser tab.</div>
                         {% if email_settings.logo_url %}
                         <div class="d-flex align-items-center gap-3 p-2 bg-light border rounded mb-2">
                             <img src="{{ email_settings.logo_url }}" alt="Current Logo" style="max-height: 48px; max-width: 150px;" class="bg-white p-1 border rounded">
@@ -67,7 +67,7 @@
 
                     <div class="mb-3">
                         <label for="branding_wordmark_file" class="form-label fw-semibold small">Team Wordmark</label>
-                        <div class="form-text small mb-2">Wide logo for login and account screens. Falls back to the team icon.</div>
+                        <div class="form-text small mb-2">An optional wide logo, often including your team's name, for login and account screens. If you do not add one, the team icon is used instead.</div>
                         {% if email_settings.wordmark_url %}
                         <div class="d-flex align-items-center gap-3 p-2 bg-light border rounded mb-2">
                             <img src="{{ email_settings.wordmark_url }}" alt="Current team wordmark" style="max-height: 48px; max-width: 150px;" class="bg-white p-1 border rounded">
@@ -144,7 +144,7 @@
                             </div>
                             <div style="padding: 16px;">
                                 <p class="mb-2 text-dark">Hi Jane,</p>
-                                <p class="mb-2 text-muted" style="line-height: 1.4;">This is a preview showing how your email messages and notifications are rendered inside your organization's master layout shell.</p>
+                                <p class="mb-2 text-muted" style="line-height: 1.4;">This preview shows how your organization's email messages and notifications can look.</p>
                                 <p class="mb-0"><a href="#" id="preview_link" style="color: {{ email_settings.primary_color|default:'#0d6efd' }}; font-weight: 500;">View in Portal &rarr;</a></p>
                             </div>
                             <div style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 12px 16px; font-size: 11px; color: #64748b;">

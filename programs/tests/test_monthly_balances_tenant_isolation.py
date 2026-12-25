@@ -5,12 +5,17 @@ from decimal import Decimal
 from io import StringIO
 
 from cryptography.fernet import Fernet
+from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from organizations.models import Organization, OrganizationSettings
+from organizations.models import (
+    Organization,
+    OrganizationEmailDomain,
+    OrganizationSettings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -42,17 +47,27 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
         self.today = timezone.localdate()
         self.alpha = Organization.objects.create(name="Monthly Alpha", slug="monthly-a")
         self.beta = Organization.objects.create(name="Monthly Beta", slug="monthly-b")
+        operator = User.objects.create_superuser(
+            username="monthly-operator", email="operator@example.test"
+        )
         for org, key, brand in (
             (self.alpha, "alpha", "Alpha Monthly Brand"),
             (self.beta, "beta", "Beta Monthly Brand"),
         ):
+            OrganizationEmailDomain.objects.create(
+                organization=org,
+                hostname=f"{key}.example.test",
+                status=OrganizationEmailDomain.STATUS_APPROVED,
+                approved_by=operator,
+                approved_at=timezone.now(),
+            )
             OrganizationSettings.objects.update_or_create(
                 organization=org,
                 defaults={
                     "data": {
                         "email_settings": {
                             "organization_name": brand,
-                            "notification_from_email": f"{key}-billing@example.test",
+                            "notification_from_email": f"billing@{key}.example.test",
                             "reply_to_email": f"{key}-reply@example.test",
                         },
                         "payment_settings": {
@@ -147,7 +162,7 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                 "Beta Monthly Brand",
                 "Alpha Student",
                 "Beta Student",
-                "alpha-billing@example.test",
+                "billing@alpha.example.test",
                 "alpha-reply@example.test",
                 "Alpha payment instructions",
                 "https://pay.alpha.example.test/",
@@ -160,7 +175,7 @@ class MonthlyBalancesTenantIsolationTests(TestCase):
                 "Alpha Monthly Brand",
                 "Beta Student",
                 "Alpha Student",
-                "beta-billing@example.test",
+                "billing@beta.example.test",
                 "beta-reply@example.test",
                 "Beta payment instructions",
                 "https://pay.beta.example.test/",

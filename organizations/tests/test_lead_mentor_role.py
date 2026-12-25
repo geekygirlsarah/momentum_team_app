@@ -197,7 +197,7 @@ class PortalSettingsLeadMentorViewTests(TestCase):
         self.assertContains(response, "lead@example.com")
         self.assertContains(response, "Lead Coach")
         self.assertContains(response, "candidate@example.com")
-        self.assertContains(response, "FULL access")
+        self.assertContains(response, "full administrative authority")
         self.assertContains(response, "Lead Mentor Security &amp; Authority")
         self.assertNotContains(response, "server-level superuser or staff")
 
