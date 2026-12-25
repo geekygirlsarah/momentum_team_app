@@ -570,15 +570,25 @@ class PortalEmailSettingsViewTests(TestCase):
             resp,
             "By default, messages will be sent from the system's email address, but you can update that with the settings below.",
         )
-        # Custom sender domains are not activated by these saved preferences.
+        # Explain the choice and avoid implying that saving submits a request.
+        self.assertContains(resp, "Custom sending domain (optional)")
+        self.assertContains(
+            resp,
+            "If your team has its own email domain",
+        )
+        self.assertContains(
+            resp,
+            "You can keep using the system address instead",
+        )
         self.assertContains(resp, "Custom sending domains need administrator setup")
         self.assertContains(
             resp,
-            "These fields record your requested sender domain and address; "
-            "they do not configure DNS or change how messages are sent.",
+            "Saving these fields does not send a setup request or change how "
+            "email is sent.",
         )
         self.assertContains(
-            resp, "No DNS records or delivery status are provided here."
+            resp,
+            "must be set up and verified for your organization before you can enable this option",
         )
         self.assertNotContains(resp, "Email Service Active")
         self.assertNotContains(resp, "DNS verification records")

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-25
 
 ### Changed
+- Email Settings explains why a team might use a custom sending domain and clarifies that saving its details does not submit a setup request.
 - Portal Settings explains the DNS and support steps for connecting a custom address and when reserved-domain recovery applies.
 - The custom-address instructions open the Help pane with an editable portal-support request for domain setup.
 
