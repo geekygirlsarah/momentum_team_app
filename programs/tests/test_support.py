@@ -99,6 +99,21 @@ class SupportWorkflowTests(TestCase):
         self.assertEqual(len(response.context["tickets"]), 2)
         self.assertContains(response, "Need help?")
 
+    def test_portal_address_support_link_opens_help_pane(self):
+        self.client.force_login(self.lead)
+        response = self.client.get(
+            reverse("portal_settings"), {"tab": "portal_address"}, HTTP_HOST=self.host
+        )
+
+        self.assertContains(
+            response,
+            f'id="portalAddressSupport" href="{reverse("support_ticket_create")}" '
+            'data-bs-toggle="offcanvas" data-bs-target="#helpPane"',
+        )
+        self.assertContains(response, 'id="helpTicketType"')
+        self.assertContains(response, 'value="portal"')
+        self.assertContains(response, "js/portal_address_support.js")
+
     def test_submission_validation(self):
         self.client.force_login(self.requester)
         for data in (

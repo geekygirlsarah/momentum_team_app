@@ -56,6 +56,9 @@
 
 {% block extra_scripts %}
 <script src="{% static 'js/settings_search.js' %}" nonce="{{ csp_nonce }}"></script>
+{% if active_tab == 'portal_address' %}
+<script src="{% static 'js/portal_address_support.js' %}" nonce="{{ csp_nonce }}"></script>
+{% endif %}
 {% if active_tab == 'onboarding' %}
 <script src="{% static 'js/mentor_onboarding_order.js' %}" nonce="{{ csp_nonce }}"></script>
 {% endif %}

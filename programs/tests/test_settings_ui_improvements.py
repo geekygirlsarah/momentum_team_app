@@ -547,6 +547,13 @@ class SettingsUIImprovementsTests(TestCase):
             "Your Momentum address keeps working after you connect a domain.",
         )
         self.assertContains(response, "Request a domain you own")
+        self.assertContains(response, "How to connect a custom address")
+        self.assertContains(response, "ask your DNS provider or domain administrator")
+        self.assertContains(response, "for the CNAME target")
+        self.assertContains(
+            response, "another organization reserved but never verified"
+        )
+        self.assertContains(response, "Reservations do not expire automatically")
         self.assertContains(response, "Check TXT record")
         self.assertContains(
             response,

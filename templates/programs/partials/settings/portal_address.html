@@ -72,6 +72,14 @@
                     <form method="post" action="{% url 'portal_domains' %}" class="border rounded-3 p-3 mb-4">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="request">
+                        <h6 class="fw-semibold">How to connect a custom address</h6>
+                        <ol class="small">
+                            <li>Choose an address on a domain your organization controls, such as <code>portal.example.org</code>. You will need access to its DNS settings; ask your DNS provider or domain administrator for help if needed.</li>
+                            <li>Enter the hostname below and select “Add domain.” Enter only the hostname, not <code>https://</code> or a path.</li>
+                            <li>In your DNS settings, add the TXT record shown under Requested domains. Wait for DNS to update, then select “Check TXT record” to prove you control the address. Keep the TXT record in place for activation.</li>
+                            <li>{% if navbar_can_request_support %}<a id="portalAddressSupport" href="{% url 'support_ticket_create' %}" data-bs-toggle="offcanvas" data-bs-target="#helpPane" aria-controls="helpPane">Contact Momentum support</a>{% else %}Contact Momentum support{% endif %} for the CNAME target and add the CNAME record in your DNS settings. The TXT record alone does not route visitors to your portal.</li>
+                            <li>After DNS updates, Momentum support must check routing, HTTPS, and host configuration and activate the address. Your Momentum address continues to work.</li>
+                        </ol>
                         <label for="portal_domain_hostname" class="form-label fw-semibold">Request a domain you own</label>
                         <div class="input-group">
                             <input type="text" name="hostname" id="portal_domain_hostname" class="form-control" maxlength="253" placeholder="portal.example.org" required>
@@ -88,7 +96,7 @@
                             <input type="text" name="hostname" id="recovery_hostname" class="form-control" maxlength="253" placeholder="portal.example.org" required>
                             <button type="submit" class="btn btn-outline-primary">Request recovery</button>
                         </div>
-                        <div class="form-text">Only unverified reservations may be reviewed. You must prove ownership with a new TXT record; Momentum support must approve the recovery and activate the domain separately.</div>
+                        <div class="form-text">Use this only if you own a hostname that another organization reserved but never verified or activated, for example after a mistaken request. Reservations do not expire automatically. Request recovery, add the new TXT record shown, and check it here. Momentum support must review the request; approval and activation are separate. Verified, active, disabled, or legacy addresses cannot be recovered this way; contact Momentum support for help.</div>
                     </form>
                     {% for recovery in organization.domain_recoveries.all %}
                     {% if recovery.status == 'pending' %}
