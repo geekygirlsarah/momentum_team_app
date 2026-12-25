@@ -1375,15 +1375,18 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
             connection, from_email, reply_to = get_sender_connection(
                 selected, organization=org, for_messaging=True
             )
+            if selected == "DEFAULT":
+                from organizations.sending_domains import require_approved_sender
+
+                from_email = require_approved_sender(
+                    org, get_balance_email_from_address(org_settings)
+                )
         except SenderUnavailableError:
             form.add_error(
                 "from_account",
                 "This sender is no longer available. Reload the page to see current options.",
             )
             return self._render(request, form, program)
-        if selected == "DEFAULT":
-            from_email = get_balance_email_from_address(org_settings)
-
         students = list(form.statement_calculator.students.values())
         if recipient_filter == "individual" and selected_student:
             students = [

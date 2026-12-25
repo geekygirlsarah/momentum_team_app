@@ -3,6 +3,7 @@ from django.urls import path
 from django.views.generic import TemplateView
 
 from attendance.views import AttendanceImportView, student_attendance_view
+from organizations.email_domain_views import EmailSendingDomainRequestView
 
 from .views import (
     AdultCreateView,
@@ -831,6 +832,11 @@ urlpatterns = [
         "settings/",
         PortalSettingsView.as_view(),
         name="portal_settings",
+    ),
+    path(
+        "settings/email/sending-domain/request/",
+        EmailSendingDomainRequestView.as_view(),
+        name="email_sending_domain_request",
     ),
     path(
         "settings/permissions/",

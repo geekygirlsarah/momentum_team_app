@@ -1077,6 +1077,100 @@ class InvitationVerificationChallenge(models.Model):
     consumed_at = models.DateTimeField(null=True)
 
 
+class OrganizationEmailDomain(models.Model):
+    """A manually reviewed sending-domain claim, separate from portal routing."""
+
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_DISABLED = "disabled"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_DISABLED, "Disabled"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, related_name="email_domains"
+    )
+    hostname = models.CharField(max_length=253)
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requested_email_domains",
+    )
+    requested_at = models.DateTimeField(auto_now_add=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_email_domains",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    objects = OrganizationManager()
+
+    class Meta:
+        ordering = ["hostname"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "hostname"],
+                name="org_email_domain_org_host_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["hostname"],
+                condition=models.Q(status="approved"),
+                name="org_email_domain_approved_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(hostname=Lower(Trim("hostname")))
+                & ~models.Q(hostname__endswith="."),
+                name="org_email_domain_host_canonical",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "disabled"]),
+                name="org_email_domain_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status="approved")
+                | models.Q(approved_at__isnull=False),
+                name="org_email_domain_approval_time",
+            ),
+        ]
+
+    def clean(self):
+        from organizations.domain_utils import normalize_domain_hostname
+
+        self.hostname = normalize_domain_hostname(self.hostname)
+        if self.pk:
+            identity = (
+                type(self)
+                .objects.filter(pk=self.pk)
+                .values_list("organization_id", "hostname")
+                .first()
+            )
+            if identity and identity != (self.organization_id, self.hostname):
+                raise ValidationError(
+                    "A sending domain's organization and hostname cannot be changed."
+                )
+        if self.status == self.STATUS_APPROVED and not (
+            self.approved_at and self.approved_by_id
+        ):
+            raise ValidationError("Approval requires an operator and timestamp.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.hostname
+
+
 class OrganizationDomain(models.Model):
     """A tenant-owned hostname with explicit DNS and operator activation states."""
 

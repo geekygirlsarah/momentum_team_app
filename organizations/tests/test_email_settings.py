@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from unittest.mock import patch
 
 from django.conf import settings
@@ -12,6 +13,7 @@ from django.utils import timezone
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -154,6 +156,15 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
         self.assertEqual(accounts[0]["key"], "custom_acc")
 
     def test_get_sender_connection_with_org_accounts(self):
+        OrganizationEmailDomain.objects.create(
+            organization=self.org,
+            hostname="orgbrand.com",
+            status="approved",
+            approved_at=timezone.now(),
+            approved_by=User.objects.create_superuser(
+                username="sender-operator", email="operator@example.test"
+            ),
+        )
         self.org_settings.data = {
             "email_settings": {
                 "sender_display_name": "Org Brand",
@@ -189,6 +200,15 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
         EMAIL_SENDER_ACCOUNTS=[{"key": "other", "email": "global@example.test"}]
     )
     def test_messaging_sender_lookup_rejects_unavailable_or_foreign_accounts(self):
+        OrganizationEmailDomain.objects.create(
+            organization=self.org,
+            hostname="example.test",
+            status="approved",
+            approved_at=timezone.now(),
+            approved_by=User.objects.create_superuser(
+                username="sender-operator", email="operator@example.test"
+            ),
+        )
         other_org = Organization.objects.create(name="Other", slug="other-sender")
         OrganizationSettings.objects.create(
             organization=other_org,
@@ -295,6 +315,15 @@ class PortalEmailSettingsViewTests(TestCase):
                 "activated_by": self.lead_user,
             },
         )
+        OrganizationEmailDomain.objects.create(
+            organization=self.org,
+            hostname="girlsofsteelrobotics.org",
+            status="approved",
+            approved_at=now,
+            approved_by=User.objects.create_superuser(
+                username="sender-operator", email="operator@example.test"
+            ),
+        )
         self.url = reverse("portal_email_settings")
 
     def test_non_lead_mentor_denied(self):
@@ -309,6 +338,28 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("home"))
 
+    def test_non_lead_cannot_update_separate_email_forms(self):
+        original_data = deepcopy(self.org_settings.data)
+        self.client.force_login(self.mentor_user)
+        for data in (
+            {
+                "action": "update_general_email_settings",
+                "sender_display_name": "Hacked",
+                "reply_to_email": "hacked@example.test",
+            },
+            {
+                "action": "update_notification_sender",
+                "notification_from_email": "hacked@girlsofsteelrobotics.org",
+            },
+        ):
+            with self.subTest(action=data["action"]):
+                response = self.client.post(self.url, data)
+                self.assertRedirects(
+                    response, reverse("home"), fetch_redirect_response=False
+                )
+        self.org_settings.refresh_from_db()
+        self.assertEqual(self.org_settings.data, original_data)
+
     def test_lead_mentor_updates_general_email_settings(self):
         self.client.login(username="lead_user", password=self.password)
         resp = self.client.post(
@@ -318,9 +369,6 @@ class PortalEmailSettingsViewTests(TestCase):
                 "sender_display_name": "New Team Name",
                 "reply_to_email": "new-leads@example.com",
                 "notification_from_email": "notifications@girlsofsteelrobotics.org",
-                "custom_domain_enabled": "on",
-                "custom_domain_domain": "girlsofsteelrobotics.org",
-                "custom_domain_from_email": "notifications@girlsofsteelrobotics.org",
             },
         )
         self.assertEqual(resp.status_code, 302)
@@ -334,10 +382,96 @@ class PortalEmailSettingsViewTests(TestCase):
             email_cfg["notification_from_email"],
             "notifications@girlsofsteelrobotics.org",
         )
-        self.assertTrue(email_cfg["custom_domain"]["enabled"])
-        self.assertEqual(
-            email_cfg["custom_domain"]["domain"], "girlsofsteelrobotics.org"
+        self.assertNotIn("custom_domain", email_cfg)
+
+    def test_general_email_form_preserves_unapproved_notification_sender(self):
+        self.org_settings.data = {
+            "email_settings": {"notification_from_email": "old@unapproved.example"}
+        }
+        self.org_settings.save()
+        self.client.force_login(self.lead_user)
+        self.client.post(
+            self.url,
+            {
+                "action": "update_general_email_settings",
+                "sender_display_name": "Team Name",
+                "reply_to_email": "replies@example.test",
+            },
         )
+        self.org_settings.refresh_from_db()
+        email_cfg = self.org_settings.data["email_settings"]
+        self.assertEqual(email_cfg["sender_display_name"], "Team Name")
+        self.assertEqual(email_cfg["reply_to_email"], "replies@example.test")
+        self.assertEqual(email_cfg["notification_from_email"], "old@unapproved.example")
+
+    def test_notification_sender_form_preserves_general_settings_and_validates(self):
+        self.org_settings.data = {
+            "email_settings": {
+                "sender_display_name": "Team Name",
+                "reply_to_email": "replies@example.test",
+            }
+        }
+        self.org_settings.save()
+        self.client.force_login(self.lead_user)
+        for address, expected in (
+            (
+                "notifications@girlsofsteelrobotics.org",
+                "notifications@girlsofsteelrobotics.org",
+            ),
+            ("sender@unapproved.example", "notifications@girlsofsteelrobotics.org"),
+            ("", ""),
+        ):
+            with self.subTest(address=address):
+                self.client.post(
+                    self.url,
+                    {
+                        "action": "update_notification_sender",
+                        "notification_from_email": address,
+                    },
+                )
+                self.org_settings.refresh_from_db()
+                email_cfg = self.org_settings.data["email_settings"]
+                self.assertEqual(email_cfg["notification_from_email"], expected)
+                self.assertEqual(email_cfg["sender_display_name"], "Team Name")
+                self.assertEqual(email_cfg["reply_to_email"], "replies@example.test")
+
+    def test_email_page_groups_general_and_notification_settings(self):
+        self.client.force_login(self.lead_user)
+        response = self.client.get(reverse("portal_settings"), {"tab": "email"})
+        content = response.content.decode()
+        general = content.index('name="action" value="update_general_email_settings"')
+        domain = content.index('name="hostname" id="email_sending_domain"')
+        identities = content.index("Sender Identities &amp; Reply-To Addresses")
+        notification = content.index('name="action" value="update_notification_sender"')
+        self.assertLess(general, domain)
+        self.assertLess(domain, identities)
+        self.assertLess(identities, notification)
+        self.assertIn('name="sender_display_name"', content[general:domain])
+        self.assertIn('name="reply_to_email"', content[general:domain])
+        self.assertIn('name="notification_from_email"', content[notification:])
+
+    def test_sender_identity_explanation_and_add_button_are_near_list(self):
+        self.client.force_login(self.lead_user)
+        response = self.client.get(reverse("portal_settings"), {"tab": "email"})
+        self.assertContains(
+            response, "It does not change the address used for automated notifications."
+        )
+        self.assertContains(response, "Choose when composing")
+        self.assertContains(
+            response,
+            "If you haven't added any identities, composed messages use the notification sender above.",
+        )
+        content = response.content.decode()
+        preferences = content.index('name="action" value="update_sender_preferences"')
+        heading = content.index(">Sender identities</h6>")
+        button = content.index('data-bs-target="#addSenderAccountCollapse"')
+        add_form = content.index('id="addSenderAccountCollapse"')
+        table = content.index("<!-- Identities Table -->")
+        self.assertLess(preferences, heading)
+        self.assertLess(heading, button)
+        self.assertLess(button, add_form)
+        self.assertLess(add_form, table)
+        self.assertContains(response, "No sender identities added.")
 
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
     def test_sender_override_field_shows_stored_value_and_effective_sender(self):
@@ -351,7 +485,7 @@ class PortalEmailSettingsViewTests(TestCase):
             response, 'id="email_notification_from_email" class="form-control" value=""'
         )
         self.assertContains(
-            response, "Currently used sender: notifications@momentum.example"
+            response, "Saved or default address: notifications@momentum.example"
         )
 
         self.org_settings.data = {
@@ -363,7 +497,47 @@ class PortalEmailSettingsViewTests(TestCase):
             response,
             'id="email_notification_from_email" class="form-control" value="team@example.test"',
         )
-        self.assertContains(response, "Currently used sender: team@example.test")
+        self.assertContains(response, "Saved or default address: team@example.test")
+        self.assertContains(response, "This saved address is not approved for sending")
+
+    @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
+    def test_explicit_momentum_notification_sender_needs_no_tenant_domain(self):
+        self.client.force_login(self.lead_user)
+        self.client.post(
+            self.url,
+            {
+                "action": "update_email_settings",
+                "sender_display_name": "Team",
+                "reply_to_email": "team@example.test",
+                "notification_from_email": "notifications@momentum.example",
+            },
+        )
+        self.org_settings.refresh_from_db()
+        self.assertEqual(
+            self.org_settings.data["email_settings"]["notification_from_email"],
+            "notifications@momentum.example",
+        )
+
+    @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
+    def test_platform_sender_exception_is_exact_for_local_part(self):
+        self.client.force_login(self.lead_user)
+        response = self.client.post(
+            self.url,
+            {
+                "action": "update_email_settings",
+                "sender_display_name": "Team",
+                "reply_to_email": "team@example.test",
+                "notification_from_email": "NOTIFICATIONS@momentum.example",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "sending domain approved")
+        self.org_settings.refresh_from_db()
+        self.assertFalse(
+            self.org_settings.data.get("email_settings", {}).get(
+                "notification_from_email"
+            )
+        )
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_other_email_settings_do_not_pin_default_sender(self):
@@ -401,6 +575,13 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_explicit_sender_override_survives_other_settings_changes(self):
+        OrganizationEmailDomain.objects.create(
+            organization=self.org,
+            hostname="example.test",
+            status="approved",
+            approved_at=timezone.now(),
+            approved_by=User.objects.get(username="sender-operator"),
+        )
         self.org_settings.data = {
             "email_settings": {"notification_from_email": "team@example.test"}
         }
@@ -418,6 +599,10 @@ class PortalEmailSettingsViewTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.org_settings.refresh_from_db()
+        self.assertEqual(
+            self.org_settings.data["email_settings"]["sender_accounts"][0]["email"],
+            "team@example.test",
+        )
         self.assertEqual(
             self.org_settings.data["email_settings"]["notification_from_email"],
             "team@example.test",
@@ -480,6 +665,51 @@ class PortalEmailSettingsViewTests(TestCase):
                 get_organization_email_settings(other)["notification_from_email"],
                 "later@momentum.example",
             )
+
+    def test_separate_email_forms_update_only_current_organization(self):
+        other = Organization.objects.create(
+            name="Other Team", slug="other-email-forms", subdomain="other-email-forms"
+        )
+        other_settings = OrganizationSettings.objects.create(
+            organization=other,
+            data={"email_settings": {"notification_from_email": "old@other.example"}},
+        )
+        self.org_settings.data = {
+            "email_settings": {
+                "sender_display_name": "Original",
+                "notification_from_email": "original@example.test",
+            }
+        }
+        self.org_settings.save()
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user, organization=other, role="LeadMentor", is_active=True
+        )
+        self.client.force_login(self.lead_user)
+        host = "other-email-forms.localhost"
+        for data in (
+            {
+                "action": "update_general_email_settings",
+                "sender_display_name": "Other Team",
+                "reply_to_email": "other@example.test",
+            },
+            {"action": "update_notification_sender", "notification_from_email": ""},
+        ):
+            self.client.post(self.url, data, HTTP_HOST=host)
+        other_settings.refresh_from_db()
+        self.org_settings.refresh_from_db()
+        self.assertEqual(
+            other_settings.data["email_settings"]["sender_display_name"], "Other Team"
+        )
+        self.assertEqual(
+            other_settings.data["email_settings"]["notification_from_email"], ""
+        )
+        self.assertEqual(
+            self.org_settings.data["email_settings"]["sender_display_name"], "Original"
+        )
+        self.assertEqual(
+            self.org_settings.data["email_settings"]["notification_from_email"],
+            "original@example.test",
+        )
 
     def test_lead_mentor_crud_sender_accounts(self):
         self.client.login(username="lead_user", password=self.password)
@@ -570,26 +800,12 @@ class PortalEmailSettingsViewTests(TestCase):
             resp,
             "By default, messages will be sent from the system's email address, but you can update that with the settings below.",
         )
-        # Explain the choice and avoid implying that saving submits a request.
-        self.assertContains(resp, "Custom sending domain (optional)")
-        self.assertContains(
-            resp,
-            "If your team has its own email domain",
-        )
-        self.assertContains(
-            resp,
-            "You can keep using the system address instead",
-        )
-        self.assertContains(resp, "Custom sending domains need administrator setup")
-        self.assertContains(
-            resp,
-            "Saving these fields does not send a setup request or change how "
-            "email is sent.",
-        )
-        self.assertContains(
-            resp,
-            "must be set up and verified for your organization before you can enable this option",
-        )
+        self.assertContains(resp, "Sending from your team's email address")
+        self.assertContains(resp, "You can use the Momentum sender")
+        self.assertContains(resp, "does not contact support")
+        self.assertContains(resp, "Contact Momentum support")
+        self.assertContains(resp, "does not check the email provider's current status")
+        self.assertNotContains(resp, 'name="custom_domain_enabled"')
         self.assertNotContains(resp, "Email Service Active")
         self.assertNotContains(resp, "DNS verification records")
         # Ensure technical jargon and references to toSend or SMTP are removed from the settings UI

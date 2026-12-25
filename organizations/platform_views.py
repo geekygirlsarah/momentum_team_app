@@ -57,6 +57,7 @@ from organizations.models import (
     Organization,
     OrganizationDomain,
     OrganizationDomainRecovery,
+    OrganizationEmailDomain,
     OrganizationInvitation,
     OrganizationSettings,
     SupportImpersonationHandoff,
@@ -560,6 +561,11 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                 "invitations": invitations,
                 "organization_domains": OrganizationDomain.objects.for_organization(
                     org
+                ),
+                "organization_email_domains": OrganizationEmailDomain.objects.for_organization(
+                    org
+                ).select_related(
+                    "requested_by", "approved_by"
                 ),
                 "domain_recoveries": (
                     OrganizationDomainRecovery.objects.for_organization(org)

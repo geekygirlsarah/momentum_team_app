@@ -5,9 +5,11 @@ from django.core import mail
 from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from organizations.models import (
     Organization,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -50,6 +52,16 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             username="alpha-lead",
             email="alpha-lead@example.test",
             is_active=True,
+        )
+        operator = User.objects.create_superuser(
+            username="messaging-operator", email="operator@example.test"
+        )
+        OrganizationEmailDomain.objects.create(
+            organization=self.alpha,
+            hostname="example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
         )
         for organization in (self.gos, self.alpha):
             UserOrganizationMembership.objects.create(

@@ -10,7 +10,9 @@ def get_balance_email_settings(organization):
     if organization is None:
         raise ValueError("An organization is required for balance emails.")
 
-    config = get_organization_email_settings(organization).copy()
+    config = get_organization_email_settings(
+        organization, raise_database_errors=True
+    ).copy()
     data = (
         OrganizationSettings.objects.filter(organization=organization)
         .values_list("data", flat=True)

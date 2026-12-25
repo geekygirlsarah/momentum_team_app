@@ -13,6 +13,7 @@ from django.utils import timezone
 from attendance.models import AttendanceSession
 from organizations.models import (
     Organization,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -710,6 +711,16 @@ class ProgramMailMergeViewTests(TestCase):
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
     def test_mail_merge_requires_available_sender_identity(self):
         self.allow_mail_merge()
+        operator = User.objects.create_superuser(
+            username="merge-operator", email="operator@example.test"
+        )
+        OrganizationEmailDomain.objects.create(
+            organization=self.organization,
+            hostname="example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
+        )
         OrganizationSettings.objects.update_or_create(
             organization=self.organization,
             defaults={

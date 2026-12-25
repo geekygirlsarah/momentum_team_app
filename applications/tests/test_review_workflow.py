@@ -19,6 +19,7 @@ from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationEmailView
 from organizations.models import (
     Organization,
+    OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
@@ -811,6 +812,16 @@ class ApplicationMessagingTests(TestCase):
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
     def test_configured_sender_is_required_for_applicant_messages(self):
         organization = Organization.objects.get(slug="gos")
+        operator = User.objects.create_superuser(
+            username="application-sender-operator", email="operator@example.test"
+        )
+        OrganizationEmailDomain.objects.create(
+            organization=organization,
+            hostname="example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
+        )
         OrganizationSettings.objects.update_or_create(
             organization=organization,
             defaults={
@@ -969,6 +980,16 @@ class ApplicationMessagingTests(TestCase):
             name="Applicant Tenant",
             slug="applicant-tenant",
             subdomain="applicant-tenant",
+        )
+        operator = User.objects.create_superuser(
+            username="application-sender-operator", email="operator@example.test"
+        )
+        OrganizationEmailDomain.objects.create(
+            organization=organization,
+            hostname="applicant.example.test",
+            status=OrganizationEmailDomain.STATUS_APPROVED,
+            approved_by=operator,
+            approved_at=timezone.now(),
         )
         UserOrganizationMembership.objects.create(
             user=self.user,

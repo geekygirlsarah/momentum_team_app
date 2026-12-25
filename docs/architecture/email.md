@@ -31,6 +31,22 @@ application resume links are omitted instead of using another tenant's host.
 Portal hostnames are separate from email sending domains and do not configure
 the sending provider, DNS, or HTTPS.
 
+## Team Sending Domains
+
+Organizations can record a request for an email sending domain in Email
+Settings. Recording the request does not contact support, register a domain
+with the delivery provider, or change the sender. A team must contact Momentum
+support separately and arrange the provider's DNS records with its domain
+administrator. A platform operator confirms organization authorization,
+provider verification, and the sending key's permission before approving the
+domain. Approval records an operator review, not live provider status.
+
+Sending-domain approvals are organization-scoped and separate from portal
+hostname verification. Custom notification senders and named sender
+identities require an approved sending domain. Reply-to addresses can use a
+different domain. The configured Momentum sender does not require a tenant
+sending-domain approval. Legacy custom-domain preferences do not grant one.
+
 ---
 
 ## Bulk Email Pipeline & Background Dispatch

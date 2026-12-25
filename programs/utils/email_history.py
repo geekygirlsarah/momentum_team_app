@@ -179,6 +179,11 @@ def mark_email_history_attempted(messages: Sequence) -> None:
         _set_status(message, EmailHistory.STATUS_ATTEMPTED, attempted=True)
 
 
+def mark_email_history_failed(messages: Sequence) -> None:
+    for message in messages:
+        _set_status(message, EmailHistory.STATUS_FAILED)
+
+
 def complete_email_history(
     messages: Sequence, sent_count: int, error: Exception | None = None
 ) -> None:
@@ -194,14 +199,21 @@ def complete_email_history(
 def send_messages_with_history(messages: Sequence) -> int:
     """Send synchronously while recording each known or ambiguous outcome."""
     queue_email_history(messages)
-    mark_email_history_attempted(messages)
     sent_count = 0
     for index, message in enumerate(messages):
         try:
+            from organizations.sending_domains import require_approved_message_sender
+
+            require_approved_message_sender(message)
+        except Exception:
+            mark_email_history_failed(messages[index:])
+            raise
+        mark_email_history_attempted([message])
+        try:
             result = message.send()
         except Exception:
-            for pending_message in messages[index:]:
-                _set_status(pending_message, EmailHistory.STATUS_UNKNOWN)
+            _set_status(message, EmailHistory.STATUS_UNKNOWN)
+            mark_email_history_failed(messages[index + 1 :])
             raise
         if result:
             sent_count += result

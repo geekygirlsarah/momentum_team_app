@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-25
 
 ### Changed
+- Email Settings explains messaging identities and places the add button beside their list.
+- Email Settings groups the sender name and reply-to address before custom-domain setup and places the notification sender with sender identities.
+- Email Settings separates sending-domain requests from portal addresses; custom email senders require a reviewed organization sending domain.
 - Portal Settings explains each area's purpose and important choices in more approachable language for team administrators.
 - Email Settings explains why a team might use a custom sending domain and clarifies that saving its details does not submit a setup request.
 - Portal Settings explains the DNS and support steps for connecting a custom address and when reserved-domain recovery applies.
