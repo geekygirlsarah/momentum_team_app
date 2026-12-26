@@ -18,6 +18,24 @@ ROLE_SETTINGS = {
 }
 
 
+def organization_login_email_allowed_for_roles(organization, roles, email):
+    """Evaluate the tenant's login-address policy for an explicit local role set."""
+    if organization is None or organization.pk is None:
+        raise ValueError("A saved organization is required.")
+    normalized = normalize_login_email(email)
+    roles = set(roles)
+    if not roles:
+        return False
+    if roles.difference(ROLE_SETTINGS):
+        logger.warning("Unknown local membership role; login policy denied.")
+        return False
+    requires_org_email = any(
+        key and organization.get_setting(key, False)
+        for key in (ROLE_SETTINGS[role] for role in roles)
+    )
+    return not requires_org_email or organization.is_org_email(normalized)
+
+
 def organization_login_email_allowed(user, organization, email):
     """Evaluate local role policy, not address ownership or verification.
 
@@ -38,18 +56,7 @@ def organization_login_email_allowed(user, organization, email):
     if account is None:
         return False
     organization = account.account_ownership.organization
-    roles = set(
-        UserOrganizationMembership.objects.filter(
-            user_id=account.pk, organization_id=organization.pk, is_active=True
-        ).values_list("role", flat=True)
-    )
-    if not roles:
-        return False
-    if roles.difference(ROLE_SETTINGS):
-        logger.warning("Unknown local membership role; login policy denied.")
-        return False
-    requires_org_email = any(
-        key and organization.get_setting(key, False)
-        for key in (ROLE_SETTINGS[role] for role in roles)
-    )
-    return not requires_org_email or organization.is_org_email(normalized)
+    roles = UserOrganizationMembership.objects.filter(
+        user_id=account.pk, organization_id=organization.pk, is_active=True
+    ).values_list("role", flat=True)
+    return organization_login_email_allowed_for_roles(organization, roles, normalized)

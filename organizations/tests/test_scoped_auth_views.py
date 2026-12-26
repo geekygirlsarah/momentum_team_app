@@ -606,6 +606,24 @@ class InvitedLeadMentorBootstrapTests(TransactionTestCase):
             AccountOwnership.objects.filter(organization=self.org).count(), 1
         )
 
+    def test_forced_mentor_email_policy_blocks_off_domain_invitation(self):
+        self.org.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.org.save(update_fields=["settings"])
+
+        response, code = self.request_code()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(code)
+        self.assertFalse(
+            InvitationVerificationChallenge.objects.filter(
+                invitation=self.invitation
+            ).exists()
+        )
+
     def test_wrong_code_and_revoked_invitation_do_not_create_account(self):
         _, code = self.request_code()
         wrong = "000000" if code != "000000" else "111111"

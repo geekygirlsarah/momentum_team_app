@@ -12,6 +12,7 @@ from django.db.models import Exists, F, OuterRef
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from organizations.login_email_policy import organization_login_email_allowed
 from organizations.login_identity import (
     find_organization_identity,
     find_platform_identity,
@@ -81,6 +82,15 @@ def issue_challenge(request, email, *, client_ip):
     if owner is not None and not _identity_is_consistent(owner):
         logger.warning("Scoped login identity is inconsistent; code delivery denied.")
         owner = None
+    if (
+        owner is not None
+        and organization is not None
+        and not (
+            organization_login_email_allowed(user, organization, owner.login_email)
+        )
+    ):
+        logger.info("Scoped login identity denied by organization email policy.")
+        owner = None
     challenge_id = uuid.uuid4()
     code = f"{secrets.randbelow(1000000):06d}"
     ScopedLoginChallenge.objects.create(
@@ -100,7 +110,7 @@ def issue_challenge(request, email, *, client_ip):
 
 def _verify_challenge(request, challenge_id, code):
     try:
-        host, organization_id, _, session_key = _scope(request)
+        host, organization_id, organization, session_key = _scope(request)
         challenge_id = uuid.UUID(str(challenge_id))
     except (PermissionDenied, ValueError, TypeError, AttributeError):
         return None
@@ -136,6 +146,13 @@ def _verify_challenge(request, challenge_id, code):
     if owner is None or not _identity_is_consistent(owner):
         return None
     if not constant_time_compare(challenge.identity_digest, _identity_digest(owner)):
+        return None
+    if organization is not None and not organization_login_email_allowed(
+        owner.user, organization, owner.login_email
+    ):
+        ScopedLoginChallenge.objects.filter(
+            pk=challenge_id, consumed_at__isnull=True
+        ).update(consumed_at=timezone.now())
         return None
     selected = eligible.filter(
         expires_at__gt=timezone.now(),

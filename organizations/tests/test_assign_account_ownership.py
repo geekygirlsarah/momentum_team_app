@@ -121,6 +121,23 @@ class AssignAccountOwnershipTests(TestCase):
         audit = AuditLog.objects.get(actor=self.operator)
         self.assertNotIn(email, str(audit.after))
 
+    def test_initial_login_address_must_follow_forced_organization_email_policy(self):
+        self.org.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.org.save(update_fields=["settings"])
+
+        with self.assertRaises(CommandError):
+            self.run_command(execute=True, login_email="initial@example.test")
+        self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
+
+        self.run_command(execute=True, login_email="initial@dept.school.example")
+        owner = AccountOwnership.objects.get(user=self.user)
+        self.assertEqual(owner.login_email, "initial@dept.school.example")
+        self.assertIsNone(owner.login_email_verified_at)
+
     def test_initial_login_address_can_be_added_to_existing_owner_only_once(self):
         owner = AccountOwnership.objects.create(user=self.user, organization=self.org)
         self.run_command(execute=True, login_email="initial@example.test")

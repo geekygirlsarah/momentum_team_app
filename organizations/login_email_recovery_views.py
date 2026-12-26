@@ -12,6 +12,8 @@ from django.views.decorators.cache import never_cache
 from organizations.login_client_ip import resolve_login_client_ip
 from organizations.login_email_recovery import (
     RecoveryCodeDeliveryError,
+    RecoveryNoticeDeliveryError,
+    RecoveryWaitingPeriod,
     deliver_login_email_recovery_code,
     issue_login_email_recovery_code,
     request_login_email_recovery,
@@ -371,7 +373,12 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 form.cleaned_data["ownership_id"],
                 form.cleaned_data["new_email"],
             )
-        except (PermissionDenied, ValidationError, ValueError):
+        except (
+            PermissionDenied,
+            RecoveryNoticeDeliveryError,
+            ValidationError,
+            ValueError,
+        ):
             messages.error(
                 request,
                 "The recovery request could not be submitted for independent review.",
@@ -393,6 +400,15 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 approve=decision == "approve",
                 client_ip=resolve_login_client_ip(request),
             )
+        except RecoveryWaitingPeriod as exc:
+            request.session[STAFF_RECOVERY_ID_KEY] = str(exc.recovery_id)
+            request.session.pop(STAFF_CHALLENGE_ID_KEY, None)
+            messages.success(
+                request,
+                "The request was approved. Its replacement code will be available after the 24-hour notice period.",
+            )
+            return redirect(self.recovery_url_name)
+        try:
             if decision == "reject":
                 if result is not False:
                     messages.error(
@@ -441,6 +457,13 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
                 request.session.pop(STAFF_CHALLENGE_ID_KEY, None)
                 return redirect(self.recovery_url_name)
             deliver_login_email_recovery_code(request, issued)
+        except RecoveryWaitingPeriod:
+            request.session.pop(STAFF_CHALLENGE_ID_KEY, None)
+            messages.info(
+                request,
+                "The approved recovery remains on hold until the 24-hour notice period has elapsed.",
+            )
+            return redirect(self.recovery_url_name)
         except (
             LoginRateLimitExceeded,
             PermissionDenied,

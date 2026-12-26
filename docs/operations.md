@@ -155,6 +155,15 @@ logout is POST-only; unbound sessions must sign out and authenticate again.
 variable. Enabling it requires a separately reviewed cutover release; do not
 enable it or onboard another organization until all gates pass.
 
+In scoped tenant authentication, required organization-email policy is checked
+at challenge issuance, challenge consumption, and session binding. It also
+applies when assigning or converting an initial tenant login address, bootstrapping
+a Lead Mentor invitation, and proposing an account-recovery replacement. The
+policy uses active local membership roles and the configured organization
+domain, including its accepted subdomains. It does not change the live allauth
+behavior while the scoped routes remain disabled, and it does not replace
+verification or reviewed ownership assignment.
+
 When scoped routes are enabled, a Lead Mentor invitation may create a new
 tenant-owned account after verification at the invitation address. An existing
 tenant-owned identity must sign in instead; email matches never link existing
@@ -162,7 +171,15 @@ accounts. A second reviewer is not required for this invited Lead Mentor
 bootstrap. The staged tenant login can also create a new account for one
 eligible unlinked role profile after code verification; shared local profile
 addresses block account creation until corrected. It does not attach existing
-accounts by email. Staff-assisted recovery retains its separate review requirements.
+accounts by email. Staff-assisted recovery requires a different authorized
+account to review and never permits a requester to approve their own request.
+For a target with an active Lead Mentor membership, only a platform superuser
+on the root domain may approve; the old login address is notified and replacement
+code issuance waits 24 hours from the request. The application distinguishes
+accounts, not humans, so a separate person must perform and attest to that
+review. Other tenant-account requests may be reviewed by a different active
+Lead Mentor in the same organization or by a platform superuser on the root
+domain; platform and cross-organization cases require a platform superuser.
 Verification codes expire after ten minutes, but
 challenge records are retained until their invitation is deleted; backups
 follow their own retention schedule. If initial invitation delivery fails, a
@@ -393,11 +410,16 @@ of local tests or this checklist alone.
 4. **Independent security review and release.** Have an independent reviewer
    examine the exact release and evidence across authentication, invitations,
    recovery, sessions, impersonation, rate limiting, tenant isolation, and
-   rollback. Resolve findings and record sign-off before the coordinated
-   cutover. Confirm required migrations are deployed and that release-specific
-   validation and rollback preparations are complete. Production migration,
-   account modification, deployment, and configuration changes require their
-   own approvals; never restore globally scoped login as a rollback.
+   rollback. Specifically verify the forced organization-email policy at each
+   scoped authentication and recovery boundary, and verify that Lead Mentor
+   recovery requires root-domain platform review, old-address notice, and the
+   24-hour delay. Confirm reviewer independence outside the application; a
+   second account alone is not proof of a second person. Resolve findings and
+   record sign-off before the coordinated cutover. Confirm required migrations
+   are deployed and that release-specific validation and rollback preparations
+   are complete. Production migration, account modification, deployment, and
+   configuration changes require their own approvals; never restore globally
+   scoped login as a rollback.
 
 ### Lead Mentor notification contacts
 

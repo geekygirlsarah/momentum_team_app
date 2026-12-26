@@ -14,6 +14,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.html import format_html
 
 from organizations.account_lookup import _eligible_login_accounts
+from organizations.login_email_policy import organization_login_email_allowed
 from organizations.login_identity import reserved_identity_collisions
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,12 @@ def bind_authenticated_session(request, *, expected_identity=None):
     owner = _eligible_ownership(request.user, organization_id, platform)
     if owner is None:
         raise PermissionDenied("Account is not eligible for this host.")
+    if not platform and not organization_login_email_allowed(
+        request.user, request.organization, owner[1]
+    ):
+        raise PermissionDenied(
+            "Account does not comply with the organization login policy."
+        )
     if expected_identity is not None and owner != expected_identity:
         raise PermissionDenied("Login identity changed during authentication.")
     request.session[SESSION_BINDING_KEY] = {

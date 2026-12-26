@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, connection, transaction
@@ -23,6 +24,9 @@ from organizations.login_challenge import (
     MAX_ATTEMPTS,
     _scope,
     _verify_challenge,
+)
+from organizations.login_email_policy import (
+    organization_login_email_allowed_for_roles,
 )
 from organizations.login_identity import normalize_login_email
 from organizations.login_rate_limit import consume_login_issue_limits
@@ -47,14 +51,27 @@ from organizations.scoped_auth_session import (
     _session_user_matches,
 )
 from programs.permission_views import get_user_role
-from programs.utils.notifications import send_otp_email
+from programs.utils.notifications import send_otp_email, send_templated_notification
 
 RECOVERY_TTL = timedelta(days=7)
+LEAD_MENTOR_RECOVERY_WAIT = timedelta(hours=24)
 logger = logging.getLogger(__name__)
 
 
 class RecoveryCodeDeliveryError(Exception):
     """The proposed-address recovery code could not be delivered safely."""
+
+
+class RecoveryNoticeDeliveryError(Exception):
+    """The notification to the existing login address could not be delivered."""
+
+
+class RecoveryWaitingPeriod(Exception):
+    """An approved recovery is waiting before its replacement code can be issued."""
+
+    def __init__(self, recovery_id):
+        self.recovery_id = recovery_id
+        super().__init__("The recovery waiting period has not elapsed.")
 
 
 @dataclass(frozen=True)
@@ -158,7 +175,63 @@ def _authorize_reviewer(request, recovery):
     actor = _authorize_staff_action(request, recovery.ownership)
     if actor.pk == recovery.requested_by_id:
         raise PermissionDenied("A recovery requester cannot review their own request.")
+    if _owner_is_lead_mentor(recovery.ownership) and not (
+        actor.is_superuser and _scope_context(request)[4]
+    ):
+        raise PermissionDenied(
+            "Lead Mentor recovery requires review by a platform superuser."
+        )
     return actor
+
+
+def _owner_is_lead_mentor(owner):
+    return (
+        owner.organization_id is not None
+        and UserOrganizationMembership.objects.filter(
+            user_id=owner.user_id,
+            organization_id=owner.organization_id,
+            role="LeadMentor",
+            is_active=True,
+        ).exists()
+    )
+
+
+def _send_old_address_recovery_notice(owner):
+    try:
+        sent = send_templated_notification(
+            subject="Security notice: login-address recovery requested",
+            template_name="organizations/email/login_address_recovery_notice.html",
+            context={},
+            recipient_list=[owner.login_email],
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            organization=None,
+            track_delivery=False,
+            return_delivery_count=True,
+        )
+    except Exception as exc:
+        logger.error(
+            "Staff-assisted recovery notice delivery failed (error=%s).",
+            type(exc).__name__,
+        )
+        raise RecoveryNoticeDeliveryError(
+            "The existing login address could not be notified."
+        ) from None
+    if sent != 1:
+        logger.error("Staff-assisted recovery notice delivery was not confirmed.")
+        raise RecoveryNoticeDeliveryError(
+            "The existing login address could not be notified."
+        )
+
+
+def _login_email_allowed_for_owner(owner, email):
+    if owner.organization_id is None:
+        return True
+    roles = UserOrganizationMembership.objects.filter(
+        user_id=owner.user_id,
+        organization_id=owner.organization_id,
+        is_active=True,
+    ).values_list("role", flat=True)
+    return organization_login_email_allowed_for_roles(owner.organization, roles, email)
 
 
 def _owner_identity_digest(owner):
@@ -273,6 +346,10 @@ def _validate_candidate(owner, email):
         raise ValidationError(
             "The replacement must differ from the current login address."
         )
+    if not _login_email_allowed_for_owner(owner, delivery_email):
+        raise ValidationError(
+            "The replacement address does not comply with the organization's login policy."
+        )
 
     if owner.organization_id is None:
         claimed = PlatformLoginIdentityClaim.objects.filter(
@@ -367,6 +444,12 @@ def _issue_recovery_code(request, recovery_id, *, client_ip):
         return None
     if not _actor_can_complete(request, recovery, owner):
         raise PermissionDenied("The recovery request is not available to this account.")
+    if (
+        recovery.mode == LoginEmailChangeRequest.STAFF_ASSISTED
+        and _owner_is_lead_mentor(owner)
+        and timezone.now() < recovery.created_at + LEAD_MENTOR_RECOVERY_WAIT
+    ):
+        raise RecoveryWaitingPeriod(recovery.pk)
     _validate_candidate(owner, recovery.new_email)
     consume_login_issue_limits(recovery.new_email, client_ip)
 
@@ -401,6 +484,12 @@ def _issue_recovery_code(request, recovery_id, *, client_ip):
             return None
         if not _actor_can_complete(request, recovery, owner):
             return None
+        if (
+            recovery.mode == LoginEmailChangeRequest.STAFF_ASSISTED
+            and _owner_is_lead_mentor(owner)
+            and timezone.now() < recovery.created_at + LEAD_MENTOR_RECOVERY_WAIT
+        ):
+            raise RecoveryWaitingPeriod(recovery.pk)
         _validate_candidate(owner, recovery.new_email)
         LoginEmailRecoveryChallenge.objects.filter(
             recovery=recovery, consumed_at__isnull=True
@@ -462,6 +551,8 @@ def _create_recovery(request, owner, email, email_key, *, mode, actor):
                     "status": recovery.status,
                 },
             )
+            if mode == LoginEmailChangeRequest.STAFF_ASSISTED:
+                _send_old_address_recovery_notice(owner)
             return recovery
     except IntegrityError:
         raise ValidationError(

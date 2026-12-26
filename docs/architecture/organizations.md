@@ -196,13 +196,19 @@ before deployment.
 `organizations.login_email_recovery` is connected to default-off tenant and
 platform recovery views. Self-service begins only from the user's authenticated,
 bound scoped session and consumes a fresh challenge sent to the existing
-verified login address. Staff-assisted recovery is limited to an active Lead
-Mentor acting within the target organization or an active platform superuser
-on the root domain; an independent reviewer must approve, and no requester may
-review their own request. Lead Mentors may review only accounts in their
-organization; platform superusers on the root domain may review platform
-accounts and cross-organization cases. Platform accounts can only be handled
-on the root domain.
+verified login address. Staff-assisted recovery is requested by an active Lead
+Mentor in the target organization or an active platform superuser on the root
+domain; a different authorized account must review it, and no requester may
+review their own request. Recovery for a target with an active Lead Mentor
+membership requires approval from a platform superuser on the root domain,
+sends a notice to the existing login address, and withholds replacement-code
+issuance for 24 hours.
+Other tenant accounts may be reviewed by a different active Lead Mentor in the
+same organization or a platform superuser on the root domain. Platform accounts
+and cross-organization cases require a platform superuser. The application
+prevents the same account from requesting and approving, but cannot prove that
+separate accounts are controlled by separate people; genuine independent human
+review remains an operational requirement.
 
 Both paths require a second code to the proposed address before changing
 `AccountOwnership.login_email`; the code is hashed, expires after ten minutes,
@@ -220,14 +226,18 @@ The views call the existing service and preserve its reviewer boundaries. They
 must pass end-to-end security review and use verified ingress client-IP
 resolution before rollout.
 
-`organizations.login_email_policy` is a separate, unconnected policy check.
-It requires an active tenant-owned account and local membership, and applies
-the strictest organization-email requirement across all active local roles;
-Lead Mentors use the Mentor setting. If a requirement is enabled but the
-organization email facility or domain is missing, it denies login. The policy
-does not establish that an address belongs to the account or has been verified.
-Future authentication must enforce it again when consuming a challenge and
-establishing a session, alongside the identity and ownership checks.
+`organizations.login_email_policy` enforces the organization-required login
+email settings across scoped tenant authentication. It evaluates every active
+local role, with Lead Mentors using the Mentor setting, and applies the strictest
+requirement. If a requirement is enabled but the organization email facility or
+domain is missing, it denies the address. The check runs when a login challenge
+is issued and consumed and when the scoped session is bound; it also applies to
+initial-address assignment/conversion, Lead Mentor invitation bootstrap, and
+replacement addresses in account recovery. `Organization.is_org_email()` also
+accepts configured subdomains. The policy does not establish mailbox control
+or identity ownership: initial addresses still require code verification, and
+existing accounts must use their verified `AccountOwnership.login_email`.
+The live allauth routes remain unchanged while scoped routes are disabled.
 
 `ScopedLoginAddress` and `organizations.login_address_reservation` are an
 unconnected experiment for separate personal and organization login addresses.

@@ -17,6 +17,9 @@ from audit.events import AuditEvent
 from audit.models import LoginAddressAuditDetail
 from audit.service import log_event
 from organizations.login_challenge import CHALLENGE_TTL, MAX_ATTEMPTS
+from organizations.login_email_policy import (
+    organization_login_email_allowed_for_roles,
+)
 from organizations.login_identity import normalize_login_email
 from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import (
@@ -75,6 +78,10 @@ def _eligible(request, invitation):
         or invitation.role != "LeadMentor"
         or not invitation.is_valid()
         or not invitation.invited_by_id
+    ):
+        return False
+    if not organization_login_email_allowed_for_roles(
+        org, ("LeadMentor",), invitation.email
     ):
         return False
     inviters = get_user_model().objects.filter(pk=invitation.invited_by_id)

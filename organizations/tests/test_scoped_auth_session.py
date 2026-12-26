@@ -135,6 +135,17 @@ class ScopedAuthSessionTests(TransactionTestCase):
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(self.request())
 
+    def test_session_binding_rechecks_forced_organization_email_policy(self):
+        self.alpha.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.alpha.save(update_fields=["settings"])
+
+        with self.assertRaises(PermissionDenied):
+            bind_authenticated_session(self.request())
+
     def test_revoked_membership_user_or_organization_is_denied(self):
         for target in (self.membership, self.user, self.alpha):
             with self.subTest(target=target):
