@@ -365,7 +365,7 @@ LOGIN_REDIRECT_URL = "/profile/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
 LOGIN_URL = "/accounts/login/"
 # Keep the scoped entrypoints unreachable until the coordinated cutover.
-SCOPED_AUTH_ROUTES_ENABLED = False
+SCOPED_AUTH_ROUTES_ENABLED = True
 
 # Email OTP Login settings
 ACCOUNT_LOGIN_BY_CODE_ENABLED = True
