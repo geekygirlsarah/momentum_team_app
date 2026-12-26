@@ -196,6 +196,14 @@
                   {% if a.is_parent %}<span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill me-1">Parent</span>{% endif %}
                   {% if a.is_mentor %}<span class="badge bg-warning bg-opacity-10 text-warning-emphasis border border-warning border-opacity-25 rounded-pill me-1">Mentor</span>{% endif %}
                   {% if a.is_alumni %}<span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill me-1">Alumni</span>{% endif %}
+                  {% if role == 'LeadMentor' %}
+                    {% if not a.is_parent and not a.is_mentor and not a.is_alumni %}
+                      <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill me-1" title="No Parent, Mentor, or Alumni role is ticked, so this person has no role on the team.">No role</span>
+                    {% endif %}
+                    {% if not a.is_parent and a.students.all %}
+                      <span class="badge bg-warning bg-opacity-10 text-warning-emphasis border border-warning border-opacity-25 rounded-pill me-1" title="Linked to students but Parent is not ticked, so they have no parent access to them. Tick Parent to restore it, or remove the links if they are wrong.">Students linked, not Parent</span>
+                    {% endif %}
+                  {% endif %}
                 </td>
                 <td>
                   {% for s in a.students.all %}

@@ -523,34 +523,192 @@ class ProfileMembershipSyncTests(TestCase):
         self.assertIsNone(get_user_role(user, org=self.gos))
         self.assertFalse(user_is_mentor(user, org=self.gos))
 
-    def test_profile_save_never_reactivates_membership(self):
-        """A profile save must not silently lift a deactivated membership
-        (platform-admin deactivation stays until explicitly reversed)."""
+    def _membership(self, user, role):
+        return UserOrganizationMembership.objects.get(
+            user=user, organization=self.gos, role=role
+        )
+
+    def _adult(self, username, **flags):
         user = User.objects.create_user(
-            username="reactivating", password="password123"  # nosec B106
+            username=username, password="password123"  # nosec B106
         )
         adult = Adult.objects.create(
             user=user,
-            legal_first_name="React",
-            last_name="Mentor",
-            is_mentor=True,
-            mentor_active=False,
+            legal_first_name=username,
+            last_name="Adult",
             organization=self.gos,
+            **flags,
         )
-        self.assertFalse(
-            UserOrganizationMembership.objects.get(
-                user=user, organization=self.gos, role="Mentor"
-            ).is_active
-        )
+        return user, adult
+
+    def test_turning_mentor_active_on_reactivates_membership(self):
+        """Turning a role back on in a save is a deliberate grant by a Lead
+        Mentor, so it restores the membership (and is audited)."""
+        from audit.events import AuditEvent
+        from audit.models import AuditLog
+
+        user, adult = self._adult("reactivating", is_mentor=True, mentor_active=False)
+        self.assertFalse(self._membership(user, "Mentor").is_active)
 
         adult.mentor_active = True
         adult.save()
 
-        self.assertFalse(
-            UserOrganizationMembership.objects.get(
-                user=user, organization=self.gos, role="Mentor"
-            ).is_active
+        self.assertTrue(self._membership(user, "Mentor").is_active)
+        self.assertTrue(user_is_mentor(user, org=self.gos))
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.ROLE_CHANGED, resource_id=str(user.pk)
+            ).exists()
         )
+
+    def test_unrelated_save_does_not_reactivate_membership(self):
+        """A platform-admin deactivation survives saves that don't turn the
+        role on (e.g. editing a phone number)."""
+        user, adult = self._adult("incidental", is_mentor=True, is_parent=True)
+        UserOrganizationMembership.objects.filter(user=user, role="Mentor").update(
+            is_active=False
+        )
+
+        adult.phone_number = "412-555-0100"
+        adult.save()
+
+        self.assertFalse(self._membership(user, "Mentor").is_active)
+        self.assertTrue(self._membership(user, "Parent").is_active)
+
+    def test_directly_granted_membership_survives_unrelated_save(self):
+        """Access granted without ticking the role (e.g. an accepted
+        invitation) is not removed by creating or editing the profile."""
+        user = User.objects.create_user(
+            username="invited", password="password123"  # nosec B106
+        )
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.gos, role="Mentor", is_active=True
+        )
+        adult = Adult.objects.create(
+            user=user,
+            legal_first_name="Invited",
+            last_name="Mentor",
+            is_parent=True,
+            organization=self.gos,
+        )
+        adult.phone_number = "412-555-0101"
+        adult.save()
+
+        self.assertTrue(self._membership(user, "Mentor").is_active)
+
+    def test_unticking_roles_deactivates_memberships(self):
+        user, adult = self._adult(
+            "unticking", is_mentor=True, is_parent=True, is_alumni=True
+        )
+        adult.is_mentor = False
+        adult.is_parent = False
+        adult.is_alumni = False
+        adult.save()
+
+        for role in ("Mentor", "Parent", "Alumni"):
+            self.assertFalse(self._membership(user, role).is_active, role)
+        self.assertIsNone(get_user_role(user, org=self.gos))
+
+    def test_reticking_role_reactivates_membership(self):
+        user, adult = self._adult("reticking", is_mentor=True, is_parent=True)
+        adult.is_mentor = False
+        adult.save()
+        self.assertFalse(self._membership(user, "Mentor").is_active)
+
+        adult.is_mentor = True
+        adult.save()
+
+        self.assertTrue(self._membership(user, "Mentor").is_active)
+        self.assertTrue(self._membership(user, "Parent").is_active)
+
+    def test_inactive_account_is_never_reactivated(self):
+        user, adult = self._adult("retired", is_mentor=True)
+        adult.is_mentor = False
+        adult.save()
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+
+        adult.is_mentor = True
+        adult.save()
+
+        self.assertFalse(self._membership(user, "Mentor").is_active)
+
+    def test_relinking_profile_to_another_account_does_not_reactivate(self):
+        user, adult = self._adult("first_owner", is_mentor=True)
+        other = User.objects.create_user(
+            username="second_owner", password="password123"  # nosec B106
+        )
+        UserOrganizationMembership.objects.create(
+            user=other, organization=self.gos, role="Mentor", is_active=False
+        )
+
+        adult.user = other
+        adult.save()
+
+        self.assertFalse(self._membership(other, "Mentor").is_active)
+
+    def test_graduation_toggle_follows_student_membership(self):
+        user = User.objects.create_user(
+            username="grad_toggle", password="password123"  # nosec B106
+        )
+        student = Student.objects.create(
+            user=user,
+            legal_first_name="Grad",
+            last_name="Toggle",
+            organization=self.gos,
+        )
+        student.graduated = True
+        student.save()
+        self.assertFalse(self._membership(user, "Student").is_active)
+        # Graduating without an Alumni profile also disables the login; an
+        # admin re-enables it before un-graduating a mistakenly graduated student.
+        user.refresh_from_db()
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+
+        student.graduated = False
+        student.save()
+        self.assertTrue(self._membership(user, "Student").is_active)
+
+    def test_new_student_link_marks_parent_and_reactivates(self):
+        from programs.models import AdultStudentRelationship
+
+        user, adult = self._adult("new_link", is_mentor=True, is_parent=True)
+        adult.is_parent = False
+        adult.save()
+        self.assertFalse(self._membership(user, "Parent").is_active)
+        student = Student.objects.create(
+            legal_first_name="Kid", last_name="Link", organization=self.gos
+        )
+
+        AdultStudentRelationship.objects.create(
+            organization=self.gos, adult=adult, student=student
+        )
+
+        adult.refresh_from_db()
+        self.assertTrue(adult.is_parent)
+        self.assertTrue(self._membership(user, "Parent").is_active)
+
+    def test_updating_existing_link_does_not_retick_parent(self):
+        """Editing an existing student link must not undo unticking Parent."""
+        from programs.models import AdultStudentRelationship
+
+        user, adult = self._adult("old_link", is_parent=True)
+        student = Student.objects.create(
+            legal_first_name="Kid", last_name="Kept", organization=self.gos
+        )
+        relationship = AdultStudentRelationship.objects.create(
+            organization=self.gos, adult=adult, student=student
+        )
+        adult.is_parent = False
+        adult.save()
+
+        relationship.specific_relationship = "stepmom"
+        relationship.save()
+
+        adult.refresh_from_db()
+        self.assertFalse(adult.is_parent)
+        self.assertFalse(self._membership(user, "Parent").is_active)
 
     def test_existing_membership_is_not_duplicated(self):
         """A pre-existing membership row must not raise on profile save."""

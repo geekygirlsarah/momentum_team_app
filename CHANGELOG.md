@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - Platform Admin "Switch-over Readiness" (formerly Account Readiness) opens with a summary grouped into "Fix before the switch-over", "Worth a look", and "Normal", explains each finding type in plain language with how to fix it, links each entry to the page that fixes it, and now flags active team members who have no login address yet. `report_tenant_account_readiness` prints the same grouped summary and accepts `--summary-only`.
 - The Set login address, Prepare separate platform account, Convert combined account, and profile review pages explain when to use them in plain language.
 - When a login address is refused because a role requires an organization email, the backfill, Set login address, conversion, and login email recovery now name the role and allowed domain and explain how to fix it. Switch-over Readiness flags team members whose verified emails are not allowed for their role, and assigned login addresses that a role requirement no longer allows.
+- Unticking Mentor, Parent, or Alumni on an adult now removes that role's access right away (previously only turning off "active mentor" did). Ticking a role again, or adding a new student link, restores it; saves that don't change a role never add or remove access, and every change is recorded in the audit log.
+- Unticking Parent on an adult with linked students now sticks (saving the form used to tick it again) and keeps the student links, so it is easy to undo. The edit page warns about the kept links, and All Adults shows Lead Mentors "No role" and "Students linked, not Parent" badges.
+- Platform Admin "Missing memberships" is now "Memberships out of sync" and can also reactivate a membership for a role the profile has ticked.
 
 ## 2026-12-22
 

@@ -125,95 +125,185 @@ def ensure_user_in_adult_group(sender, instance, created, **kwargs):
         logger.debug("Failed to add user to Adult groups", exc_info=True)
 
 
-def sync_adult_memberships(adult):
-    """Create the memberships implied by an Adult's role flags (idempotent).
+PROFILE_STATE_FIELDS = {
+    "adult": ("user_id", "is_mentor", "mentor_active", "is_parent", "is_alumni"),
+    "student": ("user_id", "graduated"),
+}
 
-    Mirrors the profile sections of organizations migration 0003: Mentor
-    (``is_active`` follows ``mentor_active``), Parent, and Alumni, in the
-    Adult's organization.
 
-    Existing rows are never re-activated here: a profile flag flipped off
-    (e.g. ``mentor_active``) deactivates the matching membership so legacy
-    deactivations keep working, but re-activating a membership stays an
-    explicit platform-admin action. Returns the number of memberships
-    created.
+def _profile_active_roles(model_name, state):
+    """Roles a profile's flags grant, from the profile or a ``values()`` dict."""
+
+    def flag(name):
+        return state[name] if isinstance(state, dict) else getattr(state, name)
+
+    if model_name == "student":
+        return set() if flag("graduated") else {"Student"}
+    roles = set()
+    if flag("is_mentor") and flag("mentor_active"):
+        roles.add("Mentor")
+    if flag("is_parent"):
+        roles.add("Parent")
+    if flag("is_alumni"):
+        roles.add("Alumni")
+    return roles
+
+
+def profile_membership_targets(profile):
+    """``(role, should_be_active, create_if_missing)`` implied by a profile.
+
+    Mirrors organizations migration 0003: Mentor (active follows
+    ``mentor_active``), Parent, and Alumni for an Adult; Student (active
+    follows ``graduated``) for a Student. Unlinked, organization-less, and
+    incomplete application profiles imply nothing.
     """
-    if not adult.user_id or adult.is_incomplete_application_profile:
+    if (
+        not profile.user_id
+        or profile.is_incomplete_application_profile
+        or profile.organization_id is None
+    ):
+        return ()
+    if profile._meta.model_name == "student":
+        return (("Student", not profile.graduated, True),)
+    return (
+        ("Mentor", profile.is_mentor and profile.mentor_active, profile.is_mentor),
+        ("Parent", profile.is_parent, profile.is_parent),
+        ("Alumni", profile.is_alumni, profile.is_alumni),
+    )
+
+
+def _audit_membership_sync(profile, membership, active):
+    from audit.context import get_current_request
+    from audit.events import AuditEvent
+    from audit.service import log_event
+
+    request = get_current_request()
+    actor = getattr(request, "user", None)
+    if actor is not None and not actor.is_authenticated:
+        actor = None
+    verb = "activated" if active else "deactivated"
+    log_event(
+        event=AuditEvent.ROLE_CHANGED,
+        resource=profile.user,
+        actor=actor,
+        organization=profile.organization,
+        before={"membership": [membership.pk, membership.role, not active]},
+        after={"membership": [membership.pk, membership.role, active]},
+        notes=(
+            f"{membership.role} membership {verb} to match the roles on "
+            f"{profile._meta.verbose_name} profile #{profile.pk}."
+        ),
+    )
+
+
+def _sync_profile_memberships(profile, granted_roles=(), revoked_roles=(), audit=True):
+    """Bring a profile's memberships in line with a change to its role flags.
+
+    * Missing memberships are created (Mentor is created inactive when
+      ``mentor_active`` is off).
+    * An active membership is deactivated only for roles in
+      ``revoked_roles``: roles this change turned off (a Lead Mentor
+      unticking the box, graduation, or a reviewed platform repair).
+    * An inactive membership is re-activated only for roles in
+      ``granted_roles``: roles explicitly turned on by this change (a Lead
+      Mentor ticking the box, linking a student, or a platform repair). An
+      inactive (retired) account is never re-activated.
+
+    Saves that change no role flag, account linking, and backfills only
+    create missing rows, so access granted directly (e.g. an invitation)
+    is not removed by an unrelated edit.
+
+    Returns the number of memberships created.
+    """
+    targets = profile_membership_targets(profile)
+    if not targets:
         return 0
 
-    org_id = adult.organization_id
-    if org_id is None:
-        return 0
+    from django.contrib.auth import get_user_model
 
     from organizations.models import UserOrganizationMembership
 
-    specs = []
-    if adult.is_mentor:
-        specs.append(("Mentor", adult.mentor_active))
-    if adult.is_parent:
-        specs.append(("Parent", True))
-    if adult.is_alumni:
-        specs.append(("Alumni", True))
-
-    created = 0
-    for role, is_active in specs:
-        membership, was_created = UserOrganizationMembership.objects.get_or_create(
-            user_id=adult.user_id,
-            organization_id=org_id,
-            role=role,
-            defaults={"is_active": is_active},
+    existing = {
+        membership.role: membership
+        for membership in UserOrganizationMembership.objects.filter(
+            user_id=profile.user_id,
+            organization_id=profile.organization_id,
+            role__in=[role for role, _, _ in targets],
         )
-        if was_created:
-            created += 1
-        elif not is_active and membership.is_active:
-            membership.is_active = False
-            membership.save(update_fields=["is_active", "updated_at"])
+    }
+    created = 0
+    for role, active, create in targets:
+        membership = existing.get(role)
+        if membership is None:
+            if create:
+                _, was_created = UserOrganizationMembership.objects.get_or_create(
+                    user_id=profile.user_id,
+                    organization_id=profile.organization_id,
+                    role=role,
+                    defaults={"is_active": active},
+                )
+                created += int(was_created)
+            continue
+        if membership.is_active == active:
+            continue
+        if not active and role not in revoked_roles:
+            continue
+        if active and (
+            role not in granted_roles
+            or not get_user_model()
+            .objects.filter(pk=profile.user_id, is_active=True)
+            .exists()
+        ):
+            continue
+        membership.is_active = active
+        membership.save(update_fields=["is_active", "updated_at"])
+        if audit:
+            _audit_membership_sync(profile, membership, active)
     return created
 
 
-def sync_student_memberships(student):
-    """Create the Student membership implied by a Student profile (idempotent).
+def sync_adult_memberships(adult, granted_roles=(), revoked_roles=(), audit=True):
+    """Sync an Adult's Mentor/Parent/Alumni memberships; see
+    :func:`_sync_profile_memberships`."""
+    return _sync_profile_memberships(adult, granted_roles, revoked_roles, audit)
 
-    Mirroring migration 0003, ``is_active`` follows ``graduated``; existing
-    rows are deactivated (never re-activated) when the flag changes. Returns
-    the number of memberships created.
+
+def sync_student_memberships(student, granted_roles=(), revoked_roles=(), audit=True):
+    """Sync a Student's Student membership; see
+    :func:`_sync_profile_memberships`."""
+    return _sync_profile_memberships(student, granted_roles, revoked_roles, audit)
+
+
+def _role_changes(instance, created):
+    """``(granted, revoked)``: roles this save turned on and off.
+
+    A new profile grants its active roles and revokes nothing (it must not
+    undo access granted before the profile existed). An unknown previous
+    state or a re-link to another account changes nothing.
     """
-    if not student.user_id or student.is_incomplete_application_profile:
-        return 0
-
-    org_id = student.organization_id
-    if org_id is None:
-        return 0
-
-    from organizations.models import UserOrganizationMembership
-
-    is_active = not student.graduated
-    membership, was_created = UserOrganizationMembership.objects.get_or_create(
-        user_id=student.user_id,
-        organization_id=org_id,
-        role="Student",
-        defaults={"is_active": is_active},
-    )
-    if was_created:
-        return 1
-    if not is_active and membership.is_active:
-        membership.is_active = False
-        membership.save(update_fields=["is_active", "updated_at"])
-    return 0
+    model_name = instance._meta.model_name
+    now = _profile_active_roles(model_name, instance)
+    previous = getattr(instance, "_previous_profile_state", None)
+    if created:
+        return now, set()
+    if previous is None or previous["user_id"] != instance.user_id:
+        return set(), set()
+    before = _profile_active_roles(model_name, previous)
+    return now - before, before - now
 
 
 @receiver(post_save, sender="programs.Adult")
-def sync_adult_org_memberships(sender, instance, **kwargs):
+def sync_adult_org_memberships(sender, instance, created, **kwargs):
     try:
-        sync_adult_memberships(instance)
+        sync_adult_memberships(instance, *_role_changes(instance, created))
     except Exception:
         logger.debug("Failed to sync Adult organization memberships", exc_info=True)
 
 
 @receiver(post_save, sender="programs.Student")
-def sync_student_org_memberships(sender, instance, **kwargs):
+def sync_student_org_memberships(sender, instance, created, **kwargs):
     try:
-        sync_student_memberships(instance)
+        sync_student_memberships(instance, *_role_changes(instance, created))
     except Exception:
         logger.debug("Failed to sync Student organization memberships", exc_info=True)
 
@@ -243,7 +333,14 @@ def audit_guardian_removed(sender, instance, **kwargs):
 
 @receiver(post_save, sender="programs.AdultStudentRelationship")
 def mark_adult_as_parent_on_relationship(sender, instance, created, **kwargs):
-    """Auto-flag an Adult as a parent whenever a student relationship is made."""
+    """Flag an Adult as a parent when a new student relationship is made.
+
+    Only a newly created link turns Parent on. Re-saving an existing link
+    (e.g. editing the relationship type) keeps a Lead Mentor's decision to
+    untick Parent; the links themselves are kept either way.
+    """
+    if not created:
+        return
     try:
         if (
             instance.adult_id
@@ -259,7 +356,7 @@ def mark_adult_as_parent_on_relationship(sender, instance, created, **kwargs):
             # The flag flip above uses queryset ``update()`` and therefore
             # bypasses the Adult post_save receivers; sync the Parent
             # membership here so link-time parents are recognized org-scoped.
-            sync_adult_memberships(adult)
+            sync_adult_memberships(adult, granted_roles={"Parent"})
     except Exception:
         logger.debug("Failed to mark Adult as parent", exc_info=True)
 
@@ -274,6 +371,26 @@ def ensure_user_in_student_group(sender, instance, created, **kwargs):
         logger.debug("Failed to add user to Student group", exc_info=True)
 
 
+def _remember_profile_state(instance):
+    """Load the saved role flags and linked user before this save.
+
+    Stored on the instance so the post_save membership sync can tell which
+    roles this save turned on, and reused by the link-change audit below.
+    """
+    instance._previous_profile_state = None
+    if not instance.pk:
+        return
+    try:
+        instance._previous_profile_state = (
+            type(instance)
+            ._base_manager.filter(pk=instance.pk)
+            .values(*PROFILE_STATE_FIELDS[instance._meta.model_name])
+            .first()
+        )
+    except Exception:
+        logger.debug("Failed to load previous profile state", exc_info=True)
+
+
 def _audit_profile_user_link_change(instance):
     """Emit PROFILE_LINK_CHANGED whenever the user account linked to a Student
     or Adult profile is set, cleared, or re-pointed.
@@ -283,17 +400,10 @@ def _audit_profile_user_link_change(instance):
     active request (if any) is resolved from thread-local context so the audit
     row carries the actor/IP/session.
     """
-    if not instance.pk:
+    previous = getattr(instance, "_previous_profile_state", None)
+    if previous is None:
         return
-    try:
-        old_user_id = (
-            type(instance)
-            ._default_manager.filter(pk=instance.pk)
-            .values_list("user_id", flat=True)
-            .first()
-        )
-    except Exception:
-        return
+    old_user_id = previous["user_id"]
     if old_user_id == instance.user_id:
         return
 
@@ -315,11 +425,13 @@ def _audit_profile_user_link_change(instance):
 
 @receiver(pre_save, sender="programs.Student")
 def audit_student_user_link_change(sender, instance, **kwargs):
+    _remember_profile_state(instance)
     _audit_profile_user_link_change(instance)
 
 
 @receiver(pre_save, sender="programs.Adult")
 def audit_adult_user_link_change(sender, instance, **kwargs):
+    _remember_profile_state(instance)
     _audit_profile_user_link_change(instance)
 
 

@@ -258,23 +258,10 @@ def apply_parent_relink(application_id, slot, adult_id, *, reason, actor):
 
 # ------------------------------------------------------- membership backfill
 def _membership_specs(profile_type, profile):
-    """Mirror programs.signals.sync_*_memberships: (role, is_active) pairs."""
-    if (
-        not profile.user_id
-        or profile.is_incomplete_application_profile
-        or profile.organization_id is None
-    ):
-        return []
-    if profile_type == "student":
-        return [("Student", not profile.graduated)]
-    specs = []
-    if profile.is_mentor:
-        specs.append(("Mentor", profile.mentor_active))
-    if profile.is_parent:
-        specs.append(("Parent", True))
-    if profile.is_alumni:
-        specs.append(("Alumni", True))
-    return specs
+    """``(role, should_be_active, create_if_missing)`` from the profile sync."""
+    from programs.signals import profile_membership_targets
+
+    return profile_membership_targets(profile)
 
 
 @dataclass
@@ -301,7 +288,12 @@ class MembershipGap:
 
 
 def membership_gaps(profile_filter=None):
-    """Profiles whose implied memberships are missing or should be inactive."""
+    """Profiles whose memberships do not match their role flags.
+
+    Changes are ``create`` (missing), ``deactivate`` (the profile no longer
+    grants the role), or ``activate`` (the profile grants the role but the
+    membership is inactive; never offered for an inactive account).
+    """
     profiles = []
     for profile_type, model in (("adult", Adult), ("student", Student)):
         queryset = model.objects.filter(user__isnull=False).select_related(
@@ -330,12 +322,15 @@ def membership_gaps(profile_filter=None):
     gaps = []
     for profile_type, profile in profiles:
         changes = []
-        for role, is_active in _membership_specs(profile_type, profile):
+        for role, is_active, create in _membership_specs(profile_type, profile):
             current = existing.get((profile.user_id, profile.organization_id, role))
             if current is None:
-                changes.append(("create", role, is_active))
-            elif not is_active and current:
+                if create:
+                    changes.append(("create", role, is_active))
+            elif current and not is_active:
                 changes.append(("deactivate", role, False))
+            elif is_active and not current and profile.user.is_active:
+                changes.append(("activate", role, True))
         if changes:
             gaps.append(
                 MembershipGap(
@@ -387,10 +382,18 @@ def apply_membership_backfill(*, expected_fingerprint, reason, actor, profile=No
         for gap in gaps:
             target = gap.profile
             before = _membership_snapshot(target.user_id, target.organization_id)
+            granted = {role for action, role, _ in gap.changes if action == "activate"}
+            revoked = {
+                role for action, role, _ in gap.changes if action == "deactivate"
+            }
             if gap.profile_type == "adult":
-                sync_adult_memberships(target)
+                sync_adult_memberships(
+                    target, granted_roles=granted, revoked_roles=revoked, audit=False
+                )
             else:
-                sync_student_memberships(target)
+                sync_student_memberships(
+                    target, granted_roles=granted, revoked_roles=revoked, audit=False
+                )
             _require_audit(
                 log_event(
                     event=AuditEvent.ROLE_CHANGED,

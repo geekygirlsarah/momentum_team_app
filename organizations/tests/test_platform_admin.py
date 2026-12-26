@@ -2488,6 +2488,48 @@ class PlatformProfileCleanupTests(FloatingStudentAccountFixture, TestCase):
         self.assertEqual(entry.before, {"memberships": []})
         self.assertEqual(self.get("membership_gaps").context["gaps"], [])
 
+    def test_membership_gaps_offers_and_applies_reactivation(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.current_account, role="Student"
+        ).update(is_active=False)
+        preview = self.get("membership_gap", "student", self.student.pk)
+        self.assertEqual(
+            [gap.changes for gap in preview.context["gaps"]],
+            [[("activate", "Student", True)]],
+        )
+        self.assertContains(preview, "Reactivate Student")
+
+        self.post(
+            "membership_gap",
+            "student",
+            self.student.pk,
+            data=self.confirm(
+                fingerprint=preview.context["form"].initial["fingerprint"]
+            ),
+        )
+
+        self.assertTrue(
+            UserOrganizationMembership.objects.get(
+                user=self.current_account, organization=self.org, role="Student"
+            ).is_active
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                event=AuditEvent.ROLE_CHANGED, actor=self.admin
+            ).exists()
+        )
+
+    def test_membership_gaps_never_reactivates_inactive_account(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.current_account, role="Student"
+        ).update(is_active=False)
+        self.current_account.is_active = False
+        self.current_account.save(update_fields=["is_active"])
+
+        page = self.get("membership_gap", "student", self.student.pk)
+
+        self.assertEqual(page.context["gaps"], [])
+
     def test_single_profile_membership_scope(self):
         UserOrganizationMembership.objects.filter(user=self.current_account).delete()
         other_user = User.objects.create_user(username="other-student-login")
