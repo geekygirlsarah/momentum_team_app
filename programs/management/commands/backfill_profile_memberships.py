@@ -3,9 +3,9 @@
 The post_save sync keeps profiles created after deployment in sync
 automatically; this command closes the gap for profiles that already exist
 without membership rows (created between organizations migration 0003 and the
-sync signal). It is idempotent: profiles whose memberships already exist are
-left untouched, and existing membership rows (including ones deactivated by a
-platform admin) are never modified.
+sync signal). It is idempotent: it only creates missing memberships and never
+changes existing ones (use the platform admin's Memberships out of sync page
+to preview and audit deactivations or reactivations).
 """
 
 from django.core.management.base import BaseCommand

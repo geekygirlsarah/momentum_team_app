@@ -163,8 +163,8 @@ FINDING_GUIDES = {
         "Profile linked but membership missing",
         "The profile is linked to an account, but the account has no "
         "membership in that profile's organization.",
-        "Use Add membership from profile (the Missing memberships page) to "
-        "create the membership the profile implies.",
+        "Use the Memberships out of sync page (Profile cleanup) to create the "
+        "membership the profile implies.",
     ),
     "SHARED_LOGIN_ADDRESS": FindingGuide(
         "review",

@@ -51,7 +51,8 @@ legacy, inactive, and group-only accounts before rollout to avoid lockouts.
 ### Membership Sync
 
 `programs/signals.py` keeps `UserOrganizationMembership` rows in sync with
-profiles, mirroring the backfill in organizations migration 0003:
+profiles, mirroring the backfill in organizations migration 0003. The role
+checkboxes on a profile (set by Lead Mentors) are the source of truth:
 
 - Saving an `Adult` with an organization creates `Mentor` (active follows
   `mentor_active`), `Parent`, and `Alumni` memberships in that organization.
@@ -59,10 +60,24 @@ profiles, mirroring the backfill in organizations migration 0003:
   (active follows `graduated`).
 - Profiles without an organization create no memberships; they are not assigned
   to a default tenant.
-- Flipping a flag **off** (e.g. `mentor_active`) deactivates the matching
-  membership; profile saves **never re-activate** a deactivated membership.
-  Reactivation is an explicit platform-admin or invitation action.
-- Existing rows are otherwise untouched (idempotent `get_or_create`).
+- Removing a role (unticking `is_mentor`, `is_parent`, or `is_alumni`, turning
+  `mentor_active` off, or marking a student graduated) deactivates the matching
+  membership in that save.
+- Granting a role re-activates an inactive membership only when that save
+  turned the role on (the flag changed from off to on, or the profile was
+  created) or a new student link made the adult a Parent. An inactive account
+  is never re-activated.
+- Saves that change no role flag, re-linking a profile to another account,
+  creating a profile, and `backfill_profile_memberships` never deactivate a
+  membership, so access granted directly (e.g. by an invitation) is not lost
+  to an unrelated edit. Each sync activation or deactivation writes a
+  `ROLE_CHANGED` audit entry.
+- Only a newly created `AdultStudentRelationship` turns `is_parent` on.
+  Unticking Parent keeps existing student links (the edit form warns, and
+  All Adults shows "Students linked, not Parent" to Lead Mentors).
+- Platform Admin → Profile cleanup → Memberships out of sync previews and
+  applies (with an audit reason) creations, deactivations, and reactivations
+  for older records that drifted before this behavior.
 
 Profiles created before the sync existed can be backfilled with
 `python manage.py backfill_profile_memberships` (idempotent; see

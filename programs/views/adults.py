@@ -71,6 +71,44 @@ def _for_request_organization(model, request):
     return model.objects.for_organization(organization)
 
 
+class AdultRoleWarningMixin:
+    """After a Lead Mentor saves an adult's roles, point out access gaps.
+
+    Unticking Parent keeps the adult's student links (so a mistake is easy to
+    undo) but ends their parent access; say so instead of leaving it silent.
+    """
+
+    def warn_about_role_gaps(self, form):
+        organization = getattr(self.request, "organization", None)
+        if "is_parent" in form.fields and organization is not None:
+            adult = self.object
+            # A new student link in this submit may have ticked Parent.
+            adult.refresh_from_db(fields=["is_parent"])
+            name = adult.display_name
+            if not adult.is_parent:
+                linked = (
+                    AdultStudentRelationship.objects.for_organization(organization)
+                    .filter(adult=adult, student__organization=organization)
+                    .count()
+                )
+                if linked:
+                    messages.warning(
+                        self.request,
+                        f"{name} is still linked to {linked} student(s) but is not "
+                        "marked as a Parent, so they no longer have parent access "
+                        "to them. The links were kept: tick Parent again to restore "
+                        "access, or remove the links if they are wrong.",
+                    )
+            if adult.user_id and not (
+                adult.is_parent or adult.is_mentor or adult.is_alumni
+            ):
+                messages.warning(
+                    self.request,
+                    f"{name} has no Parent, Mentor, or Alumni role ticked, so their "
+                    "login no longer gives them those roles on this team.",
+                )
+
+
 class AdultsListView(
     LoginRequiredMixin, DynamicReadPermissionMixin, SortableListViewMixin, ListView
 ):
@@ -571,6 +609,7 @@ class ParentCreateView(
 
 
 class ParentUpdateView(
+    AdultRoleWarningMixin,
     PassUserToFormMixin,
     SensitiveDataViewMixin,
     LogFormSaveMixin,
@@ -588,6 +627,11 @@ class ParentUpdateView(
 
     def get_queryset(self):
         return _for_request_organization(Adult, self.request)
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self.warn_about_role_gaps(form)
+        return response
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -634,6 +678,7 @@ class AdultCreateView(
 
 
 class AdultUpdateView(
+    AdultRoleWarningMixin,
     PassUserToFormMixin,
     SensitiveDataViewMixin,
     LogFormSaveMixin,
@@ -715,6 +760,7 @@ class AdultUpdateView(
                     defaults=defaults,
                 )
         messages.success(self.request, "Adult record saved successfully.")
+        self.warn_about_role_gaps(form)
         return response
 
     def get_success_url(self):
@@ -762,6 +808,7 @@ class MentorCreateView(
 
 
 class MentorUpdateView(
+    AdultRoleWarningMixin,
     PassUserToFormMixin,
     SensitiveDataViewMixin,
     LogFormSaveMixin,
@@ -870,6 +917,7 @@ class MentorUpdateView(
                     defaults=defaults,
                 )
         messages.success(self.request, "Adult record saved successfully.")
+        self.warn_about_role_gaps(form)
         return response
 
     def get_success_url(self):

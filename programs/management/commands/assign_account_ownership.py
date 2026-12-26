@@ -96,7 +96,7 @@ class Command(BaseCommand):
                     "Account must have memberships in exactly the selected organization."
                 )
             membership_roles = UserOrganizationMembership.objects.filter(
-                user=user, organization=organization
+                user=user, organization=organization, is_active=True
             ).values_list("role", flat=True)
             if login_email_key is not None:
                 problem = login_email_policy_problem(

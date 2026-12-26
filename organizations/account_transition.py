@@ -156,7 +156,9 @@ def convert_superuser_to_tenant(
     lead_group = Group.objects.filter(name="LeadMentor").first()
     if lead_group is None:
         raise ValidationError("The Lead Mentor permission group is missing.")
-    tenant_roles = memberships.values_list("role", flat=True)
+    tenant_roles = memberships.filter(
+        organization=organization, is_active=True
+    ).values_list("role", flat=True)
     key = _check_address(organization, login_email, tenant_roles)
     ownership = _create_ownership(user, organization, login_email, key)
     was_staff = user.is_staff

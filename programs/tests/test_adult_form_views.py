@@ -249,3 +249,64 @@ class AdultEditViewRoleFieldsTest(TestCase):
         url = reverse("adult_create")
         response = self.client.get(url)
         self.assertContains(response, "Add Adult")
+
+
+class AdultEditUntickParentTest(TestCase):
+    """Unticking Parent sticks, keeps student links, and warns the editor."""
+
+    def setUp(self):
+        from programs.models import AdultStudentRelationship, Student
+
+        self.user, self.password = _make_staff()
+        self.client.login(username="staff", password=self.password)
+        self.adult = Adult.objects.create(
+            legal_first_name="Pat",
+            last_name="Parent",
+            personal_email="pat.parent@example.com",
+            is_parent=True,
+            is_mentor=True,
+        )
+        self.student = Student.objects.create(
+            legal_first_name="Kid",
+            last_name="Parent",
+            organization=self.adult.organization,
+        )
+        self.link = AdultStudentRelationship.objects.create(
+            organization=self.adult.organization,
+            adult=self.adult,
+            student=self.student,
+        )
+
+    def test_untick_parent_keeps_links_and_warns(self):
+        response = self.client.post(
+            reverse("adult_edit", args=[self.adult.pk]),
+            {
+                "legal_first_name": "Pat",
+                "last_name": "Parent",
+                "personal_email": "pat.parent@example.com",
+                "email_updates": False,
+                "is_mentor": True,
+                "is_alumni": False,
+                "login_enabled": True,
+                "students": [self.student.pk],
+                # The edit page always re-posts existing student links.
+                f"student_rel_{self.student.pk}": "parent",
+            },
+            follow=True,
+        )
+
+        self.adult.refresh_from_db()
+        self.assertFalse(self.adult.is_parent)
+        self.assertTrue(
+            self.adult.adultstudentrelationship_set.filter(
+                student=self.student
+            ).exists()
+        )
+        self.assertContains(response, "still linked to 1 student(s)")
+
+    def test_all_adults_flags_linked_adult_without_parent_role(self):
+        Adult.objects.filter(pk=self.adult.pk).update(is_parent=False)
+
+        response = self.client.get(reverse("adult_list"))
+
+        self.assertContains(response, "Students linked, not Parent")
