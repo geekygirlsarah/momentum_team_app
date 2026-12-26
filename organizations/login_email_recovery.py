@@ -1,4 +1,4 @@
-"""Staged login-email replacement and independently reviewed recovery."""
+"""Login-email replacement and platform-reviewed recovery."""
 
 import json
 import logging

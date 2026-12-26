@@ -1,4 +1,4 @@
-"""Staged, synchronous scoped login-code delivery."""
+"""Synchronous scoped login-code delivery."""
 
 import logging
 

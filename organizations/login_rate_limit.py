@@ -1,4 +1,4 @@
-"""Staged, shared limits for issuing login challenges."""
+"""Shared, database-backed limits for issuing login challenges."""
 
 from datetime import datetime
 from datetime import timezone as datetime_timezone

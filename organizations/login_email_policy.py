@@ -1,4 +1,4 @@
-"""Staged tenant login-address policy; not connected to authentication."""
+"""Tenant login-address policy enforced when assigning or changing login emails."""
 
 import logging
 

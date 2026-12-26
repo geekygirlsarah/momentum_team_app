@@ -614,7 +614,7 @@ class PlatformLoginIdentityClaim(models.Model):
 
 
 class ScopedLoginChallenge(models.Model):
-    """Staged login-code state; never stores a plaintext code or session key."""
+    """Scoped login-code state; never stores a plaintext code or session key."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     ownership = models.ForeignKey(
@@ -648,7 +648,7 @@ class ReservedLoginChallenge(models.Model):
 
 
 class LoginEmailChangeRequest(models.Model):
-    """Staged self-service or independently reviewed login-email change."""
+    """Self-service or platform-reviewed login-email change."""
 
     SELF_SERVICE = "self_service"
     STAFF_ASSISTED = "staff_assisted"

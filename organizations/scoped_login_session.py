@@ -1,4 +1,4 @@
-"""Staged code-to-session completion; not connected to any route."""
+"""Code-to-session completion for scoped login."""
 
 from django.contrib.auth import SESSION_KEY, login, logout
 from django.core.exceptions import PermissionDenied

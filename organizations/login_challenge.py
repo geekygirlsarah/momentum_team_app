@@ -1,4 +1,4 @@
-"""Staged challenge primitive. Not a complete or enabled authentication flow."""
+"""Host-, organization-, and session-bound login-code challenges for scoped login."""
 
 import logging
 import secrets
