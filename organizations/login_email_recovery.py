@@ -25,9 +25,7 @@ from organizations.login_challenge import (
     _scope,
     _verify_challenge,
 )
-from organizations.login_email_policy import (
-    organization_login_email_allowed_for_roles,
-)
+from organizations.login_email_policy import login_email_policy_problem
 from organizations.login_identity import normalize_login_email
 from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import (
@@ -223,15 +221,15 @@ def _send_old_address_recovery_notice(owner):
         )
 
 
-def _login_email_allowed_for_owner(owner, email):
+def _login_email_problem_for_owner(owner, email):
     if owner.organization_id is None:
-        return True
+        return None
     roles = UserOrganizationMembership.objects.filter(
         user_id=owner.user_id,
         organization_id=owner.organization_id,
         is_active=True,
     ).values_list("role", flat=True)
-    return organization_login_email_allowed_for_roles(owner.organization, roles, email)
+    return login_email_policy_problem(owner.organization, roles, email)
 
 
 def _owner_identity_digest(owner):
@@ -346,10 +344,9 @@ def _validate_candidate(owner, email):
         raise ValidationError(
             "The replacement must differ from the current login address."
         )
-    if not _login_email_allowed_for_owner(owner, delivery_email):
-        raise ValidationError(
-            "The replacement address does not comply with the organization's login policy."
-        )
+    problem = _login_email_problem_for_owner(owner, delivery_email)
+    if problem:
+        raise ValidationError(problem)
 
     if owner.organization_id is None:
         claimed = PlatformLoginIdentityClaim.objects.filter(

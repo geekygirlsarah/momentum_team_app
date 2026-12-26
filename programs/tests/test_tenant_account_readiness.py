@@ -59,6 +59,59 @@ class TenantAccountReadinessTests(TestCase):
         self.assertIn("- Team member without a login address: 1", output)
         self.assertIn("How to fix: Run backfill_account_ownership", output)
 
+    def test_members_whose_emails_break_role_policy_are_flagged(self):
+        self.alpha.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.alpha.save(update_fields=["settings"])
+        mentor_parent = User.objects.create_user(username="mentor-parent")
+        for role in ("Mentor", "Parent"):
+            UserOrganizationMembership.objects.create(
+                user=mentor_parent, organization=self.alpha, role=role
+            )
+        EmailAddress.objects.create(
+            user=mentor_parent, email="mp@example.test", verified=True, primary=True
+        )
+        school = User.objects.create_user(username="school-mentor")
+        UserOrganizationMembership.objects.create(
+            user=school, organization=self.alpha, role="Mentor"
+        )
+        EmailAddress.objects.create(
+            user=school, email="sm@school.example", verified=True, primary=True
+        )
+        parent = User.objects.create_user(username="owned-parent")
+        UserOrganizationMembership.objects.create(
+            user=parent, organization=self.alpha, role="Parent"
+        )
+        owner = AccountOwnership.objects.create(
+            user=parent,
+            organization=self.alpha,
+            login_email="p@example.test",
+            login_email_key="p@example.test",
+        )
+
+        output = self.run_report()
+        self.assertIn(
+            f"NO_ALLOWED_LOGIN_ADDRESS user={mentor_parent.pk} "
+            f"organizations={self.alpha.pk}",
+            output,
+        )
+        self.assertNotIn(f"NO_LOGIN_ADDRESS user={mentor_parent.pk}", output)
+        self.assertIn(f"NO_LOGIN_ADDRESS user={school.pk}", output)
+        self.assertNotIn("STAGED_OWNER_LOGIN_NOT_ALLOWED", output)
+
+        self.alpha.settings["force_parent_org_email"] = True
+        self.alpha.save(update_fields=["settings"])
+        output = self.run_report()
+        self.assertIn(
+            f"STAGED_OWNER_LOGIN_NOT_ALLOWED ownership={owner.pk} user={parent.pk} "
+            f"organization={self.alpha.pk}",
+            output,
+        )
+        self.assertNotIn("p@example.test", output)
+
     def test_summary_only_omits_per_id_lines(self):
         unassigned = User.objects.create_user(username="summary-only")
         output = StringIO()

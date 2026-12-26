@@ -1034,7 +1034,11 @@ class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
     def _actions(finding):
         actions = []
         user_ids = finding.user_ids
-        if finding.code in ("NO_LOGIN_ADDRESS", "STAGED_OWNER_LOGIN_UNSET"):
+        if finding.code in (
+            "NO_LOGIN_ADDRESS",
+            "NO_ALLOWED_LOGIN_ADDRESS",
+            "STAGED_OWNER_LOGIN_UNSET",
+        ):
             actions += [
                 (
                     "Set login address",

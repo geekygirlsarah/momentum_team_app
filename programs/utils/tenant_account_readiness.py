@@ -9,9 +9,11 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 
+from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
     AccountOwnership,
+    Organization,
     ScopedLoginAddress,
     UserOrganizationMembership,
 )
@@ -68,6 +70,30 @@ FINDING_GUIDES = {
         "verified address they already sign in with. If it skips someone, use "
         "Set login address on their account. If they no longer need access, "
         "deactivate their membership instead.",
+    ),
+    "NO_ALLOWED_LOGIN_ADDRESS": FindingGuide(
+        "blocker",
+        "Team member whose email is not allowed for their role",
+        "This person has no login address yet, and the backfill will skip them: "
+        "one of their roles (for example Mentor) is set to require an "
+        "organization email, and the addresses they sign in with today are not "
+        "one. A person with several roles must follow the strictest one.",
+        "If they have an organization email, enter it with Set login address. "
+        "If not, remove that role from their membership, or turn off the "
+        "requirement for that role in the organization's settings (this "
+        "applies to everyone with the role). The error on Set login address "
+        "names the role and the allowed domain.",
+    ),
+    "STAGED_OWNER_LOGIN_NOT_ALLOWED": FindingGuide(
+        "blocker",
+        "Login address not allowed for this person's role",
+        "The login address was set, but one of the person's roles now requires "
+        "an organization email and this address is not one, so sign-in will be "
+        "refused. This usually happens after turning on a 'require organization "
+        "email' setting.",
+        "After the switch-over, replace the address with Login email recovery "
+        "in the platform admin. Or remove that role from their membership, or "
+        "turn the requirement back off.",
     ),
     "STAGED_OWNER_LOGIN_UNSET": FindingGuide(
         "blocker",
@@ -355,17 +381,58 @@ class TenantAccountReadiness:
                 emit(f"UNASSIGNED_USER user={user_id}")
 
         active_members = defaultdict(set)
-        for user_id, organization_id in UserOrganizationMembership.objects.filter(
-            is_active=True,
-            organization__is_active=True,
-            user__is_active=True,
-            user__is_superuser=False,
-        ).values_list("user_id", "organization_id"):
-            active_members[user_id].add(organization_id)
+        active_roles = defaultdict(set)
+        for (
+            user_id,
+            organization_id,
+            role,
+            user_active,
+            superuser,
+        ) in UserOrganizationMembership.objects.filter(
+            is_active=True, organization__is_active=True
+        ).values_list(
+            "user_id",
+            "organization_id",
+            "role",
+            "user__is_active",
+            "user__is_superuser",
+        ):
+            active_roles[(user_id, organization_id)].add(role)
+            if user_active and not superuser:
+                active_members[user_id].add(organization_id)
+        organizations_by_id = Organization.objects.in_bulk(
+            {organization_id for _, organization_id in active_roles}
+        )
+        verified_addresses = defaultdict(list)
+        for user_id, email in EmailAddress.objects.filter(verified=True).values_list(
+            "user_id", "email"
+        ):
+            verified_addresses[user_id].append(email)
+
+        def policy_allows(user_id, organization_id, email):
+            roles = active_roles.get((user_id, organization_id))
+            organization = organizations_by_id.get(organization_id)
+            if not roles or organization is None:
+                return True
+            try:
+                return organization_login_email_allowed_for_roles(
+                    organization, roles, email
+                )
+            except ValidationError:
+                return False
+
         owned = set(AccountOwnership.objects.values_list("user_id", flat=True))
         for user_id in sorted(set(active_members) - owned):
-            org_ids = ",".join(str(pk) for pk in sorted(active_members[user_id]))
-            emit(f"NO_LOGIN_ADDRESS user={user_id} organizations={org_ids}")
+            org_ids = sorted(active_members[user_id])
+            joined = ",".join(str(pk) for pk in org_ids)
+            addresses = verified_addresses.get(user_id, [])
+            if addresses and any(
+                not any(policy_allows(user_id, org_id, email) for email in addresses)
+                for org_id in org_ids
+            ):
+                emit(f"NO_ALLOWED_LOGIN_ADDRESS user={user_id} organizations={joined}")
+            else:
+                emit(f"NO_LOGIN_ADDRESS user={user_id} organizations={joined}")
 
         for (user_id, organization_id), local in sorted(local_profiles.items()):
             if "adult" in local and "student" in local:
@@ -457,6 +524,10 @@ class TenantAccountReadiness:
                     f"organization={_scope(organization_id)}",
                     related_user_id=user_id,
                 )
+            elif organization_id is not None and not policy_allows(
+                user_id, organization_id, email
+            ):
+                emit(f"STAGED_OWNER_LOGIN_NOT_ALLOWED {identity}")
         addresses = ScopedLoginAddress.objects.order_by("pk").values_list(
             "pk",
             "ownership_id",

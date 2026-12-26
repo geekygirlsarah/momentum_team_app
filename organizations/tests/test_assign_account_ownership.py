@@ -129,8 +129,9 @@ class AssignAccountOwnershipTests(TestCase):
         }
         self.org.save(update_fields=["settings"])
 
-        with self.assertRaises(CommandError):
+        with self.assertRaisesMessage(CommandError, "(@school.example)") as raised:
             self.run_command(execute=True, login_email="initial@example.test")
+        self.assertNotIn("initial@example.test", str(raised.exception))
         self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
 
         self.run_command(execute=True, login_email="initial@dept.school.example")
