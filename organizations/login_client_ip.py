@@ -1,4 +1,4 @@
-"""Fail-closed client-IP resolution for staged authentication rate limiting."""
+"""Fail-closed client-IP resolution for login and request rate limiting."""
 
 import ipaddress
 

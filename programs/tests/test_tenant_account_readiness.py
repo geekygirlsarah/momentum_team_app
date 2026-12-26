@@ -28,6 +28,44 @@ class TenantAccountReadinessTests(TestCase):
         call_command("report_tenant_account_readiness", stdout=output)
         return output.getvalue()
 
+    def test_active_members_without_login_address_are_blockers(self):
+        missing = User.objects.create_user(username="missing-login")
+        UserOrganizationMembership.objects.create(user=missing, organization=self.alpha)
+        owned = User.objects.create_user(username="owned-login")
+        UserOrganizationMembership.objects.create(user=owned, organization=self.alpha)
+        AccountOwnership.objects.create(
+            user=owned,
+            organization=self.alpha,
+            login_email="owned@example.test",
+            login_email_key="owned@example.test",
+        )
+        inactive_membership = User.objects.create_user(username="left-team")
+        UserOrganizationMembership.objects.create(
+            user=inactive_membership, organization=self.alpha, is_active=False
+        )
+        inactive_user = User.objects.create_user(username="disabled", is_active=False)
+        UserOrganizationMembership.objects.create(
+            user=inactive_user, organization=self.alpha
+        )
+        admin = User.objects.create_superuser(username="admin-member")
+        UserOrganizationMembership.objects.create(user=admin, organization=self.alpha)
+
+        output = self.run_report()
+        self.assertIn(
+            f"NO_LOGIN_ADDRESS user={missing.pk} organizations={self.alpha.pk}", output
+        )
+        self.assertEqual(output.count("NO_LOGIN_ADDRESS"), 1)
+        self.assertIn("== Fix before the switch-over (1) ==", output)
+        self.assertIn("- Team member without a login address: 1", output)
+        self.assertIn("How to fix: Run backfill_account_ownership", output)
+
+    def test_summary_only_omits_per_id_lines(self):
+        unassigned = User.objects.create_user(username="summary-only")
+        output = StringIO()
+        call_command("report_tenant_account_readiness", "--summary-only", stdout=output)
+        self.assertNotIn(f"user={unassigned.pk}", output.getvalue())
+        self.assertIn("- Account with no organization: 1", output.getvalue())
+
     def test_reports_cross_tenant_and_platform_accounts_without_modifying_them(self):
         shared = User.objects.create_user(
             username="shared", email="shared@example.test"

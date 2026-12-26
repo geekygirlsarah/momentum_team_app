@@ -10,6 +10,9 @@ from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
+from organizations.login_email_policy import (
+    organization_login_email_allowed_for_roles,
+)
 from organizations.login_email_recovery import _require_bound_owner
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -45,8 +48,14 @@ def _platform_actor(request):
     return actor
 
 
-def _check_address(organization, email):
+def _check_address(organization, email, roles=()):
     key = normalize_login_email(email)
+    if organization is not None and not organization_login_email_allowed_for_roles(
+        organization, roles, email
+    ):
+        raise ValidationError(
+            "The initial login address does not comply with the organization's login policy."
+        )
     if (
         AccountOwnership.objects.filter(
             organization=organization, login_email_key=key
@@ -151,7 +160,8 @@ def convert_superuser_to_tenant(
     lead_group = Group.objects.filter(name="LeadMentor").first()
     if lead_group is None:
         raise ValidationError("The Lead Mentor permission group is missing.")
-    key = _check_address(organization, login_email)
+    tenant_roles = memberships.values_list("role", flat=True)
+    key = _check_address(organization, login_email, tenant_roles)
     ownership = _create_ownership(user, organization, login_email, key)
     was_staff = user.is_staff
     added_lead_group = not user.groups.filter(pk=lead_group.pk).exists()

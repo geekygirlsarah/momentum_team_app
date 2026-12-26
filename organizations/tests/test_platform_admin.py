@@ -94,7 +94,8 @@ class PlatformAccountReadinessTests(TestCase):
         self.assertContains(response, f"?account_id={self.user.pk}")
         self.assertNotContains(response, "private@example.test")
         self.assertContains(response, "not proof of identity")
-        self.assertContains(response, "determine its intended scope")
+        self.assertContains(response, "Usually an old or duplicate")
+        self.assertContains(response, "How to fix:")
         self.assertIn("no-store", response["Cache-Control"])
 
         support = self.client.get(
@@ -151,6 +152,29 @@ class PlatformAccountReadinessTests(TestCase):
             HTTP_HOST="momentumteam.app",
         )
         self.assertEqual(len(next_page.context["findings"]), 3)
+
+    def test_summary_groups_blockers_with_fix_and_lists_no_rows(self):
+        member = User.objects.create_user(username="member-no-login")
+        UserOrganizationMembership.objects.create(user=member, organization=self.org)
+        response = self.client.get(self.url, HTTP_HOST="momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        blockers = response.context["summary"][0]
+        self.assertEqual(blockers["key"], "blocker")
+        self.assertEqual(
+            [item["code"] for item in blockers["types"]], ["NO_LOGIN_ADDRESS"]
+        )
+        self.assertContains(response, "Fix before the switch-over")
+        self.assertContains(response, "backfill_account_ownership")
+        self.assertContains(response, "?kind=NO_LOGIN_ADDRESS")
+        self.assertNotContains(response, f"user={member.pk}")
+
+        detail = self.client.get(
+            self.url, {"kind": "NO_LOGIN_ADDRESS"}, HTTP_HOST="momentumteam.app"
+        )
+        self.assertContains(detail, f"user={member.pk}")
+        self.assertContains(
+            detail, reverse("platform_admin:account_ownership", args=[member.pk])
+        )
 
     def test_tenant_host_cannot_access_even_as_superuser(self):
         response = self.client.get(self.url, HTTP_HOST="review-team.momentumteam.app")

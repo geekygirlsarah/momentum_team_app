@@ -7,13 +7,11 @@
         <p class="text-muted mb-0">Profile #{{ profile.pk }}</p>
     </div>
     <div class="card-body">
-        <div class="alert alert-warning">
-            Contact addresses belong to this profile, not its login identity. Changing
-            them does not change an existing login identity or recovery. For an
-            eligible unlinked profile, they can be used to request a first-login
-            verification code after the scoped cutover. An address does not prove
-            identity or mailbox control, and an unlinked profile does not necessarily
-            need an account.
+        <div class="alert alert-info">
+            These are the profile's contact emails, which are separate from any login address.
+            If this profile has no account, it is normal: most people never sign in. After the
+            switch-over, an eligible person can create an account by requesting a code to one of
+            these emails, so correct them here if they are out of date.
         </div>
         <dl class="row">
             <dt class="col-sm-3">Name</dt><dd class="col-sm-9">{{ profile.display_name }}</dd>
@@ -57,7 +55,7 @@
             <button type="submit" class="btn btn-primary">Save contact emails</button>
         </form>
         <hr>
-        <a href="{% url 'platform_admin:account_readiness' %}">Back to account readiness</a>
+        <a href="{% url 'platform_admin:account_readiness' %}">Back to switch-over readiness</a>
         &bull; <a href="{% url 'platform_admin:investigate_profile' profile_type profile.pk %}">Investigate links and history</a>
     </div>
 </div>

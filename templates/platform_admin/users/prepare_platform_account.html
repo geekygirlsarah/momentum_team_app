@@ -4,11 +4,18 @@
 <div class="card border-0 shadow-sm rounded-3 bg-white">
     <div class="card-header bg-white py-3"><h4 class="fw-bold mb-0">Prepare a separate platform account</h4></div>
     <div class="card-body">
-        <div class="alert alert-warning">
-            Review the intended account and address first. This creates a separate
-            platform superuser with no password. Its address remains unverified
-            until a scoped login code is completed. This does not enable scoped
-            login or change the existing account.
+        <div class="alert alert-info">
+            <p class="mb-2"><strong>When to use this:</strong> if your account is both a platform
+            admin and a team member (for example a Lead Mentor), create a separate platform-only
+            account before the switch-over. After the switch-over a single account cannot do both.</p>
+            <ol class="mb-0">
+                <li>Create the platform account here. It has no password; you sign in with a code.
+                    Nothing about your current account changes.</li>
+                <li>After the switch-over, sign in to the platform site with the new account.
+                    The address is confirmed by that first sign-in.</li>
+                <li>From that session, open <strong>Convert to team account</strong> for your old
+                    combined account so it keeps its team records as a normal team account.</li>
+            </ol>
         </div>
         <form method="post">
             {% csrf_token %}

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
@@ -227,7 +228,7 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
             follow=False,
         )
         recovery.refresh_from_db()
-        self.assertEqual(requester_review.status_code, 302)
+        self.assertEqual(requester_review.status_code, 403)
         self.assertEqual(recovery.status, LoginEmailChangeRequest.PENDING_REVIEW)
 
         with patch(
@@ -261,6 +262,83 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
         self.assertEqual(recovery.status, LoginEmailChangeRequest.COMPLETED)
         self.assertEqual(self.target_owner.login_email, "target-new@example.test")
         self.assertIn(SESSION_KEY, self.reviewer_client.session)
+
+    def test_lead_mentor_target_requires_platform_review_and_notice_wait(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.target, organization=self.alpha
+        ).update(role="LeadMentor")
+        host = f"view-recovery-alpha.{ROOT_DOMAIN}"
+        with patch(
+            "organizations.login_email_recovery.send_templated_notification",
+            return_value=1,
+        ) as send_notice:
+            response = self.post(
+                self.requester_client,
+                f"{self.recovery_url}?owner_search=recovery-target",
+                {
+                    "action": "request_staff_recovery",
+                    "staff_request-ownership_id": str(self.target_owner.pk),
+                    "staff_request-new_email": "target-new@example.test",
+                },
+                host,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            send_notice.call_args.kwargs["recipient_list"],
+            ["target-old@example.test"],
+        )
+        recovery = LoginEmailChangeRequest.objects.get(
+            ownership=self.target_owner,
+            status=LoginEmailChangeRequest.PENDING_REVIEW,
+        )
+
+        rejected = self.post(
+            self.reviewer_client,
+            self.recovery_url,
+            {
+                "action": "review_staff_recovery",
+                "recovery_id": str(recovery.pk),
+                "decision": "approve",
+            },
+            host,
+            follow=False,
+        )
+        recovery.refresh_from_db()
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(recovery.status, LoginEmailChangeRequest.PENDING_REVIEW)
+
+        with patch(
+            "organizations.login_email_recovery.send_otp_email", return_value=1
+        ) as send_otp_email:
+            approved = self.post(
+                self.platform_client,
+                reverse("platform_admin:login_email_recovery"),
+                {
+                    "action": "review_staff_recovery",
+                    "recovery_id": str(recovery.pk),
+                    "decision": "approve",
+                },
+                ROOT_DOMAIN,
+            )
+        self.assertEqual(approved.status_code, 200)
+        self.assertContains(approved, "24-hour notice period")
+        self.assertFalse(send_otp_email.called)
+        self.assertIn("login_recovery_staff_request_id", self.platform_client.session)
+        recovery.refresh_from_db()
+        recovery.created_at = timezone.now() - timedelta(days=2)
+        recovery.save(update_fields=["created_at"])
+
+        with patch(
+            "organizations.login_email_recovery.send_otp_email", return_value=1
+        ) as send_otp_email:
+            resent = self.post(
+                self.platform_client,
+                reverse("platform_admin:login_email_recovery"),
+                {"action": "resend_staff_recovery"},
+                ROOT_DOMAIN,
+            )
+        self.assertEqual(resent.status_code, 200)
+        send_otp_email.assert_called_once()
 
     def test_tenant_staff_search_and_recovery_cannot_cross_organization(self):
         url = f"{self.recovery_url}?owner_search=foreign-target"

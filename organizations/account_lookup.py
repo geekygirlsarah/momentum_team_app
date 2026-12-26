@@ -1,4 +1,4 @@
-"""Staged, ownership-scoped account lookup for future authentication flows."""
+"""Ownership-scoped account lookup used by scoped login."""
 
 from django.contrib.auth import get_user_model
 from django.db.models import Exists, OuterRef

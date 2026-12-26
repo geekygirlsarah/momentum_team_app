@@ -179,6 +179,38 @@ class PlatformTenantTransitionTests(TestCase):
         self.assertEqual(profile.user_id, user.pk)
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_split_initial_address_enforces_forced_organization_email_policy(self):
+        from organizations.account_transition import convert_superuser_to_tenant
+
+        self.bind_actor()
+        user, _ = self.make_combined_user()
+        self.organization.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.organization.save(update_fields=["settings"])
+
+        with self.assertRaises(ValidationError):
+            convert_superuser_to_tenant(
+                self.request,
+                user.pk,
+                self.organization.pk,
+                "team@example.test",
+                confirm_quiescent=True,
+            )
+        self.assertTrue(get_user_model().objects.get(pk=user.pk).is_superuser)
+
+        owner = convert_superuser_to_tenant(
+            self.request,
+            user.pk,
+            self.organization.pk,
+            "team@dept.school.example",
+            confirm_quiescent=True,
+        )
+        self.assertEqual(owner.login_email, "team@dept.school.example")
+
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_split_preserves_team_user_and_requires_verified_separate_platform_session(
         self,
     ):

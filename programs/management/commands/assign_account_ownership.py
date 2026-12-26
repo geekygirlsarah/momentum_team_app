@@ -7,6 +7,9 @@ from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
+from organizations.login_email_policy import (
+    organization_login_email_allowed_for_roles,
+)
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
     AccountOwnership,
@@ -93,6 +96,17 @@ class Command(BaseCommand):
             if membership_orgs != {organization.pk}:
                 raise CommandError(
                     "Account must have memberships in exactly the selected organization."
+                )
+            membership_roles = UserOrganizationMembership.objects.filter(
+                user=user, organization=organization
+            ).values_list("role", flat=True)
+            if login_email_key is not None and not (
+                organization_login_email_allowed_for_roles(
+                    organization, membership_roles, login_email
+                )
+            ):
+                raise CommandError(
+                    "Initial login address does not comply with the organization's login policy."
                 )
             if profile_orgs - {organization.pk}:
                 raise CommandError("Account has a profile in another organization.")

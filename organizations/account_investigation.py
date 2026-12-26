@@ -442,6 +442,10 @@ def _user_findings(result):
         )
         if history_keys and (ref.type, ref.profile.pk) not in history_keys:
             message += " Profile history has never linked this account to that profile."
+        message += (
+            " This applies only until the switch-over. If this is the right person, "
+            "no action is needed; if not, correct the profile's email first."
+        )
         findings.append(Finding(DANGER, message))
 
     if not result.linked_profiles and not user.is_superuser:
@@ -607,6 +611,10 @@ def _profile_findings(result):
                 " Login is disabled for this adult, so the link would create "
                 "memberships and then deactivate the account."
             )
+        message += (
+            " This applies only until the switch-over. If that account is this "
+            "person, no action is needed; if not, correct the profile's email first."
+        )
         findings.append(Finding(DANGER, message))
 
     if result.shared_profiles:

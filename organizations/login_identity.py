@@ -1,4 +1,4 @@
-"""Staged, ownership-scoped login identities; not connected to authentication."""
+"""Ownership-scoped login identities used by scoped login."""
 
 import logging
 

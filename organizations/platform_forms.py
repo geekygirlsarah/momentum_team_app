@@ -21,17 +21,30 @@ from programs.models import ProgramFeature
 
 
 class PlatformAccountOwnershipForm(forms.Form):
-    organization = forms.ModelChoiceField(queryset=Organization.objects.none())
+    organization = forms.ModelChoiceField(
+        queryset=Organization.objects.none(),
+        help_text="The team this account signs in to after the switch-over.",
+    )
     login_email = forms.EmailField(
         required=False,
-        label="Initial login address",
-        help_text="Optional; must be verified by code before scoped login.",
+        label="Login address",
+        help_text=(
+            "The email this person will receive sign-in codes at. Usually the "
+            "address they already use. It is confirmed automatically the first "
+            "time they sign in with a code. Leave blank to decide later."
+        ),
     )
     confirmed_identity = forms.BooleanField(
-        label="I confirmed the person's identity and intended organization."
+        label=(
+            "I know who this person is and that this address and team are theirs "
+            "(not just because the email matches)."
+        )
     )
     confirmed_quiescent = forms.BooleanField(
-        label="Account, profile, membership, and identity writers are stopped."
+        label=(
+            "No one is editing this person's account, profiles, or memberships "
+            "right now (for example an import or another browser tab)."
+        )
     )
 
     def __init__(self, *args, user, **kwargs):

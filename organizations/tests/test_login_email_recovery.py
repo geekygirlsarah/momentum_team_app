@@ -16,7 +16,10 @@ from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
 from organizations.login_email_recovery import (
     RecoveryCodeDeliveryError,
+    RecoveryNoticeDeliveryError,
+    RecoveryWaitingPeriod,
     deliver_login_email_recovery_code,
+    issue_login_email_recovery_code,
     request_login_email_recovery,
     review_login_email_recovery,
     start_self_service_login_email_change,
@@ -341,6 +344,96 @@ class LoginEmailRecoveryTests(TransactionTestCase):
         )
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.login_email, "recovered@example.test")
+
+    def test_lead_mentor_target_requires_platform_review_and_notice_wait(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.user, organization=self.alpha
+        ).update(role="LeadMentor")
+        request = self.request(self.lead)
+        with patch(
+            "organizations.login_email_recovery.send_templated_notification",
+            return_value=1,
+        ) as send_notice:
+            change = request_login_email_recovery(
+                request, self.owner.pk, "recovered@example.test"
+            )
+        self.assertEqual(
+            send_notice.call_args.kwargs["recipient_list"], ["old@example.test"]
+        )
+        self.assertIn(
+            "login_address_recovery_notice.html",
+            send_notice.call_args.kwargs["template_name"],
+        )
+
+        same_org_reviewer = self.request(self.other_lead)
+        with self.assertRaises(PermissionDenied):
+            review_login_email_recovery(
+                same_org_reviewer,
+                change.pk,
+                approve=True,
+                client_ip="192.0.2.9",
+            )
+
+        platform_user = get_user_model().objects.create_superuser(
+            username="recovery-platform-reviewer"
+        )
+        platform_request = self.request(platform_user, "momentumteam.app")
+        with self.assertRaises(RecoveryWaitingPeriod) as waiting:
+            review_login_email_recovery(
+                platform_request,
+                change.pk,
+                approve=True,
+                client_ip="192.0.2.10",
+            )
+        self.assertEqual(waiting.exception.recovery_id, change.pk)
+        change.refresh_from_db()
+        self.assertEqual(change.status, LoginEmailChangeRequest.PENDING_VERIFICATION)
+        self.assertEqual(change.reviewed_by_id, platform_user.pk)
+
+        change.created_at = timezone.now() - timedelta(days=2)
+        change.save(update_fields=["created_at"])
+        issued = issue_login_email_recovery_code(
+            platform_request, change.pk, client_ip="192.0.2.10"
+        )
+        self.assertEqual(issued.recipient, "recovered@example.test")
+
+    def test_forced_organization_email_policy_applies_to_recovery_address(self):
+        self.alpha.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.alpha.save(update_fields=["settings"])
+
+        with self.assertRaises(ValidationError):
+            request_login_email_recovery(
+                self.request(self.lead),
+                self.owner.pk,
+                "recovered@example.test",
+            )
+        with patch(
+            "organizations.login_email_recovery.send_templated_notification",
+            return_value=1,
+        ):
+            change = request_login_email_recovery(
+                self.request(self.lead),
+                self.owner.pk,
+                "recovered@dept.school.example",
+            )
+        self.assertEqual(change.new_email, "recovered@dept.school.example")
+
+    def test_staff_recovery_fails_closed_when_old_address_notice_fails(self):
+        with patch(
+            "organizations.login_email_recovery.send_templated_notification",
+            return_value=0,
+        ):
+            with self.assertRaises(RecoveryNoticeDeliveryError):
+                request_login_email_recovery(
+                    self.request(self.lead),
+                    self.owner.pk,
+                    "recovered@example.test",
+                )
+        self.assertFalse(LoginEmailChangeRequest.objects.exists())
 
     def test_legacy_global_lead_group_does_not_authorize_recovery(self):
         legacy = get_user_model().objects.create_user(username="recovery-legacy-lead")

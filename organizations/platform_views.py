@@ -92,7 +92,11 @@ from programs.models import (
     Student,
 )
 from programs.utils.email_coordination import claim_profile_emails
-from programs.utils.tenant_account_readiness import TenantAccountReadiness
+from programs.utils.tenant_account_readiness import (
+    TenantAccountReadiness,
+    guide_for,
+    summarize_findings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1008,50 +1012,94 @@ class PlatformHealthCheckView(SuperuserRequiredMixin, TemplateView):
 
 @method_decorator(never_cache, name="dispatch")
 class PlatformAccountReadinessView(SuperuserRequiredMixin, ListView):
-    """Review ID-only findings without modifying accounts."""
+    """Summarize ID-only findings by priority and list one type at a time."""
 
     template_name = "platform_admin/users/account_readiness.html"
     context_object_name = "findings"
     paginate_by = 50
-    guidance = {
-        "MULTI_ORGANIZATION": "Review each organization association and the intended separate accounts.",
-        "PLATFORM_AND_ORGANIZATION": "Review separate platform and tenant accounts; do not move a superuser into a tenant.",
-        "UNASSIGNED_USER": "Review whether this user needs an account and determine its intended scope.",
-        "UNLINKED_PROFILE": "Review the profile and intended account independently; do not link by email alone.",
-        "PROFILE_WITHOUT_MEMBERSHIP": "Review the profile, account, and membership in the indicated organization.",
-        "PROFILE_EMAIL_MISMATCH": "Review the contact and account addresses; a difference does not establish an error.",
-        "SHARED_LOGIN_ADDRESS": "Review the separate accounts; a shared address does not establish identity.",
-        "AMBIGUOUS_LOCAL_PROFILES": "Review the two local profiles; some communications skip ambiguous pairs.",
-        "ALUMNI_LOCAL_PROFILES": "Review the local alumni and graduated student pair and its contact selection.",
-        "STAGED_OWNER_ROLE_MISMATCH": "Review the ownership scope and whether a separate platform or tenant account is needed.",
-        "STAGED_OWNER_MISSING_MEMBERSHIP": "Review the tenant ownership and missing membership before scoped login.",
-        "STAGED_OWNER_ASSOCIATION_MISMATCH": "Review associations outside the account's owner scope.",
-        "STAGED_OWNER_LOGIN_UNSET": "Independently review an initial login address before assignment.",
-        "STAGED_OWNER_LOGIN_UNVERIFIED": "The initial login address still requires code verification.",
-        "STAGED_LEGACY_LOGIN_INVALID": "Review the staged login address and normalized key; do not infer a replacement.",
-        "STAGED_RESERVED_LOGIN_INVALID": "Review the reserved login address and normalized key.",
-        "STAGED_RESERVED_SCOPE_MISMATCH": "Review the reserved address and its owner's scope.",
-        "STAGED_LOGIN_IDENTITY_COLLISION": "Review both claims independently before resolving this collision.",
-    }
 
     def get_queryset(self):
         findings = TenantAccountReadiness().collect()
+        self.summary = summarize_findings(findings)
         self.finding_types = sorted({finding.code for finding in findings})
         self.total_findings = len(findings)
         self.selected_kind = self.request.GET.get("kind", "")
-        if self.selected_kind:
-            findings = [
-                finding for finding in findings if finding.code == self.selected_kind
+        if not self.selected_kind:
+            return []
+        if self.selected_kind == "all":
+            return findings
+        return [finding for finding in findings if finding.code == self.selected_kind]
+
+    @staticmethod
+    def _actions(finding):
+        actions = []
+        user_ids = finding.user_ids
+        if finding.code in ("NO_LOGIN_ADDRESS", "STAGED_OWNER_LOGIN_UNSET"):
+            actions += [
+                (
+                    "Set login address",
+                    reverse("platform_admin:account_ownership", args=[user_id]),
+                )
+                for user_id in user_ids
             ]
-        return findings
+        elif finding.code == "PLATFORM_AND_ORGANIZATION":
+            actions += [
+                (
+                    "Convert to team account",
+                    reverse("platform_admin:convert_tenant_account", args=[user_id]),
+                )
+                for user_id in user_ids
+            ]
+        elif finding.code == "SHARED_LOGIN_ADDRESS":
+            actions.append(
+                ("Address conflicts", reverse("platform_admin:address_conflicts"))
+            )
+        profile = finding.profile_reference
+        if profile:
+            if finding.code == "PROFILE_WITHOUT_MEMBERSHIP":
+                actions.append(
+                    (
+                        "Add membership from profile",
+                        reverse(
+                            "platform_admin:membership_gap",
+                            args=[profile["type"], profile["id"]],
+                        ),
+                    )
+                )
+            actions.append(
+                (
+                    "Review profile",
+                    reverse(
+                        "platform_admin:readiness_profile",
+                        args=[profile["type"], profile["id"]],
+                    ),
+                )
+            )
+        actions += [
+            (
+                f"Investigate user {user_id}",
+                reverse("platform_admin:investigate_user", args=[user_id]),
+            )
+            for user_id in user_ids
+        ]
+        return actions
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update(
-            finding_types=self.finding_types,
+            summary=self.summary,
+            finding_types=[(code, guide_for(code)) for code in self.finding_types],
             total_findings=self.total_findings,
             selected_kind=self.selected_kind,
-            selected_guidance=self.guidance.get(self.selected_kind),
+            selected_guide=(
+                guide_for(self.selected_kind)
+                if self.selected_kind in self.finding_types
+                else None
+            ),
+            rows=[
+                {"finding": finding, "actions": self._actions(finding)}
+                for finding in context["findings"]
+            ],
         )
         return context
 

@@ -187,6 +187,36 @@ class ScopedLoginChallengeTests(TransactionTestCase):
                     obj.is_active = True
                     obj.save(update_fields=["is_active"])
 
+    def test_forced_organization_email_policy_blocks_code_issuance(self):
+        self.alpha.set_setting("org_account_enabled", True, save=False)
+        self.alpha.set_setting("org_email_domain", "school.example", save=False)
+        self.alpha.set_setting("force_mentor_org_email", True, save=False)
+        self.alpha.save(update_fields=["settings"])
+        self.membership.role = "Mentor"
+        self.membership.save(update_fields=["role"])
+
+        issued = self.issue()
+
+        self.assertIsNone(issued.recipient)
+        self.assertIsNone(
+            verify_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+
+    def test_forced_organization_email_policy_is_rechecked_when_code_is_consumed(self):
+        issued = self.issue()
+        self.alpha.set_setting("org_account_enabled", True, save=False)
+        self.alpha.set_setting("org_email_domain", "school.example", save=False)
+        self.alpha.set_setting("force_mentor_org_email", True, save=False)
+        self.alpha.save(update_fields=["settings"])
+        self.membership.role = "Mentor"
+        self.membership.save(update_fields=["role"])
+
+        self.assertIsNone(
+            verify_challenge(self.request(), issued.challenge_id, issued.code)
+        )
+        challenge = ScopedLoginChallenge.objects.get(pk=issued.challenge_id)
+        self.assertIsNotNone(challenge.consumed_at)
+
     def test_unknown_host_and_missing_session_are_rejected(self):
         with self.assertRaises(PermissionDenied):
             self.issue(request=self.request("unknown.example.test"))
