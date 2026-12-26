@@ -139,6 +139,26 @@ class AssignAccountOwnershipTests(TestCase):
         self.assertEqual(owner.login_email, "initial@dept.school.example")
         self.assertIsNone(owner.login_email_verified_at)
 
+    def test_inactive_membership_role_does_not_apply_login_policy(self):
+        """A former mentor (inactive Mentor membership) who is still an active
+        parent only needs an address the Parent role allows."""
+        self.org.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example",
+            "force_mentor_org_email": True,
+        }
+        self.org.save(update_fields=["settings"])
+        self.membership.is_active = False
+        self.membership.save(update_fields=["is_active"])
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Parent"
+        )
+
+        self.run_command(execute=True, login_email="parent@example.test")
+
+        owner = AccountOwnership.objects.get(user=self.user)
+        self.assertEqual(owner.login_email, "parent@example.test")
+
     def test_initial_login_address_can_be_added_to_existing_owner_only_once(self):
         owner = AccountOwnership.objects.create(user=self.user, organization=self.org)
         self.run_command(execute=True, login_email="initial@example.test")
