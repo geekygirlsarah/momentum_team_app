@@ -33,10 +33,234 @@ def _scope(organization_id):
 
 
 @dataclass(frozen=True)
+class FindingGuide:
+    priority: str
+    title: str
+    meaning: str
+    fix: str
+
+
+PRIORITIES = (
+    (
+        "blocker",
+        "Fix before the switch-over",
+        "These people will not be able to sign in once scoped login is turned on.",
+    ),
+    (
+        "review",
+        "Worth a look",
+        "Not urgent and often harmless. Each type explains when it matters.",
+    ),
+    (
+        "expected",
+        "Normal, usually no action",
+        "Expected states listed for completeness. You do not need to check each one.",
+    ),
+)
+
+FINDING_GUIDES = {
+    "NO_LOGIN_ADDRESS": FindingGuide(
+        "blocker",
+        "Team member without a login address",
+        "This person has an active membership but no scoped login address, so "
+        "they cannot sign in after the switch-over.",
+        "Run backfill_account_ownership for the organization; it assigns the "
+        "verified address they already sign in with. If it skips someone, use "
+        "Set login address on their account. If they no longer need access, "
+        "deactivate their membership instead.",
+    ),
+    "STAGED_OWNER_LOGIN_UNSET": FindingGuide(
+        "blocker",
+        "Login address not set",
+        "The account is assigned to an organization but has no login address, so "
+        "it cannot sign in after the switch-over.",
+        "Run backfill_account_ownership for the organization, or use Set login "
+        "address on the account.",
+    ),
+    "STAGED_OWNER_ROLE_MISMATCH": FindingGuide(
+        "blocker",
+        "Account type does not match where it signs in",
+        "A superuser is assigned to an organization, or a regular account is "
+        "assigned to the platform. Sign-in is refused for this account.",
+        "For a combined platform and team account, keep a separate platform "
+        "account and convert this one after the switch-over. If a team account "
+        "was made a superuser by mistake, remove its superuser status in Django "
+        "admin (Users).",
+    ),
+    "STAGED_LEGACY_LOGIN_INVALID": FindingGuide(
+        "blocker",
+        "Login address is malformed",
+        "The stored login address is not a valid email or does not match its "
+        "lookup key, so sign-in with it is refused. This should be rare.",
+        "After the switch-over, replace it with Login email recovery from the "
+        "platform admin. Before then, correct it from a Django shell.",
+    ),
+    "STAGED_LOGIN_IDENTITY_COLLISION": FindingGuide(
+        "blocker",
+        "Login address duplicated in the unused reserved-address table",
+        "The same address also exists in the experimental reserved-address "
+        "table, so sign-in with it is refused. This should be rare.",
+        "Delete the matching ScopedLoginAddress row from a Django shell; the "
+        "reserved-address feature is not used for sign-in.",
+    ),
+    "PLATFORM_AND_ORGANIZATION": FindingGuide(
+        "review",
+        "Superuser who is also a team member",
+        "A platform admin account that also has a team membership, such as a "
+        "combined admin and Lead Mentor account. The backfill skips these.",
+        "Keep a separate platform account (Prepare separate platform account). "
+        "After the switch-over, sign in with it and use Convert to team account "
+        "on this one; it keeps its team records and loses superuser access.",
+    ),
+    "MULTI_ORGANIZATION": FindingGuide(
+        "review",
+        "Linked to more than one organization",
+        "The account has memberships or profiles in several organizations, "
+        "including inactive ones. A login address can only belong to one "
+        "organization, so assigning one is refused until this is resolved.",
+        "If the other link is a leftover, remove that membership or profile "
+        "link. If the person is active in both, keep this account for one "
+        "organization and invite them to the other with a separate address.",
+    ),
+    "UNASSIGNED_USER": FindingGuide(
+        "review",
+        "Account with no organization",
+        "Not a superuser and has no membership or profile anywhere, so it "
+        "cannot sign in after the switch-over. Usually an old or duplicate "
+        "account.",
+        "Open the account. Retire it if unused (see Unused accounts), link it "
+        "to the right profile (see Account Investigation), or add a membership "
+        "if the person still needs access.",
+    ),
+    "PROFILE_WITHOUT_MEMBERSHIP": FindingGuide(
+        "review",
+        "Profile linked but membership missing",
+        "The profile is linked to an account, but the account has no "
+        "membership in that profile's organization.",
+        "Use Add membership from profile (the Missing memberships page) to "
+        "create the membership the profile implies.",
+    ),
+    "SHARED_LOGIN_ADDRESS": FindingGuide(
+        "review",
+        "Email used by several accounts",
+        "Usually family members sharing an email, or a duplicate account. The "
+        "backfill skips shared addresses, so these people need a login address "
+        "set by hand if they sign in.",
+        "Check Address conflicts. Merge or retire a duplicate account. For a "
+        "family, give each person who signs in their own address with Set "
+        "login address; one address can only sign in to one account per "
+        "organization.",
+    ),
+    "AMBIGUOUS_LOCAL_PROFILES": FindingGuide(
+        "review",
+        "Account has both a student and an adult profile",
+        "Some messages skip this person because it is unclear which profile " "to use.",
+        "If the student is now an alum, mark the student graduated and the "
+        "adult as alumni. Otherwise unlink the wrong profile from the account's "
+        "investigation page.",
+    ),
+    "STAGED_OWNER_MISSING_MEMBERSHIP": FindingGuide(
+        "review",
+        "Login assigned to an organization without a membership",
+        "The account has a login address for an organization where it has no "
+        "membership, so it cannot sign in there.",
+        "If the person should have access, add their membership on the "
+        "organization page. If not, no action is needed.",
+    ),
+    "STAGED_OWNER_ASSOCIATION_MISMATCH": FindingGuide(
+        "review",
+        "Also linked to another organization",
+        "The account's login belongs to one organization, but it also has a "
+        "membership or profile elsewhere. It can only sign in to its own "
+        "organization.",
+        "Usually fine if the other link is old. If the person is active in "
+        "both, invite them to the other organization with a separate address.",
+    ),
+    "STAGED_RESERVED_LOGIN_INVALID": FindingGuide(
+        "review",
+        "Invalid row in the unused reserved-address table",
+        "Comes from an experimental feature that is not used for sign-in.",
+        "No effect on sign-in. Ignore it, or delete the row from a Django shell.",
+    ),
+    "STAGED_RESERVED_SCOPE_MISMATCH": FindingGuide(
+        "review",
+        "Mismatched row in the unused reserved-address table",
+        "Comes from an experimental feature that is not used for sign-in.",
+        "No effect on sign-in. Ignore it, or delete the row from a Django shell.",
+    ),
+    "UNLINKED_PROFILE": FindingGuide(
+        "expected",
+        "Profile with no account",
+        "Most students and adults never create an account. After the "
+        "switch-over, an eligible person can create one by requesting a code "
+        "to their profile email on the team's sign-in page.",
+        "No action needed. Fix the profile's contact email if it is wrong; if "
+        "the person used a different account before, see Account Investigation.",
+    ),
+    "STAGED_OWNER_LOGIN_UNVERIFIED": FindingGuide(
+        "expected",
+        "Login address not confirmed yet",
+        "The address was assigned but the person has not signed in with a code "
+        "since. It is confirmed automatically on their first sign-in.",
+        "No action needed.",
+    ),
+    "PROFILE_EMAIL_MISMATCH": FindingGuide(
+        "expected",
+        "Account email differs from profile email",
+        "Common, for example a personal versus a school address. After the "
+        "switch-over, sign-in uses the login address, not these.",
+        "No action needed unless the profile's contact emails are out of date; "
+        "then correct them with Review profile.",
+    ),
+    "ALUMNI_LOCAL_PROFILES": FindingGuide(
+        "expected",
+        "Graduated student who is now an alum",
+        "The account has a graduated student profile and an alumni adult "
+        "profile, which is normal.",
+        "No action needed.",
+    ),
+}
+
+UNKNOWN_GUIDE = FindingGuide("review", "Other finding", "", "Open the account.")
+
+
+def summarize_findings(findings):
+    """Group finding counts by priority for an overview."""
+    counts = {}
+    for finding in findings:
+        counts[finding.code] = counts.get(finding.code, 0) + 1
+    groups = []
+    for key, label, description in PRIORITIES:
+        types = [
+            {"code": code, "guide": guide_for(code), "count": count}
+            for code, count in sorted(counts.items())
+            if guide_for(code).priority == key
+        ]
+        groups.append(
+            {
+                "key": key,
+                "label": label,
+                "description": description,
+                "types": types,
+                "total": sum(item["count"] for item in types),
+            }
+        )
+    return groups
+
+
+def guide_for(code):
+    return FINDING_GUIDES.get(code, UNKNOWN_GUIDE)
+
+
+@dataclass(frozen=True)
 class ReadinessFinding:
     code: str
     details: str
     user_ids: tuple[int, ...]
+
+    @property
+    def guide(self):
+        return guide_for(self.code)
 
     @property
     def profile_reference(self):
@@ -129,6 +353,19 @@ class TenantAccountReadiness:
                 emit(f"PLATFORM_AND_ORGANIZATION user={user_id}")
             if not organizations and not user["superuser"]:
                 emit(f"UNASSIGNED_USER user={user_id}")
+
+        active_members = defaultdict(set)
+        for user_id, organization_id in UserOrganizationMembership.objects.filter(
+            is_active=True,
+            organization__is_active=True,
+            user__is_active=True,
+            user__is_superuser=False,
+        ).values_list("user_id", "organization_id"):
+            active_members[user_id].add(organization_id)
+        owned = set(AccountOwnership.objects.values_list("user_id", flat=True))
+        for user_id in sorted(set(active_members) - owned):
+            org_ids = ",".join(str(pk) for pk in sorted(active_members[user_id]))
+            emit(f"NO_LOGIN_ADDRESS user={user_id} organizations={org_ids}")
 
         for (user_id, organization_id), local in sorted(local_profiles.items()):
             if "adult" in local and "student" in local:

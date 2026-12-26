@@ -20,20 +20,35 @@ from organizations.platform_views import SuperuserRequiredMixin
 
 
 class PreparePlatformAccountForm(forms.Form):
-    login_email = forms.EmailField(label="Initial platform login address")
+    login_email = forms.EmailField(
+        label="Platform login address",
+        help_text=(
+            "Where platform sign-in codes are sent. It can be the same inbox as "
+            "your team account; platform and team sign-ins are kept separate."
+        ),
+    )
     confirmed_identity = forms.BooleanField(
-        label="I reviewed the intended platform account and login address."
+        label="This address is mine and I want it to be a platform admin account."
     )
 
 
 class ConvertTenantAccountForm(forms.Form):
-    organization = forms.ModelChoiceField(queryset=Organization.objects.none())
-    login_email = forms.EmailField(label="Initial tenant login address")
+    organization = forms.ModelChoiceField(
+        queryset=Organization.objects.none(),
+        help_text="The team this account will belong to.",
+    )
+    login_email = forms.EmailField(
+        label="Team login address",
+        help_text="The email this account will receive team sign-in codes at.",
+    )
     confirmed_identity = forms.BooleanField(
-        label="I reviewed this account, its organization and its login address."
+        label="I checked the account, its team, and its login address."
     )
     confirmed_quiescent = forms.BooleanField(
-        label="Account, profile, membership and identity writers are stopped."
+        label=(
+            "No one is editing this account, its profiles, or memberships right "
+            "now (for example an import or another browser tab)."
+        )
     )
 
     def __init__(self, *args, user, **kwargs):

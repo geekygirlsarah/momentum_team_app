@@ -3,59 +3,92 @@
 {% block admin_content %}
 <div class="card border-0 shadow-sm rounded-3 bg-white mb-4">
     <div class="card-header bg-white py-3">
-        <h4 class="fw-bold mb-1">Account Transition Readiness</h4>
-        <p class="text-muted mb-0">{{ total_findings }} findings; accounts may appear more than once.</p>
+        <h4 class="fw-bold mb-1">Switch-over Readiness</h4>
+        <p class="text-muted mb-0">
+            Checks every account and profile before scoped login is turned on.
+            Most entries are normal; start with <strong>Fix before the switch-over</strong>.
+        </p>
     </div>
     <div class="card-body">
-        <div class="alert alert-warning">
-            Read-only review. These findings are not proof of identity or mailbox control.
-            Review ownership, addresses, and any changes using the
-            account transition procedure. This page does not assign accounts or grant access.
+        <div class="alert alert-info">
+            This page only reads data; it never changes accounts. Entries list IDs only and are
+            not proof of identity or mailbox control, so confirm who a person is before changing
+            their login address. One account can appear under several types.
         </div>
-        <a href="{% url 'platform_admin:prepare_platform_account' %}" class="btn btn-outline-primary mb-3">Prepare separate platform account</a>
-        <form method="get" class="d-flex flex-wrap gap-2 mb-3">
-            <label for="kind" class="visually-hidden">Finding type</label>
-            <select id="kind" name="kind" class="form-select w-auto">
-                <option value="">All finding types</option>
-                {% for kind in finding_types %}
-                <option value="{{ kind }}"{% if kind == selected_kind %} selected{% endif %}>{{ kind }}</option>
-                {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-dark">Filter</button>
-        </form>
-        {% if selected_guidance %}<p class="text-muted">{{ selected_guidance }}</p>{% endif %}
-        <div class="table-responsive">
-            <table class="table table-hover align-middle">
-                <thead><tr><th>Finding</th><th>IDs and scope</th><th>Review</th></tr></thead>
-                <tbody>
-                {% for finding in findings %}
-                <tr>
-                    <td><code>{{ finding.code }}</code></td>
-                    <td><code>{{ finding.details }}</code></td>
-                    <td>
-                        {% for user_id in finding.user_ids %}
-                        <a href="{% url 'platform_admin:user_support' %}?account_id={{ user_id }}">User {{ user_id }}</a>{% if not forloop.last %}, {% endif %}
-                        {% if finding.code == "PLATFORM_AND_ORGANIZATION" %}
-                        <a href="{% url 'platform_admin:convert_tenant_account' user_id %}">Review conversion</a>
-                        {% endif %}
-                        {% empty %}<span class="text-muted">See IDs</span>{% endfor %}
-                        {% if finding.profile_reference %}
-                        <a href="{% url 'platform_admin:readiness_profile' finding.profile_reference.type finding.profile_reference.id %}">Review profile</a>
-                        {% endif %}
-                    </td>
-                </tr>
+
+        {% if not selected_kind %}
+            {% for group in summary %}
+            <section class="mb-4">
+                <h5 class="fw-bold mb-1">{{ group.label }} <span class="badge {% if group.key == 'blocker' and group.total %}bg-danger{% elif group.key == 'blocker' %}bg-success{% else %}bg-secondary{% endif %}">{{ group.total }}</span></h5>
+                <p class="text-muted small mb-2">{{ group.description }}</p>
+                {% for item in group.types %}
+                <div class="border rounded-3 p-3 mb-2">
+                    <div class="d-flex justify-content-between flex-wrap gap-2">
+                        <strong>{{ item.guide.title }}</strong>
+                        <a href="?kind={{ item.code|urlencode }}">Show {{ item.count }}</a>
+                    </div>
+                    <p class="mb-1 small">{{ item.guide.meaning }}</p>
+                    <p class="mb-0 small"><strong>How to fix:</strong> {{ item.guide.fix }}</p>
+                </div>
                 {% empty %}
-                <tr><td colspan="3" class="text-muted">No findings match this filter.</td></tr>
+                <p class="text-success small mb-0">Nothing here.</p>
                 {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% if is_paginated %}
-        <nav aria-label="Finding pages" class="d-flex gap-3">
-            {% if page_obj.has_previous %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
-            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-            {% if page_obj.has_next %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
-        </nav>
+            </section>
+            {% endfor %}
+            <p class="small text-muted mb-0">
+                {{ total_findings }} entries in total. <a href="?kind=all">Show all as one list</a>.
+                Need a separate platform account?
+                <a href="{% url 'platform_admin:prepare_platform_account' %}">Prepare separate platform account</a>.
+            </p>
+        {% else %}
+            <p><a href="{% url 'platform_admin:account_readiness' %}">&larr; Back to summary</a></p>
+            <form method="get" class="d-flex flex-wrap gap-2 mb-3">
+                <label for="kind" class="visually-hidden">Finding type</label>
+                <select id="kind" name="kind" class="form-select w-auto">
+                    <option value="all"{% if selected_kind == "all" %} selected{% endif %}>All types</option>
+                    {% for code, guide in finding_types %}
+                    <option value="{{ code }}"{% if code == selected_kind %} selected{% endif %}>{{ guide.title }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-dark">Show</button>
+            </form>
+            {% if selected_guide %}
+            <div class="border rounded-3 p-3 mb-3">
+                <h5 class="fw-bold mb-1">{{ selected_guide.title }}</h5>
+                <p class="mb-1">{{ selected_guide.meaning }}</p>
+                <p class="mb-0"><strong>How to fix:</strong> {{ selected_guide.fix }}</p>
+            </div>
+            {% endif %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Type</th><th>IDs</th><th>Actions</th></tr></thead>
+                    <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td>{{ row.finding.guide.title }}<br><code class="small">{{ row.finding.code }}</code></td>
+                        <td><code>{{ row.finding.details }}</code></td>
+                        <td>
+                            {% for user_id in row.finding.user_ids %}
+                            <a href="{% url 'platform_admin:user_support' %}?account_id={{ user_id }}">User {{ user_id }}</a>{% if not forloop.last %}, {% endif %}
+                            {% endfor %}
+                            {% for label, url in row.actions %}
+                            {% if forloop.first %}<br>{% endif %}<a href="{{ url }}" class="small">{{ label }}</a>{% if not forloop.last %} &middot; {% endif %}
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="text-muted">Nothing to show for this type.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if is_paginated %}
+            <nav aria-label="Finding pages" class="d-flex gap-3">
+                {% if page_obj.has_previous %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}<a href="?kind={{ selected_kind|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+            </nav>
+            {% endif %}
         {% endif %}
     </div>
 </div>
