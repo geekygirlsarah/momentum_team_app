@@ -151,6 +151,8 @@ class BackfillAccountOwnershipTests(TestCase):
         output = self.run_command(execute=True)
 
         self.assertIn(f"user={personal.pk} SKIP REJECTED:", output)
+        self.assertIn("requires Mentors to sign in with an organization email", output)
+        self.assertNotIn("liam@example.test", output)
         self.assertFalse(AccountOwnership.objects.filter(user=personal).exists())
         self.assertTrue(AccountOwnership.objects.filter(user=school).exists())
 

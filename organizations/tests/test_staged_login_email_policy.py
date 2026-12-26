@@ -2,7 +2,10 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from organizations.login_email_policy import organization_login_email_allowed
+from organizations.login_email_policy import (
+    login_email_policy_problem,
+    organization_login_email_allowed,
+)
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -142,6 +145,42 @@ class StagedLoginEmailPolicyTests(TestCase):
         self.assertTrue(
             organization_login_email_allowed(self.user, stale, "person@example.test")
         )
+
+    def test_policy_problem_names_strictest_role_and_domain_without_address(self):
+        self.assertIsNone(
+            login_email_policy_problem(
+                self.organization, ["Mentor", "Parent"], "person@school.example"
+            )
+        )
+        problem = login_email_policy_problem(
+            self.organization, ["Mentor", "Parent"], "person@example.test"
+        )
+        self.assertIn("School requires Mentors to sign in", problem)
+        self.assertIn("(@school.example)", problem)
+        self.assertNotIn("Parents", problem)
+        self.assertNotIn("person@example.test", problem)
+
+    def test_policy_problem_covers_each_role_setting(self):
+        self.organization.settings["force_mentor_org_email"] = False
+        for role, setting, label in (
+            ("Student", "force_student_org_email", "Students"),
+            ("Parent", "force_parent_org_email", "Parents"),
+            ("Alumni", "force_alumni_org_email", "Alumni"),
+        ):
+            with self.subTest(role=role):
+                self.organization.settings[setting] = True
+                problem = login_email_policy_problem(
+                    self.organization, [role], "person@example.test"
+                )
+                self.assertIn(f"requires {label} to sign in", problem)
+                self.organization.settings[setting] = False
+
+    def test_policy_problem_explains_unconfigured_organization_email(self):
+        self.organization.settings["org_account_enabled"] = False
+        problem = login_email_policy_problem(
+            self.organization, ["Mentor"], "person@school.example"
+        )
+        self.assertIn("organization email accounts are not set up", problem)
 
     def test_unknown_roles_are_denied(self):
         self.membership.role = "Unrecognized"

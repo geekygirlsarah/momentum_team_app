@@ -10,9 +10,7 @@ from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
-from organizations.login_email_policy import (
-    organization_login_email_allowed_for_roles,
-)
+from organizations.login_email_policy import login_email_policy_problem
 from organizations.login_email_recovery import _require_bound_owner
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -50,12 +48,10 @@ def _platform_actor(request):
 
 def _check_address(organization, email, roles=()):
     key = normalize_login_email(email)
-    if organization is not None and not organization_login_email_allowed_for_roles(
-        organization, roles, email
-    ):
-        raise ValidationError(
-            "The initial login address does not comply with the organization's login policy."
-        )
+    if organization is not None:
+        problem = login_email_policy_problem(organization, roles, email)
+        if problem:
+            raise ValidationError(problem)
     if (
         AccountOwnership.objects.filter(
             organization=organization, login_email_key=key

@@ -36,6 +36,78 @@ def organization_login_email_allowed_for_roles(organization, roles, email):
     return not requires_org_email or organization.is_org_email(normalized)
 
 
+ROLE_LABELS = {
+    "LeadMentor": "Lead Mentors",
+    "Mentor": "Mentors",
+    "Parent": "Parents",
+    "Student": "Students",
+    "Alumni": "Alumni",
+    "Staff": "Staff",
+}
+
+
+def roles_requiring_org_email(organization, roles):
+    """Return the given roles whose organization setting requires an org email."""
+    return sorted(
+        role
+        for role in set(roles)
+        if ROLE_SETTINGS.get(role) and organization.get_setting(ROLE_SETTINGS[role])
+    )
+
+
+def org_email_domains(organization):
+    """Return the configured org email domains, or [] if org accounts are off."""
+    if not organization.get_setting("org_account_enabled", False):
+        return []
+    domain_setting = organization.get_setting("org_email_domain", "") or ""
+    return [
+        domain.strip().lower().lstrip("@")
+        for domain in domain_setting.replace(";", ",").split(",")
+        if domain.strip()
+    ]
+
+
+def login_email_policy_problem(organization, roles, email):
+    """Explain why ``email`` fails the role policy, or return None if allowed.
+
+    The decision always comes from ``organization_login_email_allowed_for_roles``;
+    this only describes it. The address itself is never included.
+    """
+    if organization_login_email_allowed_for_roles(organization, roles, email):
+        return None
+    roles = set(roles)
+    if not roles:
+        return (
+            f"This account has no role in {organization.name}, so no login "
+            "address can be accepted. Add the person's membership first."
+        )
+    unknown = sorted(roles.difference(ROLE_SETTINGS))
+    if unknown:
+        return (
+            f"This account has an unrecognized role in {organization.name} "
+            f"({', '.join(unknown)}), so no login address is accepted. Correct "
+            "the role on its membership."
+        )
+    strict = roles_requiring_org_email(organization, roles)
+    who = " and ".join(ROLE_LABELS.get(role, role) for role in strict)
+    domains = org_email_domains(organization)
+    if not domains:
+        return (
+            f"{organization.name} requires {who} to sign in with an organization "
+            "email, but organization email accounts are not set up (they are "
+            "turned off or have no email domain), so no address is accepted. "
+            "Set up organization email accounts, or turn off the requirement."
+        )
+    allowed = " or ".join(f"@{domain}" for domain in domains)
+    return (
+        f"{organization.name} requires {who} to sign in with an organization "
+        f"email ({allowed}), and this address is not one. Use the person's "
+        f"{allowed} address. If they do not have one, remove that role from "
+        "their membership or turn off the requirement in the organization's "
+        "settings."
+    )
+
+
 def organization_login_email_allowed(user, organization, email):
     """Evaluate local role policy, not address ownership or verification.
 
