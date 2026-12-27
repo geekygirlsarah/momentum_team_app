@@ -5,8 +5,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 
@@ -46,6 +47,16 @@ class OutreachViewTest(TestCase):
             username="parent", password="password"
         )  # nosec B106
         self.parent_adult = Adult.objects.create(user=self.parent_user, is_parent=True)
+        for user, role in (
+            (self.student_user, "Student"),
+            (self.parent_user, "Parent"),
+            (self.mentor_user, "Mentor"),
+        ):
+            UserOrganizationMembership.objects.get_or_create(
+                user=user,
+                organization=self.program.organization,
+                defaults={"role": role, "is_active": True},
+            )
 
         self.event = create_outreach_event(
             program=self.program,
@@ -65,17 +76,17 @@ class OutreachViewTest(TestCase):
         url = reverse("outreach:event_list", args=[self.program.id])
 
         # Student
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
 
         # Mentor
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
 
         # Parent
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
 
@@ -83,7 +94,14 @@ class OutreachViewTest(TestCase):
         url = reverse("outreach:event_detail", args=[self.program.id, self.event.pk])
         for username in ("student", "mentor", "parent"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                scoped_test_login(
+                    self.client,
+                    {
+                        "student": self.student_user,
+                        "mentor": self.mentor_user,
+                        "parent": self.parent_user,
+                    }[username],
+                )
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(
@@ -104,7 +122,7 @@ class OutreachViewTest(TestCase):
             start_time="10:00:00",
             end_time="12:00:00",
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         response = self.client.get(
             reverse("outreach:event_detail", args=[self.program.id, other_event.pk])
         )
@@ -114,14 +132,14 @@ class OutreachViewTest(TestCase):
     def test_create_event_page_inline_script_has_csp_nonce(self):
         # The "Add Another Shift" button relies on an inline script; it must
         # carry the CSP nonce or the browser blocks it (see CSP header).
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:event_create", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, '<script nonce="')
 
     def test_student_can_create_event(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_create", args=[self.program.id])
         data = {
             "name": "New Event",
@@ -138,7 +156,7 @@ class OutreachViewTest(TestCase):
             "shifts-0-max_helpers": 5,
         }
         resp = self.client.post(url, data)
-        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.status_code, 302, resp.content.decode())
         self.assertTrue(OutreachEvent.objects.filter(name="New Event").exists())
         # The student who created it should be a champion
         event = OutreachEvent.objects.get(name="New Event")

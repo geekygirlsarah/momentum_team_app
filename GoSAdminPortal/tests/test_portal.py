@@ -8,6 +8,7 @@ from unittest import mock
 from asgiref.sync import async_to_sync, sync_to_async
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
@@ -15,7 +16,11 @@ from django.urls import reverse
 from audit.middleware import AuditHistoryMiddleware
 from GoSAdminPortal.adapter import _find_or_provision_user_for_email
 from GoSAdminPortal.middleware import LoginRequiredMiddleware, MentorAgreementMiddleware
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from GoSAdminPortal.views import handler500
+from organizations.login_email_policy import organization_login_email_allowed_for_roles
+from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import get_default_organization
 
 
 @contextmanager
@@ -59,7 +64,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = middleware(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response["Location"])
+        self.assertIn("/tenant-login/", response["Location"])
 
     def test_sync_middleware_exempt(self):
         def get_response(request):
@@ -91,7 +96,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = await sync_to_async(middleware, thread_sensitive=True)(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response["Location"])
+        self.assertIn("/tenant-login/", response["Location"])
 
     async def test_async_middleware_exempt(self):
         async def get_response(request):
@@ -117,7 +122,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = middleware(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response["Location"])
+        self.assertIn("/tenant-login/", response["Location"])
 
 
 class MiddlewareExemptionTests(TestCase):
@@ -128,18 +133,20 @@ class MiddlewareExemptionTests(TestCase):
         self.assertNotEqual(response.status_code, 302)
         # It might be 200 or 302 (if it redirects to another step), but NOT to login
         if response.status_code == 302:
-            self.assertNotIn("/accounts/login/", response.url)
+            self.assertNotIn("/tenant-login/", response.url)
 
-    def test_login_is_exempt(self):
-        # Anonymous user hitting /accounts/login/
+    def test_legacy_login_redirects_to_tenant_login(self):
+        # Scoped auth routes tenant requests away from /accounts/login/.
         response = self.client.get(reverse("account_login"))
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(
+            response, reverse("tenant_login"), fetch_redirect_response=False
+        )
 
     def test_regular_page_is_not_exempt(self):
         # Anonymous user hitting /programs/students/
         response = self.client.get(reverse("student_list"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertIn("/tenant-login/", response.url)
 
     def test_privacy_policy_is_exempt(self):
         # Anonymous user hitting /privacy/
@@ -313,223 +320,85 @@ class HealthCheckViewTest(TestCase):
                 self.assertEqual(mock_mail.mailers.default.open.call_count, 2)
 
 
-class AdapterEmailProvisioningTest(TestCase):
-    """Tests for _find_or_provision_user_for_email in GoSAdminPortal/adapter.py."""
+@override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+class ScopedAdapterProvisioningTests(TestCase):
+    """Global provisioning stays unavailable after scoped-auth cutover."""
 
-    def _make_adult(self, email, **kwargs):
+    def test_unknown_email_is_denied_without_creating_a_user(self):
+        user_count = User.objects.count()
+
+        with self.assertRaisesMessage(
+            PermissionDenied, "Global account provisioning is disabled."
+        ):
+            _find_or_provision_user_for_email("unknown@example.test")
+
+        self.assertEqual(User.objects.count(), user_count)
+
+    def test_profile_email_does_not_trigger_global_provisioning(self):
         from programs.models import Adult
 
-        return Adult.objects.create(
-            legal_first_name=kwargs.get("legal_first_name", "Ada"),
-            last_name=kwargs.get("last_name", "Lovelace"),
-            personal_email=email,
+        adult = Adult.objects.create(
+            legal_first_name="Example",
+            last_name="Mentor",
+            personal_email="mentor@example.test",
+            is_mentor=True,
             login_enabled=True,
         )
+        user_count = User.objects.count()
 
-    def _make_student(self, personal_email=None, andrew_email=None):
-        from programs.models import Student
+        with self.assertRaisesMessage(
+            PermissionDenied, "Global account provisioning is disabled."
+        ):
+            _find_or_provision_user_for_email("mentor@example.test")
 
-        return Student.objects.create(
-            legal_first_name="Grace",
-            last_name="Hopper",
-            date_of_birth=datetime.date(2010, 1, 1),
-            personal_email=personal_email,
-            andrew_email=andrew_email,
-        )
-
-    # ── existing User ────────────────────────────────────────────────────────
-
-    def test_existing_user_email_allowed(self):
-        User.objects.create_user(username="known", email="known@example.com")
-        self.assertTrue(_find_or_provision_user_for_email("known@example.com"))
-
-    def test_unknown_email_rejected(self):
-        self.assertFalse(_find_or_provision_user_for_email("nobody@example.com"))
-
-    # ── Adult provisioning ───────────────────────────────────────────────────
-
-    def test_adult_email_allowed_no_user(self):
-        """Provisioning creates a bare user; profile linking waits for login code."""
-        from programs.models import Adult
-
-        adult = self._make_adult("parent@example.com")
-        result = _find_or_provision_user_for_email("parent@example.com")
-        self.assertTrue(result)
         adult.refresh_from_db()
         self.assertIsNone(adult.user_id)
-        self.assertTrue(User.objects.filter(email="parent@example.com").exists())
-
-    def test_adult_email_allowed_existing_user(self):
-        """Adult already linked to a User: allowed without creating a new User."""
-        user = User.objects.create_user(
-            username="adultuser", email="adultuser@example.com"
-        )
-        adult = self._make_adult("adultuser@example.com", legal_first_name="Ada")
-        adult.user = user
-        adult.save(update_fields=["user"])
-        result = _find_or_provision_user_for_email("adultuser@example.com")
-        self.assertTrue(result)
-        self.assertEqual(User.objects.filter(email="adultuser@example.com").count(), 1)
-
-    def test_adult_email_case_insensitive(self):
-        self._make_adult("Parent@Example.COM")
-        self.assertTrue(_find_or_provision_user_for_email("parent@example.com"))
-
-    # ── Student provisioning ─────────────────────────────────────────────────
-
-    def test_student_personal_email_allowed(self):
-        """Student personal_email provisions a bare user without linking the profile."""
-        from programs.models import Student
-
-        student = self._make_student(personal_email="grace@personal.com")
-        result = _find_or_provision_user_for_email("grace@personal.com")
-        self.assertTrue(result)
-        student.refresh_from_db()
-        self.assertIsNone(student.user_id)
-        self.assertTrue(User.objects.filter(email="grace@personal.com").exists())
-
-    def test_student_andrew_email_allowed(self):
-        """Student org_email provisions a bare user without linking the profile."""
-        from programs.models import Student
-
-        student = self._make_student(andrew_email="ghopper@andrew.cmu.edu")
-        result = _find_or_provision_user_for_email("ghopper@andrew.cmu.edu")
-        self.assertTrue(result)
-        student.refresh_from_db()
-        self.assertIsNone(student.user_id)
-        self.assertTrue(User.objects.filter(email="ghopper@andrew.cmu.edu").exists())
-
-    def test_student_email_case_insensitive(self):
-        self._make_student(personal_email="Grace@Personal.COM")
-        self.assertTrue(_find_or_provision_user_for_email("grace@personal.com"))
-
-    def test_student_existing_user_not_duplicated(self):
-        """Student already has a User: no new User created."""
-        user = User.objects.create_user(username="stuuser", email="stu@personal.com")
-        from programs.models import Student
-
-        student = self._make_student(personal_email="stu@personal.com")
-        student.user = user
-        student.save(update_fields=["user"])
-        result = _find_or_provision_user_for_email("stu@personal.com")
-        self.assertTrue(result)
-        self.assertEqual(User.objects.filter(email="stu@personal.com").count(), 1)
-
-    def test_adult_andrew_email_allowed(self):
-        """Adult andrew_email can also be used to log in."""
-        from programs.models import Adult
-
-        Adult.objects.create(
-            legal_first_name="Mentor",
-            last_name="Smith",
-            is_mentor=True,
-            andrew_email="msmith@andrew.cmu.edu",
-            login_enabled=True,
-        )
-        self.assertTrue(_find_or_provision_user_for_email("msmith@andrew.cmu.edu"))
-
-    # ── allauth EmailAddress record ──────────────────────────────────────────
-
-    def test_allauth_email_address_record_created(self):
-        """Provisioning an adult creates an allauth EmailAddress record."""
-        from allauth.account.models import EmailAddress
-
-        self._make_adult("newparent@example.com")
-        _find_or_provision_user_for_email("newparent@example.com")
-        self.assertTrue(
-            EmailAddress.objects.filter(email="newparent@example.com").exists()
-        )
+        self.assertEqual(User.objects.count(), user_count)
 
 
 class LoginPolicyByRoleTest(TestCase):
-    """TDD for role-based login identifier rules.
+    """Role-specific organization email requirements govern scoped login."""
 
-    Matrix to enforce:
-      - Students: Andrew or personal email allowed
-      - Parents: personal email only (Andrew email denied)
-      - Mentors: Andrew email only (personal email denied)
-      - Alumni: personal email only (Andrew email denied)
-      - Lead Mentors: same as mentors (Andrew email only)
-    """
-
-    def _make_adult(self, **kwargs):
-        from programs.models import Adult
-
-        defaults = dict(
-            legal_first_name="Ada",
-            last_name="Lovelace",
-        )
-        defaults.update(kwargs)
-        return Adult.objects.create(**defaults)
-
-    def _make_student(self, **kwargs):
-        from programs.models import Student
-
-        defaults = dict(
-            legal_first_name="Grace",
-            last_name="Hopper",
-            date_of_birth=datetime.date(2010, 1, 1),
-        )
-        defaults.update(kwargs)
-        return Student.objects.create(**defaults)
-
-    # ── Mentors ─────────────────────────────────────────────────────────────
-
-    def test_mentor_personal_email_denied(self):
-        self._make_adult(is_mentor=True, personal_email="mentor.personal@example.com")
-        allowed = _find_or_provision_user_for_email("mentor.personal@example.com")
-        self.assertFalse(allowed)
-
-    def test_mentor_andrew_email_allowed(self):
-        self._make_adult(is_mentor=True, andrew_email="mentor1@andrew.cmu.edu")
-        allowed = _find_or_provision_user_for_email("mentor1@andrew.cmu.edu")
-        self.assertTrue(allowed)
-
-    # ── Lead Mentors (same rule as mentors) ─────────────────────────────────
-
-    def test_lead_mentor_andrew_only(self):
-        # Represent lead mentor as a mentor adult; group membership is handled separately.
-        self._make_adult(
-            is_mentor=True,
-            andrew_email="leadmentor@andrew.cmu.edu",
-            personal_email="leadmentor.personal@example.com",
-        )
-        self.assertTrue(_find_or_provision_user_for_email("leadmentor@andrew.cmu.edu"))
-        self.assertFalse(
-            _find_or_provision_user_for_email("leadmentor.personal@example.com")
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="Scoped Login Policy",
+            slug="scoped-login-policy",
+            settings={
+                "org_account_enabled": True,
+                "org_email_domain": "school.example.test",
+                "force_mentor_org_email": True,
+                "force_parent_org_email": True,
+                "force_alumni_org_email": True,
+                "force_student_org_email": True,
+            },
         )
 
-    # ── Parents ─────────────────────────────────────────────────────────────
-
-    def test_parent_personal_email_allowed(self):
-        self._make_adult(is_parent=True, personal_email="parent@example.com")
-        self.assertTrue(_find_or_provision_user_for_email("parent@example.com"))
-
-    def test_parent_andrew_email_denied(self):
-        self._make_adult(is_parent=True, andrew_email="parent1@andrew.cmu.edu")
-        self.assertFalse(_find_or_provision_user_for_email("parent1@andrew.cmu.edu"))
-
-    # ── Alumni ──────────────────────────────────────────────────────────────
-
-    def test_alumni_personal_email_allowed(self):
-        self._make_adult(is_alumni=True, personal_email="alumni@example.com")
-        self.assertTrue(_find_or_provision_user_for_email("alumni@example.com"))
-
-    def test_alumni_andrew_email_denied(self):
-        self._make_adult(is_alumni=True, andrew_email="grad@andrew.cmu.edu")
-        self.assertFalse(_find_or_provision_user_for_email("grad@andrew.cmu.edu"))
-
-    # ── Students ────────────────────────────────────────────────────────────
-
-    def test_student_allows_personal_and_andrew(self):
-        self._make_student(
-            personal_email="student.personal@example.com",
-            andrew_email="student1@andrew.cmu.edu",
-        )
+    def assert_role_requires_organization_email(self, role):
         self.assertTrue(
-            _find_or_provision_user_for_email("student.personal@example.com")
+            organization_login_email_allowed_for_roles(
+                self.organization, [role], "member@dept.school.example.test"
+            )
         )
-        self.assertTrue(_find_or_provision_user_for_email("student1@andrew.cmu.edu"))
+        self.assertFalse(
+            organization_login_email_allowed_for_roles(
+                self.organization, [role], "member@example.test"
+            )
+        )
+
+    def test_mentor_requires_organization_email(self):
+        self.assert_role_requires_organization_email("Mentor")
+
+    def test_lead_mentor_requires_organization_email(self):
+        self.assert_role_requires_organization_email("LeadMentor")
+
+    def test_parent_requires_organization_email(self):
+        self.assert_role_requires_organization_email("Parent")
+
+    def test_alumni_requires_organization_email(self):
+        self.assert_role_requires_organization_email("Alumni")
+
+    def test_student_requires_organization_email(self):
+        self.assert_role_requires_organization_email("Student")
 
 
 class _ExplodingUser:
@@ -650,7 +519,16 @@ class MediaRequestDbFreeTests(TestCase):
             probe.write(b"\xff\xd8\xff\xe0db-free-probe")
 
         user = User.objects.create_user(username="media_user")
-        self.client.force_login(user)
+        organization = get_default_organization()
+        UserOrganizationMembership.objects.create(
+            user=user, organization=organization, role="Staff"
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host="testserver",
+        )
         # Prime OrganizationMiddleware's process-wide cache so its one-time
         # org lookup happens outside the assertNumQueries() block below.
         self.client.get("/health/")

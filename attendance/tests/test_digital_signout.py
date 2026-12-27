@@ -37,6 +37,7 @@ from .base import (
     make_parent_user,
     make_program,
     make_student,
+    scoped_test_login,
 )
 
 TEST_FILE_KEY = "ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg="
@@ -167,7 +168,7 @@ class AttendancePresenceTests(TestCase):
 
     def test_mentor_can_mark_absent(self):
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.post(
             self.mgmt_url,
             {"action": "mark_absent", "student_id": self.student.pk},
@@ -182,7 +183,7 @@ class AttendancePresenceTests(TestCase):
             program=self.program, student=self.student, status=StudentPresence.ABSENT
         )
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.post(
             self.mgmt_url,
             {"action": "mark_present", "student_id": self.student.pk},
@@ -193,7 +194,7 @@ class AttendancePresenceTests(TestCase):
 
     def test_non_mentor_cannot_mark_presence(self):
         client = Client()
-        client.force_login(make_parent_user())
+        scoped_test_login(client, make_parent_user())
         client.post(
             self.mgmt_url,
             {"action": "mark_absent", "student_id": self.student.pk},
@@ -206,7 +207,7 @@ class AttendancePresenceTests(TestCase):
             program=self.program, student=self.student, status=StudentPresence.ABSENT
         )
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.get(self.mgmt_url)
         self.assertContains(response, "Who&#x27;s Here Today")
         self.assertContains(response, "Ada")
@@ -215,7 +216,7 @@ class AttendancePresenceTests(TestCase):
         # Unmarked (no StudentPresence row) is treated as absent and offers a
         # "Mark Present" action.
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.get(self.mgmt_url)
         self.assertContains(response, "Ada")
         self.assertContains(response, ">Absent<")
@@ -285,7 +286,7 @@ class SignoutGroupBadgeTests(TestCase):
     def setUp(self):
         self.program = make_program()
         self.client = Client()
-        self.client.force_login(make_lead_mentor_user())
+        scoped_test_login(self.client, make_lead_mentor_user())
         self.url = reverse("program_digital_signout", args=[self.program.pk])
         self.team = Team.objects.create(
             team_type="FRC", number=1, name="Steel", color="#c1121f"
@@ -557,13 +558,13 @@ class DigitalSignoutManagementTests(TestCase):
 
     def test_lead_mentor_can_access(self):
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.get(self.url)
         self.assertEqual(response.status_code, 200)
 
     def test_mentor_can_access(self):
         client = Client()
-        client.force_login(make_mentor_user())
+        scoped_test_login(client, make_mentor_user())
         response = client.get(self.url)
         self.assertEqual(response.status_code, 200)
 
@@ -573,11 +574,8 @@ class DigitalSignoutManagementTests(TestCase):
         from programs.models import Adult
 
         client = Client()
-        user = User.objects.create_user("parent", password="password123")  # nosec B106
-        Adult.objects.create(
-            user=user, legal_first_name="Parent", last_name="User", is_parent=True
-        )
-        client.force_login(user)
+        user = make_parent_user()
+        scoped_test_login(client, user)
         response = client.get(self.url)
         self.assertEqual(response.status_code, 302)
 
@@ -586,14 +584,14 @@ class DigitalSignoutManagementTests(TestCase):
         self.config.delete()
         self.assertEqual(DigitalSignoutConfig.objects.count(), 0)
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(DigitalSignoutConfig.objects.count(), 1)
 
     def test_unlock_sets_cookie(self):
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         response = client.post(self.url, {"action": "unlock"})
         self.assertEqual(response.status_code, 302)
         cookie_name = f"signout_unlocked_{self.config.pk}"
@@ -607,7 +605,7 @@ class DigitalSignoutManagementTests(TestCase):
 
     def test_lock_clears_cookie(self):
         client = Client()
-        client.force_login(make_lead_mentor_user())
+        scoped_test_login(client, make_lead_mentor_user())
         client.post(self.url, {"action": "unlock"})
         client.post(self.url, {"action": "lock"})
         cookie = client.cookies.get(f"signout_unlocked_{self.config.pk}")
@@ -914,7 +912,7 @@ class DigitalSignoutUnlockEndpointTests(TestCase):
             role="Mentor",
             defaults={"is_active": True},
         )
-        self.client.force_login(mentor_user)
+        scoped_test_login(self.client, mentor_user)
         url = reverse("digital_signout", args=[self.config.pk])
         response = self.client.post(url, {"action": "direct_unlock"})
         self.assertEqual(response.status_code, 302)
@@ -929,7 +927,7 @@ class DigitalSignoutUnlockEndpointTests(TestCase):
 
     def test_signout_direct_unlock_denied_for_unauthenticated_or_parent(self):
         parent_user = make_parent_user()
-        self.client.force_login(parent_user)
+        scoped_test_login(self.client, parent_user)
         url = reverse("digital_signout", args=[self.config.pk])
         self.client.post(url, {"action": "direct_unlock"})
         cookie_name = f"signout_unlocked_{self.config.pk}"
@@ -990,29 +988,29 @@ class DigitalSignoutSignatureEncryptionAndEndpointTests(TestCase):
     def test_signature_view_unauthenticated_redirected(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertIn("/tenant-login/", response.url)
 
     def test_signature_view_lead_mentor_access(self):
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "image/png")
         self.assertEqual(b"".join(response.streaming_content), TINY_PNG)
 
     def test_signature_view_mentor_access(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "image/png")
         self.assertEqual(b"".join(response.streaming_content), TINY_PNG)
 
     def test_signature_view_parent_denied(self):
-        self.client.force_login(self.parent_user)
+        scoped_test_login(self.client, self.parent_user)
         response = self.client.get(self.url)
         self.assertIn(response.status_code, (302, 403))
 
     def test_program_digital_signout_page_defers_signatures_until_selected(self):
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         url = reverse("program_digital_signout", args=[self.program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -1025,7 +1023,7 @@ class DigitalSignoutSignatureEncryptionAndEndpointTests(TestCase):
     def test_program_digital_signout_page_without_signature_has_no_link(self):
         self.signout.signature = ""
         self.signout.save(update_fields=["signature"])
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         response = self.client.get(
             reverse("program_digital_signout", args=[self.program.pk])
         )

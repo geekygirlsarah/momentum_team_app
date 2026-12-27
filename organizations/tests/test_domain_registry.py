@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from GoSAdminPortal.views import _active_organizations_with_portal_urls
 from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
@@ -34,6 +35,23 @@ from organizations.models import (
 )
 from organizations.platform_forms import PlatformOrganizationForm
 from organizations.utils import get_organization_momentum_url, get_organization_url
+
+
+def _tenant_scoped_login(client, user, organization, host):
+    settings = dict(organization.settings or {})
+    settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host,
+        login_email=f"{user.username}@example.test",
+    )
 
 
 @override_settings(
@@ -107,20 +125,20 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.gos, "gosadmin.com", OrganizationDomain.STATUS_ACTIVE
         )
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.gos)
 
         domain.status = OrganizationDomain.STATUS_DISABLED
         domain.save(update_fields=["status", "updated_at"])
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_pending_gos_alias_keeps_the_existing_legacy_route(self):
         domain = self.make_domain(self.gos, "portal.girlsofsteelrobotics.org")
 
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.gos)
@@ -374,21 +392,21 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(self.other, "robotigers.example.org")
         cache.set(f"org_resolve:host:{domain.hostname}", False, timeout=300)
 
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
 
         domain.status = OrganizationDomain.STATUS_DNS_VERIFIED
         domain.dns_verified_at = timezone.now()
         domain.save()
         cache.set(f"org_resolve:host:{domain.hostname}", self.other.pk, timeout=300)
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
 
         domain.status = OrganizationDomain.STATUS_ACTIVE
         domain.activated_at = timezone.now()
         domain.activated_by = User.objects.create_user(username="domain-operator")
         domain.save()
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.other)
 
@@ -396,7 +414,7 @@ class OrganizationDomainRegistryTests(TestCase):
         OrganizationDomain.objects.filter(pk=domain.pk).update(
             status=OrganizationDomain.STATUS_DISABLED
         )
-        response = self.client.get("/accounts/login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
 
@@ -423,7 +441,7 @@ class OrganizationDomainRegistryTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        _tenant_scoped_login(self.client, lead, self.gos, "gos.momentumteam.app")
 
         response = self.client.post(
             reverse("portal_domains"),
@@ -454,7 +472,7 @@ class OrganizationDomainRegistryTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(mentor)
+        _tenant_scoped_login(self.client, mentor, self.gos, "gos.momentumteam.app")
 
         response = self.client.post(
             reverse("portal_domains"),
@@ -486,7 +504,9 @@ class OrganizationDomainRegistryTests(TestCase):
                 ]
             )
         ]
-        self.client.force_login(lead)
+        _tenant_scoped_login(
+            self.client, lead, self.other, "robotigers.momentumteam.app"
+        )
 
         response = self.client.post(
             reverse("portal_domains"),
@@ -520,7 +540,7 @@ class OrganizationDomainRegistryTests(TestCase):
                 ]
             )
         ]
-        self.client.force_login(lead)
+        _tenant_scoped_login(self.client, lead, self.gos, "gos.momentumteam.app")
 
         response = self.client.post(
             reverse("portal_domains"),
@@ -553,7 +573,7 @@ class OrganizationDomainRegistryTests(TestCase):
             return True
 
         verify_domain.side_effect = disable_during_check
-        self.client.force_login(lead)
+        _tenant_scoped_login(self.client, lead, self.gos, "gos.momentumteam.app")
         response = self.client.post(
             reverse("portal_domains"),
             {"action": "verify", "domain_id": domain.pk},
@@ -574,7 +594,9 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_DNS_VERIFIED
         )
-        self.client.force_login(lead)
+        _tenant_scoped_login(
+            self.client, lead, self.other, "robotigers.momentumteam.app"
+        )
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.other.pk, "domain_pk": domain.pk},
@@ -596,7 +618,7 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_DNS_VERIFIED
         )
-        self.client.force_login(operator)
+        scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.other.pk, "domain_pk": domain.pk},
@@ -626,7 +648,7 @@ class OrganizationDomainRegistryTests(TestCase):
             username="domain-platform-admin", password=secrets.token_urlsafe()
         )
         domain = self.make_domain(self.other, "robotigers.example.org")
-        self.client.force_login(operator)
+        scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.other.pk, "domain_pk": domain.pk},
@@ -679,7 +701,7 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_ACTIVE
         )
-        self.client.force_login(operator)
+        scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.gos.pk, "domain_pk": domain.pk},
@@ -702,7 +724,7 @@ class OrganizationDomainRegistryTests(TestCase):
         )
         self.gos.settings = {"custom_domain": domain.hostname}
         self.gos.save(update_fields=["settings"])
-        self.client.force_login(operator)
+        scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.other.pk, "domain_pk": domain.pk},
@@ -728,7 +750,7 @@ class OrganizationDomainRegistryTests(TestCase):
         )
         self.gos.settings = {"custom_domain": domain.hostname}
         self.gos.save(update_fields=["settings"])
-        self.client.force_login(operator)
+        scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
             kwargs={"pk": self.other.pk, "domain_pk": domain.pk},
@@ -782,7 +804,12 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
 
     def tenant_post(self, user, organization, action, **data):
-        self.client.force_login(user)
+        _tenant_scoped_login(
+            self.client,
+            user,
+            organization,
+            f"{organization.subdomain}.momentumteam.app",
+        )
         return self.client.post(
             reverse("portal_domains"),
             {"action": action, **data},
@@ -808,7 +835,7 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
 
     def approve_recovery(self, recovery, organization=None):
-        self.client.force_login(self.operator)
+        scoped_login(self.client, self.operator, platform=True)
         return self.client.post(
             reverse(
                 "platform_admin:organization_domain_recovery_action",
@@ -936,13 +963,20 @@ class OrganizationDomainRecoveryTests(TestCase):
 
     def test_challenges_are_only_visible_to_the_requesting_organization(self):
         recovery = self.request_recovery()
-        self.client.force_login(self.other_lead)
+        _tenant_scoped_login(
+            self.client,
+            self.other_lead,
+            self.competitor,
+            "competing-team.momentumteam.app",
+        )
         response = self.client.get(
             "/programs/settings/?tab=portal_address",
             HTTP_HOST="competing-team.momentumteam.app",
         )
         self.assertNotContains(response, recovery.verification_txt_value)
-        self.client.force_login(self.lead)
+        _tenant_scoped_login(
+            self.client, self.lead, self.requester, "recovery-team.momentumteam.app"
+        )
         response = self.client.get(
             "/programs/settings/?tab=portal_address",
             HTTP_HOST="recovery-team.momentumteam.app",
@@ -958,7 +992,7 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
         self.assertFalse(self.recovery_model.objects.filter(domain=alias).exists())
         self.client.logout()
-        response = self.client.get("/accounts/login/", HTTP_HOST=alias.hostname)
+        response = self.client.get("/tenant-login/", HTTP_HOST=alias.hostname)
         self.assertEqual(response.wsgi_request.organization, self.original)
 
     @patch("organizations.domain_verification.dns.resolver.resolve")
@@ -972,17 +1006,18 @@ class OrganizationDomainRecoveryTests(TestCase):
             "platform_admin:organization_domain_recovery_action",
             kwargs={"pk": self.requester.pk, "recovery_pk": recovery.pk},
         )
-        self.client.force_login(self.lead)
+        _tenant_scoped_login(
+            self.client, self.lead, self.requester, "recovery-team.momentumteam.app"
+        )
         response = self.client.post(
             url, {"action": "approve"}, HTTP_HOST="momentumteam.app"
         )
         self.assertEqual(response.status_code, 403)
-        self.client.force_login(self.operator)
+        scoped_login(self.client, self.operator, platform=True)
         response = self.client.post(
             url, {"action": "approve"}, HTTP_HOST="recovery-team.momentumteam.app"
         )
-        # The project's 404 handler redirects to home for rejected tenant-host access.
-        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 403)
         self.domain.refresh_from_db()
         self.assertEqual(self.domain.organization, self.original)
         self.approve_recovery(recovery, self.competitor)

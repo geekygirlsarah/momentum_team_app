@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -304,6 +305,13 @@ class PortalEmailSettingsViewTests(TestCase):
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org
         )
+        org_settings = dict(self.org.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.org.settings = org_settings
+        self.org.save(update_fields=["settings"])
         now = timezone.now()
         OrganizationDomain.objects.update_or_create(
             organization=self.org,
@@ -326,8 +334,25 @@ class PortalEmailSettingsViewTests(TestCase):
         )
         self.url = reverse("portal_email_settings")
 
+    def login_as_member(self, user, organization=None, host="testserver"):
+        organization = organization or self.org
+        org_settings = dict(organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        organization.settings = org_settings
+        organization.save(update_fields=["settings"])
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=f"{user.username}@example.com",
+        )
+
     def test_non_lead_mentor_denied(self):
-        self.client.login(username="regular_mentor", password=self.password)
+        self.login_as_member(self.mentor_user)
         resp = self.client.post(
             self.url,
             {
@@ -340,7 +365,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     def test_non_lead_cannot_update_separate_email_forms(self):
         original_data = deepcopy(self.org_settings.data)
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
         for data in (
             {
                 "action": "update_general_email_settings",
@@ -361,7 +386,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(self.org_settings.data, original_data)
 
     def test_lead_mentor_updates_general_email_settings(self):
-        self.client.login(username="lead_user", password=self.password)
+        self.login_as_member(self.lead_user)
         resp = self.client.post(
             self.url,
             {
@@ -389,7 +414,7 @@ class PortalEmailSettingsViewTests(TestCase):
             "email_settings": {"notification_from_email": "old@unapproved.example"}
         }
         self.org_settings.save()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.client.post(
             self.url,
             {
@@ -412,7 +437,7 @@ class PortalEmailSettingsViewTests(TestCase):
             }
         }
         self.org_settings.save()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         for address, expected in (
             (
                 "notifications@girlsofsteelrobotics.org",
@@ -436,7 +461,7 @@ class PortalEmailSettingsViewTests(TestCase):
                 self.assertEqual(email_cfg["reply_to_email"], "replies@example.test")
 
     def test_email_page_groups_general_and_notification_settings(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.get(reverse("portal_settings"), {"tab": "email"})
         content = response.content.decode()
         general = content.index('name="action" value="update_general_email_settings"')
@@ -451,7 +476,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertIn('name="notification_from_email"', content[notification:])
 
     def test_sender_identity_explanation_and_add_button_are_near_list(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.get(reverse("portal_settings"), {"tab": "email"})
         self.assertContains(
             response, "It does not change the address used for automated notifications."
@@ -477,7 +502,7 @@ class PortalEmailSettingsViewTests(TestCase):
     def test_sender_override_field_shows_stored_value_and_effective_sender(self):
         self.org_settings.data = {"email_settings": {}}
         self.org_settings.save()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
 
         response = self.client.get(reverse("portal_settings"), {"tab": "email"})
 
@@ -502,7 +527,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
     def test_explicit_momentum_notification_sender_needs_no_tenant_domain(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.client.post(
             self.url,
             {
@@ -520,7 +545,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@momentum.example")
     def test_platform_sender_exception_is_exact_for_local_part(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.post(
             self.url,
             {
@@ -541,7 +566,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_other_email_settings_do_not_pin_default_sender(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         actions = (
             {"action": "update_branding", "organization_name": "Test Team"},
             {
@@ -586,7 +611,7 @@ class PortalEmailSettingsViewTests(TestCase):
             "email_settings": {"notification_from_email": "team@example.test"}
         }
         self.org_settings.save()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.post(
             self.url,
             {
@@ -629,7 +654,7 @@ class PortalEmailSettingsViewTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.lead_user, organization=other, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user, other, "sender-other.localhost")
         host = "sender-other.localhost"
 
         response = self.client.get(
@@ -684,7 +709,7 @@ class PortalEmailSettingsViewTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.lead_user, organization=other, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user, other, "other-email-forms.localhost")
         host = "other-email-forms.localhost"
         for data in (
             {
@@ -712,7 +737,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
     def test_lead_mentor_crud_sender_accounts(self):
-        self.client.login(username="lead_user", password=self.password)
+        self.login_as_member(self.lead_user)
 
         # 1. Add sender account
         resp = self.client.post(
@@ -789,7 +814,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(len(accounts), 0)
 
     def test_portal_settings_page_renders_email_tab(self):
-        self.client.login(username="lead_user", password=self.password)
+        self.login_as_member(self.lead_user)
         resp = self.client.get(reverse("portal_settings") + "?tab=email")
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Email Settings")
@@ -862,7 +887,7 @@ class PortalEmailSettingsViewTests(TestCase):
     def test_sender_preferences_and_momentum_identity(self):
         from applications.views.review import ApplicationEmailForm
 
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
                 "notification_from_email": "org@example.test",
@@ -902,7 +927,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertNotIn("org@example.test", from_email)
 
     def test_sender_preferences_reject_unknown_or_disabled_default(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
                 "sender_accounts": [{"key": "team", "email": "team@example.test"}]
@@ -926,7 +951,7 @@ class PortalEmailSettingsViewTests(TestCase):
                 )
 
     def test_removing_default_identity_requires_a_new_selection(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
                 "default_sender_account": "team",
@@ -947,7 +972,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertIn("other", dict(field.choices))
 
     def test_disabling_momentum_cannot_leave_it_as_default(self):
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
                 "allow_momentum_sender": True,
@@ -993,7 +1018,7 @@ class PortalEmailSettingsViewTests(TestCase):
             }
         }
         self.org_settings.save()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user, other, "sender-pref-other.localhost")
         self.client.post(
             self.url,
             {
@@ -1017,7 +1042,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
     def test_non_lead_cannot_update_sender_preferences(self):
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
         response = self.client.post(
             self.url,
             {
@@ -1034,7 +1059,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
     def test_add_sender_account_missing_fields_rejected(self):
-        self.client.login(username="lead_user", password=self.password)
+        self.login_as_member(self.lead_user)
         resp = self.client.post(
             self.url,
             {

@@ -1,39 +1,40 @@
+from unittest.mock import patch
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationInvitation,
     UserOrganizationMembership,
 )
-from organizations.tests.test_organization_invitations import create_verified_ownership
 
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", ALLOWED_HOSTS=["*"])
-class TenantMembershipGuardTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.organization = Organization.objects.create(
+class TenantMembershipGuardTests(TransactionTestCase):
+    def setUp(self):
+        self.organization = Organization.objects.create(
             name="Guard Team", slug="guard-team", subdomain="guard-team"
         )
-        cls.other = Organization.objects.create(
+        self.other = Organization.objects.create(
             name="Other Team", slug="other-team", subdomain="other-team"
         )
-        cls.user = get_user_model().objects.create_user(
+        self.user = get_user_model().objects.create_user(
             username="guard-user", email="guard@example.com"
         )
-        cls.host = "guard-team.momentumteam.app"
+        self.host = "guard-team.momentumteam.app"
 
-    def membership(self, organization=None, role="Student", is_active=True):
+    def membership(self, user=None, organization=None, role="Student", is_active=True):
         return UserOrganizationMembership.objects.create(
-            user=self.user,
+            user=user or self.user,
             organization=organization or self.organization,
             role=role,
             is_active=is_active,
@@ -43,10 +44,16 @@ class TenantMembershipGuardTests(TestCase):
         return self.client.get(path, HTTP_HOST=self.host)
 
     def test_active_membership_allows_each_role(self):
-        self.client.force_login(self.user)
         for role, _ in UserOrganizationMembership.ROLE_CHOICES:
             with self.subTest(role=role):
                 membership = self.membership(role=role)
+                scoped_login(
+                    self.client,
+                    self.user,
+                    organization=self.organization,
+                    host=self.host,
+                    login_email=self.user.email,
+                )
                 self.assertRedirects(
                     self.tenant_get(),
                     reverse("profile_dashboard"),
@@ -61,6 +68,13 @@ class TenantMembershipGuardTests(TestCase):
         self.assertEqual(self.tenant_get().status_code, 403)
         self.membership(organization=self.other)
         self.assertEqual(self.tenant_get().status_code, 403)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.other,
+            host="other-team.momentumteam.app",
+            login_email=self.user.email,
+        )
         self.assertEqual(
             self.client.get("/", HTTP_HOST="other-team.momentumteam.app").status_code,
             302,
@@ -74,16 +88,22 @@ class TenantMembershipGuardTests(TestCase):
     def test_any_active_role_allows_access_and_revocation_takes_effect(self):
         self.membership(role="Mentor", is_active=False)
         active = self.membership(role="Parent")
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            host=self.host,
+            login_email=self.user.email,
+        )
         self.assertEqual(self.tenant_get().status_code, 302)
         active.is_active = False
         active.save(update_fields=["is_active"])
         self.assertEqual(self.tenant_get().status_code, 403)
 
-    def test_superuser_can_enter_without_membership(self):
+    def test_platform_superuser_session_cannot_enter_tenant_host(self):
         admin = get_user_model().objects.create_superuser(username="guard-admin")
-        self.client.force_login(admin)
-        self.assertEqual(self.tenant_get().status_code, 302)
+        scoped_login(self.client, admin, platform=True)
+        self.assertEqual(self.client.get("/", HTTP_HOST=self.host).status_code, 403)
 
     def test_nonmember_can_end_an_audited_impersonation_session(self):
         admin = get_user_model().objects.create_superuser(username="guard-admin")
@@ -126,11 +146,11 @@ class TenantMembershipGuardTests(TestCase):
                 self.assertNotEqual(self.tenant_get(path).status_code, 403)
         response = self.tenant_get("/programs/")
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response["Location"])
+        self.assertIn("/tenant-login/", response["Location"])
 
-    def test_policy_pages_are_public_to_nonmembers_but_tenant_data_is_not(self):
+    def test_policy_pages_are_public_and_cross_host_tenant_data_is_denied(self):
         self.membership(organization=self.other)
-        self.client.force_login(self.user)
+        self.client.logout()
         for path in ("/privacy/", "/terms/"):
             with self.subTest(path=path):
                 response = self.tenant_get(path)
@@ -138,41 +158,62 @@ class TenantMembershipGuardTests(TestCase):
                 self.assertEqual(response.wsgi_request.organization, self.organization)
                 self.assertNotContains(response, self.other.name)
 
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.other,
+            host="other-team.momentumteam.app",
+            login_email=self.user.email,
+        )
         self.assertEqual(self.tenant_get().status_code, 403)
 
-    def test_nonmember_can_reach_authentication_and_accept_invitation(self):
+    def test_nonmember_accepts_lead_mentor_invitation_with_verified_code(self):
+        inviter = get_user_model().objects.create_user(username="guard-inviter")
+        self.membership(user=inviter, role="LeadMentor")
         invitation = OrganizationInvitation.objects.create(
-            organization=self.organization, email=self.user.email, role="Student"
+            organization=self.organization,
+            email=self.user.email,
+            role="LeadMentor",
+            invited_by=inviter,
         )
         path = reverse("organizations:accept_invitation", args=[invitation.token])
         response = self.tenant_get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, "A verification code will be sent to the invitation address."
+        )
+        self.assertNotContains(response, self.user.email)
+
+        with patch(
+            "organizations.invitation_bootstrap.send_otp_email", return_value=1
+        ) as send_code:
+            response = self.client.post(
+                path,
+                {"action": "request_code"},
+                HTTP_HOST=self.host,
+                HTTP_CF_CONNECTING_IP="203.0.113.7",
+            )
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response["Location"])
+        code = send_code.call_args.args[1]
 
-        self.client.force_login(self.user)
-        for auth_path in ("/accounts/login/", "/accounts/logout/", "/accounts/signup/"):
-            with self.subTest(path=auth_path):
-                self.assertNotEqual(self.tenant_get(auth_path).status_code, 403)
-        self.assertEqual(self.tenant_get(path).status_code, 200)
-        response = self.client.post(path, HTTP_HOST=self.host)
-        self.assertContains(response, "verified login identity")
+        response = self.client.post(
+            path,
+            {"action": "verify_code", "code": code},
+            HTTP_HOST=self.host,
+            HTTP_CF_CONNECTING_IP="203.0.113.7",
+        )
+        self.assertEqual(response.status_code, 302)
         invitation.refresh_from_db()
-        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_PENDING)
-        self.assertFalse(
-            UserOrganizationMembership.objects.filter(
-                user=self.user, organization=self.organization, is_active=True
-            ).exists()
+        self.assertEqual(invitation.status, OrganizationInvitation.STATUS_ACCEPTED)
+        created_user = get_user_model().objects.get(
+            account_ownership__login_email_key="guard@example.com"
         )
-        self.assertEqual(self.tenant_get().status_code, 403)
-
-        create_verified_ownership(self.user, self.organization, self.user.email)
-        self.assertEqual(self.client.post(path, HTTP_HOST=self.host).status_code, 302)
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=self.user, organization=self.organization, is_active=True
-            ).exists()
+        membership = UserOrganizationMembership.objects.get(
+            user=created_user, organization=self.organization
         )
-        self.assertEqual(self.tenant_get().status_code, 302)
+        self.assertEqual(membership.role, "LeadMentor")
+        self.assertTrue(membership.is_active)
+        self.assertIsNotNone(created_user.account_ownership.login_email_verified_at)
 
     @override_settings(
         DEBUG=False, TESTING=False, TOSEND_WEBHOOK_SECRET=""
@@ -182,6 +223,7 @@ class TenantMembershipGuardTests(TestCase):
         self.assertNotEqual(self.tenant_get(api_path).status_code, 403)
         self.client.force_login(self.user)
         self.assertEqual(self.tenant_get(api_path).status_code, 403)
+        self.client.logout()
         for path in ("/api/webhooks/tosend/", "/programs/webhooks/tosend/"):
             with self.subTest(path=path):
                 response = self.client.post(
@@ -193,7 +235,7 @@ class TenantMembershipGuardTests(TestCase):
                 self.assertEqual(response.status_code, 401)
 
     def test_root_and_unknown_hosts_keep_existing_routing(self):
-        self.client.force_login(self.user)
+        self.client.logout()
         self.assertEqual(
             self.client.get("/", HTTP_HOST="momentumteam.app").status_code, 200
         )
@@ -204,7 +246,7 @@ class TenantMembershipGuardTests(TestCase):
 
     def test_root_notification_alias_redirects_safe_superuser_requests(self):
         admin = get_user_model().objects.create_superuser(username="guard-admin")
-        self.client.force_login(admin)
+        scoped_login(self.client, admin, platform=True)
 
         for path in ("/programs/announcements/", "/programs/notifications/"):
             for request_method in (self.client.get, self.client.head):

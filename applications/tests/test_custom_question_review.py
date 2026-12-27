@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import Application
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -48,7 +49,12 @@ class CustomQuestionReviewTests(TestCase):
         self.membership = UserOrganizationMembership.objects.create(
             organization=self.org, user=self.lead, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.org,
+            host="question-review.localhost",
+        )
         self.url = reverse("application_review_detail", args=[self.app.application_id])
 
     def test_lead_sees_questions_and_answers_not_raw_snapshot(self):

@@ -28,6 +28,12 @@ Before running state-changing commands, migrations, merges, backfills, or delete
 | Migrations | `python manage.py makemigrations --check` / `python manage.py migrate --check --plan` | Check before deploy |
 | Security & types | `bandit -r . -x ./venv,./.venv`, `mypy --strict` | Do not add suppressions without explicit approval |
 
+## Testing in Scoped Auth Mode
+
+- Use `GoSAdminPortal.tests.scoped_auth.scoped_login(client, user, ...)` for authenticated tests with `SCOPED_AUTH_ROUTES_ENABLED=True`. It creates or verifies scoped test ownership, resolves the requested host through `OrganizationMiddleware`, and binds the session with the production `bind_authenticated_session` function; later client requests use that same host. When omitted, it reuses a non-default host already on the client or infers exactly one active membership.
+- Tenant tests must provide an active non-superuser membership and satisfy the organization login-email policy. Use `platform=True` only for superuser tests on the platform host; keep explicit unbound-session tests when testing guard denials.
+- `ScopedAuthTestMixin.login_as(user, ...)` is available for `TestCase` classes and infers `self.organization` or `self.org` when present.
+
 ## Multi-Tenant Auth & Cutover
 
 - Readiness & cleanup: `report_tenant_account_readiness` (ID-only, read-only; add `--summary-only` to skip the per-ID list) and Platform Admin → Switch-over Readiness group findings into **Fix before the switch-over** (e.g. active members with no login address — run `backfill_account_ownership`), **Worth a look**, and **Normal** (unlinked profiles, unconfirmed login addresses, differing profile emails — no action). Each type states how to fix it. Confirm identity before setting a login address; never link accounts by email alone.

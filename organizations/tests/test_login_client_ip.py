@@ -9,6 +9,7 @@ from django.test import (
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.login_client_ip import ClientIPError, resolve_login_client_ip
 
 
@@ -63,7 +64,7 @@ class IngressIPProbeTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_superuser(username="probe-admin")
         self.ordinary_user = get_user_model().objects.create_user(username="probe-user")
-        self.client.force_login(self.admin)
+        scoped_login(self.client, self.admin, platform=True)
         self.url = reverse("platform_admin:ingress_ip_probe")
 
     def test_probe_is_disabled_by_default(self):
@@ -81,7 +82,7 @@ class IngressIPProbeTests(TestCase):
             self.client.get(self.url, HTTP_HOST="momentumteam.app").status_code, 200
         )
         csrf_client = Client(enforce_csrf_checks=True)
-        csrf_client.force_login(self.admin)
+        scoped_login(csrf_client, self.admin, platform=True)
         self.assertEqual(
             csrf_client.post(
                 self.url,
@@ -105,25 +106,13 @@ class IngressIPProbeTests(TestCase):
 
     @override_settings(INGRESS_IP_PROBE_ENABLED=True, SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_scoped_mode_requires_a_bound_platform_session(self):
-        from organizations.models import AccountOwnership
-        from organizations.scoped_auth_session import bind_authenticated_session
-
-        AccountOwnership.objects.create(
-            user=self.admin,
-            login_email="platform@example.test",
-            login_email_key="platform@example.test",
-            login_email_verified_at=timezone.now(),
-        )
+        unbound_client = Client()
+        unbound_client.force_login(self.admin)
         self.assertEqual(
-            self.client.get(self.url, HTTP_HOST="momentumteam.app").status_code, 403
+            unbound_client.get(self.url, HTTP_HOST="momentumteam.app").status_code,
+            403,
         )
-        request = RequestFactory().get(self.url, HTTP_HOST="momentumteam.app")
-        request.user = self.admin
-        request.organization = None
-        request._is_platform_domain = True
-        request.session = self.client.session
-        bind_authenticated_session(request)
-        request.session.save()
+        scoped_login(self.client, self.admin, platform=True)
         self.assertEqual(
             self.client.get(self.url, HTTP_HOST="momentumteam.app").status_code, 200
         )

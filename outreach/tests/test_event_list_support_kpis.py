@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from outreach.models import OutreachMentorSignup, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 
@@ -38,6 +38,13 @@ class EventListSupportKpisTest(TestCase):
             username="mentor", password="password"  # nosec B106
         )
         Adult.objects.create(user=self.mentor_user, is_mentor=True, mentor_active=True)
+        from organizations.models import UserOrganizationMembership
+
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.program.organization,
+            defaults={"role": "Mentor", "is_active": True},
+        )
 
         self.list_url = reverse("outreach:event_list", args=[self.program.id])
 
@@ -97,7 +104,7 @@ class EventListSupportKpisTest(TestCase):
         return event
 
     def get_kpis(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.list_url)
         self.assertEqual(resp.status_code, 200)
         return resp.context
@@ -192,7 +199,7 @@ class EventListSupportKpisTest(TestCase):
         self.assertEqual(context["needs_mentors_events"], 1)
 
     def test_kpi_tile_rendered_for_mentors(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.list_url)
         self.assertContains(resp, "Needs Support")
         self.assertContains(resp, "Champions")

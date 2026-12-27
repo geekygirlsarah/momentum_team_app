@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group, User
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarEvent, CalendarFeed, CalendarFeedACL
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, Student
 
@@ -55,6 +56,24 @@ def make_student_user(username="student", password="password123"):  # nosec B106
         graduation_year=timezone.now().year + 1,
     )
     return user, student
+
+
+def scoped_test_login(client, user, organization=None, host=None):
+    organization = organization or Organization.objects.get(slug="gos")
+    org_settings = dict(organization.settings or {})
+    org_settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = org_settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host or "testserver",
+        login_email=user.email or f"{user.username}@example.test",
+    )
 
 
 def make_program(name="Test Program", *, features=None, active=True, **kwargs):

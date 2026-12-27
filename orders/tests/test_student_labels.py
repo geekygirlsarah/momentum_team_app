@@ -13,6 +13,7 @@ from orders.tests.base import (
     make_order,
     make_program,
     make_student_user,
+    scoped_test_login,
 )
 from programs.models import Group, Team
 
@@ -47,7 +48,7 @@ class OrderItemStudentLabelsTests(TestCase):
         self.list_url = reverse("orders:order_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_form_filters_groups_by_organization_and_program(self):
         form = OrderItemForm(

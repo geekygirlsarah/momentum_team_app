@@ -9,8 +9,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachShift, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 
@@ -22,12 +23,25 @@ class EventCardUIBase(TestCase):
         )
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
+        self.organization = self.program.organization
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"
         )  # nosec B106
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.organization,
+            defaults={"role": "Mentor", "is_active": True},
         )
 
         self.student_user = User.objects.create_user(
@@ -39,6 +53,11 @@ class EventCardUIBase(TestCase):
             last_name="Student",
             school=self.school,
             graduation_year=2027,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.organization,
+            defaults={"role": "Student", "is_active": True},
         )
 
         tomorrow = timezone.now().date() + timedelta(days=1)
@@ -61,10 +80,13 @@ class EventCardUIBase(TestCase):
             "outreach:event_detail", args=[self.program.id, self.upcoming.pk]
         )
 
+    def login_as_member(self, user):
+        return scoped_test_login(self.client, user, self.organization, "testserver")
+
 
 class EventCardShiftTests(EventCardUIBase):
     def test_shifts_are_visible_without_collapse(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "Shifts")
         self.assertContains(resp, "10:00 AM - 12:00 PM")
@@ -79,7 +101,7 @@ class EventCardShiftTests(EventCardUIBase):
             end_time=time(15, 0),
             max_champions=1,
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "10:00 AM - 12:00 PM")
         self.assertContains(resp, "1:00 PM - 3:00 PM")
@@ -92,7 +114,7 @@ class EventCardShiftTests(EventCardUIBase):
 
     def test_shiftless_event_has_no_collapse_controls(self):
         self.upcoming.shifts.all().delete()
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
 
         resp = self.client.get(self.detail_url)
 
@@ -102,7 +124,7 @@ class EventCardShiftTests(EventCardUIBase):
 
 class EventCardDescriptionTests(EventCardUIBase):
     def test_short_description_rendered_in_full(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "Short description.")
         # No tappable toggle span for short descriptions (the JS references
@@ -113,7 +135,7 @@ class EventCardDescriptionTests(EventCardUIBase):
         long = " ".join(f"word{i}" for i in range(40))
         self.upcoming.description = long
         self.upcoming.save()
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, 'class="description-toggle')
         self.assertContains(resp, 'data-description="' + long + '"')
@@ -121,7 +143,7 @@ class EventCardDescriptionTests(EventCardUIBase):
 
 class EventCardLocationTests(EventCardUIBase):
     def test_location_name_is_link_to_maps(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(
             resp, "google.com/maps/search/?api=1&query=123%20Future%20St"
@@ -129,7 +151,7 @@ class EventCardLocationTests(EventCardUIBase):
         self.assertContains(resp, ">Future Loc</a>")
 
     def test_address_has_copy_button(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "address-copy-btn")
         self.assertContains(resp, 'data-copy="123 Future St"')
@@ -137,7 +159,7 @@ class EventCardLocationTests(EventCardUIBase):
 
 class EventCardCheckInButtonTests(EventCardUIBase):
     def test_check_in_button_shown_to_mentor(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(
             resp,
@@ -148,7 +170,7 @@ class EventCardCheckInButtonTests(EventCardUIBase):
         OutreachSignup.objects.create(
             shift=self.shift, student=self.student, role=OutreachSignup.CHAMPION
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(
             resp,
@@ -156,7 +178,7 @@ class EventCardCheckInButtonTests(EventCardUIBase):
         )
 
     def test_check_in_button_hidden_for_non_champion_student(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(
             resp,
@@ -177,10 +199,10 @@ class EventCardCheckInButtonTests(EventCardUIBase):
         signup.save(update_fields=["checked_in_at", "checked_out_at"])
 
         url = reverse("outreach:shift_check_in", args=[self.program.id, self.shift.pk])
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, url)
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, url)

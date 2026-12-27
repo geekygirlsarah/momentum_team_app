@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.messages import get_messages
@@ -9,14 +10,31 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.tests.access_helpers import verify_application_browser
+from applications.views.browser import _resume_source_digest
 from organizations.models import Organization
 from programs.models import Program, ProgramDocument
 
 
 class DuplicateApplicationTests(TestCase):
+    @override_settings(SECRET_KEY="resume-compatibility-test-secret")  # nosec B106
+    def test_resume_source_digest_preserves_existing_sha1_format(self):
+        application = SimpleNamespace(
+            organization_id=7,
+            application_id="RESUME123",
+            email=" User@Example.COM ",
+        )
+        expected = salted_hmac(
+            "applications.resume_source",
+            "7:RESUME123:user@example.com",
+            algorithm="sha1",
+        ).hexdigest()
+
+        self.assertEqual(_resume_source_digest(application), expected)
+
     def test_new_behavior_detects_duplicate_and_allows_resume(self):
         # 1. Existing draft application for test@example.com
         old_app = Application.objects.create(

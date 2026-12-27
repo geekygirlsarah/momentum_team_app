@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from applications.models import Application
 from applications.services import convert_application_to_student
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -109,7 +110,21 @@ def _make_application(data, **overrides):
 
 class LegacyStepKeyRegressionTests(TestCase):
     def setUp(self):
-        self.client.force_login(_reviewer_user())
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            _reviewer_user(),
+            organization=self.organization,
+            host="testserver",
+            login_email="lead@example.test",
+        )
 
     def test_edit_get_prefills_and_post_migrates_legacy_keys(self):
         app = _make_application(

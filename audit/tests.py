@@ -14,6 +14,7 @@ from audit.events import AuditEvent
 from audit.logging_handlers import AuditStderrHandler, AuditStdoutHandler
 from audit.models import AuditLog
 from audit.service import log_deletion, log_event
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, Vendor
 from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
@@ -40,6 +41,26 @@ def _add_membership(user, role):
     )
 
 
+def _scoped_test_login(client, user, *, platform=False):
+    if platform:
+        return scoped_login(client, user, platform=True)
+    organization = get_default_organization()
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=f"{user.username}@example.test",
+    )
+
+
 class AuditLogTest(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
@@ -56,6 +77,12 @@ class AuditLogTest(TestCase):
         )  # nosec B106
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user.groups.add(self.lead_group)
+        self.lead_group.permissions.add(
+            Permission.objects.get(
+                codename="review_application",
+                content_type__app_label="applications",
+            )
+        )
         _add_membership(self.lead_user, "LeadMentor")
 
         self.program = Program.objects.create(
@@ -103,7 +130,7 @@ class AuditLogTest(TestCase):
             data={"step5-student": {"legal_first_name": "Applicant"}},
         )
 
-        self.client.force_login(self.admin_user)
+        _scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "application_review_approve", kwargs={"app_id": app.application_id}
         )
@@ -120,12 +147,12 @@ class AuditLogTest(TestCase):
         url = "/admin/audit/auditlog/"
 
         # A tenant role has no organization context on the global admin route.
-        self.client.force_login(self.lead_user)
+        _scoped_test_login(self.client, self.lead_user)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 404)
 
         # Only platform superusers can view the cross-organization audit log.
-        self.client.force_login(self.admin_user)
+        _scoped_test_login(self.client, self.admin_user, platform=True)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
@@ -134,7 +161,7 @@ class AuditLogTest(TestCase):
             username="other", email="other@example.com", is_staff=True
         )
         _add_membership(other_user, "Staff")
-        self.client.force_login(other_user)
+        _scoped_test_login(self.client, other_user)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 404)
 
@@ -145,7 +172,7 @@ class AuditLogTest(TestCase):
             notes="Export test",
         )
 
-        self.client.force_login(self.admin_user)
+        _scoped_test_login(self.client, self.admin_user, platform=True)
         url = "/admin/audit/auditlog/export/"
         response = self.client.get(url)
 
@@ -206,7 +233,7 @@ class AuthenticationAuditLogTest(TestCase):
         self.assertEqual(log.outcome, AuditLog.FAILURE)
 
     def test_mentor_view_student_detail(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         url = reverse("student_detail", kwargs={"pk": self.student.pk})
         response = self.client.get(url, HTTP_REFERER="http://testserver/")
         self.assertEqual(response.status_code, 200)
@@ -236,7 +263,7 @@ class AuthenticationAuditLogTest(TestCase):
         mentor.groups.add(mentor_group)
         _add_membership(mentor, "Mentor")
 
-        self.client.force_login(mentor)
+        _scoped_test_login(self.client, mentor)
         url = reverse("student_detail", kwargs={"pk": self.student.pk})
         response = self.client.get(url, HTTP_REFERER="http://testserver/")
 
@@ -261,7 +288,7 @@ class AuthenticationAuditLogTest(TestCase):
         )
         self.mentor.user_permissions.add(change_adult_perm)
 
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         url = reverse("adult_edit", kwargs={"pk": self.parent.pk})
         response = self.client.get(url, HTTP_REFERER="http://testserver/")
         self.assertEqual(response.status_code, 200)
@@ -284,7 +311,7 @@ class AuthenticationAuditLogTest(TestCase):
             last_name="User",
             is_parent=True,
         )
-        self.client.force_login(regular_user)
+        _scoped_test_login(self.client, regular_user)
         url = reverse("student_detail", kwargs={"pk": self.student.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -457,7 +484,7 @@ class SensitiveDataViewProgramContextTest(TestCase):
         Enrollment.objects.create(student=self.student, program=self.program_b)
 
     def test_notes_include_student_programs(self):
-        self.client.force_login(self.mentor_user)
+        _scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_detail", kwargs={"pk": self.student.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -472,7 +499,7 @@ class SensitiveDataViewProgramContextTest(TestCase):
         self.assertIn("CyberPatriot", log.notes)
 
     def test_notes_include_scope_label(self):
-        self.client.force_login(self.mentor_user)
+        _scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_detail", kwargs={"pk": self.student.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -676,7 +703,7 @@ class AuditedDeleteMixinViewTests(TestCase):
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead.groups.add(lm_group)
         _add_membership(self.lead, "LeadMentor")
-        self.client.force_login(self.lead)
+        _scoped_test_login(self.client, self.lead)
 
     def test_vendor_delete_logs_record_deleted(self):
         vendor = Vendor.objects.create(
@@ -728,7 +755,7 @@ class DistrictDeleteAuditTests(TestCase):
         )
         _add_membership(self.user, "Staff")
         _grant_permission(self.user, "delete_schooldistrict")
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
 
     def test_district_delete_logs_school_count(self):
         district = SchoolDistrict.objects.create(name="North Allegheny SD")
@@ -765,7 +792,7 @@ class SchoolMergeAuditTests(TestCase):
         )
         _add_membership(self.user, "Staff")
         _grant_permission(self.user, "change_school")
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
 
     def test_school_merge_logs_records_merged_with_source(self):
         keep = School.objects.create(name="Plum Senior High School")
@@ -800,7 +827,7 @@ class EnrollmentToggleAuditTests(TestCase):
         )
         _add_membership(self.user, "Staff")
         _grant_permission(self.user, "change_student")
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         self.program = Program.objects.create(name="Toggle Program")
         self.student = Student.objects.create(
             legal_first_name="Toggle", last_name="Student", graduation_year=2028
@@ -862,7 +889,7 @@ class ApplicationDeleteAuditTests(TestCase):
             defaults={"name": "Can review applications"},
         )
         self.user.user_permissions.add(perm)
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         self.app = Application.objects.create(
             email="delete-me@example.com",
             status=Application.Status.SUBMITTED,
@@ -924,14 +951,15 @@ class ConfirmDialogCoverageTests(TestCase):
         self.assertIn('name="agreement_id"', html)
 
     def test_program_settings_page_renders_confirm_dialogs(self):
-        lead = User.objects.create_superuser(
+        lead = User.objects.create_user(
             username="settings_lead",
             email="settings@example.com",
             password="password123",  # nosec B106
         )
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         lead.groups.add(lm_group)
-        self.client.force_login(lead)
+        _add_membership(lead, "LeadMentor")
+        _scoped_test_login(self.client, lead)
 
         from programs.models import Team
 

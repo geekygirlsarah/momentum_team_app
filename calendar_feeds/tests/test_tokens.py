@@ -15,6 +15,7 @@ from calendar_feeds.tests.factories import (
     make_mentor_user,
     make_parent_user,
     make_student_user,
+    scoped_test_login,
 )
 
 User = get_user_model()
@@ -189,7 +190,7 @@ class RegenerateCalendarTokenViewTests(TestCase):
         self.assertEqual(resp.status_code, 302)
 
     def test_logged_in_user_regenerates_token(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor)
         token_obj = UserCalendarToken.for_user(self.mentor)
         old_token = token_obj.token
         resp = self.client.post("/calendar/my/regenerate-token/")

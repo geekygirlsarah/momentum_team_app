@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
+from applications.tests.test_review_workflow import _scoped_test_login
 from organizations.models import Organization, UserOrganizationMembership
 
 User = get_user_model()
@@ -74,7 +75,7 @@ def _reviewer_user(username="lead"):
 class ReviewEditFormTests(TestCase):
     def setUp(self):
         self.app = _make_application()
-        self.client.force_login(_reviewer_user())
+        _scoped_test_login(self.client, _reviewer_user())
         self.url = reverse(
             "application_review_edit", kwargs={"app_id": self.app.application_id}
         )

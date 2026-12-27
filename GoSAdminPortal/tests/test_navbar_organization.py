@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from badges.models import Badge, StudentBadge
 from GoSAdminPortal.context_processors import navbar_context
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -159,7 +160,12 @@ class NavbarOrganizationTests(TestCase):
             )
             for key in ("outreach", "orders", "travel"):
                 self.feature(program.organization, program, key)
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         nav = response.content.decode().split("</nav>", 1)[0]
         activities = nav.split('aria-labelledby="activitiesDropdown">', 1)[1].split(
@@ -500,7 +506,19 @@ class NavbarOrganizationTests(TestCase):
             is_alumni=True,
             photo="private/navbar-avatar.jpg",
         )
-        self.client.force_login(self.user)
+        self.org.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example.test",
+            "force_parent_org_email": True,
+        }
+        self.org.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+            login_email="parent@school.example.test",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertContains(response, f'href="{reverse("parent_payments")}"')
         self.assertContains(response, 'id="attendanceDropdown"')

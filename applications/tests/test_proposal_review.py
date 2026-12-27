@@ -30,6 +30,7 @@ from applications.models import (
 from applications.proposals import ApplicationFinalizationError
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -81,7 +82,12 @@ class ApplicationProposalReviewTests(TestCase):
         )
         self.reviewer = reviewer
         self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
-        self.client.force_login(reviewer)
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         self.application = self.make_application()
 
     @classmethod
@@ -418,8 +424,19 @@ class ApplicationProposalReviewTests(TestCase):
             email="unauthorized@example.test",
             password=None,
         )
+        UserOrganizationMembership.objects.create(
+            user=unauthorized,
+            organization=self.organization,
+            role="Student",
+            is_active=True,
+        )
         client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
-        client.force_login(unauthorized)
+        scoped_login(
+            client,
+            unauthorized,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
 
         response = client.post(
             reverse(
@@ -1860,7 +1877,12 @@ class ApplicationProposalReviewTests(TestCase):
             role="Student",
             is_active=True,
         )
-        self.client.force_login(ordinary_user)
+        scoped_login(
+            self.client,
+            ordinary_user,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         response = self.client.get(self.typed_profile_editor_url())
         self.assertEqual(response.status_code, 403)
 
@@ -1869,7 +1891,12 @@ class ApplicationProposalReviewTests(TestCase):
             slug="foreign-typed-draft-review",
             subdomain="foreign-typed-draft-review",
         )
-        self.client.force_login(self.reviewer)
+        scoped_login(
+            self.client,
+            self.reviewer,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         response = self.client.get(
             self.typed_profile_editor_url(),
             HTTP_HOST=f"{foreign_organization.subdomain}.localhost",
@@ -1932,7 +1959,12 @@ class StructuredAnswerReviewTests(TestCase):
         )
         self.reviewer = reviewer
         self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
-        self.client.force_login(reviewer)
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         self.application = Application.objects.create(
             organization=self.organization,
             program=self.program,
@@ -2230,7 +2262,12 @@ class StructuredAnswerReviewTests(TestCase):
             role="Student",
             is_active=True,
         )
-        self.client.force_login(ordinary_user)
+        scoped_login(
+            self.client,
+            ordinary_user,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         response = self.client.get(self.editor_url())
         self.assertEqual(response.status_code, 403)
 

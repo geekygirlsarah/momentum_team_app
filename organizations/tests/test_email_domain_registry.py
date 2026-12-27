@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -48,8 +49,20 @@ class EmailDomainRegistryTests(TestCase):
             kwargs={"pk": org.pk, "domain_pk": domain.pk},
         )
 
+    def login_tenant(self, user, organization):
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=f"{organization.subdomain}.momentumteam.app",
+            login_email=user.email or f"{user.username}@example.test",
+        )
+
+    def login_platform(self):
+        return scoped_login(self.client, self.operator, platform=True)
+
     def test_lead_can_request_normalized_domain_and_audits_without_email(self):
-        self.client.force_login(self.lead)
+        self.login_tenant(self.lead, self.org)
         with patch("django.core.mail.send_mail") as send:
             response = self.client.post(
                 self.request_url,
@@ -82,14 +95,14 @@ class EmailDomainRegistryTests(TestCase):
         send.assert_not_called()
 
     def test_tenant_denial_invalid_duplicate_and_foreign_host(self):
-        self.client.force_login(self.mentor)
+        self.login_tenant(self.mentor, self.org)
         self.client.post(
             self.request_url,
             {"hostname": "mail.example.org"},
             HTTP_HOST="one.momentumteam.app",
         )
         self.assertFalse(OrganizationEmailDomain.objects.exists())
-        self.client.force_login(self.lead)
+        self.login_tenant(self.lead, self.org)
         self.client.post(
             self.request_url,
             {"hostname": "mail.example.org"},
@@ -145,14 +158,14 @@ class EmailDomainRegistryTests(TestCase):
             organization=self.org, hostname="mail.example.org"
         )
         url = self.action_url(self.org, domain)
-        self.client.force_login(self.lead)
+        self.login_tenant(self.lead, self.org)
         self.assertEqual(
             self.client.post(
                 url, self.confirm, HTTP_HOST="momentumteam.app"
             ).status_code,
             403,
         )
-        self.client.force_login(self.operator)
+        self.login_platform()
         self.assertIn(
             self.client.post(
                 url, self.confirm, HTTP_HOST="one.momentumteam.app"
@@ -161,7 +174,7 @@ class EmailDomainRegistryTests(TestCase):
         )
         domain.refresh_from_db()
         self.assertEqual(domain.status, "pending")
-        self.client.force_login(self.operator)
+        self.login_platform()
         foreign_response = self.client.post(
             self.action_url(self.other, domain),
             self.confirm,
@@ -207,7 +220,7 @@ class EmailDomainRegistryTests(TestCase):
         second = OrganizationEmailDomain.objects.create(
             organization=self.other, hostname="shared.example.org"
         )
-        self.client.force_login(self.operator)
+        self.login_platform()
         self.client.post(
             self.action_url(self.org, first), self.confirm, HTTP_HOST="momentumteam.app"
         )
@@ -241,7 +254,7 @@ class EmailDomainRegistryTests(TestCase):
         self.assertEqual(second.status, "approved")
 
     def test_request_audit_failure_rolls_back(self):
-        self.client.force_login(self.lead)
+        self.login_tenant(self.lead, self.org)
         with patch("organizations.email_domain_views.log_event", return_value=None):
             with self.assertRaises(RuntimeError):
                 self.client.post(
@@ -255,7 +268,7 @@ class EmailDomainRegistryTests(TestCase):
         domain = OrganizationEmailDomain.objects.create(
             organization=self.org, hostname="mail.example.org"
         )
-        self.client.force_login(self.operator)
+        self.login_platform()
         response = self.client.get(
             reverse("platform_admin:organization_detail", kwargs={"pk": self.org.pk}),
             HTTP_HOST="momentumteam.app",

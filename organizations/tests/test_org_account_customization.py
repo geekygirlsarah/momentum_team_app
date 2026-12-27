@@ -1,10 +1,11 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import Client, RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.adapter import _find_or_provision_user_for_email
 from GoSAdminPortal.context_processors import organization_context
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -176,7 +177,7 @@ class OrganizationAccountModelMethodTests(TestCase):
         )
 
 
-class MultiTenantLoginAdapterTests(TestCase):
+class ScopedOrganizationLoginPolicyTests(TestCase):
     def setUp(self):
         self.custom_org = Organization.objects.create(
             name="Somewhere High School",
@@ -203,10 +204,18 @@ class MultiTenantLoginAdapterTests(TestCase):
         )
 
         # Personal email login denied
-        self.assertFalse(_find_or_provision_user_for_email("jane.doe@gmail.com"))
+        self.assertFalse(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Mentor"], "jane.doe@gmail.com"
+            )
+        )
 
         # Org domain email login allowed
-        self.assertTrue(_find_or_provision_user_for_email("jdoe@somewhere.pa.k12.us"))
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Mentor"], "jdoe@somewhere.pa.k12.us"
+            )
+        )
 
     def test_mentor_unforced_can_use_personal_or_org_email(self):
         self.custom_org.set_setting("force_mentor_org_email", False)
@@ -220,8 +229,16 @@ class MultiTenantLoginAdapterTests(TestCase):
         )
 
         # Both allowed
-        self.assertTrue(_find_or_provision_user_for_email("bob.smith@gmail.com"))
-        self.assertTrue(_find_or_provision_user_for_email("bsmith@somewhere.pa.k12.us"))
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Mentor"], "bob.smith@gmail.com"
+            )
+        )
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Mentor"], "bsmith@somewhere.pa.k12.us"
+            )
+        )
 
     def test_student_optional_org_email_by_default(self):
         student = Student.objects.create(
@@ -233,9 +250,15 @@ class MultiTenantLoginAdapterTests(TestCase):
         )
 
         # Both allowed by default
-        self.assertTrue(_find_or_provision_user_for_email("alice.j@gmail.com"))
         self.assertTrue(
-            _find_or_provision_user_for_email("ajohnson@somewhere.pa.k12.us")
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Student"], "alice.j@gmail.com"
+            )
+        )
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Student"], "ajohnson@somewhere.pa.k12.us"
+            )
         )
 
     def test_student_forced_to_use_org_email(self):
@@ -249,10 +272,18 @@ class MultiTenantLoginAdapterTests(TestCase):
         )
 
         # Personal email denied
-        self.assertFalse(_find_or_provision_user_for_email("charlie@gmail.com"))
+        self.assertFalse(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Student"], "charlie@gmail.com"
+            )
+        )
 
         # Org domain email allowed
-        self.assertTrue(_find_or_provision_user_for_email("cbrown@somewhere.pa.k12.us"))
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                self.custom_org, ["Student"], "cbrown@somewhere.pa.k12.us"
+            )
+        )
 
     def test_personal_only_organization_allows_personal_email_for_all(self):
         personal_org = Organization.objects.create(
@@ -272,7 +303,11 @@ class MultiTenantLoginAdapterTests(TestCase):
             is_mentor=True,
             organization=personal_org,
         )
-        self.assertTrue(_find_or_provision_user_for_email("david.lee@gmail.com"))
+        self.assertTrue(
+            organization_login_email_allowed_for_roles(
+                personal_org, ["Mentor"], "david.lee@gmail.com"
+            )
+        )
 
 
 class PortalOrgAccountSettingsViewTests(TestCase):
@@ -299,9 +334,24 @@ class PortalOrgAccountSettingsViewTests(TestCase):
             username="student@apex.org",
             email="student@apex.org",
         )
+        UserOrganizationMembership.objects.create(
+            user=self.regular_user,
+            organization=self.org,
+            role="Student",
+            is_active=True,
+        )
+
+    def login_as_member(self, user):
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="apex.localhost",
+            login_email=user.email,
+        )
 
     def test_domain_help_explains_subdomain_matching(self):
-        self.client.force_login(self.lead_mentor_user)
+        self.login_as_member(self.lead_mentor_user)
         response = self.client.get(
             reverse("portal_settings"),
             {"tab": "org_accounts"},
@@ -311,7 +361,7 @@ class PortalOrgAccountSettingsViewTests(TestCase):
         self.assertContains(response, "example.edu and department.example.edu")
 
     def test_lead_mentor_can_update_org_account_settings(self):
-        self.client.force_login(self.lead_mentor_user)
+        self.login_as_member(self.lead_mentor_user)
         response = self.client.post(
             reverse("portal_org_account_settings"),
             {
@@ -336,7 +386,7 @@ class PortalOrgAccountSettingsViewTests(TestCase):
         self.assertFalse(self.org.get_setting("force_parent_org_email"))
 
     def test_regular_user_denied_access(self):
-        self.client.force_login(self.regular_user)
+        self.login_as_member(self.regular_user)
         response = self.client.post(
             reverse("portal_org_account_settings"),
             {
@@ -407,7 +457,13 @@ class AndrewIdManagementViewTenantTests(TestCase):
         )
 
     def test_assign_account_uses_custom_org_domain(self):
-        self.client.force_login(self.lead_user)
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.org,
+            host="somewhere-hs.localhost",
+            login_email="lead@example.test",
+        )
         response = self.client.post(
             reverse("andrew_id_management"),
             {
@@ -439,6 +495,11 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         self.assertIn("force_mentor_org_email", ctx)
         self.assertIn("force_student_org_email", ctx)
 
+    @override_settings(
+        SCOPED_AUTH_ROUTES_ENABLED=True,
+        MOMENTUM_ROOT_DOMAIN="localhost",
+        ALLOWED_HOSTS=[".localhost", "testserver"],
+    )
     def test_login_page_renders_custom_login_hint(self):
         org = Organization.objects.create(
             name="Sciencey Org",
@@ -452,7 +513,41 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "force_student_org_email": True,
             },
         )
-        response = self.client.get("/accounts/login/", HTTP_HOST="sciencey.localhost")
+        OrganizationSettings.objects.create(
+            organization=org,
+            data={
+                "email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}
+            },
+        )
+        response = self.client.get("/tenant-login/", HTTP_HOST="sciencey.localhost")
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Sciencey Org Portal")
+        self.assertContains(response, 'src="https://example.test/sciencey-logo.png"')
         self.assertContains(response, "@scienceyrobotics.org")
         self.assertContains(response, "Sciencey SSO")
+
+        other = Organization.objects.create(
+            name="Other Org",
+            slug="other-org",
+            subdomain="other",
+            settings={
+                "org_account_enabled": True,
+                "org_account_name": "Other SSO",
+                "org_email_domain": "other.example.test",
+                "force_mentor_org_email": True,
+            },
+        )
+        OrganizationSettings.objects.create(
+            organization=other,
+            data={
+                "email_settings": {"logo_url": "https://example.test/other-logo.png"}
+            },
+        )
+        other_response = self.client.get("/tenant-login/", HTTP_HOST="other.localhost")
+        self.assertEqual(other_response.status_code, 200)
+        self.assertContains(other_response, "Other Org Portal")
+        self.assertContains(other_response, "@other.example.test")
+        self.assertContains(other_response, 'src="https://example.test/other-logo.png"')
+        self.assertNotContains(other_response, "Sciencey SSO")
+        self.assertNotContains(other_response, "scienceyrobotics.org")
+        self.assertNotContains(other_response, "sciencey-logo.png")
