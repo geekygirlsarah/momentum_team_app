@@ -4,6 +4,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import SchoolMergeForm
 from programs.models import School, SchoolDistrict, Student
@@ -15,15 +16,19 @@ class SchoolMergeTest(TestCase):
             username="admin",
             password="password",
         )  # nosec B106
+        organization = Organization.objects.get(slug="gos")
         UserOrganizationMembership.objects.create(
-            user=self.user,
-            organization=Organization.objects.get(slug="gos"),
-            role="Mentor",
+            user=self.user, organization=organization, role="Mentor"
         )
         perm = Permission.objects.get(codename="change_school")
         self.user.user_permissions.add(perm)
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
+        )
 
     def _school(self, name, **kwargs):
         return School.objects.create(name=name, **kwargs)
@@ -127,7 +132,13 @@ class SchoolMergeOrganizationIsolationTest(TestCase):
                 content_type__app_label="programs", codename="change_school"
             )
         )
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
+        )
         self.local_district = SchoolDistrict.objects.create(
             organization=self.org, name="Local District"
         )
@@ -193,11 +204,23 @@ class SchoolMergeOrganizationIsolationTest(TestCase):
 
     @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
     def test_other_organization_can_merge_its_own_schools(self):
+        other_user = User.objects.create_user(username="other_school_merger")
         UserOrganizationMembership.objects.create(
-            user=self.user, organization=self.other_org, role="Mentor"
+            user=other_user, organization=self.other_org, role="Mentor"
+        )
+        other_user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="change_school"
+            )
         )
         other_source = School.objects.create(
             organization=self.other_org, name="Other Source", city="Other City"
+        )
+        scoped_login(
+            self.client,
+            other_user,
+            organization=self.other_org,
+            host="other.localhost",
         )
         response = self.client.get(reverse("school_merge"), HTTP_HOST="other.localhost")
         self.assertContains(response, "Foreign School")

@@ -10,6 +10,7 @@ from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Student
 
@@ -98,7 +99,7 @@ class PrivateStudentPhotoTests(TestCase):
         anonymous = self.client.get(url, HTTP_HOST=self.host)
         self.assertEqual(anonymous.status_code, 302)
 
-        self.client.force_login(user)
+        scoped_login(self.client, user, organization=self.organization, host=self.host)
         allowed = self.client.get(url, HTTP_HOST=self.host)
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed["Cache-Control"], "private, max-age=5184000")
@@ -126,7 +127,7 @@ class PrivateStudentPhotoTests(TestCase):
 
     def test_student_detail_uses_protected_photo_endpoint(self):
         user = self.create_lead_user("photo-page-reviewer", "reviewer2@example.test")
-        self.client.force_login(user)
+        scoped_login(self.client, user, organization=self.organization, host=self.host)
         response = self.client.get(
             reverse("student_detail", kwargs={"pk": self.student.pk}),
             HTTP_HOST=self.host,
@@ -149,7 +150,7 @@ class PrivateStudentPhotoTests(TestCase):
             photo="photos/students/legacy.jpg",
         )
         user = self.create_lead_user("legacy-photo-reviewer", "legacy@example.test")
-        self.client.force_login(user)
+        scoped_login(self.client, user, organization=self.organization, host=self.host)
         response = self.client.get(
             reverse("student_photo", kwargs={"pk": legacy_student.pk}),
             HTTP_HOST=self.host,

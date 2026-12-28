@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Student
 
@@ -16,8 +17,6 @@ class StudentParentLinksTest(TestCase):
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
-        self.client.login(username="leadmentor", password="password123")  # nosec B106
-
         # Create Student
         self.student = Student.objects.create(
             legal_first_name="Jane",
@@ -29,6 +28,12 @@ class StudentParentLinksTest(TestCase):
             organization=self.student.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.student.organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
         )
 
         # Create Adult (Parent)
@@ -88,7 +93,12 @@ class StudentParentLinksTest(TestCase):
             student=student_profile,
             relationship_to_student="parent",
         )
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            student_user,
+            organization=student_profile.organization,
+            login_email=f"scoped-test-{student_user.pk}@andrew.cmu.edu",
+        )
 
         url = reverse("student_detail", args=[student_profile.pk])
         response = self.client.get(url)

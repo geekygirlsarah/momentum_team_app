@@ -276,6 +276,13 @@ class ScopedAuthSessionTests(TransactionTestCase):
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(self.request())
 
+    def test_unverified_identity_revokes_an_existing_session(self):
+        bind_authenticated_session(self.request())
+        self.owner.login_email_verified_at = None
+        self.owner.save(update_fields=["login_email_verified_at"])
+
+        self.assertEqual(self.response(self.request()).status_code, 403)
+
     def test_database_rejects_verified_identity_without_login_address(self):
         with self.assertRaises(IntegrityError):
             AccountOwnership.objects.create(

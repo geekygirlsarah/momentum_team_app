@@ -596,7 +596,7 @@ class NavbarBadgeCountTests(TestCase):
         )
         badge = Badge.objects.create(name="Soldering", level=1)
         StudentBadge.objects.create(student=self.student, badge=badge)
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         main_nav_start = response.content.find(b'<ul class="navbar-nav')
         main_nav_end = response.content.find(b"</ul>", main_nav_start)

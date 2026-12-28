@@ -6,7 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from programs.models import (
     Adult,
@@ -29,7 +30,8 @@ class StudentProfileOverviewTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.lead_user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.lead_user = User.objects.create_user(
             username="lead_mentor",
             password="password123",  # nosec B106
             email="lead@example.com",
@@ -37,6 +39,7 @@ class StudentProfileOverviewTests(TestCase):
         self.lead_user.groups.add(self.lead_group)
 
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC 2026",
             start_date=date(2026, 1, 1),
             active=True,
@@ -52,6 +55,7 @@ class StudentProfileOverviewTests(TestCase):
         self.program.features.add(self.attendance_feature, self.outreach_feature)
 
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Elizabeth",
             preferred_first_name="Beth",
             last_name="Smith",
@@ -68,6 +72,7 @@ class StudentProfileOverviewTests(TestCase):
         )
 
         self.parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Mary",
             last_name="Smith",
             personal_email="mary.smith@example.com",
@@ -75,6 +80,7 @@ class StudentProfileOverviewTests(TestCase):
             is_parent=True,
         )
         self.rel = AdultStudentRelationship.objects.create(
+            organization=self.organization,
             adult=self.parent,
             student=self.student,
             relationship_to_student="mother",
@@ -83,6 +89,7 @@ class StudentProfileOverviewTests(TestCase):
         self.student.save()
 
         self.enrollment = Enrollment.objects.create(
+            organization=self.organization,
             student=self.student,
             program=self.program,
             active=True,
@@ -117,9 +124,23 @@ class StudentProfileOverviewTests(TestCase):
             shift=self.shift,
             role=OutreachSignup.CHAMPION,
         )
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+
+    def _login_lead(self):
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
 
     def test_student_profile_displays_preferred_name_and_participation_overview(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url)
 
@@ -167,7 +188,7 @@ class StudentProfileOverviewTests(TestCase):
         )
         self.enrollment.groups.add(group, foreign_group)
 
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(reverse("student_detail", args=[self.student.pk]))
 
         self.assertEqual(response.status_code, 200)
@@ -176,7 +197,7 @@ class StudentProfileOverviewTests(TestCase):
         self.assertContains(response, "#198754")
 
     def test_student_profile_action_buttons_scoped_to_personal_records_card(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url)
 
@@ -196,7 +217,7 @@ class StudentProfileOverviewTests(TestCase):
         )
 
     def test_student_list_has_streamlined_view_profile_action(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         url = reverse("student_list")
         response = self.client.get(url)
 

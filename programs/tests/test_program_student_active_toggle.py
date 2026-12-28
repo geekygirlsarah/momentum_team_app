@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -18,13 +19,18 @@ class ProgramStudentActiveToggleTests(TestCase):
         )
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(self.lead_group)
-        self.client.login(username="leadmentor", password=self.password)
         self.program = Program.objects.create(name="FLL 2026")
         UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.program.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.program.organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
         )
         self.student = Student.objects.create(
             legal_first_name="Active", last_name="Student"

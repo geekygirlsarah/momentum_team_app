@@ -136,17 +136,24 @@ def unread_notification_count(user, organization):
 
 
 def _unread_notification_summary(user, organization, roles):
+    can_view_notifications = roles is not None and (
+        organization is not None or bool(roles)
+    )
     roles = roles or set()
     now = timezone.now()
-    notifications = _notification_queryset(user, organization).values_list(
-        "target_roles",
-        "is_seen",
-        "is_dismissed",
-        "banner_text",
-        "banner_starts_at",
-        "expires_at",
-        "organization_id",
-        "is_platform_wide",
+    notifications = (
+        _notification_queryset(user, organization)
+        .order_by("created_at", "pk")
+        .values_list(
+            "target_roles",
+            "is_seen",
+            "is_dismissed",
+            "banner_text",
+            "banner_starts_at",
+            "expires_at",
+            "organization_id",
+            "is_platform_wide",
+        )
     )
     unread_count = 0
     public_banners = []
@@ -168,7 +175,11 @@ def _unread_notification_summary(user, organization, roles):
             and (expires_at is None or expires_at > now)
         ):
             public_banners.append(banner_text)
-        if is_dismissed or (target_roles and not roles.intersection(target_roles)):
+        if (
+            not can_view_notifications
+            or is_dismissed
+            or (target_roles and not roles.intersection(target_roles))
+        ):
             continue
         if not is_seen:
             unread_count += 1

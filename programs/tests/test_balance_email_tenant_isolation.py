@@ -743,7 +743,12 @@ class BalanceEmailTenantIsolationTests(TestCase):
         UserOrganizationMembership.objects.create(
             organization=self.alpha, user=user, role="Parent", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.alpha,
+            host=self.host,
+        )
         response = self.client.get(self.url(), HTTP_HOST=self.host)
         self.assertNotIn(b"Alpha Student ($125.00)", response.content)
         self.post_statement()

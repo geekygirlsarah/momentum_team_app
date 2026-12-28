@@ -285,6 +285,7 @@ class ListViewQueryOptimizationTest(TestCase):
             for query in queries.captured_queries
             if "organizations_userorganizationmembership" in query["sql"]
         ]
+        self.assertEqual(len(queries.captured_queries), 3)
         self.assertEqual(len(membership_queries), 1)
 
     def test_parent_list_query_count_is_bounded(self):

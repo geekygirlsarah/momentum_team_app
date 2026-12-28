@@ -358,6 +358,66 @@ class NavbarOrganizationTests(TestCase):
             reverse("adult_photo", kwargs={"pk": adult.pk}),
         )
 
+    def test_lead_mentor_without_adult_membership_role_keeps_local_adult_profile(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="LeadMentor"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Lead",
+            preferred_first_name="Lead Preferred",
+            last_name="Mentor",
+            photo="private/lead-avatar.jpg",
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_role"], "LeadMentor")
+        self.assertEqual(context["navbar_user_first_name"], "Lead Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
+    def test_scoped_profile_cache_keeps_lead_mentor_name_and_photo(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="LeadMentor"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Lead",
+            preferred_first_name="Lead Preferred",
+            last_name="Mentor",
+            photo="private/lead-avatar.jpg",
+        )
+        self.user._request_permission_cache = {
+            "membership_rows": ((self.org.pk, "LeadMentor", True),),
+            "role_permissions": {},
+            "navbar_adult_profile": {
+                "pk": adult.pk,
+                "organization_id": self.org.pk,
+                "is_incomplete_application_profile": False,
+                "preferred_first_name": "Lead Preferred",
+                "legal_first_name": "Lead",
+                "photo": "private/lead-avatar.jpg",
+            },
+            "navbar_adult_profile_loaded": True,
+            "navbar_adult_profile_organization_id": self.org.pk,
+        }
+        request = RequestFactory().get("/")
+        request.user = self.user
+        request.organization = self.org
+
+        context = navbar_context(request)
+
+        self.assertEqual(context["navbar_user_first_name"], "Lead Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
     def test_navbar_uses_student_photo_for_student_role(self):
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Student"

@@ -3,6 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import Application, ApplicationDocumentSubmission
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -38,7 +39,12 @@ class ProgramRelatedRecordTenantIsolationBase(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.lead_user)
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
 
 
 class ProgramStudentDocumentsTenantIsolationTests(

@@ -99,13 +99,34 @@ def _eligible_tenant_session(user, organization_id):
             "user__account_ownership__pk",
             "user__account_ownership__login_email",
             "user__account_ownership__login_email_key",
+            "user__adult_profile__pk",
+            "user__adult_profile__organization_id",
+            "user__adult_profile__is_incomplete_application_profile",
+            "user__adult_profile__preferred_first_name",
+            "user__adult_profile__legal_first_name",
+            "user__adult_profile__photo",
         )
     )
     if not rows:
         return None
-    owner = tuple(rows[0][1:])
+    owner = tuple(rows[0][1:4])
     roles = tuple({row[0] for row in rows})
-    return owner, roles
+    adult_profile = next(
+        (
+            {
+                "pk": row[4],
+                "organization_id": row[5],
+                "is_incomplete_application_profile": row[6],
+                "preferred_first_name": row[7],
+                "legal_first_name": row[8],
+                "photo": row[9],
+            }
+            for row in rows
+            if row[4] is not None and row[5] == organization_id and not row[6]
+        ),
+        None,
+    )
+    return owner, roles, adult_profile
 
 
 def _identity_digest(owner):
@@ -182,9 +203,12 @@ class ScopedSessionGuardMiddleware:
                 if platform:
                     owner = _eligible_ownership(request.user, organization_id, platform)
                     roles = ()
+                    adult_profile = None
                 else:
                     eligible = _eligible_tenant_session(request.user, organization_id)
-                    owner, roles = eligible if eligible is not None else (None, ())
+                    owner, roles, adult_profile = (
+                        eligible if eligible is not None else (None, (), None)
+                    )
                 digest = binding.get("identity_digest")
                 if (
                     owner is not None
@@ -198,6 +222,9 @@ class ScopedSessionGuardMiddleware:
                                 (organization_id, role, True) for role in roles
                             ),
                             "role_permissions": {},
+                            "navbar_adult_profile": adult_profile,
+                            "navbar_adult_profile_loaded": True,
+                            "navbar_adult_profile_organization_id": organization_id,
                         }
                     return self.get_response(request)
         logger.warning("Denied an unbound or ineligible authenticated session.")

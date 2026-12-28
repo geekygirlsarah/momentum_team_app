@@ -7,6 +7,7 @@ from django.db.models import Count, Prefetch, Q
 from django.urls import reverse
 
 from programs.models import (
+    Adult,
     AdultStudentRelationship,
     Enrollment,
     Program,
@@ -40,7 +41,18 @@ def _navbar_profile(request, name):
         profiles = {}
         request._navbar_profiles = profiles
     if name not in profiles:
-        profile = getattr(request.user, name, None)
+        permission_cache = getattr(request.user, "_request_permission_cache", None)
+        has_scoped_profile = (
+            name == "adult_profile"
+            and permission_cache is not None
+            and permission_cache.get("navbar_adult_profile_loaded")
+            and permission_cache.get("navbar_adult_profile_organization_id") == org.pk
+        )
+        if has_scoped_profile:
+            profile_data = permission_cache["navbar_adult_profile"]
+            profile = Adult(**profile_data) if profile_data is not None else None
+        else:
+            profile = getattr(request.user, name, None)
         profiles[name] = (
             profile
             if profile
@@ -265,8 +277,8 @@ def navbar_context(request):
 
     if role == "Student":
         navbar_profile_name = "student_profile"
-    elif (
-        roles.intersection({"Parent", "Mentor", "Alumni"}) or request.user.is_superuser
+    elif roles.intersection({"Parent", "Mentor", "Alumni", "LeadMentor"}) or (
+        request.user.is_superuser
     ):
         navbar_profile_name = "adult_profile"
     else:

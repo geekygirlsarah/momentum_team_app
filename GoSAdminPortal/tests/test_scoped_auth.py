@@ -14,6 +14,7 @@ from organizations.scoped_auth_session import (
     _eligible_ownership,
     _eligible_tenant_session,
 )
+from programs.models import Adult
 
 
 @override_settings(
@@ -58,6 +59,60 @@ class ScopedAuthTestHelperTests(ScopedAuthTestMixin, TestCase):
             ownership_identity,
         )
         self.assertEqual(eligible_session[1], ("Mentor",))
+
+    def test_tenant_session_eligibility_preserves_all_active_membership_roles(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.organization, role="LeadMentor"
+        )
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="Parent",
+            is_active=False,
+        )
+        self.login_as(self.user)
+
+        eligible_session = _eligible_tenant_session(self.user, self.organization.pk)
+
+        self.assertIsNotNone(eligible_session)
+        self.assertEqual(
+            eligible_session[0],
+            _eligible_ownership(self.user, self.organization.pk, False),
+        )
+        self.assertCountEqual(eligible_session[1], ("Mentor", "LeadMentor"))
+        self.assertIsNone(
+            _eligible_tenant_session(self.user, self.other_organization.pk)
+        )
+
+    def test_tenant_session_eligibility_includes_only_complete_local_adult_profile(
+        self,
+    ):
+        self.login_as(self.user)
+        adult = Adult.objects.create(
+            organization=self.organization,
+            user=self.user,
+            legal_first_name="Legal",
+            preferred_first_name="Preferred",
+            last_name="Mentor",
+            photo="private/adult-avatar.jpg",
+        )
+
+        eligible_session = _eligible_tenant_session(self.user, self.organization.pk)
+        self.assertEqual(
+            eligible_session[2],
+            {
+                "pk": adult.pk,
+                "organization_id": self.organization.pk,
+                "is_incomplete_application_profile": False,
+                "preferred_first_name": "Preferred",
+                "legal_first_name": "Legal",
+                "photo": "private/adult-avatar.jpg",
+            },
+        )
+
+        adult.organization = self.other_organization
+        adult.save(update_fields=["organization"])
+        self.assertIsNone(_eligible_tenant_session(self.user, self.organization.pk)[2])
 
     def test_platform_login_binds_platform_host_and_ownership(self):
         self.login_as(self.user)

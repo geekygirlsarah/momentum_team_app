@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import KioskConfig
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -53,8 +54,13 @@ class PortalSettingsTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.user)
         self.host = "settings-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.host,
+        )
         self.alpha_team = Team.objects.create(
             organization=self.alpha,
             team_type="FRC",
@@ -319,7 +325,12 @@ class PortalSettingsTenantIsolationTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(mentor)
+        scoped_login(
+            self.client,
+            mentor,
+            organization=self.alpha,
+            host=self.host,
+        )
 
         self.post(
             "portal_team",
