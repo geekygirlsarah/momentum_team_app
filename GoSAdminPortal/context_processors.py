@@ -3,10 +3,9 @@ import re
 from datetime import date
 
 from django.conf import settings
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
 from programs.models import (
     AdultStudentRelationship,
     Enrollment,
@@ -14,6 +13,7 @@ from programs.models import (
     ProgramFeature,
     Student,
 )
+from programs.permission_views import _user_membership_state
 
 logger = logging.getLogger(__name__)
 
@@ -241,11 +241,7 @@ def navbar_context(request):
     org = getattr(request, "organization", None)
     roles = set()
     if org:
-        roles = set(
-            UserOrganizationMembership.objects.filter(
-                user=request.user, organization=org, is_active=True
-            ).values_list("role", flat=True)
-        )
+        roles, _has_membership_rows = _user_membership_state(request.user, org)
     # Match get_user_role's membership priority without its legacy fallback.
     role = (
         "LeadMentor"
@@ -267,9 +263,14 @@ def navbar_context(request):
         )
     )
 
-    navbar_profile_name = (
-        "student_profile" if role == "Student" else "adult_profile" if role else None
-    )
+    if role == "Student":
+        navbar_profile_name = "student_profile"
+    elif (
+        roles.intersection({"Parent", "Mentor", "Alumni"}) or request.user.is_superuser
+    ):
+        navbar_profile_name = "adult_profile"
+    else:
+        navbar_profile_name = None
     navbar_profile = (
         _navbar_profile(request, navbar_profile_name)
         if navbar_profile_name and (roles or request.user.is_superuser)
@@ -301,36 +302,43 @@ def navbar_context(request):
     support_team_queue_count = 0
     support_portal_queue_count = 0
     support_unread_ticket_count = 0
-    if (
-        navbar_can_request_support
-        or navbar_can_manage_team_support
-        or navbar_can_manage_platform_support
-    ):
+    if org and (navbar_can_request_support or navbar_can_manage_team_support):
         from programs.models import SupportMessage, SupportTicket
 
-        if navbar_can_request_support:
-            requester_tickets = SupportTicket.objects.for_organization(org).filter(
-                created_by=request.user
-            )
-            support_my_queue_count = requester_tickets.filter(
-                status=SupportTicket.OPEN
-            ).count()
-            support_unread_ticket_count = (
-                requester_tickets.filter(
+        support_counts = SupportTicket.objects.for_organization(org).aggregate(
+            my_open=Count(
+                "pk",
+                filter=Q(created_by=request.user, status=SupportTicket.OPEN),
+                distinct=True,
+            ),
+            my_unread=Count(
+                "pk",
+                filter=Q(
+                    created_by=request.user,
                     messages__sender_type=SupportMessage.SUPPORT,
                     messages__requester_read_at__isnull=True,
-                )
-                .distinct()
-                .count()
-            )
+                ),
+                distinct=True,
+            ),
+            team_open=Count(
+                "pk",
+                filter=Q(
+                    ticket_type=SupportTicket.TEAM,
+                    status=SupportTicket.OPEN,
+                ),
+                distinct=True,
+            ),
+        )
+        if navbar_can_request_support:
+            support_my_queue_count = support_counts["my_open"]
+            support_unread_ticket_count = support_counts["my_unread"]
         if navbar_can_manage_team_support:
-            support_team_queue_count = (
-                SupportTicket.objects.for_organization(org)
-                .filter(ticket_type=SupportTicket.TEAM, status=SupportTicket.OPEN)
-                .count()
-            )
+            support_team_queue_count = support_counts["team_open"]
             support_queue_count = support_team_queue_count
-        elif navbar_can_manage_platform_support:
+    elif navbar_can_manage_platform_support:
+        from programs.models import SupportTicket
+
+        if navbar_can_manage_platform_support:
             support_portal_queue_count = SupportTicket.objects.filter(
                 ticket_type=SupportTicket.PORTAL, status=SupportTicket.OPEN
             ).count()
@@ -489,7 +497,7 @@ def organization_context(request):
     email_cfg = {}
     if org:
         try:
-            email_cfg = get_organization_email_settings(org)
+            email_cfg = get_organization_email_settings(org, refresh=False)
         except Exception as e:
             logger.debug("Failed to resolve organization email settings: %s", e)
 

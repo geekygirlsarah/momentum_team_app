@@ -9,7 +9,11 @@ from organizations.models import (
     Organization,
     UserOrganizationMembership,
 )
-from organizations.scoped_auth_session import SESSION_BINDING_KEY
+from organizations.scoped_auth_session import (
+    SESSION_BINDING_KEY,
+    _eligible_ownership,
+    _eligible_tenant_session,
+)
 
 
 @override_settings(
@@ -45,6 +49,15 @@ class ScopedAuthTestHelperTests(ScopedAuthTestMixin, TestCase):
             self.client.session[SESSION_BINDING_KEY]["organization_id"],
             self.organization.pk,
         )
+
+        eligible_session = _eligible_tenant_session(self.user, self.organization.pk)
+        self.assertIsNotNone(eligible_session)
+        ownership_identity = _eligible_ownership(self.user, self.organization.pk, False)
+        self.assertEqual(
+            eligible_session[0],
+            ownership_identity,
+        )
+        self.assertEqual(eligible_session[1], ("Mentor",))
 
     def test_platform_login_binds_platform_host_and_ownership(self):
         self.login_as(self.user)

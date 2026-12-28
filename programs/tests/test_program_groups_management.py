@@ -2,6 +2,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import OrderItem
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Group, Program, RolePermission, Student
@@ -11,6 +12,12 @@ from programs.permission_views import can_user_delete
 class ProgramGroupsManagementTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.org.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.org.settings = organization_settings
+        self.org.save(update_fields=["settings"])
         self.other_org = Organization.objects.create(
             name="Other", slug="other-groups-ui"
         )
@@ -27,13 +34,25 @@ class ProgramGroupsManagementTests(TestCase):
         self.other_group = Group.objects.create(
             name="Other group", program=self.other_program, organization=self.org
         )
-        self.lead = User.objects.create_user(username="group-lead")
-        self.mentor = User.objects.create_user(username="group-mentor")
+        self.lead = User.objects.create_user(
+            username="group-lead", email="lead@example.com"
+        )
+        self.mentor = User.objects.create_user(
+            username="group-mentor", email="mentor@example.com"
+        )
         for user, role in ((self.lead, "LeadMentor"), (self.mentor, "Mentor")):
             UserOrganizationMembership.objects.create(
                 user=user, organization=self.org, role=role, is_active=True
             )
         self.url = reverse("program_groups", args=[self.program.pk])
+
+    def _login(self, user):
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            login_email=user.email,
+        )
 
     def set_permission(self, read, write):
         RolePermission.objects.update_or_create(
@@ -44,7 +63,7 @@ class ProgramGroupsManagementTests(TestCase):
         )
 
     def test_lead_sees_program_groups_and_compatibility_link(self):
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         response = self.client.get(self.url)
         self.assertContains(response, "Design")
         self.assertNotContains(response, "Other group")
@@ -58,9 +77,9 @@ class ProgramGroupsManagementTests(TestCase):
         )
 
     def test_mentor_default_and_permission_settings(self):
-        self.client.force_login(self.mentor)
+        self._login(self.mentor)
         self.assertNotEqual(self.client.get(self.url).status_code, 200)
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         response = self.client.get(reverse("portal_settings") + "?tab=permissions")
         perm = RolePermission.objects.get(
             organization=self.org, role="Mentor", section="program_groups"
@@ -88,13 +107,13 @@ class ProgramGroupsManagementTests(TestCase):
             reverse("portal_permissions_update"),
             {f"perm_{perm.pk}": "write", f"perm_{program_perm.pk}": "read"},
         )
-        self.client.force_login(self.mentor)
+        self._login(self.mentor)
         self.assertEqual(self.client.get(self.url).status_code, 200)
         self.set_permission(False, False)
         self.assertNotEqual(self.client.get(self.url).status_code, 200)
 
     def test_read_only_and_write_permissions_and_delete_restriction(self):
-        self.client.force_login(self.mentor)
+        self._login(self.mentor)
         self.set_permission(True, False)
         response = self.client.get(self.url)
         self.assertContains(response, "Design")
@@ -133,7 +152,7 @@ class ProgramGroupsManagementTests(TestCase):
         )
 
     def test_program_and_group_are_scoped(self):
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         foreign_url = reverse("program_groups", args=[self.foreign_program.pk])
         response = self.client.get(foreign_url)
         self.assertNotEqual(response.status_code, 200)
@@ -157,7 +176,7 @@ class ProgramGroupsManagementTests(TestCase):
         self.assertEqual(self.other_group.name, "Other group")
 
     def test_lead_can_delete_and_invalid_group_values_are_rejected(self):
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         for name, color in (
             ("", "#123456"),
             ("Design", "#123456"),
@@ -173,7 +192,7 @@ class ProgramGroupsManagementTests(TestCase):
         self.assertFalse(Group.objects.filter(pk=self.group.pk).exists())
 
     def test_invalid_group_identifier_is_rejected(self):
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         response = self.client.post(
             self.url,
             {"action": "update_group", "group_id": "invalid", "name": "Build"},
@@ -187,7 +206,7 @@ class ProgramGroupsManagementTests(TestCase):
         self.set_permission(True, True)
         self.program.active = False
         self.program.save()
-        self.client.force_login(self.mentor)
+        self._login(self.mentor)
         self.assertNotEqual(self.client.get(self.url).status_code, 200)
         self.client.post(
             self.url, {"action": "add_group", "name": "Build", "color": "#123456"}
@@ -204,7 +223,7 @@ class ProgramGroupsManagementTests(TestCase):
             organization=self.other_org, program=self.foreign_program, student=student
         )
         enrollment.groups.add(self.group)
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         response = self.client.post(
             self.url, {"action": "delete_group", "group_id": self.group.pk}, follow=True
         )
@@ -216,7 +235,7 @@ class ProgramGroupsManagementTests(TestCase):
             organization=self.other_org, program=self.foreign_program, item_name="Part"
         )
         item.groups.add(self.group)
-        self.client.force_login(self.lead)
+        self._login(self.lead)
         response = self.client.post(
             self.url, {"action": "delete_group", "group_id": self.group.pk}, follow=True
         )
@@ -224,7 +243,9 @@ class ProgramGroupsManagementTests(TestCase):
         self.assertTrue(Group.objects.filter(pk=self.group.pk).exists())
 
     def test_non_mentor_cannot_use_permission_even_if_configured(self):
-        user = User.objects.create_user(username="group-parent")
+        user = User.objects.create_user(
+            username="group-parent", email="parent@example.com"
+        )
         UserOrganizationMembership.objects.create(
             user=user, organization=self.org, role="Parent", is_active=True
         )
@@ -235,7 +256,7 @@ class ProgramGroupsManagementTests(TestCase):
             can_read=True,
             can_write=True,
         )
-        self.client.force_login(user)
+        self._login(user)
         self.assertNotEqual(self.client.get(self.url).status_code, 200)
         self.client.post(
             self.url, {"action": "add_group", "name": "Build", "color": "#123456"}

@@ -10,6 +10,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.management.commands.cleanup_support_tickets import retention_cutoff
 from programs.models import Adult, Student, SupportMessage, SupportTicket
@@ -29,10 +30,16 @@ class SupportWorkflowTests(TestCase):
         self.other = Organization.objects.create(
             name="Beta", slug="beta", subdomain="beta"
         )
-        self.requester = User.objects.create_user(username="requester")
-        self.member = User.objects.create_user(username="other-member")
-        self.lead = User.objects.create_user(username="lead")
-        self.other_lead = User.objects.create_user(username="other-lead")
+        self.requester = User.objects.create_user(
+            username="requester", email="requester@example.test"
+        )
+        self.member = User.objects.create_user(
+            username="other-member", email="member@example.test"
+        )
+        self.lead = User.objects.create_user(username="lead", email="lead@example.test")
+        self.other_lead = User.objects.create_user(
+            username="other-lead", email="other-lead@example.test"
+        )
         self.admin = User.objects.create_superuser(
             username="platform", email="platform@example.test"
         )
@@ -43,11 +50,33 @@ class SupportWorkflowTests(TestCase):
             (self.other_lead, self.other, "LeadMentor"),
         ):
             UserOrganizationMembership.objects.create(
-                user=user, organization=org, role=role
+                user=user, organization=org, role=role, is_active=True
             )
         self.host = "alpha.momentumteam.app"
         self.other_host = "beta.momentumteam.app"
         self.root = "momentumteam.app"
+
+    def _login_as(
+        self, user, organization=None, host=None, platform=False, client=None
+    ):
+        client = client or self.client
+        if platform:
+            scoped_login(client, user, platform=True, host=self.root)
+            return
+        organization = organization or self.org
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            client,
+            user,
+            organization=organization,
+            host=host or self.host,
+            login_email=user.email,
+        )
 
     def add_requester_student_contact(self, email="requester-contact@example.test"):
         return Student.objects.create(
@@ -78,7 +107,7 @@ class SupportWorkflowTests(TestCase):
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_submit_team_and_portal_request_and_show_history(self):
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         for ticket_type in (SupportTicket.TEAM, SupportTicket.PORTAL):
             response = self.client.post(
                 reverse("support_ticket_create"),
@@ -100,7 +129,7 @@ class SupportWorkflowTests(TestCase):
         self.assertContains(response, "Need help?")
 
     def test_portal_address_support_link_opens_help_pane(self):
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         response = self.client.get(
             reverse("portal_settings"), {"tab": "portal_address"}, HTTP_HOST=self.host
         )
@@ -115,7 +144,7 @@ class SupportWorkflowTests(TestCase):
         self.assertContains(response, "js/portal_address_support.js")
 
     def test_submission_validation(self):
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         for data in (
             {"ticket_type": "team", "question": "   "},
             {"ticket_type": "wrong", "question": "Question"},
@@ -130,7 +159,7 @@ class SupportWorkflowTests(TestCase):
 
     def test_reply_close_and_requester_reopens(self):
         ticket = self.ticket()
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         team_url = reverse("support_team_ticket", args=[ticket.pk])
         response = self.client.post(
             team_url, {"message": "We can help."}, HTTP_HOST=self.host
@@ -146,7 +175,7 @@ class SupportWorkflowTests(TestCase):
         )
         self.assertContains(response, "closed and cannot be replied to")
         self.assertEqual(ticket.messages.count(), 2)
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         requester_url = reverse("support_ticket_detail", args=[ticket.pk])
         response = self.client.post(
             requester_url, {"message": "One more question"}, HTTP_HOST=self.host
@@ -164,7 +193,7 @@ class SupportWorkflowTests(TestCase):
         self.add_requester_student_contact()
         self.requester.email = "login-address@example.test"
         self.requester.save(update_fields=["email"])
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         team_ticket = self.ticket(SupportTicket.TEAM)
         portal_ticket = self.ticket(SupportTicket.PORTAL)
         dispatch_path = "programs.utils.notice_email.send_messages_in_background"
@@ -180,7 +209,7 @@ class SupportWorkflowTests(TestCase):
             self.assertEqual(response.status_code, 302)
             self.assertEqual(len(callbacks), 1)
 
-            self.client.force_login(self.admin)
+            self._login_as(self.admin, platform=True)
             portal_url = reverse(
                 "platform_admin:support_ticket", args=[portal_ticket.pk]
             )
@@ -211,7 +240,7 @@ class SupportWorkflowTests(TestCase):
         ticket = self.ticket()
         dispatch_path = "programs.utils.notice_email.send_messages_in_background"
         with patch(dispatch_path) as dispatch:
-            self.client.force_login(self.lead)
+            self._login_as(self.lead, host=self.host)
             team_url = reverse("support_team_ticket", args=[ticket.pk])
             with self.captureOnCommitCallbacks(execute=True) as callbacks:
                 self.client.post(team_url, {"action": "close"}, HTTP_HOST=self.host)
@@ -227,7 +256,7 @@ class SupportWorkflowTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(callbacks, [])
 
-            self.client.force_login(self.requester)
+            self._login_as(self.requester, host=self.host)
             requester_url = reverse("support_ticket_detail", args=[ticket.pk])
             with self.captureOnCommitCallbacks(execute=True) as callbacks:
                 response = self.client.post(
@@ -287,7 +316,7 @@ class SupportWorkflowTests(TestCase):
     def test_notification_rechecks_membership_before_sending(self):
         self.add_requester_student_contact()
         ticket = self.ticket()
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         dispatch_path = "programs.utils.notice_email.send_messages_in_background"
         with patch(dispatch_path) as dispatch:
             with self.captureOnCommitCallbacks(execute=True) as callbacks:
@@ -306,7 +335,7 @@ class SupportWorkflowTests(TestCase):
     def test_notification_is_not_sent_when_reply_transaction_rolls_back(self):
         self.add_requester_student_contact()
         ticket = self.ticket()
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         dispatch_path = "programs.utils.notice_email.send_messages_in_background"
         with patch(dispatch_path) as dispatch:
             with self.captureOnCommitCallbacks(execute=True) as callbacks:
@@ -325,7 +354,7 @@ class SupportWorkflowTests(TestCase):
     def test_email_delivery_failure_does_not_undo_saved_reply(self):
         self.add_requester_student_contact()
         ticket = self.ticket()
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         with patch(
             "programs.utils.support_email.send_notice_email",
             side_effect=RuntimeError("private delivery diagnostic"),
@@ -368,13 +397,13 @@ class SupportWorkflowTests(TestCase):
             body="A private reply",
         )
         detail = reverse("support_ticket_detail", args=[ticket.pk])
-        self.client.force_login(self.member)
+        self._login_as(self.member, host=self.host)
         self.assert_missing(self.client.get(detail, HTTP_HOST=self.host))
         self.assertIsNone(support_reply.requester_read_at)
         self.assert_missing(
             self.client.post(detail, {"message": "No"}, HTTP_HOST=self.host)
         )
-        self.client.force_login(self.other_lead)
+        self._login_as(self.other_lead, self.other, self.other_host)
         team_url = reverse("support_team_ticket", args=[ticket.pk])
         self.assert_missing(self.client.get(team_url, HTTP_HOST=self.other_host))
         self.assert_missing(
@@ -389,11 +418,11 @@ class SupportWorkflowTests(TestCase):
     def test_team_queue_requires_active_local_lead_membership_even_for_superuser(self):
         ticket = self.ticket()
         queue = reverse("support_team_queue")
-        self.client.force_login(self.member)
+        self._login_as(self.member, host=self.host)
         self.assertEqual(self.client.get(queue, HTTP_HOST=self.host).status_code, 403)
-        self.client.force_login(self.admin)
+        self._login_as(self.admin, platform=True)
         self.assertEqual(self.client.get(queue, HTTP_HOST=self.host).status_code, 403)
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         response = self.client.get(queue, HTTP_HOST=self.host)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f"Request #{ticket.pk}")
@@ -407,10 +436,10 @@ class SupportWorkflowTests(TestCase):
         portal_ticket = self.ticket(SupportTicket.PORTAL)
         queue = reverse("platform_admin:support_queue")
         detail = reverse("platform_admin:support_ticket", args=[portal_ticket.pk])
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         self.assertEqual(self.client.get(queue, HTTP_HOST=self.root).status_code, 403)
-        self.client.force_login(self.admin)
-        self.assert_missing(self.client.get(queue, HTTP_HOST=self.host))
+        self._login_as(self.admin, platform=True)
+        self.assertEqual(self.client.get(queue, HTTP_HOST=self.host).status_code, 403)
         response = self.client.get(queue, HTTP_HOST=self.root)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f"Request #{portal_ticket.pk}")
@@ -430,7 +459,7 @@ class SupportWorkflowTests(TestCase):
         self.assertEqual(
             portal_ticket.messages.last().sender_type, SupportMessage.SUPPORT
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         self.assert_missing(
             self.client.get(
                 reverse("support_team_ticket", args=[portal_ticket.pk]),
@@ -443,7 +472,7 @@ class SupportWorkflowTests(TestCase):
         self.ticket(SupportTicket.PORTAL)
         self.ticket(organization=self.other)
         self.ticket(status=SupportTicket.CLOSED, closed_at=timezone.now())
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         response = self.client.get(reverse("support_team_queue"), HTTP_HOST=self.host)
         self.assertEqual(response.context["support_queue_count"], 1)
         self.assertEqual(response.context["support_team_queue_count"], 1)
@@ -452,7 +481,7 @@ class SupportWorkflowTests(TestCase):
             response.content.decode(),
             r"Team support queue\s*<span[^>]*>1</span>",
         )
-        self.client.force_login(self.admin)
+        self._login_as(self.admin, platform=True)
         response = self.client.get(
             reverse("platform_admin:support_queue"), HTTP_HOST=self.root
         )
@@ -462,7 +491,7 @@ class SupportWorkflowTests(TestCase):
             response.content.decode(),
             r"Portal support queue\s*<span[^>]*>1</span>",
         )
-        self.client.force_login(self.member)
+        self._login_as(self.member, host=self.host)
         response = self.client.get(reverse("support_home"), HTTP_HOST=self.host)
         self.assertEqual(response.context["support_queue_count"], 0)
         self.assertEqual(response.context["support_my_queue_count"], 0)
@@ -478,7 +507,7 @@ class SupportWorkflowTests(TestCase):
         self.ticket(organization=self.other)
         self.ticket(status=SupportTicket.CLOSED, closed_at=timezone.now())
 
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         response = self.client.get(reverse("support_home"), HTTP_HOST=self.host)
 
         self.assertEqual(response.context["support_my_queue_count"], 2)
@@ -493,13 +522,13 @@ class SupportWorkflowTests(TestCase):
         other_requester_ticket = self.ticket(created_by=self.member)
         foreign_ticket = self.ticket(organization=self.other)
 
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         team_url = reverse("support_team_ticket", args=[team_ticket.pk])
         self.client.post(team_url, {"message": "Team reply one"}, HTTP_HOST=self.host)
         self.client.post(team_url, {"message": "Team reply two"}, HTTP_HOST=self.host)
         self.client.post(team_url, {"action": "close"}, HTTP_HOST=self.host)
 
-        self.client.force_login(self.admin)
+        self._login_as(self.admin, platform=True)
         portal_url = reverse("platform_admin:support_ticket", args=[portal_ticket.pk])
         self.client.post(portal_url, {"message": "Portal reply"}, HTTP_HOST=self.root)
         self.client.post(portal_url, {"action": "close"}, HTTP_HOST=self.root)
@@ -511,7 +540,7 @@ class SupportWorkflowTests(TestCase):
                 body="A reply the requester must not see counted",
             )
 
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         home_url = reverse("support_home")
         response = self.client.get(home_url, HTTP_HOST=self.host)
         self.assertEqual(response.context["support_unread_ticket_count"], 2)
@@ -546,7 +575,7 @@ class SupportWorkflowTests(TestCase):
             {"message": "Please reopen this request"},
             HTTP_HOST=self.host,
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         self.client.post(
             team_url, {"message": "A later team reply"}, HTTP_HOST=self.host
         )
@@ -558,7 +587,7 @@ class SupportWorkflowTests(TestCase):
             ).exists()
         )
 
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         response = self.client.get(home_url, HTTP_HOST=self.host)
         self.assertEqual(response.context["support_unread_ticket_count"], 2)
         self.client.get(
@@ -575,7 +604,7 @@ class SupportWorkflowTests(TestCase):
             sender_type=SupportMessage.SUPPORT,
             body="<script>alert(1)</script>",
         )
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         url = reverse("support_ticket_detail", args=[ticket.pk])
         response = self.client.get(url, HTTP_HOST=self.host)
         self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
@@ -586,7 +615,7 @@ class SupportWorkflowTests(TestCase):
 
     def test_inactive_members_cannot_submit_or_read(self):
         ticket = self.ticket()
-        self.client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host)
         UserOrganizationMembership.objects.filter(
             user=self.requester, organization=self.org
         ).update(is_active=False)
@@ -608,7 +637,7 @@ class SupportWorkflowTests(TestCase):
     def test_create_reply_and_close_require_csrf(self):
         ticket = self.ticket()
         client = Client(enforce_csrf_checks=True)
-        client.force_login(self.requester)
+        self._login_as(self.requester, host=self.host, client=client)
         create = reverse("support_ticket_create")
         detail = reverse("support_ticket_detail", args=[ticket.pk])
         response = client.post(
@@ -627,7 +656,7 @@ class SupportWorkflowTests(TestCase):
         closed_ticket = self.ticket(
             status=SupportTicket.CLOSED, closed_at=timezone.now()
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, host=self.host)
         response = self.client.get(
             reverse("support_team_queue"), {"status": "closed"}, HTTP_HOST=self.host
         )

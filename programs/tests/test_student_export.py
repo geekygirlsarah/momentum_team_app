@@ -8,20 +8,33 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Fee, Payment, Program, Student
 
 
+def _scoped_export_login(client, user, organization):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
+
+
 class ProgramStudentExportViewTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="mentor_user", password="pass12345"  # nosec B106
-        )
+        self.user = User.objects.create_user(username="mentor_user")
         group, _ = Group.objects.get_or_create(name="Mentor")
         self.user.groups.add(group)
         self.perm = Permission.objects.get(codename="view_student")
         self.user.user_permissions.add(self.perm)
-        self.client.login(username="mentor_user", password="pass12345")  # nosec B106
 
         self.program = Program.objects.create(name="Robotics", active=True)
         UserOrganizationMembership.objects.create(
@@ -30,6 +43,9 @@ class ProgramStudentExportViewTests(TestCase):
             role="Mentor",
             is_active=True,
         )
+        self.user.email = "mentor@example.com"
+        self.user.save(update_fields=["email"])
+        _scoped_export_login(self.client, self.user, self.program.organization)
 
         self.student_a = Student.objects.create(
             legal_first_name="Alice", last_name="Smith", graduation_year=2029
@@ -62,7 +78,7 @@ class ProgramStudentExportViewTests(TestCase):
         url = reverse("program_student_export", args=[self.program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/accounts/login/", resp.url)
+        self.assertIn("/tenant-login/", resp.url)
 
     def test_export_returns_xlsx(self):
         url = reverse("program_student_export", args=[self.program.pk])
@@ -133,11 +149,11 @@ class ProgramStudentExportExtendedTests(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(
-            username="leadmentor", password="pass12345"  # nosec B106
+            username="leadmentor",
+            email="leadmentor@example.com",
         )
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
-        self.client.login(username="leadmentor", password="pass12345")  # nosec B106
 
         self.program = Program.objects.create(name="Robotics", active=True)
         UserOrganizationMembership.objects.create(
@@ -146,6 +162,7 @@ class ProgramStudentExportExtendedTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        _scoped_export_login(self.client, self.user, self.program.organization)
 
         self.student_a = Student.objects.create(
             legal_first_name="Alice",
@@ -547,7 +564,8 @@ class ProgramStudentExportExtendedTests(TestCase):
 
     def test_extra_groups_ignored_for_non_lead_mentor(self):
         mentor = User.objects.create_user(
-            username="mentor", password="pass12345"  # nosec B106
+            username="mentor",
+            email="mentor@example.com",
         )
         mentor_group, _ = Group.objects.get_or_create(name="Mentor")
         mentor.groups.add(mentor_group)
@@ -557,7 +575,7 @@ class ProgramStudentExportExtendedTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.login(username="mentor", password="pass12345")  # nosec B106
+        _scoped_export_login(self.client, mentor, self.program.organization)
 
         ws = self._sheet(
             self.client.get(

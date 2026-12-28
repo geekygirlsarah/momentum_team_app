@@ -4,6 +4,8 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -19,19 +21,32 @@ class DashboardStatusTests(TestCase):
     """
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Setup Student
         self.student_user = User.objects.create_user(
-            username="student", password="password123"  # nosec B106
+            username="student",
+            email="student@example.com",
         )
         self.student = Student.objects.create(
-            user=self.student_user, preferred_first_name="Student", last_name="User"
+            organization=self.organization,
+            user=self.student_user,
+            preferred_first_name="Student",
+            last_name="User",
         )
 
         # Setup Parent
         self.parent_user = User.objects.create_user(
-            username="parent", password="password123"  # nosec B106
+            username="parent",
+            email="parent@example.com",
         )
         self.parent = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="User",
@@ -45,6 +60,7 @@ class DashboardStatusTests(TestCase):
 
         # Active Program
         self.active_program = Program.objects.create(
+            organization=self.organization,
             name="Active Program",
             active=True,
             start_date=today - datetime.timedelta(days=10),
@@ -54,6 +70,7 @@ class DashboardStatusTests(TestCase):
 
         # Upcoming Program
         self.upcoming_program = Program.objects.create(
+            organization=self.organization,
             name="Upcoming Program",
             active=True,
             start_date=today + datetime.timedelta(days=10),
@@ -63,6 +80,7 @@ class DashboardStatusTests(TestCase):
 
         # Inactive Program
         self.inactive_program = Program.objects.create(
+            organization=self.organization,
             name="Inactive Program",
             active=False,
             start_date=today - datetime.timedelta(days=20),
@@ -72,6 +90,7 @@ class DashboardStatusTests(TestCase):
 
         # Withdrawn Program (Active program, but student is inactive)
         self.withdrawn_program = Program.objects.create(
+            organization=self.organization,
             name="Withdrawn Program",
             active=True,
             start_date=today - datetime.timedelta(days=5),
@@ -81,8 +100,22 @@ class DashboardStatusTests(TestCase):
             student=self.student, program=self.withdrawn_program, active=False
         )
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_student_dashboard_groups_programs(self):
-        self.client.login(username="student", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
@@ -101,7 +134,7 @@ class DashboardStatusTests(TestCase):
         self.assertContains(response, "(3)")
 
     def test_parent_dashboard_groups_programs(self):
-        self.client.login(username="parent", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
@@ -122,16 +155,18 @@ class DashboardStatusTests(TestCase):
     def test_mentor_dashboard_shows_active_programs(self):
         # Setup Mentor
         mentor_user = User.objects.create_user(
-            username="mentor", password="password123"  # nosec B106
+            username="mentor",
+            email="mentor@example.com",
         )
         Adult.objects.create(
+            organization=self.organization,
             user=mentor_user,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
         )
 
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        self._login_as(mentor_user, "Mentor")
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 

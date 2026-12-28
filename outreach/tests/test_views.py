@@ -170,7 +170,7 @@ class OutreachViewTest(TestCase):
         )
 
     def test_mentor_can_create_event(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:event_create", args=[self.program.id])
         data = {
             "name": "Mentor Event",
@@ -195,13 +195,13 @@ class OutreachViewTest(TestCase):
         self.assertFalse(OutreachSignup.objects.filter(shift__event=event).exists())
 
     def test_parent_cannot_create_event(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("outreach:event_create", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
 
     def test_signup_helper(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:shift_signup", args=[self.program.id, self.shift.pk])
         resp = self.client.post(url, {"role": OutreachSignup.HELPER})
         self.assertEqual(resp.status_code, 302)
@@ -229,7 +229,7 @@ class OutreachViewTest(TestCase):
             student=self.student_profile,
             role=OutreachSignup.HELPER,
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse(
             "outreach:shift_signup", args=[self.program.id, overlapping_shift.pk]
         )
@@ -264,7 +264,7 @@ class OutreachViewTest(TestCase):
         OutreachSignup.objects.create(
             shift=self.shift, student=self.student_profile, role=OutreachSignup.HELPER
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:shift_cancel", args=[self.program.id, self.shift.pk])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -278,7 +278,7 @@ class OutreachViewTest(TestCase):
         OutreachSignup.objects.create(
             shift=self.shift, student=self.student_profile, role=OutreachSignup.CHAMPION
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_edit", args=[self.program.id, self.event.pk])
         shift = self.event.shifts.first()
         data = {
@@ -312,13 +312,18 @@ class OutreachViewTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
-        self.client.login(username="student2", password="password")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=student2_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        scoped_test_login(self.client, student2_user)
         url = reverse("outreach:event_edit", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)  # Redirect to dashboard
 
     def test_mentor_can_edit_and_delete_event(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         # Edit
         url_edit = reverse("outreach:event_edit", args=[self.program.id, self.event.pk])
         shift = self.event.shifts.first()
@@ -353,7 +358,7 @@ class OutreachViewTest(TestCase):
         self.assertFalse(OutreachEvent.objects.filter(pk=self.event.pk).exists())
 
     def test_parent_cannot_edit_event(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("outreach:event_edit", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
@@ -361,7 +366,7 @@ class OutreachViewTest(TestCase):
     def test_outreach_disabled_program(self):
         # Disable outreach
         self.program.features.remove(self.feature)
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         # In this project, 404 results in a 302 redirect to home

@@ -9,6 +9,7 @@ from django.contrib.auth.models import Group, User
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -42,9 +43,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
 
     def test_single_role_resolutions(self):
         # LeadMentor superuser
-        u_lead = User.objects.create_superuser(
-            username="u_lead", password="password123"  # nosec B106
-        )
+        u_lead = User.objects.create_superuser(username="u_lead")
         self.assertEqual(get_user_role(u_lead, org=self.organization), "LeadMentor")
         self.assertTrue(user_is_mentor_or_lead(u_lead, org=self.organization))
         self.assertFalse(user_is_parent(u_lead, org=self.organization))
@@ -52,9 +51,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
         self.assertFalse(user_is_alumni(u_lead, org=self.organization))
 
         # Active Mentor
-        u_mentor = User.objects.create_user(
-            username="u_mentor", password="password123"  # nosec B106
-        )
+        u_mentor = User.objects.create_user(username="u_mentor")
         Adult.objects.create(
             user=u_mentor,
             legal_first_name="Active",
@@ -69,9 +66,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
         self.assertFalse(user_is_alumni(u_mentor, org=self.organization))
 
         # Parent
-        u_parent = User.objects.create_user(
-            username="u_parent", password="password123"  # nosec B106
-        )
+        u_parent = User.objects.create_user(username="u_parent")
         Adult.objects.create(
             user=u_parent,
             legal_first_name="Sole",
@@ -85,9 +80,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
         self.assertFalse(user_is_mentor_or_lead(u_parent, org=self.organization))
 
         # Alumni
-        u_alumni = User.objects.create_user(
-            username="u_alumni", password="password123"  # nosec B106
-        )
+        u_alumni = User.objects.create_user(username="u_alumni")
         Adult.objects.create(
             user=u_alumni,
             legal_first_name="Sole",
@@ -100,9 +93,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
         self.assertFalse(user_is_mentor(u_alumni, org=self.organization))
 
         # Student
-        u_student = User.objects.create_user(
-            username="u_student", password="password123"  # nosec B106
-        )
+        u_student = User.objects.create_user(username="u_student")
         Student.objects.create(
             user=u_student,
             legal_first_name="Sole",
@@ -116,9 +107,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
         """When an adult is both a Parent and an active Mentor, get_user_role returns
         'Mentor' (priority order), but user_is_parent and user_is_mentor are both True.
         """
-        user = User.objects.create_user(
-            username="parent_mentor", password="password123"  # nosec B106
-        )
+        user = User.objects.create_user(username="parent_mentor")
         adult = Adult.objects.create(
             user=user,
             legal_first_name="Parent",
@@ -143,9 +132,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
 
     def test_parent_and_alumni_dual_role(self):
         """When an adult is both a Parent and Alumni, get_user_role returns 'Parent'."""
-        user = User.objects.create_user(
-            username="parent_alumni", password="password123"  # nosec B106
-        )
+        user = User.objects.create_user(username="parent_alumni")
         Adult.objects.create(
             user=user,
             legal_first_name="Parent",
@@ -161,9 +148,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
 
     def test_mentor_and_alumni_dual_role(self):
         """When an adult is Mentor and Alumni, Mentor takes priority if active."""
-        user = User.objects.create_user(
-            username="mentor_alumni", password="password123"  # nosec B106
-        )
+        user = User.objects.create_user(username="mentor_alumni")
         adult = Adult.objects.create(
             user=user,
             legal_first_name="Mentor",
@@ -186,9 +171,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
 
     def test_triple_role_parent_mentor_alumni(self):
         """An adult with all three roles."""
-        user = User.objects.create_user(
-            username="triple_role", password="password123"  # nosec B106
-        )
+        user = User.objects.create_user(username="triple_role")
         adult = Adult.objects.create(
             user=user,
             legal_first_name="All",
@@ -214,9 +197,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
 
     def test_lead_mentor_group_with_adult_profile(self):
         """An active lead with parent and mentor memberships retains all roles."""
-        user = User.objects.create_user(
-            username="lead_adult", password="password123"  # nosec B106
-        )
+        user = User.objects.create_user(username="lead_adult")
         user.groups.add(self.lead_group)
         adult = Adult.objects.create(
             user=user,
@@ -284,12 +265,24 @@ class MultiRolePermissionAccessTests(TestCase):
 
     def setUp(self):
         self.client = Client()
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
 
         # Program
-        self.program = Program.objects.create(name="FRC Robotics 2026", active=True)
+        self.program = Program.objects.create(
+            name="FRC Robotics 2026",
+            active=True,
+            organization=self.organization,
+        )
 
         # Student 1 (child of parent/mentor)
         self.student1 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Emma",
             last_name="Watson",
         )
@@ -299,6 +292,7 @@ class MultiRolePermissionAccessTests(TestCase):
 
         # Student 2 (unrelated)
         self.student2 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Lucas",
             last_name="Granger",
         )
@@ -308,9 +302,11 @@ class MultiRolePermissionAccessTests(TestCase):
 
         # Dual Role User: Parent of Student 1 + Active Mentor
         self.parent_mentor_user = User.objects.create_user(
-            username="parent_mentor_user", password="password123"  # nosec B106
+            username="parent_mentor_user",
+            email="parent-mentor@example.com",
         )
         self.parent_mentor = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_mentor_user,
             legal_first_name="Sarah",
             last_name="Watson",
@@ -319,10 +315,18 @@ class MultiRolePermissionAccessTests(TestCase):
             mentor_active=True,
         )
         AdultStudentRelationship.objects.create(
+            organization=self.organization,
             adult=self.parent_mentor,
             student=self.student1,
             relationship_to_student="parent",
         )
+        for role in ("Parent", "Mentor"):
+            UserOrganizationMembership.objects.get_or_create(
+                user=self.parent_mentor_user,
+                organization=self.organization,
+                role=role,
+                defaults={"is_active": True},
+            )
 
         # Fees and Sliding Scale
         self.fee = Fee.objects.create(
@@ -393,8 +397,11 @@ class MultiRolePermissionAccessTests(TestCase):
 
     def test_parent_mentor_view_integration(self):
         """HTTP integration checks for dual-role parent/mentor."""
-        self.client.login(
-            username="parent_mentor_user", password="password123"  # nosec B106
+        scoped_login(
+            self.client,
+            self.parent_mentor_user,
+            organization=self.organization,
+            login_email=self.parent_mentor_user.email,
         )
 
         # Can view own child's balance sheet
@@ -424,8 +431,11 @@ class MultiRolePermissionAccessTests(TestCase):
         self.parent_mentor.mentor_active = False
         self.parent_mentor.save()
 
-        self.client.login(
-            username="parent_mentor_user", password="password123"  # nosec B106
+        scoped_login(
+            self.client,
+            self.parent_mentor_user,
+            organization=self.organization,
+            login_email=self.parent_mentor_user.email,
         )
 
         # Parent balance access still works

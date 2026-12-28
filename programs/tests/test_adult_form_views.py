@@ -7,10 +7,12 @@ TDD tests for the Add/Edit Adult form improvements:
 """
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import AdultForm
 from programs.models import Adult
 from programs.models.email_claims import ProfileEmailClaim
@@ -20,10 +22,38 @@ User = get_user_model()
 
 def _make_staff(username="staff"):
     password = "pass12345"  # nosec B105
-    user = User.objects.create_superuser(
+    user = User.objects.create_user(
         username=username, password=password, email=f"{username}@example.com"
     )
     return user, password
+
+
+def _scoped_staff_login(client, user, organization, permission_codenames):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+    user.groups.add(lead_group)
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role="LeadMentor",
+        defaults={"is_active": True},
+    )
+    user.user_permissions.add(
+        *Permission.objects.filter(
+            content_type__app_label="programs", codename__in=permission_codenames
+        )
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 class ParentFormDuplicateEmailTest(TestCase):
@@ -84,8 +114,33 @@ class AdultCreateViewTest(TestCase):
     """adults/new/ must exist, require login, and create an Adult on POST."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="add_adult"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def test_get_adult_create_view(self):
         url = reverse("adult_create")
@@ -225,9 +280,16 @@ class AdultEditViewRoleFieldsTest(TestCase):
     """The adults/form.html template must render mentor and alumni sections."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        _scoped_staff_login(
+            self.client,
+            self.user,
+            self.organization,
+            ("add_adult", "change_adult"),
+        )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Test",
             last_name="Adult",
             is_mentor=True,
@@ -257,9 +319,16 @@ class AdultEditUntickParentTest(TestCase):
     def setUp(self):
         from programs.models import AdultStudentRelationship, Student
 
+        self.organization = Organization.objects.get(slug="gos")
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        _scoped_staff_login(
+            self.client,
+            self.user,
+            self.organization,
+            ("change_adult",),
+        )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Pat",
             last_name="Parent",
             personal_email="pat.parent@example.com",
@@ -269,7 +338,7 @@ class AdultEditUntickParentTest(TestCase):
         self.student = Student.objects.create(
             legal_first_name="Kid",
             last_name="Parent",
-            organization=self.adult.organization,
+            organization=self.organization,
         )
         self.link = AdultStudentRelationship.objects.create(
             organization=self.adult.organization,

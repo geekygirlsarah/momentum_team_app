@@ -6,6 +6,7 @@ from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -30,7 +31,15 @@ class TenantAgreementEnforcementTests(TestCase):
         self.beta = Organization.objects.create(
             name="Beta", slug="agreement-beta", subdomain="agreement-beta"
         )
-        self.user = User.objects.create_user(username="agreement-mentor")
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
+            username="agreement-mentor", email="agreement-mentor@example.test"
+        )
         self.adult = Adult.objects.create(
             organization=self.alpha,
             user=self.user,
@@ -64,7 +73,13 @@ class TenantAgreementEnforcementTests(TestCase):
         )
         self.alpha_host = "agreement-alpha.momentumteam.app"
         self.beta_host = "agreement-beta.momentumteam.app"
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.user.email,
+        )
 
     def test_agreement_page_shows_only_current_organization(self):
         response = self.client.get(

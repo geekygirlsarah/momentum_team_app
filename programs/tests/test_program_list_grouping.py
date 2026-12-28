@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -14,18 +15,29 @@ class ProgramListGroupingTests(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(
-            username="lm", password="pass12345"
+            username="lm", password="pass12345", email="lead@example.com"
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
         self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="lm", password="pass12345")  # nosec B106
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def _make_past_program(self, name, end_date):
         return Program.objects.create(name=name, end_date=end_date)

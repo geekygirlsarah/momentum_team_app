@@ -6,6 +6,7 @@ from django.core import mail
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.action_item_utils import visible_action_items_for_user
 from programs.models import (
@@ -27,6 +28,25 @@ from programs.views.action_items import (
     ActionItemUpdateView,
 )
 from programs.views.notifications import NotificationListView
+
+
+def _scoped_login(client, user, organization):
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=f"{organization.slug}.localhost",
+        login_email=user.email,
+    )
 
 
 class ActionItemViewTests(TestCase):
@@ -125,7 +145,7 @@ class ActionItemViewTests(TestCase):
             (self.alumni, False, False),
         ):
             with self.subTest(user=user.username):
-                self.client.force_login(user)
+                _scoped_login(self.client, user, self.organization)
                 response = self.client.get(
                     reverse("notification_list"),
                     HTTP_HOST=f"{self.organization.slug}.localhost",
@@ -150,7 +170,7 @@ class ActionItemViewTests(TestCase):
             ),
             description_is_html=True,
         )
-        self.client.force_login(self.mentor)
+        _scoped_login(self.client, self.mentor, self.organization)
 
         response = self.client.get(
             reverse("notification_list"),
@@ -509,7 +529,7 @@ class ActionItemViewTests(TestCase):
     # -- Templates -------------------------------------------------------
 
     def test_create_form_renders_role_and_team_group_fields(self):
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         self.organization.subdomain = self.organization.slug
         self.organization.save(update_fields=["subdomain"])
 
@@ -524,7 +544,7 @@ class ActionItemViewTests(TestCase):
 
     def test_delete_confirmation_page_renders(self):
         action_item = self.make_action_item()
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         self.organization.subdomain = self.organization.slug
         self.organization.save(update_fields=["subdomain"])
 
@@ -942,7 +962,7 @@ class ActionItemCompletionViewTests(TestCase):
             target_role="student",
             due_date=datetime.date.today() - datetime.timedelta(days=1),
         )
-        self.client.force_login(self.student_user)
+        _scoped_login(self.client, self.student_user, self.organization)
         self.organization.subdomain = self.organization.slug
         self.organization.save(update_fields=["subdomain"])
 
@@ -1027,7 +1047,7 @@ class ActionItemManagementViewTests(TestCase):
         )
         self.action_item.description_is_html = True
         self.action_item.save(update_fields=["description", "description_is_html"])
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
 
         response = self.client.get(
             self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
@@ -1042,7 +1062,7 @@ class ActionItemManagementViewTests(TestCase):
     # -- Management list access --------------------------------------------
 
     def test_lead_mentor_sees_edit_delete_and_toggle_controls(self):
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         response = self.client.get(
             self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
         )
@@ -1060,7 +1080,7 @@ class ActionItemManagementViewTests(TestCase):
         self.assertContains(response, self.toggle_url(self.action_item))
 
     def test_mentor_sees_read_only_roster_without_edit_delete_or_toggle(self):
-        self.client.force_login(self.mentor)
+        _scoped_login(self.client, self.mentor, self.organization)
         response = self.client.get(
             self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
         )
@@ -1078,7 +1098,7 @@ class ActionItemManagementViewTests(TestCase):
         self.assertNotContains(response, self.toggle_url(self.action_item))
 
     def test_student_cannot_view_management_list(self):
-        self.client.force_login(self.student_user)
+        _scoped_login(self.client, self.student_user, self.organization)
         response = self.client.get(
             self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
         )
@@ -1088,7 +1108,7 @@ class ActionItemManagementViewTests(TestCase):
     # -- Roster toggle --------------------------------------------------------
 
     def test_lead_mentor_can_pre_mark_a_student_complete(self):
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},
@@ -1113,7 +1133,7 @@ class ActionItemManagementViewTests(TestCase):
             student=self.student,
             completed_by=self.lead,
         )
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "incomplete"},
@@ -1128,7 +1148,7 @@ class ActionItemManagementViewTests(TestCase):
         )
 
     def test_lead_mentor_can_toggle_a_mentor_targeted_recipient(self):
-        self.client.force_login(self.lead)
+        _scoped_login(self.client, self.lead, self.organization)
         response = self.client.post(
             self.toggle_url(self.mentor_action_item),
             {"user_id": self.mentor.pk, "mark": "complete"},
@@ -1142,7 +1162,7 @@ class ActionItemManagementViewTests(TestCase):
         self.assertEqual(completion.completed_by, self.lead)
 
     def test_mentor_cannot_toggle_completion(self):
-        self.client.force_login(self.mentor)
+        _scoped_login(self.client, self.mentor, self.organization)
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},

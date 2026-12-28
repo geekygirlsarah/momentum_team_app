@@ -230,11 +230,29 @@ class TenantMembershipGuardMiddleware:
         if not user.is_authenticated or user.is_superuser:
             return self.get_response(request)
 
-        from organizations.models import UserOrganizationMembership
+        permission_cache = getattr(user, "_request_permission_cache", None)
+        membership_rows = (
+            permission_cache.get("membership_rows")
+            if permission_cache is not None
+            else None
+        )
+        if membership_rows is None:
+            from organizations.models import UserOrganizationMembership
 
-        if UserOrganizationMembership.objects.filter(
-            user=user, organization=request.organization, is_active=True
-        ).exists():
+            membership_rows = tuple(
+                UserOrganizationMembership.objects.filter(user=user).values_list(
+                    "organization_id", "role", "is_active"
+                )
+            )
+            user._request_permission_cache = {
+                "membership_rows": membership_rows,
+                "role_permissions": {},
+            }
+        organization_id = getattr(request.organization, "pk", request.organization)
+        if any(
+            row_organization_id == organization_id and is_active
+            for row_organization_id, _role, is_active in membership_rows
+        ):
             return self.get_response(request)
         return HttpResponseForbidden("Forbidden")
 

@@ -1,7 +1,7 @@
 import datetime
 import io
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -12,6 +12,7 @@ from applications.models import Application
 from attendance.models import AttendanceEvent, AttendanceSession, RFIDCard
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachMentorSignup, OutreachShift
 from programs.models import (
@@ -32,23 +33,42 @@ class ParentMergeTest(TestCase):
     """Tests for the parent merge / consolidation feature."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin",
             password="password",  # nosec B106
+            email="merge-lead@example.com",
         )
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="change_adult"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def _parent(self, legal_first_name="Jane", last_name="Doe", **kwargs):
         defaults = {
+            "organization": self.organization,
             "legal_first_name": legal_first_name,
             "last_name": last_name,
             "is_parent": True,
@@ -59,6 +79,7 @@ class ParentMergeTest(TestCase):
 
     def _student(self, preferred_first_name="Test", last_name="Student", **kwargs):
         defaults = {
+            "organization": self.organization,
             "preferred_first_name": preferred_first_name,
             "last_name": last_name,
             "graduation_year": 2026,
@@ -68,6 +89,7 @@ class ParentMergeTest(TestCase):
 
     def _rel(self, adult, student, relationship="parent", specific=""):
         return AdultStudentRelationship.objects.create(
+            organization=self.organization,
             adult=adult,
             student=student,
             relationship_to_student=relationship,
@@ -138,7 +160,9 @@ class ParentMergeTest(TestCase):
         keep = self._parent("Jane", "Doe")
         source = self._parent("Janet", "Doe")
         program = Program.objects.create(
-            name="Test Program", start_date=timezone.localdate()
+            organization=self.organization,
+            name="Test Program",
+            start_date=timezone.localdate(),
         )
 
         primary_app = Application.objects.create(
@@ -440,14 +464,20 @@ class ParentMergeTest(TestCase):
         regular_user = User.objects.create_user(
             username="regular",
             password="password",  # nosec B106
+            email="regular@example.com",
         )
         UserOrganizationMembership.objects.create(
             user=regular_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(regular_user)
+        scoped_login(
+            self.client,
+            regular_user,
+            organization=self.organization,
+            login_email="regular@example.com",
+        )
 
         response = self.client.get(reverse("parent_merge"))
         self.assertEqual(response.status_code, 302)
@@ -746,7 +776,9 @@ class ParentMergeTest(TestCase):
 
     def test_merge_transfers_outreach_mentor_signups(self):
         program = Program.objects.create(
-            name="Outreach Prog", start_date=timezone.localdate()
+            organization=self.organization,
+            name="Outreach Prog",
+            start_date=timezone.localdate(),
         )
         event = OutreachEvent.objects.create(
             program=program, name="Maker Faire", location_name="Convention Ctr"
@@ -795,7 +827,9 @@ class ParentMergeTest(TestCase):
 
     def test_merge_transfers_attendance_sessions_and_events(self):
         program = Program.objects.create(
-            name="Attendance Prog", start_date=timezone.localdate()
+            organization=self.organization,
+            name="Attendance Prog",
+            start_date=timezone.localdate(),
         )
         keep = self._parent("Jane", "Doe", is_mentor=True)
         source = self._parent("Janet", "Doe", is_mentor=True)

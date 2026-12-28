@@ -13,6 +13,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from GoSAdminPortal.test_runner import _assign_default_test_org
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -76,6 +77,12 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Sliding Beta", slug="sliding-beta", subdomain="sliding-beta"
         )
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
         self.alpha_host = "sliding-alpha.localhost"
         self.program = Program.objects.create(
             organization=self.alpha, name="Alpha Program", active=True
@@ -104,7 +111,9 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         self.student.primary_contact = self.parent
         self.student.save()
         self.parent_user = get_user_model().objects.create_user(
-            username="sliding-parent", password="password"
+            username="sliding-parent",
+            password="password",
+            email="sliding-parent@example.test",
         )  # nosec B106
         self.parent.user = self.parent_user
         self.parent.save()
@@ -139,6 +148,22 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
             active=True,
         )
 
+    def _login_as(self, user, organization=None, host=None):
+        organization = organization or self.alpha
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
+
     @classmethod
     def tearDownClass(cls):
         super().tearDownClass()
@@ -160,7 +185,7 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         )
 
     def test_parent_application_explicitly_owns_scale_and_tax_form(self):
-        self.client.force_login(self.parent_user)
+        self._login_as(self.parent_user, self.alpha, self.alpha_host)
         response = self.client.post(
             reverse("sliding_scale_apply", args=[self.student.pk]),
             {
@@ -189,7 +214,7 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
             student=foreign_student,
             relationship_to_student="parent",
         )
-        self.client.force_login(self.parent_user)
+        self._login_as(self.parent_user, self.alpha, self.alpha_host)
 
         request = RequestFactory().get("/")
         request.organization = self.alpha

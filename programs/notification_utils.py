@@ -28,13 +28,23 @@ def notification_roles_for_user(user, organization):
     if organization is None:
         return {"admin"} if user.is_active and user.is_superuser else set()
 
-    membership_roles = list(
-        UserOrganizationMembership.objects.filter(
-            user=user,
-            organization=organization,
-            is_active=True,
-        ).values_list("role", flat=True)
-    )
+    cache = getattr(user, "_request_permission_cache", None)
+    membership_rows = cache.get("membership_rows") if cache is not None else None
+    if membership_rows is None:
+        membership_roles = list(
+            UserOrganizationMembership.objects.filter(
+                user=user,
+                organization=organization,
+                is_active=True,
+            ).values_list("role", flat=True)
+        )
+    else:
+        organization_id = getattr(organization, "pk", organization)
+        membership_roles = [
+            role
+            for row_organization_id, role, is_active in membership_rows
+            if row_organization_id == organization_id and is_active
+        ]
     if not membership_roles:
         return None
     return {
@@ -57,6 +67,21 @@ def _visible_notifications_for_roles(user, organization, roles):
         return []
     roles = roles or set()
 
+    queryset = _notification_queryset(user, organization)
+    queryset = (
+        queryset.filter(is_dismissed=False)
+        .select_related("created_by", "organization")
+        .order_by("-created_at")
+    )
+    return [
+        notification
+        for notification in queryset
+        if not notification.target_roles
+        or roles.intersection(notification.target_roles)
+    ]
+
+
+def _notification_queryset(user, organization):
     if organization is None:
         queryset = Notification.objects.filter(
             organization__isnull=True,
@@ -87,16 +112,8 @@ def _visible_notifications_for_roles(user, organization, roles):
             is_seen=Exists(read_receipt),
             is_dismissed=Exists(dismissal),
         )
-        .filter(is_dismissed=False)
-        .select_related("created_by", "organization")
-        .order_by("-created_at")
     )
-    return [
-        notification
-        for notification in queryset
-        if not notification.target_roles
-        or roles.intersection(notification.target_roles)
-    ]
+    return queryset
 
 
 def unread_notification_count(user, organization):
@@ -108,15 +125,56 @@ def unread_notification_count(user, organization):
         return 0
     roles = notification_roles_for_user(user, organization)
 
-    notification_count = sum(
-        not notification.is_seen
-        for notification in _visible_notifications_for_roles(user, organization, roles)
+    notification_count, _public_banners = _unread_notification_summary(
+        user, organization, roles
     )
     action_item_count = sum(
         not action_item.is_completed
         for action_item in _visible_action_items_for_roles(user, organization, roles)
     )
     return notification_count + action_item_count
+
+
+def _unread_notification_summary(user, organization, roles):
+    roles = roles or set()
+    now = timezone.now()
+    notifications = _notification_queryset(user, organization).values_list(
+        "target_roles",
+        "is_seen",
+        "is_dismissed",
+        "banner_text",
+        "banner_starts_at",
+        "expires_at",
+        "organization_id",
+        "is_platform_wide",
+    )
+    unread_count = 0
+    public_banners = []
+    for (
+        target_roles,
+        is_seen,
+        is_dismissed,
+        banner_text,
+        banner_starts_at,
+        expires_at,
+        organization_id,
+        is_platform_wide,
+    ) in notifications:
+        if (
+            organization_id is None
+            and is_platform_wide
+            and banner_text
+            and (banner_starts_at is None or banner_starts_at <= now)
+            and (expires_at is None or expires_at > now)
+        ):
+            public_banners.append(banner_text)
+        if is_dismissed or (target_roles and not roles.intersection(target_roles)):
+            continue
+        if not is_seen:
+            unread_count += 1
+
+    user._public_banner_messages = tuple(public_banners)
+    return unread_count, public_banners
 
 
 def _valid_email(address):

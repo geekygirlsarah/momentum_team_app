@@ -73,6 +73,41 @@ def _eligible_ownership(user, organization_id, platform):
     )
 
 
+def _eligible_tenant_session(user, organization_id):
+    from organizations.models import UserOrganizationMembership
+
+    memberships = UserOrganizationMembership.objects.filter(
+        user_id=user.pk,
+        organization_id=organization_id,
+        is_active=True,
+        user__is_active=True,
+        user__is_superuser=False,
+        user__account_ownership__organization_id=organization_id,
+        user__account_ownership__organization__is_active=True,
+        user__account_ownership__login_email_verified_at__isnull=False,
+    ).filter(
+        ~Exists(
+            reserved_identity_collisions(
+                organization_id=organization_id,
+                email_key=OuterRef("user__account_ownership__login_email_key"),
+            )
+        )
+    )
+    rows = list(
+        memberships.values_list(
+            "role",
+            "user__account_ownership__pk",
+            "user__account_ownership__login_email",
+            "user__account_ownership__login_email_key",
+        )
+    )
+    if not rows:
+        return None
+    owner = tuple(rows[0][1:])
+    roles = tuple({row[0] for row in rows})
+    return owner, roles
+
+
 def _identity_digest(owner):
     identity = json.dumps(owner, ensure_ascii=True, separators=(",", ":"))
     return salted_hmac(
@@ -144,7 +179,12 @@ class ScopedSessionGuardMiddleware:
                 and binding.get("organization_id") == organization_id
                 and binding.get("user_id") == str(request.user.pk)
             ):
-                owner = _eligible_ownership(request.user, organization_id, platform)
+                if platform:
+                    owner = _eligible_ownership(request.user, organization_id, platform)
+                    roles = ()
+                else:
+                    eligible = _eligible_tenant_session(request.user, organization_id)
+                    owner, roles = eligible if eligible is not None else (None, ())
                 digest = binding.get("identity_digest")
                 if (
                     owner is not None
@@ -152,6 +192,13 @@ class ScopedSessionGuardMiddleware:
                     and isinstance(digest, str)
                     and constant_time_compare(digest, _identity_digest(owner))
                 ):
+                    if not platform:
+                        request.user._request_permission_cache = {
+                            "membership_rows": tuple(
+                                (organization_id, role, True) for role in roles
+                            ),
+                            "role_permissions": {},
+                        }
                     return self.get_response(request)
         logger.warning("Denied an unbound or ineligible authenticated session.")
         if scope is not None and request.method in {"GET", "HEAD"}:

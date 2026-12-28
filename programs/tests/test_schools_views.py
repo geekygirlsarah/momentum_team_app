@@ -6,13 +6,40 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramFeature, School, SchoolDistrict
 from programs.views.schools import DistrictListView, SchoolListView
 
 
+def _scoped_login(client, user, organization, host=None):
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host,
+        login_email=user.email,
+    )
+
+
 class SchoolViewsTest(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -20,8 +47,9 @@ class SchoolViewsTest(TestCase):
         )
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
+            is_active=True,
         )
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(lead_group)
@@ -38,7 +66,12 @@ class SchoolViewsTest(TestCase):
                 self.user.user_permissions.add(perm)
 
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
         self.district = SchoolDistrict.objects.create(name="Pittsburgh Public Schools")
         self.school1 = School.objects.create(
@@ -117,24 +150,12 @@ class SchoolOrganizationIsolationTest(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(name="Other", slug="other")
-        self.user = User.objects.create_user(username="school_manager")
-        for organization in (self.org, self.other_org):
-            UserOrganizationMembership.objects.create(
-                user=self.user, organization=organization, role="Mentor"
-            )
-        self.user.user_permissions.add(
-            *Permission.objects.filter(
-                content_type__app_label="programs",
-                codename__in=(
-                    "add_school",
-                    "change_school",
-                    "add_schooldistrict",
-                    "change_schooldistrict",
-                    "delete_schooldistrict",
-                ),
-            )
+        self.user = self._create_school_user(self.org, "school_manager")
+        self.other_user = self._create_school_user(
+            self.other_org, "other_school_manager"
         )
-        self.client.force_login(self.user)
+        self.client = Client()
+        _scoped_login(self.client, self.user, self.org, "testserver")
         self.district = SchoolDistrict.objects.create(
             organization=self.org, name="Local District"
         )
@@ -156,6 +177,32 @@ class SchoolOrganizationIsolationTest(TestCase):
             organization=self.other_org, name="Foreign School", district=self.district
         )
         School.objects.create(organization=self.other_org, name="Foreign Unassigned")
+
+    def _create_school_user(self, organization, username):
+        user = User.objects.create_user(
+            username=username, email=f"{username}@example.com"
+        )
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        user.groups.add(lead_group)
+        user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_school",
+                    "change_school",
+                    "add_schooldistrict",
+                    "change_schooldistrict",
+                    "delete_schooldistrict",
+                ),
+            )
+        )
+        return user
 
     def test_school_forms_limit_district_choices(self):
         for url in (
@@ -191,6 +238,7 @@ class SchoolOrganizationIsolationTest(TestCase):
 
     @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
     def test_school_form_saves_local_district_and_organization(self):
+        _scoped_login(self.client, self.other_user, self.other_org, "other.localhost")
         response = self.client.post(
             reverse("school_create"),
             {"name": "Other New School", "district": self.other_district.pk},
@@ -200,6 +248,7 @@ class SchoolOrganizationIsolationTest(TestCase):
         school = School.objects.get(name="Other New School")
         self.assertEqual(school.organization_id, self.other_org.pk)
         self.assertEqual(school.district_id, self.other_district.pk)
+        _scoped_login(self.client, self.user, self.org, "testserver")
         response = self.client.post(
             reverse("school_edit", args=[self.unassigned.pk]),
             {"name": self.unassigned.name, "district": self.district.pk},
@@ -211,6 +260,7 @@ class SchoolOrganizationIsolationTest(TestCase):
     @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
     def test_district_create_assigns_active_organization_and_limits_visibility(self):
         create_url = reverse("school_district_create")
+        _scoped_login(self.client, self.other_user, self.other_org, "other.localhost")
         response = self.client.get(create_url, HTTP_HOST="other.localhost")
         self.assertEqual(response.status_code, 200)
         with self.assertLogs("programs.forms", level="INFO") as logs:
@@ -230,6 +280,7 @@ class SchoolOrganizationIsolationTest(TestCase):
         response = self.client.get(list_url, HTTP_HOST="other.localhost")
         self.assertContains(response, "New Other District")
         self.assertIn(district, response.context["districts"])
+        _scoped_login(self.client, self.user, self.org, "testserver")
         response = self.client.get(list_url)
         self.assertNotContains(response, "New Other District")
         self.assertNotIn(district, response.context["districts"])
@@ -265,6 +316,7 @@ class SchoolOrganizationIsolationTest(TestCase):
 
     @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
     def test_other_organization_sees_only_its_directory(self):
+        _scoped_login(self.client, self.other_user, self.other_org, "other.localhost")
         response = self.client.get(reverse("school_list"), HTTP_HOST="other.localhost")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Foreign School")
@@ -428,11 +480,13 @@ class SchoolOrganizationIsolationTest(TestCase):
         for url in urls:
             with self.subTest(url=url, user="anonymous"):
                 self.assertEqual(self.client.get(url).status_code, 302)
-        unprivileged = User.objects.create_user(username="unprivileged")
+        unprivileged = User.objects.create_user(
+            username="unprivileged", email="unprivileged@example.com"
+        )
         UserOrganizationMembership.objects.create(
             user=unprivileged, organization=self.org, role="Student"
         )
-        self.client.force_login(unprivileged)
+        _scoped_login(self.client, unprivileged, self.org, "testserver")
         for url in urls[:2]:
             self.assertEqual(self.client.get(url).status_code, 200)
         for url in urls[2:]:
@@ -450,6 +504,13 @@ class SchoolOrganizationIsolationTest(TestCase):
 
 class ImportDashboardViewTest(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -457,8 +518,9 @@ class ImportDashboardViewTest(TestCase):
         )
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
+            is_active=True,
         )
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(lead_group)
@@ -473,9 +535,16 @@ class ImportDashboardViewTest(TestCase):
                 self.user.user_permissions.add(perm)
 
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
-        self.program = Program.objects.create(name="Girls of Steel FRC 2026")
+        self.program = Program.objects.create(
+            name="Girls of Steel FRC 2026", organization=self.organization
+        )
         feat, _ = ProgramFeature.objects.get_or_create(key="attendance")
         self.program.features.add(feat)
 

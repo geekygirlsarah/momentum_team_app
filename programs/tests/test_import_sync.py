@@ -1,10 +1,11 @@
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
 from attendance.models import AttendanceEvent, AttendanceSession
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -18,13 +19,49 @@ from programs.models.email_claims import ProfileEmailClaim
 
 class ImportSyncTests(TestCase):
     def setUp(self):
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
+        self._scope_lead()
+
+    def _scope_lead(self):
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _upload_csv(self, url_name, csv_text, extra_data=None, filename="import.csv"):
         payload = {
@@ -110,7 +147,7 @@ class ImportSyncTests(TestCase):
         attendance_feature, _ = ProgramFeature.objects.get_or_create(
             key="attendance", defaults={"name": "Attendance"}
         )
-        program = Program.objects.create(name="Offseason Event")
+        program = Program.objects.create(name="Offseason Event", organization=self.org)
         program.features.add(attendance_feature)
 
         csv_text = "\n".join(
@@ -141,14 +178,49 @@ class ImportEmailCoordinationTests(TestCase):
     application wizard) can't race it for the same organization/email."""
 
     def setUp(self):
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
-        self.org = Organization.objects.get(slug="gos")
+        self._scope_lead()
+
+    def _scope_lead(self):
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _upload_csv(self, url_name, csv_text, extra_data=None, filename="import.csv"):
         payload = {
@@ -224,12 +296,45 @@ class ImportEmailCoordinationTests(TestCase):
 class ImportSampleCsvIntegrationTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _download_csv(self, sample_url_name):
         response = self.client.get(reverse(sample_url_name))

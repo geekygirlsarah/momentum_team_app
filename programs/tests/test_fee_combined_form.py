@@ -8,11 +8,13 @@ returned to the fee list with a confirmation message.
 
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, Permission, User
 from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
 from programs.models import (
     Adult,
     Enrollment,
@@ -21,6 +23,35 @@ from programs.models import (
     Program,
     Student,
 )
+
+
+def _create_scoped_lead(client, program, username, permission_codenames):
+    user = User.objects.create_user(username=username, email=f"{username}@example.com")
+    lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+    user.groups.add(lead_group)
+    UserOrganizationMembership.objects.create(
+        user=user,
+        organization=program.organization,
+        role="LeadMentor",
+        is_active=True,
+    )
+    permissions = Permission.objects.filter(
+        content_type__app_label="programs", codename__in=permission_codenames
+    )
+    user.user_permissions.add(*permissions)
+    organization_settings = dict(program.organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    program.organization.settings = organization_settings
+    program.organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=program.organization,
+        login_email=user.email,
+    )
+    return user
 
 
 class FeeCombinedFormTests(TestCase):
@@ -58,10 +89,7 @@ class FeeCombinedFormTests(TestCase):
         self.student_b.primary_contact = self.parent_b
         self.student_b.save()
 
-        self.lead = User.objects.create_superuser(
-            username="lead", password="password123"
-        )  # nosec B106
-        self.client.force_login(self.lead)
+        self.lead = _create_scoped_lead(self.client, self.program, "lead", ["add_fee"])
 
         self.create_url = reverse("program_fee_create", args=[self.program.pk])
 
@@ -189,10 +217,9 @@ class FeeCombinedFormEditTests(TestCase):
             name="Dues",
             amount=Decimal("50.00"),
         )
-        self.lead = User.objects.create_superuser(
-            username="lead", password="password123"
-        )  # nosec B106
-        self.client.force_login(self.lead)
+        self.lead = _create_scoped_lead(
+            self.client, self.program, "lead", ["change_fee"]
+        )
 
         self.edit_url = reverse("program_fee_edit", args=[self.program.pk, self.fee.pk])
 

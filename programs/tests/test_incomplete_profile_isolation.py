@@ -5,12 +5,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from openpyxl import load_workbook
 
 from api.kiosk_views import _active_students_for_kiosk
 from applications.models import Application
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -23,6 +24,10 @@ from programs.signals import sync_adult_memberships, sync_student_memberships
 from programs.utils.students import active_students_in_program
 
 
+@override_settings(
+    ALLOWED_HOSTS=[".localhost", "testserver", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
+)
 class IncompleteProfileIsolationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
@@ -35,18 +40,54 @@ class IncompleteProfileIsolationTests(TestCase):
             slug="profile-isolation-other",
             subdomain="profile-isolation-other",
         )
+        self.organization.settings = {
+            **(self.organization.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.organization.save(update_fields=["settings"])
         self.program = Program.objects.create(
             organization=self.organization,
             name="Isolation Program",
             active=True,
         )
-        self.user = get_user_model().objects.create_superuser(
+        self.user = get_user_model().objects.create_user(
             username="profile-isolation-admin",
             email="profile-isolation-admin@example.test",
-            password=None,
         )
-        self.client.force_login(self.user)
         self.host = "profile-isolation.localhost"
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "view_student",
+                    "change_student",
+                    "view_adult",
+                    "change_adult",
+                ),
+            )
+        )
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="applications",
+                codename="review_application",
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            host=self.host,
+            login_email=self.user.email,
+        )
 
         self.student = Student.objects.create(
             organization=self.organization,
@@ -260,18 +301,25 @@ class IncompleteProfileIsolationTests(TestCase):
             UserOrganizationMembership.objects.filter(user=applicant).exists()
         )
 
-    def test_platform_superuser_can_review_application_linked_to_draft_profile(self):
+    def test_platform_superuser_cannot_review_tenant_application_without_org_context(
+        self,
+    ):
         application = Application.objects.create(
             organization=self.organization,
             student_profile=self.draft_student,
         )
+        admin = get_user_model().objects.create_superuser(
+            username="profile-isolation-platform-admin",
+            email="platform-admin@example.test",
+        )
+        scoped_login(self.client, admin, platform=True, host="localhost")
 
-        response = self.tenant_get(
-            reverse("application_review_detail", args=[application.application_id])
+        response = self.client.get(
+            reverse("application_review_detail", args=[application.application_id]),
+            HTTP_HOST="localhost",
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["application"], application)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_lead_mentor_can_review_application_linked_to_draft_profile(self):
         application = Application.objects.create(
@@ -297,7 +345,13 @@ class IncompleteProfileIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(reviewer)
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=self.organization,
+            host=self.host,
+            login_email=reviewer.email,
+        )
 
         response = self.tenant_get(
             reverse("application_review_detail", args=[application.application_id])
