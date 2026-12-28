@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import warnings
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,7 +34,11 @@ class DuplicateApplicationTests(TestCase):
             algorithm="sha1",
         ).hexdigest()
 
-        self.assertEqual(_resume_source_digest(application), expected)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            actual = _resume_source_digest(application)
+
+        self.assertEqual(actual, expected)
 
     def test_new_behavior_detects_duplicate_and_allows_resume(self):
         # 1. Existing draft application for test@example.com
