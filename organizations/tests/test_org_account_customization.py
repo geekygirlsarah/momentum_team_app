@@ -519,7 +519,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}
             },
         )
-        response = self.client.get("/tenant-login/", HTTP_HOST="sciencey.localhost")
+        response = self.client.get("/login/", HTTP_HOST="sciencey.localhost")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sciencey Org Portal")
         self.assertContains(response, 'src="https://example.test/sciencey-logo.png"')
@@ -543,7 +543,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "email_settings": {"logo_url": "https://example.test/other-logo.png"}
             },
         )
-        other_response = self.client.get("/tenant-login/", HTTP_HOST="other.localhost")
+        other_response = self.client.get("/login/", HTTP_HOST="other.localhost")
         self.assertEqual(other_response.status_code, 200)
         self.assertContains(other_response, "Other Org Portal")
         self.assertContains(other_response, "@other.example.test")

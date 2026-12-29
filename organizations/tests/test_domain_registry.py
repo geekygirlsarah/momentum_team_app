@@ -125,20 +125,20 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.gos, "gosadmin.com", OrganizationDomain.STATUS_ACTIVE
         )
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.gos)
 
         domain.status = OrganizationDomain.STATUS_DISABLED
         domain.save(update_fields=["status", "updated_at"])
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_pending_gos_alias_keeps_the_existing_legacy_route(self):
         domain = self.make_domain(self.gos, "portal.girlsofsteelrobotics.org")
 
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.gos)
@@ -392,21 +392,21 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(self.other, "robotigers.example.org")
         cache.set(f"org_resolve:host:{domain.hostname}", False, timeout=300)
 
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
 
         domain.status = OrganizationDomain.STATUS_DNS_VERIFIED
         domain.dns_verified_at = timezone.now()
         domain.save()
         cache.set(f"org_resolve:host:{domain.hostname}", self.other.pk, timeout=300)
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
 
         domain.status = OrganizationDomain.STATUS_ACTIVE
         domain.activated_at = timezone.now()
         domain.activated_by = User.objects.create_user(username="domain-operator")
         domain.save()
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.wsgi_request.organization, self.other)
 
@@ -414,7 +414,7 @@ class OrganizationDomainRegistryTests(TestCase):
         OrganizationDomain.objects.filter(pk=domain.pk).update(
             status=OrganizationDomain.STATUS_DISABLED
         )
-        response = self.client.get("/tenant-login/", HTTP_HOST=domain.hostname)
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
 
@@ -992,7 +992,7 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
         self.assertFalse(self.recovery_model.objects.filter(domain=alias).exists())
         self.client.logout()
-        response = self.client.get("/tenant-login/", HTTP_HOST=alias.hostname)
+        response = self.client.get("/login/", HTTP_HOST=alias.hostname)
         self.assertEqual(response.wsgi_request.organization, self.original)
 
     @patch("organizations.domain_verification.dns.resolver.resolve")

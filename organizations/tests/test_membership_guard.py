@@ -195,7 +195,7 @@ class TenantMembershipGuardTests(TransactionTestCase):
                 self.assertNotEqual(self.tenant_get(path).status_code, 403)
         response = self.tenant_get("/programs/")
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response["Location"])
+        self.assertIn("/login/", response["Location"])
 
     def test_policy_pages_are_public_and_cross_host_tenant_data_is_denied(self):
         self.membership(organization=self.other)

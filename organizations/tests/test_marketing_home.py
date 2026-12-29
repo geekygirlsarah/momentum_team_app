@@ -682,7 +682,7 @@ class MarketingHomePageTests(TestCase):
                         )
                         self.assertIn(f'action="{logout_url}"', navbar)
                         self.assertIn(">My Profile</a>", navbar)
-                        self.assertNotIn('href="/tenant-login/"', navbar)
+                        self.assertNotIn('href="/login/"', navbar)
                         self.assertNotIn('href="/platform-admin/login/"', navbar)
                         self.assertNotIn("Apply to the Program", navbar)
                     elif host == "momentumteam.app":
@@ -690,7 +690,7 @@ class MarketingHomePageTests(TestCase):
                         self.assertIn("Team Log In", navbar)
                         self.assertNotIn("Apply to the Program", navbar)
                     elif organization:
-                        self.assertIn('href="/tenant-login/"', navbar)
+                        self.assertIn('href="/login/"', navbar)
                         self.assertIn("Apply to the Program", navbar)
                         self.assertIn(">Log In</a>", navbar)
 

@@ -20,6 +20,7 @@ class RootDomainGuardTests(TestCase):
             "/calendar/",
             "/apply/",
             "/profile/",
+            "/login/",
             "/tenant-login/",
             "/tenant-logout/",
         ):
@@ -53,9 +54,7 @@ class RootDomainGuardTests(TestCase):
         self.assertNotEqual(response.status_code, 404)
 
     def test_unknown_host_is_rejected_instead_of_redirected(self):
-        response = self.client.get(
-            "/tenant-login/", HTTP_HOST="unknown.momentumteam.app"
-        )
+        response = self.client.get("/login/", HTTP_HOST="unknown.momentumteam.app")
 
         self.assertEqual(response.status_code, 404)
 

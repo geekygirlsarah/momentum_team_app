@@ -78,7 +78,7 @@ class ProgramStudentExportViewTests(TestCase):
         url = reverse("program_student_export", args=[self.program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/tenant-login/", resp.url)
+        self.assertIn("/login/", resp.url)
 
     def test_export_returns_xlsx(self):
         url = reverse("program_student_export", args=[self.program.pk])

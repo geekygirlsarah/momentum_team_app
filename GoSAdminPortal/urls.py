@@ -46,7 +46,12 @@ urlpatterns = [
     path("audit/", include("audit.urls")),
     path("platform-admin/", include("organizations.platform_urls")),
     legacy_account_urls,
-    path("tenant-login/", TenantLoginView.as_view(), name="tenant_login"),
+    path("login/", TenantLoginView.as_view(), name="tenant_login"),
+    path(
+        "tenant-login/",
+        TenantLoginView.as_view(),
+        name="tenant_login_legacy",
+    ),
     path("tenant-logout/", TenantLogoutView.as_view(), name="tenant_logout"),
     path(
         "login-email-recovery/",

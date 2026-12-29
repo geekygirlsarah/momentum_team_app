@@ -64,7 +64,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = middleware(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response["Location"])
+        self.assertIn("/login/", response["Location"])
 
     def test_sync_middleware_exempt(self):
         def get_response(request):
@@ -96,7 +96,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = await sync_to_async(middleware, thread_sensitive=True)(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response["Location"])
+        self.assertIn("/login/", response["Location"])
 
     async def test_async_middleware_exempt(self):
         async def get_response(request):
@@ -122,7 +122,7 @@ class MiddlewareAsyncTest(TestCase):
         request.user = AnonymousUser()
         response = middleware(request)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response["Location"])
+        self.assertIn("/login/", response["Location"])
 
 
 class MiddlewareExemptionTests(TestCase):
@@ -133,9 +133,9 @@ class MiddlewareExemptionTests(TestCase):
         self.assertNotEqual(response.status_code, 302)
         # It might be 200 or 302 (if it redirects to another step), but NOT to login
         if response.status_code == 302:
-            self.assertNotIn("/tenant-login/", response.url)
+            self.assertNotIn("/login/", response.url)
 
-    def test_legacy_login_redirects_to_tenant_login(self):
+    def test_legacy_login_redirects_to_scoped_login(self):
         # Scoped auth routes tenant requests away from /accounts/login/.
         response = self.client.get(reverse("account_login"))
         self.assertRedirects(
@@ -146,7 +146,7 @@ class MiddlewareExemptionTests(TestCase):
         # Anonymous user hitting /programs/students/
         response = self.client.get(reverse("student_list"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response.url)
+        self.assertIn("/login/", response.url)
 
     def test_privacy_policy_is_exempt(self):
         # Anonymous user hitting /privacy/

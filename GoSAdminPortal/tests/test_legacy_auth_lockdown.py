@@ -50,12 +50,17 @@ class ScopedAuthenticationRouteTests(TransactionTestCase):
                 self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_login_page_only_allows_get(self):
+        self.assertEqual(reverse("tenant_login"), "/login/")
         legacy_response = self.client.get(reverse("account_login"), HTTP_HOST=self.host)
         self.assertRedirects(
             legacy_response, reverse("tenant_login"), fetch_redirect_response=False
         )
         self.assertEqual(
             self.client.get(reverse("tenant_login"), HTTP_HOST=self.host).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get("/tenant-login/", HTTP_HOST=self.host).status_code,
             200,
         )
         self.assertEqual(

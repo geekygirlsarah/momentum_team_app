@@ -126,7 +126,7 @@ class MaintenanceModeTests(TestCase):
 
     @override_settings(MAINTENANCE_MODE=False)
     def test_disabled_mode_restores_normal_application_and_health_endpoints(self):
-        login_response = self.client.get("/tenant-login/", HTTP_HOST="testserver")
+        login_response = self.client.get("/login/", HTTP_HOST="testserver")
         health_response = self.client.get("/health/", HTTP_HOST="testserver")
 
         self.assertEqual(login_response.status_code, 200)

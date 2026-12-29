@@ -474,7 +474,7 @@ class MentorAgreementMiddlewareTests(TestCase):
     def test_unauthenticated_not_affected(self):
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response.url)
+        self.assertIn("/login/", response.url)
 
     def test_mentor_with_partial_agreements_redirected(self):
         """Mentor who accepted only one of two active agreements is redirected."""
@@ -663,16 +663,16 @@ class MentorAgreementViewTests(TestCase):
         _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "disagree"})
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response.url)
+        self.assertIn("/login/", response.url)
         response2 = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response2.status_code, 302)
-        self.assertIn("/tenant-login/", response2.url)
+        self.assertIn("/login/", response2.url)
 
     def test_post_disagree_shows_message(self):
         _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "disagree"})
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response.url)
+        self.assertIn("/login/", response.url)
         login_response = self.client.get(response.url)
         self.assertContains(login_response, "must agree")
 

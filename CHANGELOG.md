@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-29
+
+### Changed
+- Tenant sign-in now uses `/login/`; `/tenant-login/` remains available as a compatibility alias, while platform sign-in stays at `/platform-admin/login/`.
+
 ## 2026-12-25
 
 ### Changed

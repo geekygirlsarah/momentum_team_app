@@ -152,8 +152,9 @@ undelivered one, gets the same redirect and code-entry form. Each new code
 request discards the session's pending login, even if the request fails. Logout
 is POST-only and can safely end an unbound legacy session.
 
-The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
-`/platform-admin/logout/` are registered but return 404 while
+The routes `/login/` (with `/tenant-login/` retained as a compatibility alias),
+`/tenant-logout/`, `/platform-admin/login/`, and `/platform-admin/logout/` are
+registered but return 404 while
 `SCOPED_AUTH_ROUTES_ENABLED` is false, and the allauth routes remain live at
 `/accounts/`. The scoped session guard, recovery views, and audited
 support-handoff binding are integrated and tested and are enabled by the same

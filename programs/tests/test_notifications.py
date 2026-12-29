@@ -1357,7 +1357,7 @@ class NotificationTests(TestCase):
         )
         scoped_login_pages = (
             ("/platform-admin/login/", "localhost"),
-            ("/tenant-login/", f"{self.organization.slug}.localhost"),
+            ("/login/", f"{self.organization.slug}.localhost"),
         )
         for path, host in scoped_login_pages:
             with self.subTest(host=host):

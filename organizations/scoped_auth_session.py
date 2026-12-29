@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 SESSION_BINDING_KEY = "scoped_account_binding"
 SAFE_UNBOUND_URL_NAMES = {
     "tenant_login",
+    "tenant_login_legacy",
     "tenant_logout",
     "platform_admin:login",
     "platform_admin:logout",

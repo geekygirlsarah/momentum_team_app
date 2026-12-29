@@ -235,7 +235,7 @@ class ScopedAuthSessionTests(TransactionTestCase):
         )(expired_request)
 
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response["Location"].startswith("/tenant-login/"))
+        self.assertTrue(response["Location"].startswith("/login/"))
 
     def test_account_replacement_requires_a_new_binding(self):
         request = self.request()
@@ -268,6 +268,7 @@ class ScopedAuthSessionTests(TransactionTestCase):
 
     def test_unbound_sessions_can_only_use_safe_auth_and_handoff_routes(self):
         for path in (
+            "/login/",
             "/tenant-login/",
             "/tenant-logout/",
             "/platform-admin/login/",

@@ -178,7 +178,7 @@ class StudentDocumentDownloadViewTests(TestCase):
     def test_anonymous_redirected_to_login(self):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/tenant-login/", resp.url)
+        self.assertIn("/login/", resp.url)
 
     def test_lead_mentor_can_download(self):
         self._login_as(self.lead_user)

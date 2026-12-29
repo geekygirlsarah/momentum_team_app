@@ -43,7 +43,7 @@ class ViewTests(TestCase):
         url = reverse("program_list")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/tenant-login/", resp.url)
+        self.assertIn("/login/", resp.url)
 
     def test_program_student_add_enrolls_student(self):
         # Grant permission and login

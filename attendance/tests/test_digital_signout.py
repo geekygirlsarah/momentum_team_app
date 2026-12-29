@@ -988,7 +988,7 @@ class DigitalSignoutSignatureEncryptionAndEndpointTests(TestCase):
     def test_signature_view_unauthenticated_redirected(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/tenant-login/", response.url)
+        self.assertIn("/login/", response.url)
 
     def test_signature_view_lead_mentor_access(self):
         scoped_test_login(self.client, self.lead_user)

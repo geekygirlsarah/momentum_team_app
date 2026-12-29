@@ -1632,7 +1632,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
 
         self.assertRedirects(
             response,
-            "/tenant-login/?next=%2Fprofile%2F",
+            "/login/?next=%2Fprofile%2F",
             fetch_redirect_response=False,
         )
         request_scoped_login_code.assert_not_called()
