@@ -1381,6 +1381,38 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
         self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
 
+    def test_failed_requests_look_the_same_as_an_unknown_email(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+
+        def observe(email):
+            client = Client()
+            requested = self.request_code(
+                client, "tenant_login", host, email, next_url="/profile/"
+            )
+            rejected = self.verify_code(client, "tenant_login", host, "000000")
+            return (
+                requested.redirect_chain,
+                requested.context["has_pending_code"],
+                rejected.status_code,
+                rejected.url,
+            )
+
+        unknown = observe("nobody@example.test")
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email",
+            side_effect=RuntimeError("mail failure"),
+        ):
+            undelivered = observe("shared@example.test")
+        with patch(
+            "organizations.scoped_auth_views.request_scoped_login_code",
+            side_effect=LoginRateLimitExceeded,
+        ):
+            rate_limited = observe("shared@example.test")
+
+        self.assertTrue(unknown[1])
+        self.assertEqual(undelivered, unknown)
+        self.assertEqual(rate_limited, unknown)
+
     def test_invalid_email_request_does_not_create_challenge_or_next_state(self):
         response = self.request_code(
             self.tenant_client,
@@ -1598,6 +1630,10 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
                 REMOTE_ADDR="192.0.2.20",
             )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(
+            response,
+            "/tenant-login/?next=%2Fprofile%2F",
+            fetch_redirect_response=False,
+        )
         request_scoped_login_code.assert_not_called()
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))

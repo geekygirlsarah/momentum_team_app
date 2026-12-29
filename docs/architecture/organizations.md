@@ -147,9 +147,10 @@ sessions are bound to the exact host and account scope. They do not authenticate
 by password or use allauth's global OTP stage. Unknown accounts,
 cross-scope addresses, and delivery failures receive generic public responses;
 login requests use post/redirect/get, and `next` redirects are limited to the
-current host. Each new code request discards the session's pending login, even
-if the request fails. Logout is POST-only and can safely end an unbound legacy
-session.
+current host. Every well-formed request, including a rate-limited or
+undelivered one, gets the same redirect and code-entry form. Each new code
+request discards the session's pending login, even if the request fails. Logout
+is POST-only and can safely end an unbound legacy session.
 
 The routes `/tenant-login/`, `/tenant-logout/`, `/platform-admin/login/`, and
 `/platform-admin/logout/` are registered but return 404 while

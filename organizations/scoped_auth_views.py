@@ -28,6 +28,8 @@ from organizations.scoped_login_session import complete_scoped_login
 
 CHALLENGE_SESSION_KEY = "scoped_login_challenge_id"
 NEXT_SESSION_KEY = "scoped_login_next"
+# Set for every well-formed code request, whether or not a challenge was issued.
+PENDING_SESSION_KEY = "scoped_login_pending_next"
 
 
 class ScopedAuthScopeMixin:
@@ -84,7 +86,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             "scope_label": self.scope_label,
             "request_form": request_form or ScopedLoginRequestForm(),
             "code_form": code_form or ScopedLoginCodeForm(),
-            "has_pending_code": bool(request.session.get(CHALLENGE_SESSION_KEY)),
+            "has_pending_code": PENDING_SESSION_KEY in request.session,
             "has_authenticated_session": (
                 request.user.is_authenticated or SESSION_KEY in request.session
             ),
@@ -131,7 +133,12 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
 
     def request_code(self, request):
         # A new request replaces any pending login, even if it fails.
-        for key in (CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY, PROFILE_SESSION_KEY):
+        for key in (
+            CHALLENGE_SESSION_KEY,
+            NEXT_SESSION_KEY,
+            PENDING_SESSION_KEY,
+            PROFILE_SESSION_KEY,
+        ):
             request.session.pop(key, None)
         form = ScopedLoginRequestForm(request.POST)
         next_url = self.redirect_target(request, request.POST.get("next"))
@@ -139,6 +146,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             messages.error(request, "Enter a valid email address to continue.")
             return self.render_login(request, request_form=form, next_url=next_url)
 
+        request.session[PENDING_SESSION_KEY] = next_url
         try:
             if not request.session.session_key:
                 request.session.create()
@@ -154,16 +162,13 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
             ValidationError,
             ValueError,
         ):
-            messages.info(
-                request,
-                "If you're eligible, a login code will be sent. "
-                "Check your email or try again later.",
-            )
-            return self.render_login(request, next_url=next_url)
+            # Respond like any other request so outcomes can't be told apart.
+            pass
+        else:
+            request.session[CHALLENGE_SESSION_KEY] = str(challenge_id)
+            request.session[NEXT_SESSION_KEY] = next_url
+            request.session.save()
 
-        request.session[CHALLENGE_SESSION_KEY] = str(challenge_id)
-        request.session[NEXT_SESSION_KEY] = next_url
-        request.session.save()
         messages.info(
             request,
             "If you're eligible, a login code will be sent. "
@@ -173,7 +178,11 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
 
     def verify_code(self, request):
         form = ScopedLoginCodeForm(request.POST)
-        next_url = self.redirect_target(request, request.session.get(NEXT_SESSION_KEY))
+        next_url = self.redirect_target(
+            request,
+            request.session.get(NEXT_SESSION_KEY)
+            or request.session.get(PENDING_SESSION_KEY),
+        )
         challenge_id = request.session.get(CHALLENGE_SESSION_KEY)
         if not form.is_valid():
             messages.error(request, "The login code is invalid or expired.")
@@ -200,6 +209,7 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
 
         request.session.pop(CHALLENGE_SESSION_KEY, None)
         request.session.pop(NEXT_SESSION_KEY, None)
+        request.session.pop(PENDING_SESSION_KEY, None)
         request.session.pop(PROFILE_SESSION_KEY, None)
         return redirect(next_url)
 
