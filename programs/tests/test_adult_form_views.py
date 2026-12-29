@@ -8,7 +8,7 @@ TDD tests for the Add/Edit Adult form improvements:
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from GoSAdminPortal.tests.scoped_auth import scoped_login
@@ -147,6 +147,50 @@ class AdultCreateViewTest(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Add Adult")
+
+    def test_anonymous_user_cannot_create_adult(self):
+        response = Client().post(
+            reverse("adult_create"),
+            {
+                "legal_first_name": "Anonymous",
+                "last_name": "User",
+                "personal_email": "anonymous@example.com",
+            },
+        )
+
+        self.assertIn(response.status_code, (302, 403))
+        self.assertFalse(
+            Adult.objects.filter(personal_email="anonymous@example.com").exists()
+        )
+
+    def test_non_lead_member_cannot_create_adult(self):
+        user, _ = _make_staff("non_lead")
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=self.organization,
+            role="Mentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
+        response = self.client.post(
+            reverse("adult_create"),
+            {
+                "legal_first_name": "Unauthorized",
+                "last_name": "Member",
+                "personal_email": "unauthorized@example.com",
+            },
+        )
+
+        self.assertIn(response.status_code, (302, 403))
+        self.assertFalse(
+            Adult.objects.filter(personal_email="unauthorized@example.com").exists()
+        )
 
     def test_post_adult_create_view_creates_adult(self):
         url = reverse("adult_create")
@@ -329,6 +373,13 @@ class AdultEditViewRoleFieldsTest(TestCase):
         self.assertNotContains(
             response, "Private Adult", status_code=response.status_code
         )
+        response = self.client.post(
+            reverse("adult_edit", args=[foreign_adult.pk]),
+            {"legal_first_name": "Changed", "last_name": "Name"},
+        )
+        foreign_adult.refresh_from_db()
+        self.assertIn(response.status_code, (302, 404))
+        self.assertEqual(foreign_adult.legal_first_name, "Private")
 
 
 class AdultEditUntickParentTest(TestCase):

@@ -18,6 +18,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
 from organizations.login_identity import normalize_login_email
+from organizations.login_rate_limit import LoginRateLimitExceeded
 from organizations.models import (
     AccountOwnership,
     InvitationVerificationChallenge,
@@ -29,7 +30,7 @@ from organizations.scoped_auth_session import (
     SESSION_BINDING_KEY,
     bind_authenticated_session,
 )
-from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY
+from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -1378,6 +1379,94 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertNotContains(response, "shared@example.test")
         self.assertNotContains(response, "mail failure")
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_invalid_email_request_does_not_create_challenge_or_next_state(self):
+        response = self.request_code(
+            self.tenant_client,
+            "tenant_login",
+            f"auth-alpha.{ROOT_DOMAIN}",
+            "not-an-email",
+            next_url="/profile/",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(CHALLENGE_SESSION_KEY, self.tenant_client.session)
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_rate_limited_request_does_not_create_challenge_or_next_state(self):
+        with patch(
+            "organizations.scoped_auth_views.request_scoped_login_code",
+            side_effect=LoginRateLimitExceeded,
+        ):
+            response = self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+                next_url="/profile/",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(CHALLENGE_SESSION_KEY, self.tenant_client.session)
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_failed_replacement_request_clears_stale_challenge_and_next_state(self):
+        failures = ("invalid_email", "rate_limited", "delivery_failure")
+        for failure in failures:
+            with self.subTest(failure=failure):
+                client = Client()
+                with patch(
+                    "organizations.scoped_login_delivery.send_otp_email",
+                    return_value=1,
+                ):
+                    self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        "shared@example.test",
+                        next_url="/profile/",
+                    )
+
+                if failure == "invalid_email":
+                    self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        "not-an-email",
+                        next_url="/other/",
+                    )
+                elif failure == "rate_limited":
+                    with patch(
+                        "organizations.scoped_auth_views.request_scoped_login_code",
+                        side_effect=LoginRateLimitExceeded,
+                    ):
+                        self.request_code(
+                            client,
+                            "tenant_login",
+                            f"auth-alpha.{ROOT_DOMAIN}",
+                            "shared@example.test",
+                            next_url="/other/",
+                        )
+                else:
+                    with patch(
+                        "organizations.scoped_login_delivery.send_otp_email",
+                        side_effect=RuntimeError("mail failure"),
+                    ):
+                        self.request_code(
+                            client,
+                            "tenant_login",
+                            f"auth-alpha.{ROOT_DOMAIN}",
+                            "shared@example.test",
+                            next_url="/other/",
+                        )
+
+                stale_state = {
+                    key
+                    for key in (CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY)
+                    if key in client.session
+                }
+                self.assertFalse(stale_state)
 
     def test_external_next_is_rejected_and_invalid_code_does_not_authenticate(self):
         with patch(
