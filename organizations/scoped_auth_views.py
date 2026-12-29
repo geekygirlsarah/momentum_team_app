@@ -130,6 +130,9 @@ class ScopedLoginView(ScopedAuthScopeMixin, View):
         return self.render_login(request)
 
     def request_code(self, request):
+        # A new request replaces any pending login, even if it fails.
+        for key in (CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY, PROFILE_SESSION_KEY):
+            request.session.pop(key, None)
         form = ScopedLoginRequestForm(request.POST)
         next_url = self.redirect_target(request, request.POST.get("next"))
         if not form.is_valid():
