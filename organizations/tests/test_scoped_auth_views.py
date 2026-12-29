@@ -958,6 +958,57 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             REMOTE_ADDR="192.0.2.20",
         )
 
+    def test_login_branding_and_portal_contact_are_organization_specific(self):
+        self.alpha.set_setting("contact_email", "portal@example.test")
+        self.alpha.organization_settings.set_setting(
+            "email_settings",
+            {
+                "wordmark_url": "https://example.test/alpha.png",
+                "contact_email": "branding@example.test",
+            },
+        )
+        response = self.tenant_client.get(
+            reverse("tenant_login"), HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
+        )
+        self.assertContains(response, 'src="https://example.test/alpha.png"')
+        self.assertContains(response, 'href="mailto:portal@example.test"')
+        self.assertNotContains(response, "branding@example.test")
+
+        response = self.other_tenant_client.get(
+            reverse("tenant_login"), HTTP_HOST=f"auth-beta.{ROOT_DOMAIN}"
+        )
+        self.assertNotContains(response, 'class="bi bi-buildings d-block fs-1 mb-2"')
+        self.assertNotContains(response, 'alt="Beta logo"')
+        self.assertNotContains(response, "portal@example.test")
+        self.assertNotContains(response, "reply@example.com")
+
+    def test_pending_login_prioritizes_code_for_known_and_unknown_addresses(self):
+        for address in ("shared@example.test", "unknown@example.test"):
+            with self.subTest(address=address):
+                client = Client()
+                with patch(
+                    "organizations.scoped_login_delivery.send_otp_email", return_value=1
+                ):
+                    response = self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        address,
+                    )
+                content = response.content.decode()
+                self.assertLess(
+                    content.index('value="verify_code"'),
+                    content.index('value="request_code"'),
+                )
+                self.assertContains(response, '<details class="mb-4">')
+                self.assertContains(response, "Request another code or change email")
+                self.assertContains(response, "If you&#x27;re eligible", count=1)
+                self.assertGreater(
+                    content.index("If you&#x27;re eligible"),
+                    content.index('class="card-body p-4"'),
+                )
+                self.assertNotContains(response, address)
+
     def test_scoped_routes_are_disabled_by_default(self):
         with override_settings(SCOPED_AUTH_ROUTES_ENABLED=False):
             tenant_response = self.tenant_client.get(

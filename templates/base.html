@@ -447,6 +447,7 @@
 {% endif %}
 
 <main class="container py-4">
+    {% block messages %}
     {% if messages %}
         <div class="mb-3">
             {% for message in messages %}
@@ -454,6 +455,7 @@
             {% endfor %}
         </div>
     {% endif %}
+    {% endblock %}
 
     {% block content %}{% endblock %}
 </main>

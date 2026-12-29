@@ -2,6 +2,8 @@
 
 {% block title %}{{ organization_name }} Login | Momentum{% endblock %}
 
+{% block messages %}{% endblock %}
+
 {% block content %}
 <div class="container py-5">
     <div class="row justify-content-center">
@@ -31,7 +33,25 @@
                         <button type="submit" class="btn btn-outline-warning">Sign out</button>
                     </form>
                     {% else %}
+                    {% if has_pending_code %}
+                    <p class="text-muted">If you are eligible to sign in, a one-time code will be sent to your email. Enter it below.</p>
+                    <form method="post" class="mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="verify_code">
+                        <div class="mb-3">
+                            <label for="id_code" class="form-label">Login code</label>
+                            {{ code_form.code }}
+                            {% for error in code_form.code.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">Verify and sign in</button>
+                    </form>
+                    <details class="mb-4">
+                        <summary>Request another code or change email</summary>
+                    {% else %}
                     <p class="text-muted">Enter your email address for {{ organization_name }}. We will email a one-time code if you are eligible to sign in.</p>
+                    {% endif %}
                     <form method="post" class="mb-4">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="request_code">
@@ -62,25 +82,13 @@
                         </div>
                         <button type="submit" class="btn btn-primary w-100">Send login code</button>
                     </form>
-
-                    {% if org_contact_email %}
-                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ org_contact_email }}">{{ org_contact_email }}</a>.</p>
+                    {% if has_pending_code %}</details>{% endif %}
+                    {% if organization %}
+                    {% if organization.settings.contact_email %}
+                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ organization.settings.contact_email }}">{{ organization.settings.contact_email }}</a>.</p>
                     {% endif %}
-
-                    {% if has_pending_code %}
-                    <hr>
-                    <form method="post">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="verify_code">
-                        <div class="mb-3">
-                            <label for="id_code" class="form-label">Login code</label>
-                            {{ code_form.code }}
-                            {% for error in code_form.code.errors %}
-                            <div class="invalid-feedback d-block">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                        <button type="submit" class="btn btn-success w-100">Verify and sign in</button>
-                    </form>
+                    {% elif org_contact_email %}
+                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ org_contact_email }}">{{ org_contact_email }}</a>.</p>
                     {% endif %}
                     {% endif %}
                 </div>
