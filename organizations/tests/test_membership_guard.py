@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -20,7 +21,11 @@ from organizations.models import (
 )
 
 
-@override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", ALLOWED_HOSTS=["*"])
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=["*"],
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+)
 class TenantMembershipGuardTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
@@ -23,6 +24,7 @@ ROOT_DOMAIN = "example.test"
     EMAIL_ASYNC=False,
     MOMENTUM_ROOT_DOMAIN=ROOT_DOMAIN,
     ALLOWED_HOSTS=[".example.test", "testserver"],
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
 )
 class ScopedAuthenticationRouteTests(TransactionTestCase):
     def setUp(self):
