@@ -30,6 +30,14 @@ Before running state-changing commands, migrations, merges, backfills, or delete
 
 ## Testing in Scoped Auth Mode
 
+- To test login in an isolated local browser without Cloudflare, set
+  `LOCAL_LOGIN_IP_ENABLED=true` and `DEBUG=true`, start the local server bound
+  to loopback, and visit the team's `*.localhost` host. Remove the flag after
+  testing. Never use a proxy or tunnel, or expose the server to other users:
+  a local proxy can make remote requests look like loopback requests. The flag
+  is rejected in production mode and on Render. It does not configure email;
+  for synthetic accounts, select `EMAIL_BACKEND=console` to print the code to
+  the server terminal. Normal sender, eligibility, and rate-limit checks apply.
 - Use `GoSAdminPortal.tests.scoped_auth.scoped_login(client, user, ...)` for authenticated tests with `SCOPED_AUTH_ROUTES_ENABLED=True`. It creates or verifies scoped test ownership, resolves the requested host through `OrganizationMiddleware`, and binds the session with the production `bind_authenticated_session` function; later client requests use that same host. When omitted, it reuses a non-default host already on the client or infers exactly one active membership.
 - Tenant tests must provide an active non-superuser membership and satisfy the organization login-email policy. Use `platform=True` only for superuser tests on the platform host; keep explicit unbound-session tests when testing guard denials.
 - `ScopedAuthTestMixin.login_as(user, ...)` is available for `TestCase` classes and infers `self.organization` or `self.org` when present.

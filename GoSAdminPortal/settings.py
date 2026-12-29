@@ -51,6 +51,19 @@ SECRET_KEY_FALLBACKS = [_old_secret_key] if _old_secret_key else []
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "True").lower() in ["1", "true", "yes"]
+LOCAL_LOGIN_IP_ENABLED = os.getenv("LOCAL_LOGIN_IP_ENABLED", "").lower() in [
+    "1",
+    "true",
+    "yes",
+]
+if LOCAL_LOGIN_IP_ENABLED and (
+    not DEBUG or os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")
+):
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        "LOCAL_LOGIN_IP_ENABLED is only available for local development."
+    )
 MAINTENANCE_MODE = os.getenv("MAINTENANCE_MODE", "False").lower() in [
     "1",
     "true",

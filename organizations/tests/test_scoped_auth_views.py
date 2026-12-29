@@ -1,5 +1,7 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
 from threading import Barrier, Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -1688,3 +1690,48 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         )
         request_scoped_login_code.assert_not_called()
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
+
+    @override_settings(
+        DEBUG=True,
+        LOCAL_LOGIN_IP_ENABLED=True,
+        ALLOWED_HOSTS=[".localhost"],
+        DEFAULT_FROM_EMAIL="no-reply@example.test",
+        NOTIFICATION_FROM_EMAIL="",
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.console.EmailBackend",
+                "OPTIONS": {},
+            }
+        },
+    )
+    def test_local_login_without_cloudflare_header_delivers_usable_console_code(self):
+        output = StringIO()
+        with patch("sys.stdout", output):
+            response = self.tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "shared@example.test"},
+                HTTP_HOST="auth-alpha.localhost",
+                REMOTE_ADDR="127.0.0.1",
+            )
+        self.assertEqual(response.status_code, 302)
+        match = re.search(r"Your login code is:\s+([0-9]{6})\b", output.getvalue())
+        self.assertIsNotNone(match)
+        response = self.verify_code(
+            self.tenant_client, "tenant_login", "auth-alpha.localhost", match.group(1)
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            int(self.tenant_client.session[SESSION_KEY]), self.alpha_user.pk
+        )
+        self.make_owner("beta-only", "beta-only@example.test", self.beta)
+        output = StringIO()
+        with patch("sys.stdout", output):
+            response = self.other_tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "beta-only@example.test"},
+                HTTP_HOST="auth-alpha.localhost",
+                REMOTE_ADDR="127.0.0.1",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(output.getvalue(), "")
+        self.assertNotIn(SESSION_KEY, self.other_tenant_client.session)
