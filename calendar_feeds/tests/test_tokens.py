@@ -197,3 +197,19 @@ class RegenerateCalendarTokenViewTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         token_obj.refresh_from_db()
         self.assertNotEqual(token_obj.token, old_token)
+
+    def test_old_token_is_rejected_after_regeneration(self):
+        scoped_test_login(self.client, self.mentor)
+        token_obj = UserCalendarToken.for_user(self.mentor)
+        old_token = token_obj.token
+
+        response = self.client.post("/calendar/my/regenerate-token/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.client.get(f"/calendar/my/{old_token}/feed.ics").status_code, 404
+        )
+        token_obj.refresh_from_db()
+        self.assertEqual(
+            self.client.get(f"/calendar/my/{token_obj.token}/feed.ics").status_code, 200
+        )

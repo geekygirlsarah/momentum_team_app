@@ -112,6 +112,17 @@ class ScopedAuthSessionTests(TransactionTestCase):
                 self.assertEqual(self.response(self.request(host)).status_code, 403)
         self.assertEqual(self.response(self.request()).status_code, 200)
 
+    def test_unresolved_authenticated_host_is_rejected_before_view(self):
+        bind_authenticated_session(self.request())
+        called = []
+        request = self.request("unknown.example.test")
+        response = ScopedSessionGuardMiddleware(
+            lambda req: called.append(req) or HttpResponse("view ran")
+        )(request)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(called, [])
+
     def test_custom_domain_session_is_distinct_from_subdomain(self):
         request = self.request("custom.example.test")
         bind_authenticated_session(request)

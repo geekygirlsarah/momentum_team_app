@@ -138,6 +138,14 @@ class LoginEmailRecoveryTests(TransactionTestCase):
                 issued.code,
             )
         )
+        self.assertFalse(
+            verify_login_email_recovery(
+                request,
+                issued.recovery_id,
+                issued.challenge_id,
+                issued.code,
+            )
+        )
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.login_email, "new@example.test")
         self.assertEqual(self.owner.login_email_key, "new@example.test")
@@ -434,6 +442,23 @@ class LoginEmailRecoveryTests(TransactionTestCase):
                     "recovered@example.test",
                 )
         self.assertFalse(LoginEmailChangeRequest.objects.exists())
+
+    def test_staff_recovery_audit_failure_rolls_back_request_before_notice(self):
+        with (
+            patch("organizations.login_email_recovery.log_event", return_value=None),
+            patch(
+                "organizations.login_email_recovery.send_templated_notification"
+            ) as send_notice,
+            self.assertRaisesRegex(RuntimeError, "audit logging failed"),
+        ):
+            request_login_email_recovery(
+                self.request(self.lead),
+                self.owner.pk,
+                "recovered@example.test",
+            )
+
+        self.assertFalse(LoginEmailChangeRequest.objects.exists())
+        send_notice.assert_not_called()
 
     def test_legacy_global_lead_group_does_not_authorize_recovery(self):
         legacy = get_user_model().objects.create_user(username="recovery-legacy-lead")

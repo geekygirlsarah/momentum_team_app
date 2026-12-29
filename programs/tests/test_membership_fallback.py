@@ -374,6 +374,38 @@ class ScopedFallbackTests(TestCase):
             self.assertEqual(get_user_role(user, org=self.gos), "LeadMentor")
             self.assertTrue(user_is_lead_mentor(user, org=self.gos))
 
+    def test_active_role_priority_is_local_to_the_requested_organization(self):
+        priority = ("LeadMentor", "Mentor", "Parent", "Alumni", "Student", "Staff")
+        for mask in range(1 << len(priority)):
+            active_roles = {
+                role for index, role in enumerate(priority) if mask & (1 << index)
+            }
+            with self.subTest(active_roles=active_roles):
+                user = User.objects.create_user(username=f"priority-{mask}")
+                for role in active_roles:
+                    UserOrganizationMembership.objects.create(
+                        user=user, organization=self.gos, role=role
+                    )
+                UserOrganizationMembership.objects.create(
+                    user=user, organization=self.other_org, role="LeadMentor"
+                )
+                expected = next(
+                    (role for role in priority if role in active_roles), None
+                )
+                self.assertEqual(get_user_role(user, org=self.gos), expected)
+
+        user = User.objects.create_user(username="inactive-higher-priority")
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=self.gos,
+            role="LeadMentor",
+            is_active=False,
+        )
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.gos, role="Mentor"
+        )
+        self.assertEqual(get_user_role(user, org=self.gos), "Mentor")
+
 
 class ProfileMembershipSyncTests(TestCase):
     """post_save receivers keep UserOrganizationMembership in sync with profiles."""
@@ -559,6 +591,33 @@ class ProfileMembershipSyncTests(TestCase):
             AuditLog.objects.filter(
                 event=AuditEvent.ROLE_CHANGED, resource_id=str(user.pk)
             ).exists()
+        )
+
+    def test_role_change_audit_records_scope_and_no_request_actor(self):
+        from audit.events import AuditEvent
+        from audit.models import AuditLog
+
+        user, adult = self._adult("audited-role-change", is_mentor=True)
+        membership = self._membership(user, "Mentor")
+
+        adult.is_mentor = False
+        adult.save()
+
+        audit = AuditLog.objects.get(
+            event=AuditEvent.ROLE_CHANGED, resource_id=str(user.pk)
+        )
+        self.assertEqual(audit.organization, self.gos)
+        self.assertIsNone(audit.actor_id)
+        self.assertEqual(audit.before["membership"], [membership.pk, "Mentor", True])
+        self.assertEqual(audit.after["membership"], [membership.pk, "Mentor", False])
+
+        adult.phone_number = "412-555-0199"
+        adult.save()
+        self.assertEqual(
+            AuditLog.objects.filter(
+                event=AuditEvent.ROLE_CHANGED, resource_id=str(user.pk)
+            ).count(),
+            1,
         )
 
     def test_unrelated_save_does_not_reactivate_membership(self):

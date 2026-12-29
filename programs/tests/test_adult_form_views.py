@@ -312,6 +312,24 @@ class AdultEditViewRoleFieldsTest(TestCase):
         response = self.client.get(url)
         self.assertContains(response, "Add Adult")
 
+    def test_foreign_adult_cannot_be_opened_for_edit(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Adult Org", slug="foreign-adult-org"
+        )
+        foreign_adult = Adult.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="Adult",
+            is_mentor=True,
+        )
+
+        response = self.client.get(reverse("adult_edit", args=[foreign_adult.pk]))
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private Adult", status_code=response.status_code
+        )
+
 
 class AdultEditUntickParentTest(TestCase):
     """Unticking Parent sticks, keeps student links, and warns the editor."""

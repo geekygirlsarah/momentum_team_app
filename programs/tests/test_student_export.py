@@ -143,6 +143,26 @@ class ProgramStudentExportViewTests(TestCase):
         resp = self.client.get(url)
         self.assertIn(resp.status_code, (302, 404))
 
+    def test_foreign_program_export_is_not_returned(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Export Org", slug="foreign-export-org"
+        )
+        foreign_program = Program.objects.create(
+            name="Foreign Private Program", organization=foreign_org
+        )
+        Student.objects.create(
+            organization=foreign_org, legal_first_name="Private", last_name="Student"
+        )
+
+        response = self.client.get(
+            reverse("program_student_export", args=[foreign_program.pk])
+        )
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private Student", status_code=response.status_code
+        )
+
 
 class ProgramStudentExportExtendedTests(TestCase):
     """Tests for the optional Lead Mentor export field groups and CSV format."""

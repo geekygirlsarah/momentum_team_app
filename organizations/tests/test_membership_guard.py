@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -39,6 +40,23 @@ class TenantMembershipGuardTests(TransactionTestCase):
             role=role,
             is_active=is_active,
         )
+
+    def test_membership_scope_and_uniqueness_are_organization_local(self):
+        first = self.membership(role="Mentor")
+        other_org = self.membership(organization=self.other, role="Mentor")
+
+        self.assertEqual(
+            set(UserOrganizationMembership.objects.for_organization(None)),
+            {first, other_org},
+        )
+        self.assertEqual(
+            list(
+                UserOrganizationMembership.objects.for_organization(self.organization)
+            ),
+            [first],
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.membership(role="Mentor")
 
     def tenant_get(self, path="/"):
         return self.client.get(path, HTTP_HOST=self.host)

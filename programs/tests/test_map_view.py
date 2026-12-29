@@ -190,6 +190,31 @@ class StudentMapViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "No student addresses available to map")
 
+    def test_foreign_program_map_does_not_return_foreign_students(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Map Org", slug="foreign-map-org"
+        )
+        foreign_program = Program.objects.create(
+            name="Foreign Map Program", organization=foreign_org
+        )
+        student = Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="MapStudent",
+        )
+        Enrollment.objects.create(
+            organization=foreign_org, program=foreign_program, student=student
+        )
+
+        response = self.client.get(
+            reverse("program_student_map", args=[foreign_program.pk])
+        )
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private MapStudent", status_code=response.status_code
+        )
+
     def test_lead_mentor_sees_all_students_regardless_of_consent(self):
         consenting = self._student("Consent Yes")
         non_consenting = self._student("Consent No", consent=False)

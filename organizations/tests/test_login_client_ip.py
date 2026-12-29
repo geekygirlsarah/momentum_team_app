@@ -41,6 +41,17 @@ class LoginClientIPTests(SimpleTestCase):
             with self.subTest(value=value), self.assertRaises(ClientIPError):
                 self.resolve(value)
 
+    def test_header_length_and_whitespace_boundaries_fail_closed(self):
+        for value in (
+            "x" * 64,
+            " 203.0.113.7",
+            "203.0.113.7 ",
+            "203.0.113.7\n",
+            "203.0.113.7\r\n",
+        ):
+            with self.subTest(value=value), self.assertRaises(ClientIPError):
+                self.resolve(value)
+
     def test_ipv4_mapped_ipv6_is_canonicalized(self):
         self.assertEqual(self.resolve("::ffff:192.0.2.3"), "192.0.2.3")
 

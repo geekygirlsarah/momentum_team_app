@@ -37,6 +37,7 @@ from organizations.account_investigation import (
 from organizations.account_repair import (
     RepairRefused,
     account_fingerprint,
+    apply_legacy_group_removal,
     apply_retirement,
     plan_legacy_group_removal,
     plan_retirement,
@@ -54,6 +55,12 @@ from organizations.platform_views import (
     PlatformDashboardView,
     PlatformMetricsView,
     PlatformOrganizationListView,
+)
+from organizations.profile_repair import (
+    apply_membership_backfill,
+    apply_membership_deactivation,
+    membership_gaps,
+    membership_gaps_fingerprint,
 )
 from organizations.scoped_auth_session import bind_authenticated_session
 from programs.models import (
@@ -2036,6 +2043,45 @@ class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
                 user.refresh_from_db()
                 self.assertTrue(user.is_active)
 
+    def test_retirement_and_legacy_group_removal_roll_back_on_audit_failure(self):
+        with patch("organizations.account_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_retirement(
+                    self.old_account.pk,
+                    reason=self.reason,
+                    expected_fingerprint=account_fingerprint(self.old_account),
+                    actor=self.admin,
+                )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+        self.assertTrue(EmailAddress.objects.filter(user=self.old_account).exists())
+
+        plan = plan_legacy_group_removal(self.old_account)
+        with self.assertRaises(RepairRefused):
+            apply_legacy_group_removal(
+                self.old_account.pk,
+                reason="",
+                expected_fingerprint=plan.fingerprint,
+                actor=self.admin,
+            )
+        with self.assertRaises(RepairRefused):
+            apply_legacy_group_removal(
+                self.old_account.pk,
+                reason=self.reason,
+                expected_fingerprint="0" * 64,
+                actor=self.admin,
+            )
+        with patch("organizations.account_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_legacy_group_removal(
+                    self.old_account.pk,
+                    reason=self.reason,
+                    expected_fingerprint=plan.fingerprint,
+                    actor=self.admin,
+                )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.groups.filter(name="Student").exists())
+
     def test_clear_legacy_groups_ends_fallback_roles(self):
         preview = self.get("clear_legacy_groups", self.old_account.pk)
         self.assertEqual(preview.status_code, 200)
@@ -2228,6 +2274,54 @@ class PlatformProfileCleanupTests(FloatingStudentAccountFixture, TestCase):
         data = {"reason": self.reason, "confirmed": "on"}
         data.update(extra)
         return data
+
+    def test_membership_repairs_validate_preview_and_roll_back_audit_failure(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.current_account, organization=self.org, role="Student"
+        ).delete()
+        profile_filter = ("student", self.student.pk)
+        gaps = membership_gaps(profile_filter)
+        fingerprint = membership_gaps_fingerprint(gaps)
+
+        for reason, expected_fingerprint in (
+            ("", fingerprint),
+            (self.reason, "0" * 64),
+        ):
+            with self.subTest(reason=reason, fingerprint=expected_fingerprint):
+                with self.assertRaises(RepairRefused):
+                    apply_membership_backfill(
+                        expected_fingerprint=expected_fingerprint,
+                        reason=reason,
+                        actor=self.admin,
+                        profile=profile_filter,
+                    )
+
+        with patch("organizations.profile_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_membership_backfill(
+                    expected_fingerprint=fingerprint,
+                    reason=self.reason,
+                    actor=self.admin,
+                    profile=profile_filter,
+                )
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account, organization=self.org, role="Student"
+            ).exists()
+        )
+
+        stray = UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="Parent"
+        )
+        with self.assertRaises(RepairRefused):
+            apply_membership_deactivation(stray.pk, reason="", actor=self.admin)
+        with patch("organizations.profile_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_membership_deactivation(
+                    stray.pk, reason=self.reason, actor=self.admin
+                )
+        stray.refresh_from_db()
+        self.assertTrue(stray.is_active)
 
     # --- account merge -----------------------------------------------------
     def spare_account(self):

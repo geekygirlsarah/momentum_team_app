@@ -195,3 +195,31 @@ class TenantLoginFormsTests(TestCase):
                     self.assertFalse(form.is_valid())
                     self.assertIn(error_field, form.errors)
         self.assertEqual(consume.call_count, 4)
+
+    @patch("organizations.tenant_login_forms.ratelimit.consume", return_value=True)
+    @override_settings(ACCOUNT_LOGIN_METHODS={"email", "phone"})
+    def test_blank_login_and_simultaneous_email_and_phone_are_rejected(self, _consume):
+        request = self.request("tenant-alpha.momentumteam.app")
+        with allauth_context.request_context(request):
+            for value in ("", " \t "):
+                with self.subTest(value=value):
+                    form = TenantLoginForm(request=request, data={"login": value})
+                    form.is_valid()
+                    self.assertIsNone(form.user)
+
+            for data in (
+                {"email": ""},
+                {"email": " \t "},
+                {"email": "", "phone": ""},
+                {"email": " \t ", "phone": " \t "},
+            ):
+                with self.subTest(data=data):
+                    form = TenantRequestLoginCodeForm(data=data)
+                    form.is_valid()
+                    self.assertIsNone(getattr(form, "_user", None))
+
+            form = TenantRequestLoginCodeForm(
+                data={"email": "shared@example.test", "phone": "+15555550123"}
+            )
+            self.assertFalse(form.is_valid())
+            self.assertIn("phone", form.errors)

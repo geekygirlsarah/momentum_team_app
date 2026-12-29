@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils.crypto import get_random_string
 
 from GoSAdminPortal.tests.scoped_auth import scoped_login
-from organizations.models import UserOrganizationMembership
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Enrollment,
     Fee,
@@ -211,3 +211,28 @@ class ProgramDuesOwedViewTests(TestCase):
         for row in response.context["active_rows"] + response.context["inactive_rows"]:
             with self.subTest(student=row["student"].pk):
                 self.assertIs(row["balance_unavailable"], False)
+
+    def test_foreign_program_dues_are_not_returned(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Dues Org", slug="foreign-dues-org"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org,
+            name="Foreign Private Program",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2026, 12, 31),
+        )
+        Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="DuesStudent",
+        )
+
+        response = self.client.get(
+            reverse("program_dues_owed", args=[foreign_program.pk])
+        )
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private DuesStudent", status_code=response.status_code
+        )
