@@ -10,7 +10,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from GoSAdminPortal.middleware import LoginRequiredMiddleware, OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
@@ -212,6 +212,30 @@ class ScopedAuthSessionTests(TransactionTestCase):
         OrganizationMiddleware(lambda req: None)(resumed)
         self.assertEqual(self.response(resumed).status_code, 200)
         self.assertEqual(resumed.user.pk, self.user.pk)
+
+    def test_expired_django_session_is_anonymous_and_cannot_reach_tenant_view(self):
+        request = self.request(user=AnonymousUser())
+        auth_login(
+            request, self.user, backend="django.contrib.auth.backends.ModelBackend"
+        )
+        bind_authenticated_session(request)
+        request.session.set_expiry(-1)
+        request.session.save()
+
+        expired_request = self.factory.get(
+            "/programs/", HTTP_HOST="session-alpha.momentumteam.app"
+        )
+        expired_request.session = SessionStore(session_key=request.session.session_key)
+        AuthenticationMiddleware(lambda req: None).process_request(expired_request)
+        OrganizationMiddleware(lambda req: None)(expired_request)
+
+        self.assertFalse(expired_request.user.is_authenticated)
+        response = LoginRequiredMiddleware(
+            ScopedSessionGuardMiddleware(lambda req: HttpResponse("view ran"))
+        )(expired_request)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("/tenant-login/"))
 
     def test_account_replacement_requires_a_new_binding(self):
         request = self.request()
