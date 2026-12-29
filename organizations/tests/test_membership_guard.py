@@ -11,6 +11,7 @@ from django.utils.functional import SimpleLazyObject
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.middleware import TenantMembershipGuardMiddleware
 from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
@@ -61,6 +62,17 @@ class TenantMembershipGuardTests(TransactionTestCase):
     def tenant_get(self, path="/"):
         return self.client.get(path, HTTP_HOST=self.host)
 
+    def membership_guard_get(self, user=None, organization=None):
+        request = RequestFactory().get("/", HTTP_HOST=self.host)
+        user = self.user if user is None else user
+        request.user = get_user_model().objects.get(pk=user.pk)
+        request.organization = (
+            self.organization if organization is None else organization
+        )
+        return TenantMembershipGuardMiddleware(
+            lambda current_request: HttpResponse("ok")
+        )(request)
+
     def test_active_membership_allows_each_role(self):
         for role, _ in UserOrganizationMembership.ROLE_CHOICES:
             with self.subTest(role=role):
@@ -97,6 +109,20 @@ class TenantMembershipGuardTests(TransactionTestCase):
             self.client.get("/", HTTP_HOST="other-team.momentumteam.app").status_code,
             302,
         )
+
+    def test_membership_guard_itself_denies_missing_inactive_and_foreign_memberships(
+        self,
+    ):
+        self.assertEqual(self.membership_guard_get().status_code, 403)
+        self.membership(is_active=False)
+        self.assertEqual(self.membership_guard_get().status_code, 403)
+        self.membership(organization=self.other)
+        self.assertEqual(self.membership_guard_get().status_code, 403)
+        active = self.membership(role="Mentor")
+        self.assertEqual(self.membership_guard_get().status_code, 200)
+        active.is_active = False
+        active.save(update_fields=["is_active"])
+        self.assertEqual(self.membership_guard_get().status_code, 403)
 
     def test_group_only_lead_mentor_cannot_enter_tenant(self):
         self.user.groups.add(Group.objects.get_or_create(name="LeadMentor")[0])
