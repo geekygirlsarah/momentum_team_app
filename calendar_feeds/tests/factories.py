@@ -60,14 +60,12 @@ def make_student_user(username="student", password="password123"):  # nosec B106
 
 def scoped_test_login(client, user, organization=None, host=None):
     organization = organization or Organization.objects.get(subdomain="gos")
-    org_settings = dict(organization.settings or {})
-    org_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
-    )
     from organizations.utils import update_organization_settings
 
-    update_organization_settings(organization, org_settings)
+    update_organization_settings(
+        organization,
+        {"org_account_enabled": True, "org_email_domain": "example.test"},
+    )
     return scoped_login(
         client,
         user,

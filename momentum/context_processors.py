@@ -501,6 +501,7 @@ def organization_context(request):
         from organizations.utils import (
             get_organization_email_settings,
             get_organization_setting,
+            get_organization_settings,
         )
 
         org = getattr(request, "organization", None)
@@ -548,6 +549,7 @@ def organization_context(request):
     )
     return {
         "organization": org,
+        "organization_settings": get_organization_settings(org),
         "organization_name": org.name if org else "Momentum",
         "organization_email_name": email_cfg.get("organization_name", "Momentum"),
         "organization_logo_url": email_cfg.get("logo_url", ""),

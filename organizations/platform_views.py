@@ -84,6 +84,7 @@ from organizations.scoped_auth_session import (
 from organizations.sending_domains import is_approved_sender
 from organizations.utils import (
     get_organization_email_settings,
+    get_organization_settings,
     get_organization_url,
     get_site_base_url,
     hostname_has_conflicting_claims,
@@ -756,7 +757,7 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
             .order_by("-created_at")
         )
 
-        org_settings = getattr(org, "settings", None)
+        org_settings = get_organization_settings(org)
         checklist, portal_url, email_config = calculate_org_launch_checklist(
             org, health, invitations
         )

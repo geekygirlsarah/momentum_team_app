@@ -83,6 +83,22 @@ class EventCardUIBase(TestCase):
 
 
 class EventCardShiftTests(EventCardUIBase):
+    def test_shift_labels_and_signup_buttons_use_organization_settings(self):
+        update_organization_settings(
+            self.organization,
+            {"champion_label": "Team Captain", "helper_label": "Crew"},
+        )
+        self.shift.max_helpers = 1
+        self.shift.save()
+        self.login_as_member(self.student_user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Team Captains:</strong>")
+        self.assertContains(response, "Crews:</strong>")
+        self.assertContains(response, "Sign up as Team Captain")
+        self.assertContains(response, "Sign up as Crew")
+
     def test_shifts_are_visible_without_collapse(self):
         self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)

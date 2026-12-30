@@ -11,13 +11,42 @@ class OrganizationSettingsStorageTests(TestCase):
         )
         with self.assertNumQueries(1):
             self.assertFalse(organization.get_setting("org_account_enabled"))
-            self.assertEqual(organization.settings.champion_label, "Champion")
+            self.assertEqual(
+                get_organization_settings(organization).champion_label, "Champion"
+            )
         self.assertFalse(
             OrganizationSettings.objects.filter(organization=organization).exists()
         )
         self.assertNotIn(
             "settings", {field.name for field in Organization._meta.fields}
         )
+        self.assertFalse(hasattr(organization, "settings"))
+
+    def test_helpers_reuse_eager_loaded_settings_without_mixing_organizations(self):
+        first = Organization.objects.create(
+            name="First Team", subdomain="first-helper-settings"
+        )
+        second = Organization.objects.create(
+            name="Second Team", subdomain="second-helper-settings"
+        )
+        update_organization_settings(first, {"champion_label": "First Captain"})
+        update_organization_settings(second, {"champion_label": "Second Captain"})
+
+        with self.assertNumQueries(1):
+            organizations = (
+                Organization.objects.filter(pk__in=[first.pk, second.pk])
+                .select_related("organization_settings")
+                .order_by("pk")
+            )
+            labels = []
+            for organization in organizations:
+                labels.append(get_organization_settings(organization).champion_label)
+                self.assertEqual(organization.get_setting("champion_label"), labels[-1])
+                self.assertEqual(
+                    get_organization_settings(organization).helper_label, "Helper"
+                )
+
+        self.assertEqual(labels, ["First Captain", "Second Captain"])
 
     def test_both_model_interfaces_and_utilities_use_the_same_document(self):
         organization = Organization.objects.create(
@@ -47,16 +76,19 @@ class OrganizationSettingsStorageTests(TestCase):
         update_organization_settings(other, {"champion_label": "Other Captain"})
         update_organization_settings(organization, {"champion_label": "Captain"})
         stale = Organization.objects.get(pk=organization.pk)
-        self.assertEqual(stale.settings.champion_label, "Captain")
+        self.assertEqual(get_organization_settings(stale).champion_label, "Captain")
         update_organization_settings(
             organization, {"payment_settings": {"instructions": "Pay by check"}}
         )
         stale.set_setting("champion_label", "Updated Captain")
         organization.refresh_from_db()
         self.assertEqual(
-            organization.settings["payment_settings"]["instructions"], "Pay by check"
+            get_organization_settings(organization)["payment_settings"]["instructions"],
+            "Pay by check",
         )
-        self.assertEqual(other.settings.champion_label, "Other Captain")
+        self.assertEqual(
+            get_organization_settings(other).champion_label, "Other Captain"
+        )
 
     def test_unsaved_setting_changes_do_not_write_to_the_database(self):
         organization = Organization.objects.create(

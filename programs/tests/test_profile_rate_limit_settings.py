@@ -12,6 +12,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.factories import create_organization
+from organizations.utils import get_organization_settings
 from programs.utils.profile_rate_limit import get_profile_rate_limit_settings
 from programs.views.portal_settings import PortalProfileRateLimitSettingsView
 
@@ -92,9 +93,16 @@ class ProfileRateLimitSettingsTests(TestCase):
         self.alpha.refresh_from_db()
         self.beta_settings.refresh_from_db()
         self.alpha_settings.refresh_from_db()
-        self.assertEqual(self.alpha.settings["profile_rate_limit_count"], 5)
-        self.assertEqual(self.alpha.settings["profile_rate_limit_window_seconds"], 120)
-        self.assertEqual(self.alpha.settings["unrelated"], {"keep": True})
+        self.assertEqual(
+            get_organization_settings(self.alpha)["profile_rate_limit_count"], 5
+        )
+        self.assertEqual(
+            get_organization_settings(self.alpha)["profile_rate_limit_window_seconds"],
+            120,
+        )
+        self.assertEqual(
+            get_organization_settings(self.alpha)["unrelated"], {"keep": True}
+        )
         self.assertEqual(self.alpha_settings.data["profile_rate_limit_count"], 5)
         self.assertEqual(
             self.alpha_settings.data["profile_rate_limit_window_seconds"], 120
@@ -126,8 +134,12 @@ class ProfileRateLimitSettingsTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.alpha.refresh_from_db()
         self.alpha_settings.refresh_from_db()
-        self.assertNotIn("profile_rate_limit_count", self.alpha.settings)
-        self.assertNotIn("profile_rate_limit_window_seconds", self.alpha.settings)
+        self.assertNotIn(
+            "profile_rate_limit_count", get_organization_settings(self.alpha)
+        )
+        self.assertNotIn(
+            "profile_rate_limit_window_seconds", get_organization_settings(self.alpha)
+        )
         self.assertEqual(self.alpha_settings.data, {"unrelated": {"keep": True}})
         self.assertFalse(
             AuditLog.objects.filter(
@@ -154,7 +166,9 @@ class ProfileRateLimitSettingsTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.alpha.refresh_from_db()
-        self.assertNotIn("profile_rate_limit_count", self.alpha.settings)
+        self.assertNotIn(
+            "profile_rate_limit_count", get_organization_settings(self.alpha)
+        )
 
     def test_lead_mentor_cannot_update_another_organizations_limits(self):
         response = self.post_settings(
@@ -168,8 +182,12 @@ class ProfileRateLimitSettingsTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.alpha.refresh_from_db()
         self.beta.refresh_from_db()
-        self.assertNotIn("profile_rate_limit_count", self.alpha.settings)
-        self.assertNotIn("profile_rate_limit_count", self.beta.settings)
+        self.assertNotIn(
+            "profile_rate_limit_count", get_organization_settings(self.alpha)
+        )
+        self.assertNotIn(
+            "profile_rate_limit_count", get_organization_settings(self.beta)
+        )
 
     def test_settings_update_fails_closed_without_organization_context(self):
         superuser = get_user_model().objects.create_superuser(

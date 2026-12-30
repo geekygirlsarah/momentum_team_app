@@ -18,7 +18,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
-from organizations.utils import update_organization_settings
+from organizations.utils import get_organization_settings, update_organization_settings
 from programs.models import (
     Adult,
     Fee,
@@ -195,8 +195,13 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         organization.refresh_from_db()
         other_organization.refresh_from_db()
-        self.assertEqual(organization.settings.get("time_zone"), "America/Chicago")
-        self.assertEqual(other_organization.settings.get("time_zone"), "Europe/London")
+        self.assertEqual(
+            get_organization_settings(organization).get("time_zone"), "America/Chicago"
+        )
+        self.assertEqual(
+            get_organization_settings(other_organization).get("time_zone"),
+            "Europe/London",
+        )
 
         invalid_response = self.client.post(
             reverse("portal_time_zone_settings"),
@@ -205,7 +210,9 @@ class SettingsUIImprovementsTests(TestCase):
         )
         organization.refresh_from_db()
         self.assertContains(invalid_response, "Enter a valid IANA time zone.")
-        self.assertEqual(organization.settings.get("time_zone"), "America/Chicago")
+        self.assertEqual(
+            get_organization_settings(organization).get("time_zone"), "America/Chicago"
+        )
 
     def test_portal_time_zone_setting_requires_lead_mentor(self):
         self._login(self.mentor_user)
@@ -1070,7 +1077,9 @@ class SettingsUIImprovementsTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, message)
                 self.assertNotEqual(
-                    self.program.organization.settings.get("org_email_domain"),
+                    get_organization_settings(self.program.organization).get(
+                        "org_email_domain"
+                    ),
                     domain,
                 )
 

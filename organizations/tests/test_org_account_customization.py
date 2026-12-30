@@ -14,6 +14,7 @@ from organizations.models import (
 from organizations.platform_forms import PlatformOrganizationForm
 from organizations.tests.factories import create_organization
 from organizations.utils import (
+    get_organization_settings,
     update_organization_email_settings,
     update_organization_payment_settings,
     update_organization_settings,
@@ -95,7 +96,7 @@ class OrganizationAccountModelMethodTests(TestCase):
         org_settings.set_setting("org_account_enabled", True)
         self.org.refresh_from_db()
         org_settings.refresh_from_db()
-        self.assertTrue(self.org.settings["org_account_enabled"])
+        self.assertTrue(get_organization_settings(self.org)["org_account_enabled"])
         self.assertTrue(org_settings.data["org_account_enabled"])
 
         self.org.set_setting("org_account_enabled", False)
@@ -159,7 +160,8 @@ class OrganizationAccountModelMethodTests(TestCase):
             org_settings.data["email_settings"]["primary_color"], "#abcdef"
         )
         self.assertEqual(
-            saved_org.settings["custom_legacy_setting"], "keep legacy value"
+            get_organization_settings(saved_org)["custom_legacy_setting"],
+            "keep legacy value",
         )
         self.assertEqual(
             org_settings.data["email_settings"]["footer_text"], "Structured footer"

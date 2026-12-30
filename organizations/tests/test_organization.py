@@ -22,7 +22,7 @@ from organizations.models import (
     OrganizationQuerySet,
     UserOrganizationMembership,
 )
-from organizations.utils import update_organization_settings
+from organizations.utils import get_organization_settings, update_organization_settings
 from outreach.models import OutreachEvent, OutreachLocation
 from portal.views import DashboardView
 from programs.models import (
@@ -61,7 +61,7 @@ class OrganizationModelTests(TestCase):
     def test_defaults(self):
         org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.assertTrue(org.is_active)
-        self.assertEqual(org.settings, {})
+        self.assertEqual(get_organization_settings(org), {})
         self.assertEqual(str(org), "Test Org")
 
     def test_subdomain_unique(self):

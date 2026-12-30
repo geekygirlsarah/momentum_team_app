@@ -252,7 +252,7 @@ def _normalize_hostname(value: str) -> str:
 
 
 def _organization_custom_hostname(organization: Organization) -> str:
-    return get_legacy_custom_hostname(getattr(organization, "settings", {}) or {})
+    return get_legacy_custom_hostname(get_organization_settings(organization))
 
 
 _RESERVED_SUBDOMAIN_LABELS = {
@@ -465,13 +465,14 @@ def resolve_organization_from_request(request) -> Optional[Organization]:
 def get_organization_settings(
     organization: Optional[Organization] = None,
 ) -> SettingsDict:
-    """Return the resolved SettingsDict for the given organization."""
-    org = organization
-    if org is not None:
-        if isinstance(org.settings, SettingsDict):
-            return org.settings
-        return SettingsDict(org.settings)
-    return SettingsDict({})
+    """Read canonical settings using the related-object cache and neutral defaults."""
+    if organization is None:
+        return SettingsDict({})
+    try:
+        data = organization.organization_settings.data
+    except OrganizationSettings.DoesNotExist:
+        data = {}
+    return SettingsDict(data)
 
 
 def get_organization_setting(

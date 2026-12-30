@@ -12,6 +12,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.factories import create_organization
+from organizations.utils import get_organization_setting
 
 
 class StagedLoginEmailPolicyTests(TestCase):
@@ -113,7 +114,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         self.membership.save(update_fields=["role"])
         for key, value in (("org_account_enabled", False), ("org_email_domain", "")):
             with self.subTest(key=key):
-                original = self.organization.settings[key]
+                original = get_organization_setting(self.organization, key)
                 self.organization.set_setting(key, value)
                 self.assertFalse(self.allowed("person@example.test"))
                 self.assertFalse(self.allowed("person@school.example"))

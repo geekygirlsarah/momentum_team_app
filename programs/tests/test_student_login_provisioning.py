@@ -79,9 +79,14 @@ class StudentLoginProvisioningTests(TestCase):
             "org_email_domain", "students.example.test", save=False
         )
         self.organization.set_setting("force_student_org_email", True, save=False)
-        from organizations.utils import update_organization_settings
+        from organizations.utils import (
+            get_organization_settings,
+            update_organization_settings,
+        )
 
-        update_organization_settings(self.organization, self.organization.settings)
+        update_organization_settings(
+            self.organization, get_organization_settings(self.organization)
+        )
         self.student.org_email = "alice@students.example.test"
         self.student.save(update_fields=["org_email"])
 

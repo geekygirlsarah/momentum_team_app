@@ -192,12 +192,14 @@ do not bypass this guard or print sensitive setting contents into logs.
 
 Back up and stop settings writers/jobs before deploying the schema and
 application together. Confirm organization-account restrictions, time zone,
-custom-host routing, labels, branding, and payment guidance afterward. Python
-`organization.settings` reads remain supported as a view of the single canonical
-document; constructor arguments, ORM filters/updates, and `save(update_fields=...)`
-can no longer reference a `settings` column. Persist changes through the settings
-helpers. Reversing `0032` restores the latest canonical settings into the legacy
-column, not the pre-deployment duplicates. This does not change `0031`'s separate
+custom-host routing, labels, branding, and payment guidance afterward.
+The `organization.settings` attribute is also removed. Read through
+`get_organization_settings` or `get_organization_setting`, and persist changes
+through the settings writers. Constructor arguments, ORM filters/updates, and
+`save(update_fields=...)` can no longer reference a `settings` column.
+Templates use the `organization_settings` context variable. Reversing `0032`
+restores the latest canonical settings into the legacy column, not the
+pre-deployment duplicates. This does not change `0031`'s separate
 rollback limitations.
 
 Renaming a team's display name does not change its portal address. Changing the

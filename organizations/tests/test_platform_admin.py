@@ -68,6 +68,7 @@ from organizations.scoped_auth_session import bind_authenticated_session
 from organizations.tests.factories import create_organization
 from organizations.utils import (
     get_organization_email_settings,
+    get_organization_settings,
     update_organization_settings,
 )
 from programs.models import (
@@ -1120,8 +1121,8 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertEqual(branding["organization_name"], "Robo Knights")
         self.assertEqual(branding["contact_email"], "team@roboknights.org")
         self.assertEqual(branding["primary_color"], "#ff0000")
-        self.assertNotIn("contact_email", org.settings)
-        self.assertNotIn("theme_color", org.settings)
+        self.assertNotIn("contact_email", get_organization_settings(org))
+        self.assertNotIn("theme_color", get_organization_settings(org))
 
         # Verify audit log
         self.assertTrue(
@@ -1229,7 +1230,7 @@ class PlatformOrganizationManagementTests(TestCase):
         config.refresh_from_db()
 
         for key, value in policy.items():
-            self.assertEqual(org.settings[key], value)
+            self.assertEqual(get_organization_settings(org)[key], value)
             self.assertEqual(config.data[key], value)
         self.assertEqual(
             config.data["email_settings"]["reply_to_email"], "original@example.test"

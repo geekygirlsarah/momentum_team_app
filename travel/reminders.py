@@ -13,6 +13,7 @@ from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 
 from organizations.models import Organization
+from organizations.utils import get_organization_setting
 from programs.models import AdultStudentRelationship
 from travel.models import (
     TravelEvent,
@@ -53,7 +54,9 @@ class ReminderClaim:
 
 
 def _organization_local_date(organization, now):
-    timezone_name = organization.settings.get("time_zone", settings.TIME_ZONE)
+    timezone_name = get_organization_setting(
+        organization, "time_zone", settings.TIME_ZONE
+    )
     try:
         zone = ZoneInfo(timezone_name)
     except (TypeError, ValueError, ZoneInfoNotFoundError):

@@ -132,21 +132,14 @@ class Organization(models.Model):
     class Meta:
         ordering = ["name"]
 
-    @property
-    def settings(self):
-        """Read-only settings view backed exclusively by OrganizationSettings."""
-        try:
-            data = self.organization_settings.data
-        except OrganizationSettings.DoesNotExist:
-            data = {}
-        return SettingsDict(data)
-
     def __str__(self):
         return self.name
 
     def get_setting(self, key, default=None):
         """Retrieve a setting for this organization, falling back to defaults."""
-        return self.settings.get(key, default)
+        from organizations.utils import get_organization_setting
+
+        return get_organization_setting(self, key, default)
 
     def set_setting(self, key, value, save=True):
         """Set a setting value on this organization and optionally save."""
@@ -1170,6 +1163,7 @@ class OrganizationDomain(models.Model):
             is_momentum_hostname,
             normalize_domain_hostname,
         )
+        from organizations.utils import get_organization_settings
 
         errors = {}
         try:
@@ -1201,7 +1195,9 @@ class OrganizationDomain(models.Model):
                         pk=self.organization_id
                     ).select_related("organization_settings"):
                         if (
-                            get_legacy_custom_hostname(organization.settings)
+                            get_legacy_custom_hostname(
+                                get_organization_settings(organization)
+                            )
                             == self.hostname
                         ):
                             errors["hostname"] = (

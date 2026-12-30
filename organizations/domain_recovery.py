@@ -21,6 +21,7 @@ from organizations.models import (
     OrganizationDomain,
     OrganizationDomainRecovery,
 )
+from organizations.utils import get_organization_settings
 
 
 class RecoveryError(Exception):
@@ -103,7 +104,8 @@ def _eligible(domain, organization, recovery=None, *, lock_organizations=False):
     if not any(org.pk == organization.pk and org.is_active for org in organizations):
         return False
     return not any(
-        domain.hostname in _legacy_hostnames(org.settings) for org in organizations
+        domain.hostname in _legacy_hostnames(get_organization_settings(org))
+        for org in organizations
     )
 
 
