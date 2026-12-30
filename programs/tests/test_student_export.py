@@ -145,7 +145,7 @@ class ProgramStudentExportViewTests(TestCase):
 
     def test_foreign_program_export_is_not_returned(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Export Org", slug="foreign-export-org"
+            name="Foreign Export Org", subdomain="foreign-export-org"
         )
         foreign_program = Program.objects.create(
             name="Foreign Private Program", organization=foreign_org
@@ -537,7 +537,7 @@ class ProgramStudentExportExtendedTests(TestCase):
     def test_export_excludes_students_owned_by_another_organization(self):
         other_org = Organization.objects.create(
             name="Other Organization",
-            slug="other-organization",
+            subdomain="other-organization",
         )
         foreign_student = Student.objects.create(
             organization=other_org,

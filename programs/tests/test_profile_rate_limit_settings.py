@@ -20,12 +20,12 @@ class ProfileRateLimitSettingsTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Alpha Profile Limits",
-            slug="alpha-profile-limits",
+            subdomain="alpha-profile-limits",
             settings={"unrelated": {"keep": True}},
         )
         self.beta = Organization.objects.create(
             name="Beta Profile Limits",
-            slug="beta-profile-limits",
+            subdomain="beta-profile-limits",
             settings={"unrelated": {"keep": True}},
         )
         self.alpha_settings = OrganizationSettings.objects.create(

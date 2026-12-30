@@ -47,7 +47,7 @@ class OrgAccountIdValidatorTests(TestCase):
 class OrgEmailManagementPermissionTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -116,7 +116,7 @@ class OrgEmailManagementPermissionTests(TestCase):
 class OrgEmailManagementViewTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

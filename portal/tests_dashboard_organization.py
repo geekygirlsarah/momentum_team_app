@@ -32,14 +32,14 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=_FILE_ENCRYPTION_KEY)
 class DashboardOrganizationTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.org.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
         )
         self.org.settings = organization_settings
         self.org.save(update_fields=["settings"])
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         self.user = User.objects.create_user(
             username="dashboard-user", email="dashboard@example.com"
         )

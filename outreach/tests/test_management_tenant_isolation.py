@@ -26,10 +26,10 @@ from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 class OutreachManagementTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Outreach Alpha", slug="outreach-alpha"
+            name="Outreach Alpha", subdomain="outreach-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Outreach Beta", slug="outreach-beta"
+            name="Outreach Beta", subdomain="outreach-beta"
         )
         alpha_settings = dict(self.alpha.settings or {})
         alpha_settings.update(

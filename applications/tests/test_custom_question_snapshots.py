@@ -12,9 +12,11 @@ from programs.models import Program
 
 class CustomQuestionSnapshotTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Snapshot Org", slug="snapshot-org")
+        self.org = Organization.objects.create(
+            name="Snapshot Org", subdomain="snapshot-org"
+        )
         self.other = Organization.objects.create(
-            name="Other Snapshot", slug="other-snapshot"
+            name="Other Snapshot", subdomain="other-snapshot"
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.app = Application.objects.create(

@@ -14,8 +14,8 @@ from organizations.models import (
 
 class LoginIdentityClaimTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="claim-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="claim-beta")
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="claim-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="claim-beta")
         self.first = self.owner("claim-first", self.alpha)
         self.second = self.owner("claim-second", self.alpha)
 

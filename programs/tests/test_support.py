@@ -24,8 +24,8 @@ from programs.models import Adult, Student, SupportMessage, SupportTicket
 class SupportWorkflowTests(TestCase):
     def setUp(self):
         User = get_user_model()
-        self.org = Organization.objects.create(name="Alpha", slug="alpha")
-        self.other = Organization.objects.create(name="Beta", slug="beta")
+        self.org = Organization.objects.create(name="Alpha", subdomain="alpha")
+        self.other = Organization.objects.create(name="Beta", subdomain="beta")
         self.requester = User.objects.create_user(
             username="requester", email="requester@example.test"
         )
@@ -667,7 +667,7 @@ class SupportWorkflowTests(TestCase):
 
 class SupportRetentionTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Retention", slug="retention")
+        self.org = Organization.objects.create(name="Retention", subdomain="retention")
         self.user = get_user_model().objects.create_user(username="retention")
         self.now = datetime(2026, 12, 17, 12, tzinfo=datetime_timezone.utc)
         self.cutoff = retention_cutoff(self.now)

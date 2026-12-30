@@ -16,7 +16,7 @@ class SchoolMergeTest(TestCase):
             username="admin",
             password="password",
         )  # nosec B106
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=organization, role="Mentor"
         )
@@ -121,8 +121,8 @@ class SchoolMergeTest(TestCase):
 
 class SchoolMergeOrganizationIsolationTest(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         self.user = User.objects.create_user(username="school_merger")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Mentor"

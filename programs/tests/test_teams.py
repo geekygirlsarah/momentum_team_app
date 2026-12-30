@@ -23,7 +23,7 @@ from programs.models import (
 def _add_lead_mentor_membership(user):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -56,7 +56,7 @@ def _scoped_lead_mentor_login(client, user, organization):
 class TeamSettingsTests(TestCase):
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -178,7 +178,7 @@ class AssignmentTests(TestCase):
         self.user.groups.add(self.lead_group)
         _add_lead_mentor_membership(self.user)
         _scoped_lead_mentor_login(
-            self.client, self.user, Organization.objects.get(slug="gos")
+            self.client, self.user, Organization.objects.get(subdomain="gos")
         )
         self.program = Program.objects.create(name="FLL 2025")
         self.student1 = Student.objects.create(
@@ -458,7 +458,7 @@ class GroupBadgeRenderingTests(TestCase):
 
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.program = Program.objects.create(
             name="Badge Program", organization=self.organization
         )

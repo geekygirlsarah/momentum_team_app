@@ -24,9 +24,9 @@ from programs.models import (
 class MentorOnboardingTests(TestCase):
     def setUp(self):
         User = get_user_model()
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.other_organization = Organization.objects.create(
-            name="Other Organization", slug="other"
+            name="Other Organization", subdomain="other"
         )
         for organization in (self.organization, self.other_organization):
             organization_settings = dict(organization.settings or {})

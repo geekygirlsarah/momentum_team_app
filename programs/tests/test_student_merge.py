@@ -53,7 +53,7 @@ from programs.tests.merge_confirmation import confirmed_merge
 class StudentMergeTest(TestCase):
     def setUp(self):
         self.group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.org.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

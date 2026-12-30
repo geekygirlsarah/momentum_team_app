@@ -19,7 +19,7 @@ from programs.models import Program
 class CalendarFeedFormProgramGroupingTests(TestCase):
     def setUp(self):
         today = timezone.localdate()
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.active_prog = Program.objects.create(
             organization=self.organization,
             name="Active FTC Season",
@@ -75,7 +75,7 @@ class CalendarFeedFormProgramGroupingTests(TestCase):
 class CalendarFeedACLInlineFormSetTests(TestCase):
     def test_new_acl_rows_inherit_feed_organization(self):
         organization = Organization.objects.create(
-            name="ACL Organization", slug="acl-organization-test"
+            name="ACL Organization", subdomain="acl-organization-test"
         )
         feed = CalendarFeed.objects.create(
             organization=organization,

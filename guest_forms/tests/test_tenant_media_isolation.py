@@ -45,14 +45,14 @@ class GuestFormTenantMediaIsolationTests(TestCase):
                 dispatch_uid=f"default-test-org-{model._meta.label}",
             )
 
-        self.alpha = Organization.objects.get(slug="gos")
+        self.alpha = Organization.objects.get(subdomain="gos")
         alpha_settings = dict(self.alpha.settings or {})
         alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
         self.alpha.settings = alpha_settings
         self.alpha.save(update_fields=["settings"])
         self.beta = Organization.objects.create(
             name="Guest Files Beta",
-            slug="guest-files-beta",
+            subdomain="guest-files-beta",
         )
         self.lead = get_user_model().objects.create_user(
             username="guest-files-lead",

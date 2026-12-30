@@ -102,8 +102,8 @@ class TemplatedOtpEmailsTests(TestCase):
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", EMAIL_ASYNC=False)
 class CanonicalApplicationEmailTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Robots", slug="robots")
-        self.other = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.create(name="Robots", subdomain="robots")
+        self.other = Organization.objects.create(name="Other", subdomain="other")
         OrganizationSettings.objects.update_or_create(
             organization=self.org,
             defaults={

@@ -30,14 +30,14 @@ from programs.views.programs import ProgramEmailView
 
 class ProgramMessagingTenantIsolationTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.alpha = Organization.objects.create(
             name="Messaging Alpha",
-            slug="messaging-alpha",
+            subdomain="messaging-alpha",
         )
         self.beta = Organization.objects.create(
             name="Messaging Beta",
-            slug="messaging-beta",
+            subdomain="messaging-beta",
         )
         self.host = "messaging-alpha.localhost"
         alpha_settings = dict(self.alpha.settings or {})

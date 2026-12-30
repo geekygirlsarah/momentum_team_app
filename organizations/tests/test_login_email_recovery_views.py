@@ -42,11 +42,11 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Recovery Alpha",
-            slug="view-recovery-alpha",
+            subdomain="view-recovery-alpha",
         )
         self.beta = Organization.objects.create(
             name="Recovery Beta",
-            slug="view-recovery-beta",
+            subdomain="view-recovery-beta",
         )
         self.self_user, self.self_owner = self.make_owner(
             "self-recovery-user", self.alpha, "self-old@example.test", role="Mentor"

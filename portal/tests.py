@@ -9,7 +9,7 @@ from programs.models import Adult
 
 class PortalDashboardTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -60,7 +60,7 @@ class PortalDashboardContactBoxRemovalTests(TestCase):
     """The old 'Your Contact Information' box (name/phone/email) was removed."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

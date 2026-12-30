@@ -28,7 +28,7 @@ from programs.models import Adult, Program
 
 class MentorEmailsReproductionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.program = Program.objects.create(
             organization=self.organization,
             name="Test Program",

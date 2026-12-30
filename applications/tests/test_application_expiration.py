@@ -22,11 +22,11 @@ class ApplicationExpirationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Expiration Tests",
-            slug="expiration-tests",
+            subdomain="expiration-tests",
         )
         self.other_organization = Organization.objects.create(
             name="Other Expiration Tests",
-            slug="other-expiration-tests",
+            subdomain="other-expiration-tests",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -61,7 +61,7 @@ class ApplicationExpirationTests(TestCase):
                     ) as logs:
                         call_command(
                             "expire_applications",
-                            organization=self.organization.slug,
+                            organization=self.organization.subdomain,
                             execute=execute,
                             stdout=StringIO(),
                         )
@@ -254,14 +254,16 @@ class ApplicationExpirationTests(TestCase):
                 file=saved_path,
             )
 
-            call_command("expire_applications", organization=self.organization.slug)
+            call_command(
+                "expire_applications", organization=self.organization.subdomain
+            )
 
             self.assertTrue(Application.objects.filter(pk=application.pk).exists())
             self.assertTrue(default_storage.exists(saved_path))
 
             call_command(
                 "expire_applications",
-                organization=self.organization.slug,
+                organization=self.organization.subdomain,
                 execute=True,
             )
 

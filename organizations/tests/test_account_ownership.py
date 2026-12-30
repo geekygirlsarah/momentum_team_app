@@ -24,7 +24,7 @@ class AccountOwnershipTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="ownership-user")
         self.organization = Organization.objects.create(
-            name="Ownership Organization", slug="ownership-org"
+            name="Ownership Organization", subdomain="ownership-org"
         )
 
     def test_account_can_have_one_organization_owner(self):
@@ -60,7 +60,7 @@ class AccountOwnershipTests(TestCase):
             username="tenant-two", email="shared@example.test"
         )
         other_org = Organization.objects.create(
-            name="Other Organization", slug="ownership-other"
+            name="Other Organization", subdomain="ownership-other"
         )
         AccountOwnership.objects.create(user=first, organization=self.organization)
         AccountOwnership.objects.create(user=second, organization=other_org)
@@ -76,7 +76,7 @@ class PlatformTenantTransitionTests(TestCase):
         self.User = get_user_model()
         self.actor = self.User.objects.create_superuser(username="platform-operator")
         self.organization = Organization.objects.create(
-            name="Transition Team", slug="transition-team"
+            name="Transition Team", subdomain="transition-team"
         )
         self.client = Client()
         self.client.force_login(self.actor)
@@ -319,7 +319,7 @@ class PlatformTenantTransitionTests(TestCase):
                 "team@example.test",
                 confirm_quiescent=False,
             )
-        other = Organization.objects.create(name="Other", slug="transition-other")
+        other = Organization.objects.create(name="Other", subdomain="transition-other")
         UserOrganizationMembership.objects.create(
             user=user, organization=other, role="Mentor", is_active=False
         )
@@ -379,7 +379,9 @@ class PlatformTenantTransitionTests(TestCase):
                 confirm_quiescent=True,
             )
         user.user_permissions.remove(permission)
-        foreign = Organization.objects.create(name="Foreign", slug="transition-foreign")
+        foreign = Organization.objects.create(
+            name="Foreign", subdomain="transition-foreign"
+        )
         profile.organization = foreign
         profile.save(update_fields=["organization"])
         with self.assertRaises(ValidationError):

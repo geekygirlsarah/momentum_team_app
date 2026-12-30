@@ -63,7 +63,7 @@ class AndrewIdValidatorTests(TestCase):
 class AndrewIdManagementPermissionTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="lead",
             password=self.password,
@@ -110,7 +110,7 @@ class AndrewIdManagementPermissionTests(TestCase):
 class AndrewIdManagementViewTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="lead",
             password=self.password,

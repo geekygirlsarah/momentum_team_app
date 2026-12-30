@@ -45,10 +45,10 @@ class NotificationTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.lead = User.objects.create_user(
             username="lead", password="password"
@@ -97,7 +97,7 @@ class NotificationTests(TestCase):
             self.client,
             user,
             organization=organization,
-            host=f"{organization.slug}.localhost",
+            host=f"{organization.subdomain}.localhost",
         )
 
     def create_platform_notice(self, **kwargs):
@@ -837,7 +837,7 @@ class NotificationTests(TestCase):
             post_data,
             method="post",
         )
-        request.META["HTTP_X_ORG_SLUG"] = self.organization.slug
+        request.META["HTTP_X_ORG_SLUG"] = self.organization.subdomain
         with self.assertRaises(Http404):
             PlatformNotificationCreateView.as_view()(request)
 
@@ -1007,7 +1007,7 @@ class NotificationTests(TestCase):
             message="Withdraw through the legacy URL.",
             target_roles=[],
         )
-        host = f"{self.organization.slug}.localhost"
+        host = f"{self.organization.subdomain}.localhost"
 
         self._login_as(self.student)
         response = self.client.post(
@@ -1102,7 +1102,7 @@ class NotificationTests(TestCase):
             with self.subTest(route=route_name):
                 response = self.client.get(
                     reverse(route_name),
-                    HTTP_HOST=f"{self.organization.slug}.localhost",
+                    HTTP_HOST=f"{self.organization.subdomain}.localhost",
                 )
 
                 self.assertEqual(response.status_code, 200)
@@ -1165,7 +1165,7 @@ class NotificationTests(TestCase):
 
     def test_platform_announcement_routes_reject_tenant_hosts(self):
         self._login_as(self.staff, platform=True)
-        tenant_host = f"{self.organization.slug}.localhost"
+        tenant_host = f"{self.organization.subdomain}.localhost"
 
         response = self.client.get(
             reverse("platform_admin:notification_list"), HTTP_HOST=tenant_host
@@ -1353,7 +1353,7 @@ class NotificationTests(TestCase):
         )
         scoped_login_pages = (
             ("/platform-admin/login/", "localhost"),
-            ("/login/", f"{self.organization.slug}.localhost"),
+            ("/login/", f"{self.organization.subdomain}.localhost"),
         )
         for path, host in scoped_login_pages:
             with self.subTest(host=host):
@@ -1370,7 +1370,7 @@ class NotificationTests(TestCase):
         self._login_as(self.student)
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
         self.assertContains(response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;")
         self.assertNotContains(response, "Private announcement body")
@@ -1686,7 +1686,7 @@ class NotificationTests(TestCase):
 
         response = self.client.post(
             reverse("notification_withdraw", kwargs={"pk": notice.pk}),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1749,7 +1749,7 @@ class NotificationTests(TestCase):
             self.staff,
             self.organization,
         )
-        tenant_request.META["HTTP_HOST"] = f"{self.organization.slug}.localhost"
+        tenant_request.META["HTTP_HOST"] = f"{self.organization.subdomain}.localhost"
         with self.assertRaises(Http404):
             PlatformNotificationManagementListView.as_view()(tenant_request)
 
@@ -1764,7 +1764,7 @@ class NotificationTests(TestCase):
 
         response = self.client.get(
             reverse("notification_badge"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1777,7 +1777,7 @@ class NotificationTests(TestCase):
 
         response = self.client.get(
             reverse("notification_create"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)

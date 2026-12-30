@@ -78,7 +78,7 @@ class RateLimitHitTests(TestCase):
         self.assertEqual(caches["security"].get(key), 1)
 
     def test_security_limits_survive_organization_save(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         key = _cache_key("organization-save", str(organization.pk))
         caches["security"].set(key, 1, 60)
 
@@ -108,7 +108,7 @@ class RateLimitedResponseTests(TestCase):
     def test_uses_the_current_organizations_public_contact_email(self):
         organization = Organization.objects.create(
             name="Tenant One",
-            slug="tenant-one",
+            subdomain="tenant-one",
             settings={"contact_email": "support@tenant-one.example"},
         )
         self.request.organization = organization
@@ -125,7 +125,9 @@ class RateLimitedResponseTests(TestCase):
         )
 
     def test_uses_the_current_organizations_reply_to_when_contact_is_missing(self):
-        organization = Organization.objects.create(name="Tenant Two", slug="tenant-two")
+        organization = Organization.objects.create(
+            name="Tenant Two", subdomain="tenant-two"
+        )
         OrganizationSettings.objects.create(
             organization=organization,
             data={"email_settings": {"reply_to_email": "lead@tenant-two.example"}},
@@ -148,10 +150,10 @@ class RateLimitedResponseTests(TestCase):
 
     def test_does_not_display_another_organizations_contact_email(self):
         organization = Organization.objects.create(
-            name="Current Tenant", slug="current-tenant"
+            name="Current Tenant", subdomain="current-tenant"
         )
         foreign_organization = Organization.objects.create(
-            name="Foreign Tenant", slug="foreign-tenant"
+            name="Foreign Tenant", subdomain="foreign-tenant"
         )
         OrganizationSettings.objects.create(
             organization=foreign_organization,
@@ -171,7 +173,7 @@ class RateLimitedResponseTests(TestCase):
 class TenantRateLimitTestCase(TestCase):
     def setUp(self):
         caches["security"].clear()
-        self.organization = Organization.objects.get(slug="gos", is_active=True)
+        self.organization = Organization.objects.get(subdomain="gos", is_active=True)
         self.client.defaults["HTTP_HOST"] = "gos.example.test"
 
     def start_application(self, **fields):

@@ -233,10 +233,10 @@ class PlatformOrganizationForm(forms.ModelForm):
 
     class Meta:
         model = Organization
-        fields = ["name", "slug", "is_active"]
+        fields = ["name", "subdomain", "is_active"]
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "e.g. Steel City Robotics"}),
-            "slug": forms.TextInput(attrs={"placeholder": "e.g. steel-city"}),
+            "subdomain": forms.TextInput(attrs={"placeholder": "e.g. steel-city"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -289,22 +289,20 @@ class PlatformOrganizationForm(forms.ModelForm):
     def clean_time_zone(self):
         return validate_iana_timezone(self.cleaned_data.get("time_zone"))
 
-    def clean_slug(self):
-        slug = (self.cleaned_data.get("slug") or "").strip().lower()
-        if not slug:
-            raise ValidationError("Organization slug is required.")
-        if not is_valid_tenant_label(slug) and not (
-            self.instance.pk and slug == str(self.instance.slug or "").lower()
+    def clean_subdomain(self):
+        subdomain = (self.cleaned_data.get("subdomain") or "").strip().lower()
+        if not subdomain:
+            raise ValidationError("Team subdomain is required.")
+        if not is_valid_tenant_label(subdomain) and not (
+            self.instance.pk and subdomain == str(self.instance.subdomain or "").lower()
         ):
-            raise ValidationError(
-                "Use an unreserved DNS label for the organization slug."
-            )
-        qs = Organization.objects.filter(slug__iexact=slug)
+            raise ValidationError("Use an unreserved DNS label for the team subdomain.")
+        qs = Organization.objects.filter(subdomain__iexact=subdomain)
         if self.instance and self.instance.pk:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
-            raise ValidationError("An organization with this slug already exists.")
-        return slug
+            raise ValidationError("An organization with this subdomain already exists.")
+        return subdomain
 
     def save(self, commit=True):
         org = super().save(commit=False)

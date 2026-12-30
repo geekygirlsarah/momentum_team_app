@@ -38,9 +38,9 @@ class ScopedFallbackTests(TestCase):
     """No membership rows anywhere -> legacy access; any rows -> strict org scope."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org"
+            name="Other Robotics", subdomain="other-org"
         )
 
     def _strip_memberships(self, user):
@@ -411,9 +411,9 @@ class ProfileMembershipSyncTests(TestCase):
     """post_save receivers keep UserOrganizationMembership in sync with profiles."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org"
+            name="Other Robotics", subdomain="other-org"
         )
 
     def _memberships(self, user):
@@ -898,7 +898,7 @@ class BackfillProfileMembershipsTests(TestCase):
     """The backfill command is idempotent and mirrors the sync signal."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
 
     def _memberships(self, user):
         return set(

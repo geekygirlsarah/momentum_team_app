@@ -1686,8 +1686,8 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
                                 )
 
                             ext = allowed_formats[fmt]
-                            safe_slug = slugify(org.slug) or "org"
-                            filename = f"org_logos/{safe_slug}_{role}_{uuid.uuid4().hex[:8]}{ext}"
+                            safe_subdomain = slugify(org.subdomain) or "org"
+                            filename = f"org_logos/{safe_subdomain}_{role}_{uuid.uuid4().hex[:8]}{ext}"
                             saved_path = default_storage.save(filename, logo_file)
                             logo_url = default_storage.url(saved_path)
                         except Exception as exc:

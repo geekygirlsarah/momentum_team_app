@@ -260,7 +260,7 @@ class AdultFormAndrewIdSponsorTests(TestCase):
 
     def test_sponsor_choices_reject_other_organization(self):
         other_organization = Organization.objects.create(
-            name="Other Organization", slug="other-organization"
+            name="Other Organization", subdomain="other-organization"
         )
         foreign_mentor = Adult.objects.create(
             organization=other_organization,

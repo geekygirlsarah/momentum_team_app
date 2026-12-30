@@ -12,8 +12,12 @@ from programs.models import Enrollment, Program, Student, Team
 
 class FirstStatusManagementTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="FIRST Alpha", slug="first-alpha")
-        self.beta = Organization.objects.create(name="FIRST Beta", slug="first-beta")
+        self.alpha = Organization.objects.create(
+            name="FIRST Alpha", subdomain="first-alpha"
+        )
+        self.beta = Organization.objects.create(
+            name="FIRST Beta", subdomain="first-beta"
+        )
         alpha_settings = dict(self.alpha.settings or {})
         alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
         self.alpha.settings = alpha_settings

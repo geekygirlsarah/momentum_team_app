@@ -31,7 +31,7 @@ class RequiresAtomicBlockTests(TransactionTestCase):
 
     def test_requires_an_outer_atomic_block(self):
         org = Organization.objects.create(
-            name="Atomic Test Org", slug="atomic-test-org"
+            name="Atomic Test Org", subdomain="atomic-test-org"
         )
         with self.assertRaises(RuntimeError):
             claim_profile_emails(org, ["pat@example.com"])
@@ -39,8 +39,10 @@ class RequiresAtomicBlockTests(TransactionTestCase):
 
 class ClaimProfileEmailsTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other Org", slug="other-org")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(
+            name="Other Org", subdomain="other-org"
+        )
 
     def test_blank_emails_take_no_lock_and_create_no_rows(self):
         with transaction.atomic():
@@ -117,7 +119,7 @@ class ClaimProfileInstanceEmailsTests(TestCase):
     student/adult forms, CSV imports, alumni conversion, and merge writers."""
 
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
 
     def test_claims_both_personal_and_org_email(self):
         student = Student(
@@ -161,7 +163,7 @@ class ClaimProfileEmailsConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Email Claim Concurrency",
-            slug="email-claim-concurrency",
+            subdomain="email-claim-concurrency",
         )
 
     def _claim_then_create_if_absent(self, email, barrier=None):
@@ -222,7 +224,7 @@ class FirstLoginProfileCoordinationTests(TransactionTestCase):
         from programs.utils.email_coordination import lock_first_login_profiles
 
         organization = Organization.objects.create(
-            name="First Login", slug="first-login-coordination"
+            name="First Login", subdomain="first-login-coordination"
         )
 
         def write_profile(model, profile_id, action, started, finished):
@@ -282,8 +284,8 @@ class FirstLoginProfileCoordinationTests(TransactionTestCase):
 
         if connection.vendor == "sqlite":
             return
-        first = Organization.objects.create(name="First", slug="first-lock-scope")
-        other = Organization.objects.create(name="Other", slug="other-lock-scope")
+        first = Organization.objects.create(name="First", subdomain="first-lock-scope")
+        other = Organization.objects.create(name="Other", subdomain="other-lock-scope")
 
         def insert_profile():
             close_old_connections()
@@ -306,8 +308,8 @@ class FirstLoginProfileCoordinationTests(TransactionTestCase):
 
         if connection.vendor == "sqlite":
             return
-        first = Organization.objects.create(name="First", slug="first-lock-move")
-        other = Organization.objects.create(name="Other", slug="other-lock-move")
+        first = Organization.objects.create(name="First", subdomain="first-lock-move")
+        other = Organization.objects.create(name="Other", subdomain="other-lock-move")
         profile = Adult.objects.create(
             organization=other, legal_first_name="Example", last_name="Person"
         )
@@ -337,7 +339,7 @@ class FirstLoginCoordinationMigrationTests(TransactionTestCase):
         from django.db.migrations.executor import MigrationExecutor
 
         organization = Organization.objects.create(
-            name="Migration", slug="first-login-migration"
+            name="Migration", subdomain="first-login-migration"
         )
         profile = Adult.objects.create(
             organization=organization,

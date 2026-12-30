@@ -34,7 +34,7 @@ from travel.views import _event_travelers
 
 class TravelRoomingAndEmergencyContactsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         org_settings = dict(self.organization.settings or {})
         org_settings.update(
             org_account_enabled=True,
@@ -812,7 +812,7 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
 
     def test_foreign_event_and_foreign_room_field_are_rejected(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Travel Org", slug="foreign-travel"
+            name="Foreign Travel Org", subdomain="foreign-travel"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign Travel Program"

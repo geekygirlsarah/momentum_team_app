@@ -26,7 +26,7 @@ def _scoped_login(client, user, organization):
 
 class AndrewIdExtensionTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         # Create LeadMentor group
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(

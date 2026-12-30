@@ -38,7 +38,7 @@ MODAL_MARKERS = [
 
 class EmailSendConfirmModalTests(TestCase):
     def _organization(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         organization.settings = {
             **(organization.settings or {}),
             "org_account_enabled": True,
@@ -109,7 +109,7 @@ class EmailSendConfirmModalTests(TestCase):
         )
 
     def test_program_email_page_shows_confirm_modal(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         program = Program.objects.create(
             name="Test Program", active=True, organization=organization
         )
@@ -119,14 +119,14 @@ class EmailSendConfirmModalTests(TestCase):
         self._assert_on_behalf_organization(response, organization)
 
     def test_program_messaging_page_shows_confirm_modal(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         self._login_as("lead_mentor", "LeadMentor", "lead@example.com")
         response = self.client.get(reverse("program_messaging"))
         self._assert_modal_present(response)
         self._assert_on_behalf_organization(response, organization)
 
     def test_program_email_balances_page_shows_confirm_modal(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         program = Program.objects.create(
             name="Test Program", active=True, organization=organization
         )
@@ -136,7 +136,7 @@ class EmailSendConfirmModalTests(TestCase):
         self._assert_on_behalf_organization(response, organization)
 
     def test_application_review_messaging_shows_confirm_modal(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         self._login_reviewer()
         response = self.client.get(reverse("application_review_messaging"))
         self._assert_modal_present(response)

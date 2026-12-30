@@ -55,7 +55,7 @@ class SignedPermissionFormTests(TestCase):
         settings_override.enable()
         self.addCleanup(settings_override.disable)
 
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         org_settings = dict(self.organization.settings or {})
         org_settings.update(
             org_account_enabled=True,
@@ -65,7 +65,7 @@ class SignedPermissionFormTests(TestCase):
         self.organization.save(update_fields=["settings"])
         self.foreign_organization = Organization.objects.create(
             name="Other Travel Organization",
-            slug="other-travel-signed",
+            subdomain="other-travel-signed",
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Signed Forms Program"

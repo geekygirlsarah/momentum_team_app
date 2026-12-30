@@ -22,11 +22,11 @@ The multi-tenant implementation spans seven structured phases:
 ### `Organization`
 Represents an independent tenant in the platform.
 - `name`: Organization display name (e.g., "Robotics Club").
-- `slug`: Unique portal-address label (e.g., `"robotics-club"` routes `robotics-club.momentumteam.app`). It is the only Momentum address field; the former separate `subdomain` alias was removed in migration `0029_single_portal_address`.
+- `subdomain`: Unique team subdomain (e.g., `"robotics-club"` routes `robotics-club.momentumteam.app`). Migration `0029_single_portal_address` removed the former optional alias, and `0030_rename_organization_slug_subdomain` renamed the retained `slug` field to `subdomain` without changing values.
 - `is_active`: Boolean flag indicating if the organization is active.
 - `settings`: JSONField storing organization-specific configuration overrides.
 
-The legacy Girls of Steel organization with slug `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures.
+The legacy Girls of Steel organization with subdomain `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures. This external configuration name is retained for deployment compatibility and now selects `Organization.subdomain`.
 
 ### Account ownership and scoped login
 
@@ -591,7 +591,7 @@ Resolution uses the validated request hostname only; `HttpRequest.get_host()` en
 1. **Root Marketing Domain**: The configured `MOMENTUM_ROOT_DOMAIN` (default `localhost` in settings) and its `www` host, plus the Momentum marketing root, have no organization context and serve the platform's public pages.
 2. **Legacy Aliases**: Known GoS hosts (such as `portal.girlsofsteelrobotics.org` and `gosadmin.com`) resolve to the active `gos` organization.
 3. **Registered Custom Domains**: An exact hostname match against an active `OrganizationDomain` record in the `active` state resolves that tenant. New records require an exact DNS TXT challenge and explicit operator activation after HTTPS and host admission are ready. The hostname must also pass Django `ALLOWED_HOSTS` or a trusted, validated ingress boundary.
-4. **Tenant Subdomains**: One tenant label beneath `MOMENTUM_ROOT_DOMAIN` or `.localhost` resolves by matching the organization's `slug`.
+4. **Tenant Subdomains**: One tenant label beneath `MOMENTUM_ROOT_DOMAIN` or `.localhost` resolves by matching the organization's `subdomain`.
 5. **No Match**: An unresolved host has no organization. Middleware returns a direct 404 for non-platform hosts rather than falling back to a session or `DEFAULT_ORGANIZATION_SLUG`. Static and media paths remain exempt; Django's synthetic `testserver` host uses the configured default organization only while tests run.
 
 Existing free-form custom-domain settings and GoS aliases remain temporary compatibility routes during transition; they are not treated as verified registry records. Do not migrate them into the registry as active without inventory and verification. Organization-routing headers are ignored. Do not rely on the hostname as a substitute for membership and object-level authorization; tenant views must still enforce their established access rules.
@@ -674,14 +674,14 @@ Dedicated platform administration endpoints (`/platform-admin/`) are strictly re
 
 With scoped login enabled, organization creation follows **Create team -> Check
 readiness -> Invite Lead Mentor**. The quick-start form collects team identity,
-one Momentum portal-address label, time zone, public support contact,
+one Momentum team subdomain, time zone, public support contact,
 email reply-to address, and an optional initial Lead Mentor email. Branding is
-optional. The portal-address label is stored as the slug and used by the
+optional. The team subdomain is stored as `Organization.subdomain` and used by the
 canonical organization URL helper; portal addresses are never inferred from
-email domains. Team-name changes do not change the address. Changing the slug
+email domains. Team-name changes do not change the address. Changing the subdomain
 changes the Momentum hostname without retaining an alias; old links and
-host-bound sessions do not transfer. Slug-based scheduled commands and any
-configured default organization must also be updated. The existing GoS slug
+host-bound sessions do not transfer. Subdomain-based scheduled commands and any
+configured default organization must also be updated. The existing GoS subdomain
 and legacy custom-host routing remain unchanged.
 
 Creation prepares a pending Lead Mentor invitation without sending email or

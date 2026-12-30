@@ -23,12 +23,12 @@ from programs.models import (
 
 class SeedDbCommandTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
 
     def test_seed_db_command(self):
         """The seed command should create a large, varied modern dataset."""
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
 
         today = date.today()
@@ -102,7 +102,7 @@ class SeedDbCommandTest(TestCase):
         from travel.models import TravelCompetitionRSVP, TravelEvent, TravelSignup
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
         first_counts = {
             "programs": Program.objects.filter(organization=self.organization).count(),
@@ -150,7 +150,7 @@ class SeedDbCommandTest(TestCase):
         }
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
         second_counts = {
             "programs": Program.objects.filter(organization=self.organization).count(),
@@ -205,7 +205,7 @@ class SeedDbCommandTest(TestCase):
         from travel.models import TravelCompetitionRSVP, TravelEvent, TravelSignup
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
 
         self.assertGreaterEqual(
@@ -274,7 +274,7 @@ class SeedDbCommandTest(TestCase):
             )
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
         first_counts = counts()
         next_date = date.today() + timedelta(days=1)
@@ -286,7 +286,10 @@ class SeedDbCommandTest(TestCase):
 
         with patch("programs.management.commands.seed_db.date", Tomorrow):
             call_command(
-                "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+                "seed_db",
+                "--organization",
+                self.organization.subdomain,
+                stdout=StringIO(),
             )
 
         self.assertEqual(first_counts, counts())
@@ -313,7 +316,7 @@ class SeedDbCommandTest(TestCase):
         from outreach.models import OutreachEvent, OutreachShift
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
         event = OutreachEvent.objects.get(
             organization=self.organization, name="Upcoming Robotics Workshop"
@@ -342,7 +345,10 @@ class SeedDbCommandTest(TestCase):
 
         with patch("programs.management.commands.seed_db.date", Tomorrow):
             call_command(
-                "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+                "seed_db",
+                "--organization",
+                self.organization.subdomain,
+                stdout=StringIO(),
             )
 
         self.assertEqual(
@@ -371,7 +377,7 @@ class SeedDbCommandTest(TestCase):
 
     def test_seed_db_does_not_update_another_organizations_program(self):
         other_organization = Organization.objects.create(
-            name="Another organization", slug="another-organization"
+            name="Another organization", subdomain="another-organization"
         )
         name = f"Girls of Steel FRC {date.today().year}"
         other_program = Program.objects.create(
@@ -381,7 +387,7 @@ class SeedDbCommandTest(TestCase):
         )
 
         call_command(
-            "seed_db", "--organization", self.organization.slug, stdout=StringIO()
+            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
         )
 
         other_program.refresh_from_db()

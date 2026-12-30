@@ -30,7 +30,7 @@ class StudentProfileOverviewTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="lead_mentor",
             password="password123",  # nosec B106
@@ -178,7 +178,7 @@ class StudentProfileOverviewTests(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
-            slug="foreign-organization",
+            subdomain="foreign-organization",
         )
         foreign_group = ProgramGroup.objects.create(
             organization=foreign_organization,

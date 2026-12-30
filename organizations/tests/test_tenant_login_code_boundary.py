@@ -34,8 +34,8 @@ from organizations.tenant_login_forms import TenantLoginForm
 class TenantLoginCodeBoundaryTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(name="Alpha", slug="code-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="code-beta")
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="code-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="code-beta")
         self.user = User.objects.create_user(
             username="code-user", email="a@example.test"
         )

@@ -87,7 +87,7 @@ def _reviewer_user(username="lead"):
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -110,7 +110,7 @@ def _make_application(data, **overrides):
 
 class LegacyStepKeyRegressionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True,

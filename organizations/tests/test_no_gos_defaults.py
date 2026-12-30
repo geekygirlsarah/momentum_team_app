@@ -1,13 +1,19 @@
 import importlib
 from types import SimpleNamespace
 
-from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.backends.db import SessionStore
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.db.models.signals import post_init
-from django.test import Client, RequestFactory, TestCase, override_settings
+from django.test import (
+    Client,
+    RequestFactory,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.urls import reverse
 from django.utils.crypto import get_random_string
 
@@ -32,57 +38,55 @@ from programs.views.portal_settings import PortalEmailSettingsView
 User = get_user_model()
 
 
-class NoGoSDefaultsTests(TestCase):
-    def test_empty_default_organization_slug_does_not_resolve_an_organization(self):
-        with override_settings(DEFAULT_ORGANIZATION_SLUG=""):
-            self.assertIsNone(get_default_organization())
-
-    def test_new_organization_has_neutral_role_and_account_defaults(self):
-        organization = Organization.objects.create(
-            name="Copper Robotics", slug="copper-robotics"
-        )
-
-        self.assertEqual(organization.get_setting("portal_title"), "")
-        self.assertFalse(organization.get_setting("org_account_enabled"))
-        self.assertEqual(organization.get_setting("org_account_name"), "")
-        self.assertEqual(organization.get_setting("org_email_domain"), "")
-        self.assertFalse(organization.get_setting("force_mentor_org_email"))
-        self.assertEqual(organization.get_setting("clearance_types"), [])
-        self.assertFalse(organization.is_org_email("mentor@andrew.cmu.edu"))
-        self.assertFalse(organization.is_role_forced_org_email("mentor"))
-
+class LegacyGoSDefaultsMigrationTests(TransactionTestCase):
     def test_legacy_defaults_migration_preserves_existing_gos_values(self):
-        organization = Organization.objects.get(slug="gos")
-        organization.settings = {
-            "portal_title": "Custom GoS Portal",
-            "org_account_name": "Custom account",
-        }
-        organization.save(update_fields=["settings"])
-        other_organization = Organization.objects.create(
+        def restore_schema():
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+        self.addCleanup(restore_schema)
+        executor = MigrationExecutor(connection)
+        # Exercise the historical backfill on the last schema with its slug field.
+        before = [("organizations", "0029_single_portal_address")]
+        executor.migrate(before)
+        old_apps = executor.loader.project_state(before).apps
+        OldOrganization = old_apps.get_model("organizations", "Organization")
+        OldSettings = old_apps.get_model("organizations", "OrganizationSettings")
+        organization, _ = OldOrganization.objects.update_or_create(
+            slug="gos",
+            defaults={
+                "name": "Girls of Steel",
+                "settings": {
+                    "portal_title": "Custom GoS Portal",
+                    "org_account_name": "Custom account",
+                },
+            },
+        )
+        other_organization = OldOrganization.objects.create(
             name="Copper Robotics", slug="copper-migration"
         )
-        email_settings_row, _ = OrganizationSettings.objects.get_or_create(
-            organization=organization
+        email_settings_row, _ = OldSettings.objects.update_or_create(
+            organization=organization,
+            defaults={
+                "data": {
+                    "preserved": "value",
+                    "email_settings": {"logo_url": "/custom-logo.png"},
+                }
+            },
         )
-        email_settings_row.data = {
-            "preserved": "value",
-            "email_settings": {"logo_url": "/custom-logo.png"},
-        }
-        email_settings_row.save(update_fields=["data"])
-
         migration = importlib.import_module(
             "organizations.migrations.0012_neutral_organization_defaults"
         )
         migration.preserve_legacy_gos_defaults(
-            django_apps, SimpleNamespace(connection=connection)
+            old_apps, SimpleNamespace(connection=connection)
         )
         organization.refresh_from_db()
         email_settings_row.refresh_from_db()
 
-        self.assertEqual(organization.get_setting("portal_title"), "Custom GoS Portal")
-        self.assertEqual(organization.get_setting("org_account_name"), "Custom account")
-        self.assertEqual(organization.get_setting("org_email_domain"), "andrew.cmu.edu")
-        self.assertTrue(organization.get_setting("force_mentor_org_email"))
+        self.assertEqual(organization.settings["portal_title"], "Custom GoS Portal")
+        self.assertEqual(organization.settings["org_account_name"], "Custom account")
+        self.assertEqual(organization.settings["org_email_domain"], "andrew.cmu.edu")
+        self.assertTrue(organization.settings["force_mentor_org_email"])
         self.assertEqual(email_settings_row.data["preserved"], "value")
         self.assertEqual(
             email_settings_row.data["email_settings"]["logo_url"],
@@ -97,16 +101,36 @@ class NoGoSDefaultsTests(TestCase):
         data_after_first_run = dict(email_settings_row.data)
         settings_after_first_run = dict(organization.settings)
         migration.preserve_legacy_gos_defaults(
-            django_apps, SimpleNamespace(connection=connection)
+            old_apps, SimpleNamespace(connection=connection)
         )
         organization.refresh_from_db()
         email_settings_row.refresh_from_db()
         self.assertEqual(dict(organization.settings), settings_after_first_run)
         self.assertEqual(email_settings_row.data, data_after_first_run)
 
+
+class NoGoSDefaultsTests(TestCase):
+    def test_empty_default_organization_slug_does_not_resolve_an_organization(self):
+        with override_settings(DEFAULT_ORGANIZATION_SLUG=""):
+            self.assertIsNone(get_default_organization())
+
+    def test_new_organization_has_neutral_role_and_account_defaults(self):
+        organization = Organization.objects.create(
+            name="Copper Robotics", subdomain="copper-robotics"
+        )
+
+        self.assertEqual(organization.get_setting("portal_title"), "")
+        self.assertFalse(organization.get_setting("org_account_enabled"))
+        self.assertEqual(organization.get_setting("org_account_name"), "")
+        self.assertEqual(organization.get_setting("org_email_domain"), "")
+        self.assertFalse(organization.get_setting("force_mentor_org_email"))
+        self.assertEqual(organization.get_setting("clearance_types"), [])
+        self.assertFalse(organization.is_org_email("mentor@andrew.cmu.edu"))
+        self.assertFalse(organization.is_role_forced_org_email("mentor"))
+
     def test_member_without_organization_context_has_no_role(self):
         organization, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
         member = User.objects.create_user(username="unscoped-member")
         UserOrganizationMembership.objects.create(
@@ -202,7 +226,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_org_account_id_without_configured_domain_does_not_get_andrew_domain(self):
         organization = Organization.objects.create(
-            name="Copper Robotics", slug="copper-org-email"
+            name="Copper Robotics", subdomain="copper-org-email"
         )
         organization.settings = {
             "org_account_enabled": True,
@@ -245,7 +269,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_guest_form_email_uses_guest_form_organization_branding(self):
         organization = Organization.objects.create(
-            name="Copper Robotics", slug="copper-guest-email"
+            name="Copper Robotics", subdomain="copper-guest-email"
         )
         OrganizationSettings.objects.create(
             organization=organization,
@@ -271,7 +295,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_application_submission_email_subject_uses_organization_name(self):
         organization = Organization.objects.create(
-            name="Copper Robotics", slug="copper-application-email"
+            name="Copper Robotics", subdomain="copper-application-email"
         )
         application = Application.objects.create(
             organization=organization,
@@ -290,7 +314,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_personal_ics_feed_uses_organization_name_and_neutral_prodid(self):
         organization = Organization.objects.create(
-            name="Copper Robotics", slug="copper-calendar"
+            name="Copper Robotics", subdomain="copper-calendar"
         )
         user = User.objects.create_superuser(
             username="calendar-admin",
@@ -308,7 +332,7 @@ class NoGoSDefaultsTests(TestCase):
         self.assertNotIn("GoS Admin Portal", body)
 
     def test_tenant_login_page_uses_its_name_without_gos_branding(self):
-        Organization.objects.create(name="Copper Robotics", slug="copper-login")
+        Organization.objects.create(name="Copper Robotics", subdomain="copper-login")
 
         response = Client().get(
             reverse("tenant_login"), HTTP_HOST="copper-login.localhost"

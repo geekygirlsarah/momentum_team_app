@@ -36,7 +36,9 @@ def _assign_default_test_org(sender, instance, **kwargs):
         from organizations.models import Organization
 
         _default_org_id = (
-            Organization.objects.filter(slug="gos").values_list("pk", flat=True).first()
+            Organization.objects.filter(subdomain="gos")
+            .values_list("pk", flat=True)
+            .first()
         )
     if _default_org_id is not None:
         instance.organization_id = _default_org_id

@@ -438,12 +438,12 @@
                         <a href="{{ org.portal_url }}"
                            class="list-group-item list-group-item-action list-group-item-dark d-flex justify-content-between align-items-center py-3 px-4 border-secondary team-item"
                            data-team-name="{{ org.name|lower }}"
-                           data-team-slug="{{ org.slug|lower }}"
+                           data-team-subdomain="{{ org.subdomain|lower }}"
                            data-team-domain="{{ org.portal_host|lower }}">
                         {% else %}
                         <div class="list-group-item list-group-item-dark d-flex justify-content-between align-items-center py-3 px-4 border-secondary team-item"
                              data-team-name="{{ org.name|lower }}"
-                             data-team-slug="{{ org.slug|lower }}"
+                             data-team-subdomain="{{ org.subdomain|lower }}"
                              data-team-domain="">
                         {% endif %}
                             <div>
@@ -537,9 +537,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         teamItems.forEach(function(item) {
             var name = item.getAttribute('data-team-name') || '';
-            var slug = item.getAttribute('data-team-slug') || '';
+            var subdomain = item.getAttribute('data-team-subdomain') || '';
             var domain = item.getAttribute('data-team-domain') || '';
-            if (!query || name.indexOf(query) !== -1 || slug.indexOf(query) !== -1 || domain.indexOf(query) !== -1) {
+            if (!query || name.indexOf(query) !== -1 || subdomain.indexOf(query) !== -1 || domain.indexOf(query) !== -1) {
                 item.classList.remove('d-none');
                 item.classList.add('d-flex');
                 visibleCount++;

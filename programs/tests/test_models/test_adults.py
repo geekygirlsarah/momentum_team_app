@@ -54,10 +54,10 @@ class AdultEmailUniquenessOrganizationScopingTests(TestCase):
 
     def setUp(self):
         self.org_a = Organization.objects.create(
-            name="Org A", slug="org-a-adult-email-scope"
+            name="Org A", subdomain="org-a-adult-email-scope"
         )
         self.org_b = Organization.objects.create(
-            name="Org B", slug="org-b-adult-email-scope"
+            name="Org B", subdomain="org-b-adult-email-scope"
         )
 
     def test_same_organization_adult_email_matching_student_is_rejected(self):

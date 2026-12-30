@@ -20,8 +20,8 @@ from programs.views.portal_settings import PortalAgreementView, PortalSettingsVi
 @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
 class TenantAgreementSettingsTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         for organization in (self.org, self.other_org):
             organization_settings = dict(organization.settings or {})
             organization_settings.update(

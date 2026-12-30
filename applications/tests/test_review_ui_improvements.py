@@ -36,7 +36,7 @@ def _ensure_reviewer():
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )

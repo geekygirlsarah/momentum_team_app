@@ -112,11 +112,11 @@ The current workflow is operator-led; it does not enable public self-service
 organization registration.
 
 1. On the root-domain Platform Admin Organizations page, choose **Create team**.
-   Set the name, one short portal address, active status, the team's time zone,
-   public support email, and email reply-to address. The address is stored as the
-   slug and supplies `<slug>.momentumteam.app`. Enter the initial Lead Mentor
-   email if known; creation prepares
-   an invitation but does not send it. Branding is optional.
+   Set the name, one short Team subdomain, active status, the team's time zone,
+   public support email, and email reply-to address. The subdomain is stored as
+   `Organization.subdomain` and supplies `<subdomain>.momentumteam.app`. Enter the
+   initial Lead Mentor email if known; creation prepares an invitation but does
+   not send it. Branding is optional.
 2. On the organization detail page, use the **Launch checklist**. Open the
    canonical portal/login link and verify DNS and HTTPS. Check the effective
    email sender and confirm the shared sender is configured with the provider.
@@ -139,18 +139,22 @@ delivery or a current login session. Existing organization-account policies are
 preserved when editing quick-start settings. The removed Allowed Email Domains
 input never implemented routing or access control; historical values are kept.
 Migration `organizations.0029_single_portal_address` removes the redundant
-`subdomain` column and retains each organization's existing slug. For the sole
-production organization, both values are `gos`, so its address is unchanged.
+optional `subdomain` alias and retains each organization's existing slug.
+Migration `organizations.0030_rename_organization_slug_subdomain` then renames
+that retained column to `subdomain`, preserving values and uniqueness.
+For the sole production organization, both original values are `gos`, so its
+address is unchanged.
 Before applying the release elsewhere, check whether any organization has a
 different nonblank alias: that alias will stop routing, not be copied over.
 The migration does not rewrite related data or registered custom domains.
 Deploy the schema and application together; older application versions require
-the removed column, and reversing the schema migration does not restore former
-alias values.
+the old column names. Reversing `0030` preserves the address values under `slug`;
+reversing `0029` does not restore former alias values.
 
 Renaming a team's display name does not change its portal address. Changing the
-portal address changes its slug and hostname without preserving the old address.
-Update slug-based job arguments and `DEFAULT_ORGANIZATION_SLUG` if applicable,
+team subdomain changes its hostname without preserving the old address.
+Update subdomain-based job arguments and `DEFAULT_ORGANIZATION_SLUG` if applicable
+(the configuration name is retained for compatibility but now selects `subdomain`),
 replace shared/bookmarked links, and have users sign in on the new host. Keep
 the legacy `gos` identifier unless its special legacy-host routing is separately
 reviewed.
@@ -192,7 +196,7 @@ reviewed.
 
 ## Scheduled Jobs, Data Repairs & Invariants
 
-- Jobs (`--dry-run` first): `send_weekly_digest`, `send_outreach_reminders`, `send_monthly_balances`, `send_calendar_reminders`, `send_application_reminders --organization <slug>`, `send_travel_reminders`, `expire_applications --organization <slug>`, `audit_digest`.
+- Jobs (`--dry-run` first): `send_weekly_digest`, `send_outreach_reminders`, `send_monthly_balances`, `send_calendar_reminders`, `send_application_reminders --organization <subdomain>`, `send_travel_reminders`, `expire_applications --organization <subdomain>`, `audit_digest`.
 - Repairs: Prefer Platform Admin previews (audited) before CLI `--execute`: `retire_user_account`, `clear_legacy_role_groups`, `merge_user_accounts`, `find_disconnected_accounts`, `find_duplicate_parents`, `find_disassociated_parents`, `backfill_profile_memberships`, `geocode_student_addresses`.
 - Migration invariants: Keep seed commands idempotent, include `reverse_code` (or document why reversal is unsafe), plan batched/low-lock changes for large tables, and keep `EncryptedFileField`/`EncryptedTextField`/`EncryptedCharField` rotation backed by tested snapshots.
 

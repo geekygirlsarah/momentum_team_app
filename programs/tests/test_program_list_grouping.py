@@ -19,7 +19,7 @@ class ProgramListGroupingTests(TestCase):
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -59,7 +59,7 @@ class ProgramListGroupingTests(TestCase):
 
     def test_other_organization_lead_cannot_access_program_list(self):
         self.membership.delete()
-        other = Organization.objects.create(name="Other Team", slug="other-team")
+        other = Organization.objects.create(name="Other Team", subdomain="other-team")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=other, role="LeadMentor", is_active=True
         )

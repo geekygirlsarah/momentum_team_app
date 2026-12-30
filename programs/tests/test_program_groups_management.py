@@ -11,7 +11,7 @@ from programs.permission_views import can_user_delete
 
 class ProgramGroupsManagementTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.org.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -19,7 +19,7 @@ class ProgramGroupsManagementTests(TestCase):
         self.org.settings = organization_settings
         self.org.save(update_fields=["settings"])
         self.other_org = Organization.objects.create(
-            name="Other", slug="other-groups-ui"
+            name="Other", subdomain="other-groups-ui"
         )
         self.program = Program.objects.create(name="Robotics", organization=self.org)
         self.other_program = Program.objects.create(

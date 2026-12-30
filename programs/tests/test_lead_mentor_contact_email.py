@@ -9,9 +9,11 @@ from programs.utils.notifications import get_local_lead_mentor_notification_emai
 class LeadMentorContactEmailTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="lead-contact-alpha"
+            name="Alpha", subdomain="lead-contact-alpha"
         )
-        self.beta = Organization.objects.create(name="Beta", slug="lead-contact-beta")
+        self.beta = Organization.objects.create(
+            name="Beta", subdomain="lead-contact-beta"
+        )
 
     def lead(self, username, *, profile_org=None, personal="", org_email=""):
         user = get_user_model().objects.create_user(

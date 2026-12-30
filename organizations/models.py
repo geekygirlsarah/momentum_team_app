@@ -135,10 +135,10 @@ class Organization(models.Model):
         max_length=200,
         help_text="Display name of the organization.",
     )
-    slug = models.SlugField(
+    subdomain = models.SlugField(
         max_length=100,
         unique=True,
-        verbose_name="Portal address",
+        verbose_name="Team subdomain",
         help_text="Team address beneath the Momentum root domain (e.g. 'robotics-club').",
     )
     is_active = models.BooleanField(
@@ -1271,7 +1271,8 @@ class OrganizationDomain(models.Model):
                         "Use the assigned Momentum address, not a subdomain."
                     )
                 elif self.hostname in LEGACY_ORGANIZATION_HOSTNAMES and not (
-                    self.organization_id and self.organization.slug.lower() == "gos"
+                    self.organization_id
+                    and self.organization.subdomain.lower() == "gos"
                 ):
                     errors["hostname"] = (
                         "This hostname is reserved for an existing portal."

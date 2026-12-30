@@ -249,7 +249,7 @@ signed-up mentors/chaperones, and do not contain a link to the deleted event.
 
 `python manage.py send_travel_reminders --dry-run` previews due reminder messages
 for all active organizations without sending or claiming them. Add
-`--organization <slug>` to select one active organization; `--limit` applies
+`--organization <subdomain>` to select one active organization; `--limit` applies
 per organization. The reminder command
 sends one combined family email for outstanding approval, signed-form, or
 departure actions three days after signup and seven days and one day before the

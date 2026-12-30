@@ -517,7 +517,7 @@ class PlatformOrganizationListView(SuperuserRequiredMixin, ListView):
         status = self.request.GET.get("status", "")
 
         if q:
-            qs = qs.filter(Q(name__icontains=q) | Q(slug__icontains=q))
+            qs = qs.filter(Q(name__icontains=q) | Q(subdomain__icontains=q))
         if status == "active":
             qs = qs.filter(is_active=True)
         elif status == "inactive":
@@ -571,7 +571,7 @@ class PlatformOrganizationCreateView(SuperuserRequiredMixin, CreateView):
                     actor=self.request.user,
                     resource=org,
                     organization=org,
-                    notes=f"Organization '{org.name}' ({org.slug}) created by superuser {self.request.user.username}.",
+                    notes=f"Organization '{org.name}' ({org.subdomain}) created by superuser {self.request.user.username}.",
                 )
                 is None
             ):

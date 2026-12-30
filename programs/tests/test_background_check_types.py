@@ -20,7 +20,7 @@ from programs.models import (
 
 class BackgroundCheckTypeModelTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
 
     def test_create_and_str(self):
         bct = BackgroundCheckType.objects.create(
@@ -251,7 +251,7 @@ class BackgroundCheckTypeModelTests(TestCase):
 
 class DynamicBackgroundCheckRequirementTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.bct1 = BackgroundCheckType.objects.create(
             organization=self.org,
             name="Check 1",
@@ -331,7 +331,7 @@ class DynamicBackgroundCheckRequirementTests(TestCase):
 
 class BackgroundChecksFormDynamicTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.bct1 = BackgroundCheckType.objects.create(
             organization=self.org,
             name="State Police",
@@ -372,7 +372,7 @@ class BackgroundChecksFormDynamicTests(TestCase):
 
 class BackgroundCheckTypeFormTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
 
     def test_form_validation_and_save(self):
         form = BackgroundCheckTypeForm(
@@ -429,7 +429,7 @@ class BackgroundCheckTypeFormTests(TestCase):
 )
 class PortalBackgroundCheckTypeViewTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.org.settings = {
             **(self.org.settings or {}),
             "org_account_enabled": True,
@@ -613,7 +613,9 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
         self.assertFalse(BackgroundCheckType.objects.filter(id=bct.id).exists())
 
     def test_foreign_background_check_type_cannot_be_changed_or_deleted(self):
-        other_org = Organization.objects.create(name="Other", slug="other-clearance")
+        other_org = Organization.objects.create(
+            name="Other", subdomain="other-clearance"
+        )
         adult = Adult.objects.create(
             organization=other_org, legal_first_name="Other", last_name="Adult"
         )
@@ -636,7 +638,9 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
                 self.assertTrue(BackgroundCheck.objects.filter(pk=check.pk).exists())
 
     def test_deleting_local_type_does_not_cascade_foreign_clearance(self):
-        other_org = Organization.objects.create(name="Other", slug="other-clearance")
+        other_org = Organization.objects.create(
+            name="Other", subdomain="other-clearance"
+        )
         check_type = BackgroundCheckType.objects.create(
             organization=self.org, name="Local Clearance"
         )

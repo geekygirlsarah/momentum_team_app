@@ -42,7 +42,7 @@ class ApprovalFormParser(HTMLParser):
 
 class StaleTravelApprovalTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         org_settings = dict(self.organization.settings or {})
         org_settings.update(
             org_account_enabled=True,

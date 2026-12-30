@@ -29,11 +29,11 @@ class StudentAdultTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Profile Alpha",
-            slug="profile-alpha",
+            subdomain="profile-alpha",
         )
         self.beta = Organization.objects.create(
             name="Profile Beta",
-            slug="profile-beta",
+            subdomain="profile-beta",
         )
         self.user = get_user_model().objects.create_user(
             username="profile-alpha-lead",

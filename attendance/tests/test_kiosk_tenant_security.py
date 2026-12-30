@@ -48,8 +48,8 @@ class KioskTenantSecurityTests(TestCase):
     def setUp(self):
         caches["security"].clear()
         self.client = Client()
-        self.alpha = Organization.objects.create(name="Alpha", slug="kiosk-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="kiosk-beta")
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="kiosk-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="kiosk-beta")
         self.alpha_host = "kiosk-alpha.momentumteam.app"
         self.beta_host = "kiosk-beta.momentumteam.app"
         self.alpha_program = self.make_program(self.alpha, "Alpha Program")

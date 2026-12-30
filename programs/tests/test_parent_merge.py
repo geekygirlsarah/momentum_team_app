@@ -33,7 +33,7 @@ class ParentMergeTest(TestCase):
     """Tests for the parent merge / consolidation feature."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -219,7 +219,7 @@ class ParentMergeTest(TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-        org = Organization.objects.get(slug="gos")
+        org = Organization.objects.get(subdomain="gos")
         self.assertTrue(
             ProfileEmailClaim.objects.filter(
                 organization=org, normalized_email="jane@example.com"

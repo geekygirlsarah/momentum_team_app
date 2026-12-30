@@ -18,8 +18,8 @@ User = get_user_model()
 
 class BackfillAccountOwnershipTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Alpha", slug="backfill-alpha")
-        self.other = Organization.objects.create(name="Beta", slug="backfill-beta")
+        self.org = Organization.objects.create(name="Alpha", subdomain="backfill-alpha")
+        self.other = Organization.objects.create(name="Beta", subdomain="backfill-beta")
         self.operator = User.objects.create_superuser(username="backfill-operator")
 
     def member(self, name, *emails, org=None, role="Mentor", primary=None):

@@ -12,9 +12,9 @@ from .models import (
 
 @admin.register(Organization)
 class OrganizationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
-    list_display = ("name", "slug", "is_active", "created_at")
+    list_display = ("name", "subdomain", "is_active", "created_at")
     list_filter = ("is_active",)
-    search_fields = ("name", "slug")
+    search_fields = ("name", "subdomain")
     readonly_fields = ("created_at", "updated_at")
 
 

@@ -15,7 +15,7 @@ from programs.models import (
 
 class ProgramEmergencyContactsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_mentor = User.objects.create_user(
             username="lead_mentor", password="password123"
         )  # nosec B106

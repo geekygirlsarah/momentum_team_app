@@ -56,11 +56,11 @@ class ParentBalanceTenantIsolationTests(TestCase):
         User = get_user_model()
         self.alpha = Organization.objects.create(
             name="Balance Alpha",
-            slug="parent-balance-alpha",
+            subdomain="parent-balance-alpha",
         )
         self.beta = Organization.objects.create(
             name="Balance Beta",
-            slug="parent-balance-beta",
+            subdomain="parent-balance-beta",
         )
         self.alpha.settings = {
             **(self.alpha.settings or {}),
@@ -99,7 +99,7 @@ class ParentBalanceTenantIsolationTests(TestCase):
         )
         UserOrganizationMembership.objects.update_or_create(
             user=self.parent_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="Parent",
             defaults={"is_active": True},
         )

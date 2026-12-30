@@ -673,7 +673,7 @@ class PermissionEdgeCaseTests(TestCase):
         self._set_permission("Mentor", "travel_details", True, True)
         other_organization = Organization.objects.create(
             name="Other Organization",
-            slug="other-organization",
+            subdomain="other-organization",
         )
         other_program = Program.objects.create(
             organization=other_organization, name="Other Program"

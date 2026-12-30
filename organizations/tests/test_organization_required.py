@@ -82,7 +82,7 @@ class OrganizationRequiredTests(TestCase):
         from programs.models.communication import EmailHistory, EmailHistoryBatch
 
         organization = Organization.objects.create(
-            name="History Org", slug="history-org"
+            name="History Org", subdomain="history-org"
         )
         batch = EmailHistoryBatch.objects.create(
             organization=organization, category="test"
@@ -105,7 +105,7 @@ class OrganizationRequiredTests(TestCase):
 
         from orders.models import Order
 
-        org = Organization.objects.create(name="Temp", slug="temp")
+        org = Organization.objects.create(name="Temp", subdomain="temp")
         Order.objects.create(status="pending", organization=org)
         with self.assertRaises(ProtectedError):
             org.delete()
@@ -116,7 +116,7 @@ class OrganizationRequiredTests(TestCase):
         from programs.models.support import SupportMessage, SupportTicket
 
         organization = Organization.objects.create(
-            name="Support Org", slug="support-org"
+            name="Support Org", subdomain="support-org"
         )
         ticket = SupportTicket.objects.create(
             organization=organization, ticket_type=SupportTicket.PORTAL

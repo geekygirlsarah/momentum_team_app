@@ -14,7 +14,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--organization",
             required=True,
-            help="Slug of the active organization whose reminders should be checked.",
+            help="Subdomain of the active organization whose reminders should be checked.",
         )
         parser.add_argument(
             "--limit",
@@ -37,13 +37,15 @@ class Command(BaseCommand):
             return self._run(diagnostics, **options)
 
     def _run(self, diagnostics, **options):
-        slug = options["organization"].strip()
+        subdomain = options["organization"].strip()
         organization = Organization.objects.filter(
-            slug__iexact=slug,
+            subdomain__iexact=subdomain,
             is_active=True,
         ).first()
         if organization is None:
-            raise CommandError("An active organization with that slug was not found.")
+            raise CommandError(
+                "An active organization with that subdomain was not found."
+            )
         diagnostics.organization_id = organization.pk
         limit = options["limit"]
         if not 1 <= limit <= MAX_BATCH_SIZE:

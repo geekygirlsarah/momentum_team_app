@@ -28,11 +28,11 @@ class PortalSettingsTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Settings Alpha",
-            slug="settings-alpha",
+            subdomain="settings-alpha",
         )
         self.beta = Organization.objects.create(
             name="Settings Beta",
-            slug="settings-beta",
+            subdomain="settings-beta",
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha,

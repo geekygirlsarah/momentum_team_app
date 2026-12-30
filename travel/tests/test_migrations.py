@@ -31,11 +31,11 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
 
         self.organization = Organization.objects.create(
             name="Migration Test",
-            slug="travel-migration-test",
+            subdomain="travel-migration-test",
         )
         self.other_organization = Organization.objects.create(
             name="Other Migration Test",
-            slug="other-travel-migration-test",
+            subdomain="other-travel-migration-test",
         )
         school = School.objects.create(
             organization=self.organization,

@@ -33,7 +33,7 @@ def _scoped_login(client, user, organization, host=None):
 
 class SchoolViewsTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -148,8 +148,8 @@ class SchoolViewsTest(TestCase):
 
 class SchoolOrganizationIsolationTest(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         self.user = self._create_school_user(self.org, "school_manager")
         self.other_user = self._create_school_user(
             self.other_org, "other_school_manager"
@@ -504,7 +504,7 @@ class SchoolOrganizationIsolationTest(TestCase):
 
 class ImportDashboardViewTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

@@ -13,7 +13,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--organization",
-            help="Slug of one active organization (default: all active organizations).",
+            help="Subdomain of one active organization (default: all active organizations).",
         )
         parser.add_argument(
             "--limit",
@@ -45,11 +45,11 @@ class Command(BaseCommand):
     def _run(self, diagnostics, **options):
         organizations = Organization.objects.filter(is_active=True)
         if options["organization"] is not None:
-            slug = options["organization"].strip()
-            organizations = organizations.filter(slug__iexact=slug)
+            subdomain = options["organization"].strip()
+            organizations = organizations.filter(subdomain__iexact=subdomain)
             if not organizations.exists():
                 raise CommandError(
-                    "An active organization with that slug was not found."
+                    "An active organization with that subdomain was not found."
                 )
         limit = options["limit"]
         if not 1 <= limit <= MAX_BATCH_SIZE:

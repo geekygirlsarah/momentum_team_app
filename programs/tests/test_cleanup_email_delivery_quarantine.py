@@ -22,7 +22,7 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=_FILE_ENCRYPTION_KEY)
 class CleanupEmailDeliveryQuarantineTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.now = timezone.now()
         self.old = self._quarantine("a" * 64, self.now - timedelta(days=30, seconds=1))
         self.at_cutoff = self._quarantine("b" * 64, self.now - timedelta(days=30))

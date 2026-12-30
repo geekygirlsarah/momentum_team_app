@@ -29,9 +29,9 @@ class LoginAddressAuditEventTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Audit",
-            slug="audit-login-address",
+            subdomain="audit-login-address",
         )
-        self.host = f"{self.organization.slug}.momentumteam.app"
+        self.host = f"{self.organization.subdomain}.momentumteam.app"
         self.user = get_user_model().objects.create_user(username="audit-login-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user, organization=self.organization
@@ -88,7 +88,9 @@ class LoginAddressAuditEventTests(TestCase):
         self.assertIsNone(entry.actor_id)
 
     def test_foreign_request_is_not_attributed_to_either_tenant(self):
-        foreign = Organization.objects.create(name="Other", slug="audit-login-other")
+        foreign = Organization.objects.create(
+            name="Other", subdomain="audit-login-other"
+        )
         request = RequestFactory().get("/")
         request.organization = foreign
         request.user = self.user

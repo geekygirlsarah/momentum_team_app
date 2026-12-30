@@ -190,7 +190,7 @@ class UtilsAndModelEdgeTests(TestCase):
         from organizations.models import Organization
         from programs.models import BackgroundCheck, BackgroundCheckType, timezone
 
-        org = Organization.objects.create(name="Org Fees", slug="org-fees")
+        org = Organization.objects.create(name="Org Fees", subdomain="org-fees")
         bct1 = BackgroundCheckType.objects.create(
             organization=org,
             name="Check 1",

@@ -21,7 +21,7 @@ from programs.models.email_claims import ProfileEmailClaim
 
 class ImportSyncTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         self.org.settings = {
             **(self.org.settings or {}),
             "org_account_enabled": True,
@@ -294,7 +294,7 @@ class ImportEmailCoordinationTests(TestCase):
     application wizard) can't race it for the same organization/email."""
 
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         self.org.settings = {
             **(self.org.settings or {}),
             "org_account_enabled": True,
@@ -412,7 +412,7 @@ class ImportEmailCoordinationTests(TestCase):
 class ImportSampleCsvIntegrationTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         self.org.settings = {
             **(self.org.settings or {}),
             "org_account_enabled": True,

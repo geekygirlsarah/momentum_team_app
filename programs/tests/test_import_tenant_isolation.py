@@ -54,10 +54,10 @@ class TenantImportIsolationTests(TestCase):
                 dispatch_uid=f"default-test-org-{model._meta.label}",
             )
 
-        self.alpha = Organization.objects.get(slug="gos")
+        self.alpha = Organization.objects.get(subdomain="gos")
         self.beta = Organization.objects.create(
             name="Import Beta",
-            slug="import-beta",
+            subdomain="import-beta",
         )
         self.beta.settings = {
             **(self.beta.settings or {}),

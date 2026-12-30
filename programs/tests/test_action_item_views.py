@@ -44,7 +44,7 @@ def _scoped_login(client, user, organization):
         client,
         user,
         organization=organization,
-        host=f"{organization.slug}.localhost",
+        host=f"{organization.subdomain}.localhost",
         login_email=user.email,
     )
 
@@ -53,10 +53,10 @@ class ActionItemViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.lead = User.objects.create_user(username="lead", email="lead@example.com")
         self.mentor = User.objects.create_user(
@@ -148,7 +148,7 @@ class ActionItemViewTests(TestCase):
                 _scoped_login(self.client, user, self.organization)
                 response = self.client.get(
                     reverse("notification_list"),
-                    HTTP_HOST=f"{self.organization.slug}.localhost",
+                    HTTP_HOST=f"{self.organization.subdomain}.localhost",
                 )
                 self.assertEqual(response.status_code, 200)
                 for url, expected in (
@@ -174,7 +174,7 @@ class ActionItemViewTests(TestCase):
 
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -533,7 +533,7 @@ class ActionItemViewTests(TestCase):
 
         response = self.client.get(
             reverse("action_item_create"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -546,7 +546,7 @@ class ActionItemViewTests(TestCase):
 
         response = self.client.get(
             reverse("action_item_delete", kwargs={"pk": action_item.pk}),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -579,10 +579,10 @@ class ActionItemCompletionViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
 
         # Creating a Student/Adult with a linked user auto-creates the matching
@@ -962,7 +962,7 @@ class ActionItemCompletionViewTests(TestCase):
 
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -974,10 +974,10 @@ class ActionItemManagementViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
 
         self.lead = User.objects.create_user(
@@ -1040,7 +1040,7 @@ class ActionItemManagementViewTests(TestCase):
         _scoped_login(self.client, self.lead, self.organization)
 
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1054,7 +1054,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_lead_mentor_sees_edit_delete_and_toggle_controls(self):
         _scoped_login(self.client, self.lead, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1072,7 +1072,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_mentor_sees_read_only_roster_without_edit_delete_or_toggle(self):
         _scoped_login(self.client, self.mentor, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1090,7 +1090,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_student_cannot_view_management_list(self):
         _scoped_login(self.client, self.student_user, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1102,7 +1102,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1127,7 +1127,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "incomplete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1142,7 +1142,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.mentor_action_item),
             {"user_id": self.mentor.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1156,7 +1156,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)

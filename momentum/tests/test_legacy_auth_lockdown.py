@@ -30,9 +30,9 @@ class ScopedAuthenticationRouteTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Scoped Login Team",
-            slug="scoped-login-team",
+            subdomain="scoped-login-team",
         )
-        self.host = f"{self.organization.slug}.{ROOT_DOMAIN}"
+        self.host = f"{self.organization.subdomain}.{ROOT_DOMAIN}"
 
     def test_password_and_email_management_routes_are_not_available(self):
         blocked_paths = (

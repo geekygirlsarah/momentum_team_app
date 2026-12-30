@@ -21,9 +21,9 @@ from programs.views.mixins import (
 class OrgScopedPermissionTests(TestCase):
     def setUp(self):
         RolePermission.objects.all().delete()
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="RoboBuilders", slug="robobuilders"
+            name="RoboBuilders", subdomain="robobuilders"
         )
 
         User = get_user_model()

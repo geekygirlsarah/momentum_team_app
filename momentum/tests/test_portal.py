@@ -362,7 +362,7 @@ class LoginPolicyByRoleTest(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Scoped Login Policy",
-            slug="scoped-login-policy",
+            subdomain="scoped-login-policy",
             settings={
                 "org_account_enabled": True,
                 "org_email_domain": "school.example.test",

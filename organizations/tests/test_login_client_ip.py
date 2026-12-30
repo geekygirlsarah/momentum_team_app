@@ -227,7 +227,7 @@ class IngressIPProbeTests(TestCase):
     def test_probe_is_unavailable_on_tenant_hosts(self):
         from organizations.models import Organization
 
-        Organization.objects.create(name="Probe team", slug="probe-team")
+        Organization.objects.create(name="Probe team", subdomain="probe-team")
         response = self.client.get(self.url, HTTP_HOST="probe-team.momentumteam.app")
         self.assertNotEqual(response.status_code, 200)
 

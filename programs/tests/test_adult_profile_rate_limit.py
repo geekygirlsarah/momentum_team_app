@@ -33,7 +33,7 @@ from programs.utils.profile_rate_limit import check_profile_rate_limit
 class AdultProfileRateLimitTests(TestCase):
     def setUp(self):
         caches["security"].clear()
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -169,7 +169,7 @@ class AdultProfileRateLimitTests(TestCase):
         self.assertLessEqual(int(response["Retry-After"]), 120)
 
     def test_denied_and_foreign_adults_do_not_consume_budget(self):
-        foreign_org = Organization.objects.create(name="Foreign", slug="foreign")
+        foreign_org = Organization.objects.create(name="Foreign", subdomain="foreign")
         foreign = Adult.objects.create(
             organization=foreign_org, legal_first_name="Foreign", last_name="Adult"
         )
@@ -236,7 +236,7 @@ class AdultProfileRateLimitTests(TestCase):
 
     def test_rate_limit_service_separates_same_user_budgets_by_organization(self):
         other_org = Organization.objects.create(
-            name="Other", slug="adult-throttle-other"
+            name="Other", subdomain="adult-throttle-other"
         )
         for _ in range(2):
             allowed, retry_after = check_profile_rate_limit(

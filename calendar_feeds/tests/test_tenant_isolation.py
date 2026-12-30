@@ -28,9 +28,9 @@ from programs.models import Program
 
 class CalendarFeedTenantIsolationTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other = Organization.objects.create(
-            name="Other Organization", slug="calendar-other"
+            name="Other Organization", subdomain="calendar-other"
         )
         self.other_host = "calendar-other.localhost"
 

@@ -34,7 +34,9 @@ from programs.utils.notifications import (
 
 class OrganizationEmailSettingsUtilsTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Robotics", slug="test-org")
+        self.org = Organization.objects.create(
+            name="Test Robotics", subdomain="test-org"
+        )
         self.org_settings = OrganizationSettings.objects.create(organization=self.org)
 
     def test_get_organization_email_settings_defaults(self):
@@ -58,7 +60,7 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
         self.org.save(update_fields=["settings"])
         other = Organization.objects.create(
             name="Other Robotics",
-            slug="other-robotics",
+            subdomain="other-robotics",
             settings={"portal_title": "Second Portal"},
         )
 
@@ -210,7 +212,7 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
                 username="sender-operator", email="operator@example.test"
             ),
         )
-        other_org = Organization.objects.create(name="Other", slug="other-sender")
+        other_org = Organization.objects.create(name="Other", subdomain="other-sender")
         OrganizationSettings.objects.create(
             organization=other_org,
             data={
@@ -288,7 +290,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
         self.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
         UserOrganizationMembership.objects.get_or_create(
             user=self.lead_user,
@@ -640,7 +642,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_clearing_sender_override_is_organization_scoped(self):
-        other = Organization.objects.create(name="Other Team", slug="sender-other")
+        other = Organization.objects.create(name="Other Team", subdomain="sender-other")
         other_settings = OrganizationSettings.objects.create(
             organization=other,
             data={"email_settings": {"notification_from_email": "other@example.test"}},
@@ -690,7 +692,9 @@ class PortalEmailSettingsViewTests(TestCase):
             )
 
     def test_separate_email_forms_update_only_current_organization(self):
-        other = Organization.objects.create(name="Other Team", slug="other-email-forms")
+        other = Organization.objects.create(
+            name="Other Team", subdomain="other-email-forms"
+        )
         other_settings = OrganizationSettings.objects.create(
             organization=other,
             data={"email_settings": {"notification_from_email": "old@other.example"}},
@@ -994,7 +998,9 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
     def test_sender_preferences_are_scoped_to_request_organization(self):
-        other = Organization.objects.create(name="Other Team", slug="sender-pref-other")
+        other = Organization.objects.create(
+            name="Other Team", subdomain="sender-pref-other"
+        )
         UserOrganizationMembership.objects.create(
             user=self.lead_user, organization=other, role="LeadMentor", is_active=True
         )

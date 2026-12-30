@@ -20,8 +20,10 @@ User = get_user_model()
 
 class TenantAccountReadinessTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="readiness-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="readiness-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="readiness-alpha"
+        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="readiness-beta")
 
     def run_report(self):
         output = StringIO()

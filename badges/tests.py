@@ -11,8 +11,12 @@ from organizations.utils import get_default_organization
 
 class BadgeTenantIsolationTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Badge Alpha", slug="badge-alpha")
-        self.beta = Organization.objects.create(name="Badge Beta", slug="badge-beta")
+        self.alpha = Organization.objects.create(
+            name="Badge Alpha", subdomain="badge-alpha"
+        )
+        self.beta = Organization.objects.create(
+            name="Badge Beta", subdomain="badge-beta"
+        )
         self.alpha_badge = Badge.objects.create(
             organization=self.alpha, name="Alpha Safety"
         )

@@ -27,11 +27,11 @@ class StructuredApplicationDraftModelTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Draft Organization",
-            slug="structured-draft",
+            subdomain="structured-draft",
         )
         self.other_organization = Organization.objects.create(
             name="Other Draft Organization",
-            slug="structured-draft-other",
+            subdomain="structured-draft-other",
         )
         self.program = Program.objects.create(
             organization=self.organization,

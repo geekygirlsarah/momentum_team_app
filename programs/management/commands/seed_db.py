@@ -34,12 +34,14 @@ class Command(BaseCommand):
         parser.add_argument(
             "--organization",
             required=True,
-            help="Slug of the existing organization to seed.",
+            help="Subdomain of the existing organization to seed.",
         )
 
     def handle(self, *args, **options):
         try:
-            self.organization = Organization.objects.get(slug=options["organization"])
+            self.organization = Organization.objects.get(
+                subdomain=options["organization"]
+            )
         except Organization.DoesNotExist:
             raise CommandError("Organization not found.") from None
 

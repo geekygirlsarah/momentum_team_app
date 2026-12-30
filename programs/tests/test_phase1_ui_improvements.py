@@ -24,7 +24,7 @@ from programs.models import (
 
 class Phase1UIImprovementsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         password = "password123"  # nosec B105
         # Lead Mentor
         self.lead_user = User.objects.create_user(

@@ -86,7 +86,7 @@ def _ensure_lead_mentors_group():
 def _add_membership(user, role):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         is_active=True,
     )
@@ -100,7 +100,7 @@ def _reviewer_user(username="lead"):
 
 
 def _scoped_test_login(client, user):
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     organization_settings = dict(organization.settings or {})
     organization_settings.update(
         org_account_enabled=True,
@@ -830,7 +830,7 @@ class ApplicationMessagingTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
     def test_configured_sender_is_required_for_applicant_messages(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         operator = User.objects.create_superuser(
             username="application-sender-operator", email="operator@example.test"
         )
@@ -877,7 +877,7 @@ class ApplicationMessagingTests(TestCase):
         self.assertIn("momentum@example.test", mail.outbox[0].from_email)
 
     def test_removed_sender_does_not_send_applicant_message(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         config, _ = OrganizationSettings.objects.update_or_create(
             organization=organization,
             defaults={
@@ -943,7 +943,7 @@ class ApplicationMessagingTests(TestCase):
 
     def test_all_program_send_excludes_foreign_and_mismatched_applications(self):
         other = Organization.objects.create(
-            name="Other Applicant Organization", slug="other-applicant-org"
+            name="Other Applicant Organization", subdomain="other-applicant-org"
         )
         foreign_program = Program.objects.create(
             organization=other, name="Other Applicant Program", active=True
@@ -975,7 +975,7 @@ class ApplicationMessagingTests(TestCase):
 
     def test_foreign_program_cannot_be_selected(self):
         other = Organization.objects.create(
-            name="Foreign Program Organization", slug="foreign-program-org"
+            name="Foreign Program Organization", subdomain="foreign-program-org"
         )
         foreign_program = Program.objects.create(
             organization=other, name="Foreign Program", active=True
@@ -997,7 +997,7 @@ class ApplicationMessagingTests(TestCase):
     def test_preview_uses_request_tenant_sender_and_branding_without_program(self):
         organization = Organization.objects.create(
             name="Applicant Tenant",
-            slug="applicant-tenant",
+            subdomain="applicant-tenant",
         )
         operator = User.objects.create_superuser(
             username="application-sender-operator", email="operator@example.test"

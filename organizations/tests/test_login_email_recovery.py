@@ -47,8 +47,10 @@ from organizations.scoped_auth_session import (
 class LoginEmailRecoveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(name="Alpha", slug="recovery-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="recovery-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="recovery-alpha"
+        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="recovery-beta")
         self.user, self.owner = self.make_owner(
             "recovery-user", self.alpha, "old@example.test", verified=True
         )

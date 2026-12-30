@@ -108,7 +108,7 @@ class OccurrenceICSTests(TestCase):
         self.assertIn("DTEND;VALUE=DATE:20260325", moved)
 
     def test_foreign_exception_is_not_serialized(self):
-        other = Organization.objects.create(name="Other", slug="other-occurrence")
+        other = Organization.objects.create(name="Other", subdomain="other-occurrence")
         self.exception(
             date(2026, 3, 15),
             EventException.CHANGE_CHANGED,

@@ -19,7 +19,7 @@ class StaleApplicationCleanupTests(TestCase):
         # Assign review permission
         perm = Permission.objects.get(codename="review_application")
         self.user.user_permissions.add(perm)
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.organization,

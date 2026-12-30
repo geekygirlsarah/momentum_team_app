@@ -31,10 +31,10 @@ from organizations.utils import (
 
 class OrganizationSettingsModelTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.rival = Organization.objects.create(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",
@@ -121,10 +121,10 @@ class OrganizationSettingsModelTests(TestCase):
 
 class TemplateSettingsAccessTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.rival = Organization.objects.create(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",

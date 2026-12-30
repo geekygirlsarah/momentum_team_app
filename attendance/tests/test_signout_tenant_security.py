@@ -64,8 +64,10 @@ class SignoutTenantSecurityTests(TestCase):
     def setUp(self):
         caches["security"].clear()
         self.client = Client()
-        self.alpha = Organization.objects.create(name="Alpha", slug="signout-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="signout-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="signout-alpha"
+        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="signout-beta")
         self.alpha_host = "signout-alpha.momentumteam.app"
         self.beta_host = "signout-beta.momentumteam.app"
         self.alpha_program = Program.objects.create(

@@ -32,11 +32,11 @@ class StudentLoginProvisioningTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.organization = Organization.objects.create(
-            name="Login Tests", slug="login-tests"
+            name="Login Tests", subdomain="login-tests"
         )
         self.other_organization = Organization.objects.create(
             name="Other Login Tests",
-            slug="other-login-tests",
+            subdomain="other-login-tests",
         )
         self.student = Student.objects.create(
             organization=self.organization,
@@ -477,7 +477,7 @@ class ParentLoginProvisioningTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Parent Login Tests",
-            slug="parent-login-tests",
+            subdomain="parent-login-tests",
         )
         self.parent = Adult.objects.create(
             organization=self.organization,

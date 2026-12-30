@@ -111,7 +111,7 @@ class CalendarViewTests(TestCase):
 
     def test_inactive_lead_membership_is_denied_tenant_access(self):
         membership = UserOrganizationMembership.objects.get(
-            user=self.lead, organization__slug="gos", role="LeadMentor"
+            user=self.lead, organization__subdomain="gos", role="LeadMentor"
         )
         membership.is_active = False
         membership.save(update_fields=["is_active"])
@@ -122,7 +122,7 @@ class CalendarViewTests(TestCase):
     def test_lead_membership_in_another_organization_is_denied(self):
         lead = User.objects.create_user(username="other-lead")
         lead.groups.add(Group.objects.get(name="LeadMentor"))
-        other = Organization.objects.create(name="Other", slug="other")
+        other = Organization.objects.create(name="Other", subdomain="other")
         UserOrganizationMembership.objects.create(
             user=lead, organization=other, role="LeadMentor", is_active=True
         )
@@ -358,7 +358,7 @@ class FeedDeleteViewTests(TestCase):
         self.assertFalse(CalendarFeed.objects.filter(pk=self.feed.pk).exists())
 
     def test_delete_feed_does_not_cascade_foreign_organization_acl(self):
-        other = Organization.objects.create(name="Other", slug="delete-acl-other")
+        other = Organization.objects.create(name="Other", subdomain="delete-acl-other")
         foreign_acl = CalendarFeedACL.objects.create(
             organization=other,
             feed=self.feed,
@@ -375,7 +375,9 @@ class FeedDeleteViewTests(TestCase):
         self.assertTrue(CalendarFeedACL.objects.filter(pk=foreign_acl.pk).exists())
 
     def test_delete_feed_does_not_cascade_foreign_organization_event(self):
-        other = Organization.objects.create(name="Other", slug="delete-event-other")
+        other = Organization.objects.create(
+            name="Other", subdomain="delete-event-other"
+        )
         foreign_event = CalendarEvent.objects.create(
             organization=other,
             feed=self.feed,
@@ -392,7 +394,9 @@ class FeedDeleteViewTests(TestCase):
         self.assertTrue(CalendarEvent.objects.filter(pk=foreign_event.pk).exists())
 
     def test_delete_feed_does_not_cascade_foreign_organization_exception(self):
-        other = Organization.objects.create(name="Other", slug="delete-exception-other")
+        other = Organization.objects.create(
+            name="Other", subdomain="delete-exception-other"
+        )
         event = CalendarEvent.objects.create(
             organization=self.feed.organization,
             feed=self.feed,

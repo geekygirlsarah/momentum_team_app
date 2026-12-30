@@ -18,7 +18,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.lead_mentor.groups.add(self.lead_mentor_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )

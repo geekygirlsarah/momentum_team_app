@@ -187,9 +187,9 @@ class SendCalendarRemindersCommandTests(TestCase):
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class CalendarReminderTenantIsolationTests(TestCase):
-    def make_organization(self, slug, name):
+    def make_organization(self, subdomain, name):
         return Organization.objects.create(
-            slug=slug,
+            subdomain=subdomain,
             name=name,
         )
 
@@ -218,7 +218,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
         feed = CalendarFeed.objects.create(
             organization=organization,
             name=name,
-            slug=f"{organization.slug}-{name.lower().replace(' ', '-')}",
+            slug=f"{organization.subdomain}-{name.lower().replace(' ', '-')}",
             visibility=visibility,
         )
         if acl:

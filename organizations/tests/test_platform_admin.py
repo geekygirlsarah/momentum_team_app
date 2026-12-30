@@ -93,7 +93,9 @@ class PlatformAccountReadinessTests(TestCase):
         self.user = User.objects.create_user(
             username="review-subject", email="private@example.test"
         )
-        self.org = Organization.objects.create(name="Review team", slug="review-team")
+        self.org = Organization.objects.create(
+            name="Review team", subdomain="review-team"
+        )
         _platform_login(self.client, self.admin)
         self.url = reverse("platform_admin:account_readiness")
 
@@ -420,7 +422,7 @@ class PlatformAccountReadinessTests(TestCase):
         self,
     ):
         other_org = Organization.objects.create(
-            name="Other Review", slug="other-review"
+            name="Other Review", subdomain="other-review"
         )
         conflicting_adult = Adult.objects.create(
             organization=self.org,
@@ -539,7 +541,7 @@ class PlatformAccountReadinessTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Mentor"
         )
-        other = Organization.objects.create(name="Other", slug="assignment-other")
+        other = Organization.objects.create(name="Other", subdomain="assignment-other")
         url = reverse("platform_admin:account_ownership", args=[self.user.pk])
         data = {
             "organization": self.org.pk,
@@ -672,7 +674,9 @@ class PlatformAdminAccessControlTests(TestCase):
         self.regular_user = User.objects.create_user(
             username="student_user", email="student@example.com"
         )
-        self.org = Organization.objects.create(name="Steel City", slug="steel-city")
+        self.org = Organization.objects.create(
+            name="Steel City", subdomain="steel-city"
+        )
 
     def test_anonymous_redirected_to_login(self):
         """Anonymous requests to platform admin views must redirect to login."""
@@ -881,10 +885,10 @@ class PlatformDashboardAndHealthTests(TestCase):
         _platform_login(self.client, self.superuser)
 
         self.org1 = Organization.objects.create(
-            name="Alpha Org", slug="alpha", is_active=True
+            name="Alpha Org", subdomain="alpha", is_active=True
         )
         self.org2 = Organization.objects.create(
-            name="Beta Org", slug="beta", is_active=False
+            name="Beta Org", subdomain="beta", is_active=False
         )
 
         # Create members for org1
@@ -1082,7 +1086,7 @@ class PlatformOrganizationManagementTests(TestCase):
         url = reverse("platform_admin:organization_create")
         data = {
             "name": "Robo Knights",
-            "slug": "robo-knights",
+            "subdomain": "robo-knights",
             "is_active": True,
             "portal_title": "Robo Knights Portal",
             "contact_email": "team@roboknights.org",
@@ -1091,7 +1095,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "allowed_domains": "roboknights.org",
         }
         response = self.client.post(url, data)
-        org = Organization.objects.filter(slug="robo-knights").first()
+        org = Organization.objects.filter(subdomain="robo-knights").first()
         self.assertIsNotNone(org)
         self.assertRedirects(
             response,
@@ -1114,7 +1118,7 @@ class PlatformOrganizationManagementTests(TestCase):
         form = PlatformOrganizationForm(
             data={
                 "name": "Invalid Time Zone Organization",
-                "slug": "invalid-time-zone",
+                "subdomain": "invalid-time-zone",
                 "is_active": True,
                 "theme_color": "#0056b3",
                 "time_zone": "Invalid/Zone",
@@ -1127,7 +1131,7 @@ class PlatformOrganizationManagementTests(TestCase):
     def test_platform_organization_form_preserves_structured_time_zone(self):
         organization = Organization.objects.create(
             name="Structured Time Zone Organization",
-            slug="structured-time-zone",
+            subdomain="structured-time-zone",
             settings={},
         )
         OrganizationSettings.objects.create(
@@ -1150,7 +1154,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "allowed_domains": "legacy.example.test",
         }
         org = Organization.objects.create(
-            name="Established team", slug="established", settings=policy
+            name="Established team", subdomain="established", settings=policy
         )
         config = OrganizationSettings.objects.create(
             organization=org,
@@ -1166,7 +1170,7 @@ class PlatformOrganizationManagementTests(TestCase):
         form = PlatformOrganizationForm(
             data={
                 "name": org.name,
-                "slug": org.slug,
+                "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "Europe/London",
                 "theme_color": "#123456",
@@ -1191,7 +1195,7 @@ class PlatformOrganizationManagementTests(TestCase):
         )
 
     def test_quick_start_saves_reply_to_without_changing_sender(self):
-        org = Organization.objects.create(name="Mail team", slug="mail-team")
+        org = Organization.objects.create(name="Mail team", subdomain="mail-team")
         config = OrganizationSettings.objects.create(
             organization=org,
             data={"email_settings": {"notification_from_email": "sender@example.test"}},
@@ -1200,7 +1204,7 @@ class PlatformOrganizationManagementTests(TestCase):
             reverse("platform_admin:organization_update", args=[org.pk]),
             {
                 "name": org.name,
-                "slug": org.slug,
+                "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "America/Chicago",
                 "theme_color": "#123456",
@@ -1223,7 +1227,7 @@ class PlatformOrganizationManagementTests(TestCase):
         form = PlatformOrganizationForm(
             data={
                 "name": "Invalid settings",
-                "slug": "invalid-settings",
+                "subdomain": "invalid-settings",
                 "time_zone": "Europe/London",
                 "contact_email": "not-an-email",
                 "reply_to_email": "also-invalid",
@@ -1237,13 +1241,13 @@ class PlatformOrganizationManagementTests(TestCase):
 
     def test_quick_start_edit_keeps_policy_and_sender_updated_after_form_loaded(self):
         org = Organization.objects.create(
-            name="Concurrent settings", slug="concurrent-settings"
+            name="Concurrent settings", subdomain="concurrent-settings"
         )
         config = OrganizationSettings.objects.create(organization=org)
         form = PlatformOrganizationForm(
             data={
                 "name": org.name,
-                "slug": org.slug,
+                "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "Europe/London",
                 "theme_color": "#123456",
@@ -1284,8 +1288,9 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertNotContains(response, 'name="allowed_domains"')
         self.assertNotContains(response, "assigned immediately")
         self.assertNotContains(response, ".momentum</span>")
-        self.assertContains(response, "Portal address")
-        self.assertNotContains(response, 'name="subdomain"')
+        self.assertContains(response, "Team subdomain")
+        self.assertContains(response, 'name="subdomain"', count=1)
+        self.assertNotContains(response, 'name="slug"')
         self.assertNotContains(response, "Different subdomain")
 
     @override_settings(
@@ -1296,7 +1301,7 @@ class PlatformOrganizationManagementTests(TestCase):
     def test_launch_checklist_separates_configuration_from_verified_login(self):
         org = Organization.objects.create(
             name="Launch team",
-            slug="launch-team",
+            subdomain="launch-team",
             settings={"contact_email": "team@example.test"},
         )
         lead = User.objects.create_user(username="launch-lead")
@@ -1334,7 +1339,9 @@ class PlatformOrganizationManagementTests(TestCase):
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_launch_identity_check_respects_policy_and_revoked_membership(self):
-        org = Organization.objects.create(name="Policy launch", slug="policy-launch")
+        org = Organization.objects.create(
+            name="Policy launch", subdomain="policy-launch"
+        )
         lead = User.objects.create_user(username="policy-lead")
         UserOrganizationMembership.objects.create(
             organization=org, user=lead, role="LeadMentor"
@@ -1384,7 +1391,7 @@ class PlatformOrganizationManagementTests(TestCase):
             reverse("platform_admin:organization_create"),
             {
                 "name": "Quick launch",
-                "slug": "quick-launch",
+                "subdomain": "quick-launch",
                 "is_active": True,
                 "time_zone": "America/Chicago",
                 "theme_color": "#123456",
@@ -1393,7 +1400,7 @@ class PlatformOrganizationManagementTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 302)
-        org = Organization.objects.get(slug="quick-launch")
+        org = Organization.objects.get(subdomain="quick-launch")
         invitation = OrganizationInvitation.objects.get(organization=org)
         self.assertEqual(len(mail.outbox), 0)
         response = self.client.post(
@@ -1417,9 +1424,9 @@ class PlatformOrganizationManagementTests(TestCase):
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_launch_checklist_rejects_foreign_ownership_and_unapproved_sender(self):
-        org = Organization.objects.create(name="Local launch", slug="local-launch")
+        org = Organization.objects.create(name="Local launch", subdomain="local-launch")
         other = Organization.objects.create(
-            name="Foreign launch", slug="foreign-launch"
+            name="Foreign launch", subdomain="foreign-launch"
         )
         lead = User.objects.create_user(username="foreign-owned-lead")
         UserOrganizationMembership.objects.create(
@@ -1447,7 +1454,9 @@ class PlatformOrganizationManagementTests(TestCase):
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_launch_checklist_marks_expired_invitation_for_retry(self):
-        org = Organization.objects.create(name="Expired launch", slug="expired-launch")
+        org = Organization.objects.create(
+            name="Expired launch", subdomain="expired-launch"
+        )
         invitation = OrganizationInvitation.objects.create(
             organization=org,
             email="lead@example.test",
@@ -1466,7 +1475,7 @@ class PlatformOrganizationManagementTests(TestCase):
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_platform_can_prepare_invitation_after_creation_without_sending(self):
-        org = Organization.objects.create(name="Later invite", slug="later-invite")
+        org = Organization.objects.create(name="Later invite", subdomain="later-invite")
         url = reverse("platform_admin:organization_detail", args=[org.pk])
         with patch("organizations.services.send_invitation_email") as send:
             response = self.client.post(
@@ -1504,7 +1513,7 @@ class PlatformOrganizationManagementTests(TestCase):
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_preparing_invitation_requires_active_team_and_platform_access(self):
         org = Organization.objects.create(
-            name="Protected invite", slug="protected-invite", is_active=False
+            name="Protected invite", subdomain="protected-invite", is_active=False
         )
         url = reverse("platform_admin:organization_detail", args=[org.pk])
         data = {"action": "prepare_invitation", "email": "lead@example.test"}
@@ -1548,7 +1557,7 @@ class PlatformOrganizationManagementTests(TestCase):
     def test_onboarding_writes_roll_back_when_audit_fails(self):
         create_data = {
             "name": "Atomic create",
-            "slug": "atomic-create",
+            "subdomain": "atomic-create",
             "is_active": True,
             "time_zone": "Europe/London",
             "theme_color": "#123456",
@@ -1559,16 +1568,20 @@ class PlatformOrganizationManagementTests(TestCase):
                 self.client.post(
                     reverse("platform_admin:organization_create"), create_data
                 )
-        self.assertFalse(Organization.objects.filter(slug="atomic-create").exists())
+        self.assertFalse(
+            Organization.objects.filter(subdomain="atomic-create").exists()
+        )
         self.assertFalse(
             OrganizationInvitation.objects.filter(email="lead@example.test").exists()
         )
-        org = Organization.objects.create(name="Atomic update", slug="atomic-update")
+        org = Organization.objects.create(
+            name="Atomic update", subdomain="atomic-update"
+        )
         with patch("organizations.platform_views.log_event", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "audit logging failed"):
                 self.client.post(
                     reverse("platform_admin:organization_update", args=[org.pk]),
-                    {**create_data, "slug": org.slug},
+                    {**create_data, "subdomain": org.subdomain},
                 )
             with self.assertRaisesRegex(RuntimeError, "audit logging failed"):
                 self.client.post(
@@ -1590,7 +1603,7 @@ class PlatformOrganizationManagementTests(TestCase):
         )
         data = {
             "name": "Cyber Hawks",
-            "slug": "cyber-hawks",
+            "subdomain": "cyber-hawks",
             "is_active": True,
             "initial_lead_mentor_email": "leaddev@example.test",
             "time_zone": "America/New_York",
@@ -1602,7 +1615,7 @@ class PlatformOrganizationManagementTests(TestCase):
             response = self.client.post(
                 reverse("platform_admin:organization_create"), data
             )
-        org = Organization.objects.get(slug="cyber-hawks")
+        org = Organization.objects.get(subdomain="cyber-hawks")
         invitation = OrganizationInvitation.objects.get(
             organization=org, email="leaddev@example.test"
         )
@@ -1625,7 +1638,7 @@ class PlatformOrganizationManagementTests(TestCase):
         existing = User.objects.create_user(username="other", email="lead@example.test")
         data = {
             "name": "Invited Team",
-            "slug": "invited-team",
+            "subdomain": "invited-team",
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
@@ -1640,7 +1653,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 HTTP_HOST="momentumteam.app",
             )
         self.assertEqual(response.status_code, 302)
-        org = Organization.objects.get(slug="invited-team")
+        org = Organization.objects.get(subdomain="invited-team")
         invitation = OrganizationInvitation.objects.get(organization=org)
         self.assertEqual(invitation.role, "LeadMentor")
         self.assertEqual(invitation.invited_by, self.superuser)
@@ -1660,7 +1673,7 @@ class PlatformOrganizationManagementTests(TestCase):
         _platform_login(self.client, self.superuser)
         data = {
             "name": "Retry Team",
-            "slug": "retry-team",
+            "subdomain": "retry-team",
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
@@ -1672,7 +1685,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 data,
                 HTTP_HOST="momentumteam.app",
             )
-        org = Organization.objects.get(slug="retry-team")
+        org = Organization.objects.get(subdomain="retry-team")
         invitation = OrganizationInvitation.objects.get(organization=org)
         self.assertEqual(response.status_code, 302)
         url = reverse("platform_admin:organization_detail", kwargs={"pk": org.pk})
@@ -1700,7 +1713,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 resource_id=str(invitation.pk),
             ).exists()
         )
-        other = Organization.objects.create(name="Other", slug="other-retry")
+        other = Organization.objects.create(name="Other", subdomain="other-retry")
         with patch("organizations.services.send_invitation_email") as send:
             response = self.client.post(
                 reverse("platform_admin:organization_detail", kwargs={"pk": other.pk}),
@@ -1740,14 +1753,14 @@ class PlatformOrganizationManagementTests(TestCase):
         """Creating an organization with unknown email generates an invitation."""
         data = {
             "name": "Quantum Bots",
-            "slug": "quantum-bots",
+            "subdomain": "quantum-bots",
             "is_active": True,
             "initial_lead_mentor_email": "future_lead@example.com",
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
         }
         self.client.post(reverse("platform_admin:organization_create"), data)
-        org = Organization.objects.get(slug="quantum-bots")
+        org = Organization.objects.get(subdomain="quantum-bots")
 
         inv = OrganizationInvitation.objects.filter(
             organization=org, email="future_lead@example.com"
@@ -1758,7 +1771,7 @@ class PlatformOrganizationManagementTests(TestCase):
     def test_toggle_organization_status(self):
         """Toggling organization active status updates flag and logs audit event."""
         org = Organization.objects.create(
-            name="Delta Team", slug="delta", is_active=True
+            name="Delta Team", subdomain="delta", is_active=True
         )
         url = reverse(
             "platform_admin:organization_toggle_status", kwargs={"pk": org.pk}
@@ -1782,7 +1795,7 @@ class PlatformOrganizationManagementTests(TestCase):
 
     def test_manage_organization_members(self):
         """Add, edit, and remove members in an organization."""
-        org = Organization.objects.create(name="Echo Team", slug="echo")
+        org = Organization.objects.create(name="Echo Team", subdomain="echo")
         target_user = User.objects.create_user(
             username="member1", email="member1@example.com"
         )
@@ -1847,7 +1860,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
         self.target_user = User.objects.create_user(
             username="janedoe", email="jane@example.com"
         )
-        self.org = Organization.objects.create(name="Team Alpha", slug="alpha")
+        self.org = Organization.objects.create(name="Team Alpha", subdomain="alpha")
         self.membership = UserOrganizationMembership.objects.create(
             user=self.target_user, organization=self.org, role="Mentor", is_active=True
         )
@@ -2083,7 +2096,7 @@ class PlatformProfileContactConcurrencyTests(TransactionTestCase):
     def test_competing_profile_edits_do_not_claim_the_same_local_address(self):
         admin = User.objects.create_superuser(username="concurrent-review-admin")
         organization = Organization.objects.create(
-            name="Concurrency team", slug="concurrency-team"
+            name="Concurrency team", subdomain="concurrency-team"
         )
         profiles = [
             Student.objects.create(
@@ -2167,7 +2180,9 @@ class FloatingStudentAccountFixture:
 
     def setUp(self):
         self.admin = User.objects.create_superuser(username="investigator")
-        self.org = Organization.objects.create(name="Review team", slug="review-team")
+        self.org = Organization.objects.create(
+            name="Review team", subdomain="review-team"
+        )
         self.old_account = User.objects.create_user(
             username="old-student-login", email=self.family_address
         )
@@ -2212,7 +2227,7 @@ class FloatingStudentAccountFixture:
             self.client,
             user,
             organization=self.org,
-            host=f"{self.org.slug}.momentumteam.app",
+            host=f"{self.org.subdomain}.momentumteam.app",
             login_email=f"tenant-member-{user.pk}@example.test",
         )
 
@@ -3326,7 +3341,9 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
         parent_user = User.objects.create_user(username="parent-login")
         self.parent.user = parent_user
         self.parent.save()
-        other_org = Organization.objects.create(name="Second team", slug="second-team")
+        other_org = Organization.objects.create(
+            name="Second team", subdomain="second-team"
+        )
         foreign = Adult.objects.create(
             organization=other_org,
             legal_first_name="Pat",
@@ -3437,7 +3454,9 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
             last_name="Example",
             date_of_birth=birthday,
         )
-        other_org = Organization.objects.create(name="Second team", slug="second-team")
+        other_org = Organization.objects.create(
+            name="Second team", subdomain="second-team"
+        )
         Student.objects.create(
             organization=other_org, legal_first_name="Sam", last_name="Example"
         )

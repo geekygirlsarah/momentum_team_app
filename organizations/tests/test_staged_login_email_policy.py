@@ -17,7 +17,7 @@ class StagedLoginEmailPolicyTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="School",
-            slug="login-policy-school",
+            subdomain="login-policy-school",
             settings={
                 "org_account_enabled": True,
                 "org_email_domain": "school.example",
@@ -25,7 +25,7 @@ class StagedLoginEmailPolicyTests(TestCase):
             },
         )
         self.other = Organization.objects.create(
-            name="Other", slug="login-policy-other"
+            name="Other", subdomain="login-policy-other"
         )
         self.user = get_user_model().objects.create_user(username="policy-user")
         AccountOwnership.objects.create(user=self.user, organization=self.organization)

@@ -36,7 +36,7 @@ User = get_user_model()
 
 
 def _login_gos(client, user):
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     settings = dict(organization.settings or {})
     settings.update(
         org_account_enabled=True,
@@ -60,9 +60,9 @@ def _login_gos(client, user):
 
 class LeadMentorRolePermissionTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other"
+            name="Other Robotics", subdomain="other"
         )
 
         # Standard non-superuser, non-staff user
@@ -164,7 +164,7 @@ class LeadMentorRolePermissionTests(TestCase):
 
 class PortalSettingsLeadMentorViewTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
 
         self.admin_user = get_user_model().objects.create_superuser(
             username="sysadmin",

@@ -115,7 +115,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
             password="password",  # nosec B106
         )
         self.mentor_user.groups.add(self.mentor_group)
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
             organization=organization,

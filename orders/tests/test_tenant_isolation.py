@@ -19,9 +19,11 @@ from programs.models import Group, Program, ProgramFeature
 class OrderTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Orders Alpha", slug="orders-alpha"
+            name="Orders Alpha", subdomain="orders-alpha"
         )
-        self.beta = Organization.objects.create(name="Orders Beta", slug="orders-beta")
+        self.beta = Organization.objects.create(
+            name="Orders Beta", subdomain="orders-beta"
+        )
         self.orders_feature, _ = ProgramFeature.objects.get_or_create(
             key="orders", defaults={"name": "Order Requests"}
         )

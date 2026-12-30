@@ -114,7 +114,7 @@ class AdultCreateViewTest(TestCase):
     """adults/new/ must exist, require login, and create an Adult on POST."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -324,7 +324,7 @@ class AdultEditViewRoleFieldsTest(TestCase):
     """The adults/form.html template must render mentor and alumni sections."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user, self.password = _make_staff()
         _scoped_staff_login(
             self.client,
@@ -358,7 +358,7 @@ class AdultEditViewRoleFieldsTest(TestCase):
 
     def test_foreign_adult_cannot_be_opened_for_edit(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Adult Org", slug="foreign-adult-org"
+            name="Foreign Adult Org", subdomain="foreign-adult-org"
         )
         foreign_adult = Adult.objects.create(
             organization=foreign_org,
@@ -388,7 +388,7 @@ class AdultEditUntickParentTest(TestCase):
     def setUp(self):
         from programs.models import AdultStudentRelationship, Student
 
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user, self.password = _make_staff()
         _scoped_staff_login(
             self.client,

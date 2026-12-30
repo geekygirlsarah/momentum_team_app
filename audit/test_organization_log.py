@@ -21,8 +21,8 @@ from programs.models import Adult, AdultStudentRelationship, Student
 
 class OrganizationAuditLogTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other", slug="audit-other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other", subdomain="audit-other")
         org_settings = dict(self.org.settings or {})
         org_settings.update(
             org_account_enabled=True,
@@ -149,8 +149,8 @@ class OrganizationAuditLogTests(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", ALLOWED_HOSTS=["*"])
     def test_foreign_lead_sees_only_foreign_organization_on_its_host(self):
-        self.other.slug = "audit-other"
-        self.other.save(update_fields=["slug"])
+        self.other.subdomain = "audit-other"
+        self.other.save(update_fields=["subdomain"])
         foreign_lead = get_user_model().objects.create_user("other-lead")
         UserOrganizationMembership.objects.create(
             user=foreign_lead,
@@ -340,7 +340,7 @@ class OrganizationAuditLogTests(TestCase):
 
 class AuditBackfillTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         self.user = get_user_model().objects.create_user("historical-member")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Mentor", is_active=True
@@ -391,15 +391,15 @@ class AuditBackfillTests(TestCase):
             entry.refresh_from_db()
             self.assertIsNone(entry.organization_id)
 
-    def test_single_organization_does_not_require_gos_slug(self):
-        Organization.objects.filter(pk=self.org.pk).update(slug="another-team")
+    def test_single_organization_does_not_require_gos_subdomain(self):
+        Organization.objects.filter(pk=self.org.pk).update(subdomain="another-team")
         entry = self.create_log(AuditEvent.USER_LOGIN)
         self.backfill()
         entry.refresh_from_db()
         self.assertEqual(entry.organization_id, self.org.pk)
 
     def test_multiple_organizations_are_never_guessed(self):
-        Organization.objects.create(name="Other", slug="backfill-other")
+        Organization.objects.create(name="Other", subdomain="backfill-other")
         entry = self.create_log(AuditEvent.USER_LOGIN)
         with self.assertLogs(self.migration.logger, level="WARNING") as logs:
             self.backfill()

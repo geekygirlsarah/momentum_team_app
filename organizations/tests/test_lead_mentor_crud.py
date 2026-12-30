@@ -54,7 +54,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def setUp(self):
         self.password = "password123"  # nosec B105 B106
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.gos.settings or {})
         organization_settings.update(
             org_account_enabled=True,
@@ -677,7 +677,7 @@ class PortalSettingsAccessControlTests(TestCase):
     """Tests for portal settings access control - ensuring proper org role-based access."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
 
         self.lead_user = User.objects.create_user(
             username="lead_coach",
@@ -723,7 +723,7 @@ class PortalSettingsAccessControlTests(TestCase):
         )
 
         self.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org

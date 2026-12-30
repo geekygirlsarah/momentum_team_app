@@ -317,7 +317,7 @@ class OutreachNotificationsTest(TestCase):
         ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
     )
     def test_notification_with_custom_organization_domain(self):
-        org = Organization.objects.create(name="Custom Org", slug="custom")
+        org = Organization.objects.create(name="Custom Org", subdomain="custom")
         OrganizationSettings.objects.create(
             organization=org,
             data={
@@ -471,7 +471,9 @@ class OutreachNotificationsTest(TestCase):
         self.assertIn(f"adult={self.mentor_adult.pk}", " ".join(logs.output))
 
     def test_notifications_reject_inconsistent_ownership(self):
-        foreign = Organization.objects.create(name="Foreign", slug="outreach-foreign")
+        foreign = Organization.objects.create(
+            name="Foreign", subdomain="outreach-foreign"
+        )
         signup = OutreachSignup.objects.create(
             student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
         )
@@ -501,7 +503,9 @@ class OutreachNotificationsTest(TestCase):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_reminders_reject_inconsistent_supplied_shift(self):
-        foreign = Organization.objects.create(name="Foreign", slug="outreach-foreign")
+        foreign = Organization.objects.create(
+            name="Foreign", subdomain="outreach-foreign"
+        )
         signup = OutreachSignup.objects.create(
             student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
         )
@@ -525,8 +529,8 @@ class OutreachNotificationsTest(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_all_notifications_use_active_tenant_domain_not_overrides(self):
-        org = Organization.objects.create(name="Tenant A", slug="tenant-a")
-        other = Organization.objects.create(name="Tenant B", slug="tenant-b")
+        org = Organization.objects.create(name="Tenant A", subdomain="tenant-a")
+        other = Organization.objects.create(name="Tenant B", subdomain="tenant-b")
         now = timezone.now()
         for owner, hostname in (
             (org, "tenant-a.example.com"),
@@ -557,7 +561,7 @@ class OutreachNotificationsTest(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_unverified_domain_and_malicious_override_use_tenant_subdomain(self):
-        org = Organization.objects.create(name="Tenant A", slug="tenant-a")
+        org = Organization.objects.create(name="Tenant A", subdomain="tenant-a")
         OrganizationDomain.objects.create(
             organization=org, hostname="pending.example.com"
         )
@@ -578,7 +582,7 @@ class OutreachNotificationsTest(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="")
     def test_all_notifications_omit_links_without_safe_host(self):
-        org = Organization.objects.create(name="Tenant A", slug="tenant-a")
+        org = Organization.objects.create(name="Tenant A", subdomain="tenant-a")
         OrganizationSettings.objects.create(
             organization=org,
             data={"email_settings": {"portal_url": "https://evil.example.com"}},
@@ -607,7 +611,7 @@ class OutreachNotificationsTest(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_all_notifications_refuse_other_tenants_program(self):
-        other = Organization.objects.create(name="Tenant B", slug="tenant-b")
+        other = Organization.objects.create(name="Tenant B", subdomain="tenant-b")
         self.program.organization = other
         self.program.save(update_fields=["organization"])
         signup = OutreachSignup.objects.create(

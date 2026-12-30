@@ -29,7 +29,9 @@ from organizations.models import (
 )
 class LoginIssueRateLimitTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(name="Alpha", slug="rate-alpha")
+        self.organization = Organization.objects.create(
+            name="Alpha", subdomain="rate-alpha"
+        )
         self.factory = RequestFactory()
         self.session = SessionStore()
         self.session.create()

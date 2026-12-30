@@ -37,11 +37,11 @@ class ApplicationReminderTests(TestCase):
 
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Reminder Tests", slug="reminder-tests"
+            name="Reminder Tests", subdomain="reminder-tests"
         )
         self.other_organization = Organization.objects.create(
             name="Other Reminder Tests",
-            slug="other-reminder-tests",
+            subdomain="other-reminder-tests",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -148,7 +148,7 @@ class ApplicationReminderTests(TestCase):
 
         call_command(
             "send_application_reminders",
-            organization=self.organization.slug,
+            organization=self.organization.subdomain,
             dry_run=True,
             stdout=output,
         )
@@ -173,7 +173,7 @@ class ApplicationReminderTests(TestCase):
         with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command(
                 "send_application_reminders",
-                organization=self.organization.slug,
+                organization=self.organization.subdomain,
                 dry_run=True,
                 stdout=StringIO(),
             )
@@ -184,7 +184,7 @@ class ApplicationReminderTests(TestCase):
         self.assertIn(f"organization_id={self.organization.pk}", end)
         self.assertIn("dry_run=True", end)
         self.assertIn("planned=0", end)
-        self.assertNotIn(self.organization.slug, start + end)
+        self.assertNotIn(self.organization.subdomain, start + end)
 
         with patch(
             "applications.management.commands.send_application_reminders."
@@ -195,7 +195,7 @@ class ApplicationReminderTests(TestCase):
                 with self.assertRaises(ValueError):
                     call_command(
                         "send_application_reminders",
-                        organization=self.organization.slug,
+                        organization=self.organization.subdomain,
                         stdout=StringIO(),
                     )
         start, end = [record.getMessage() for record in logs.records]

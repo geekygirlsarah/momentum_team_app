@@ -16,7 +16,7 @@
             <div class="col-md-6 col-lg-4">
                 <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name or portal address..." value="{{ q }}">
+                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name or team subdomain..." value="{{ q }}">
                 </div>
             </div>
             <div class="col-md-4 col-lg-3">
@@ -59,7 +59,7 @@
                                 {{ item.org.name }}
                             </a>
                         </div>
-                        <span class="small text-muted">Portal address: <code>{{ item.org.slug }}</code></span>
+                        <span class="small text-muted">Team subdomain: <code>{{ item.org.subdomain }}</code></span>
                     </td>
                     <td>
                         {% if item.org.is_active %}

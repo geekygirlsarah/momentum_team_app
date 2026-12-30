@@ -32,11 +32,11 @@ class IncompleteProfileIsolationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Profile Isolation",
-            slug="profile-isolation",
+            subdomain="profile-isolation",
         )
         self.other_organization = Organization.objects.create(
             name="Other Profile Isolation",
-            slug="profile-isolation-other",
+            subdomain="profile-isolation-other",
         )
         self.organization.settings = {
             **(self.organization.settings or {}),

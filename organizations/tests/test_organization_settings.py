@@ -33,10 +33,10 @@ class OrganizationSettingsModelTests(TestCase):
     """Tests for OrganizationSettings model and default constants fallback."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.rival = Organization.objects.create(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",
@@ -125,10 +125,10 @@ class TemplateSettingsAccessTests(TestCase):
     """Tests that templates can access organization settings dynamically."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.rival = Organization.objects.create(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",

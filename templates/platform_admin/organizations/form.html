@@ -40,13 +40,13 @@
                             <div class="form-text small text-muted">Full public title of the organization or team.</div>
                         </div>
                         <div class="col-md-6">
-                            <label for="{{ form.slug.id_for_label }}" class="form-label fw-semibold">Portal address <span class="text-danger">*</span></label>
+                            <label for="{{ form.subdomain.id_for_label }}" class="form-label fw-semibold">Team subdomain <span class="text-danger">*</span></label>
                             <div class="input-group">
-                                {{ form.slug }}
+                                {{ form.subdomain }}
                                 <span class="input-group-text">.{{ momentum_root_domain }}</span>
                             </div>
-                            {% if form.slug.errors %}<div class="text-danger small mt-1">{{ form.slug.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Choose one short team address (e.g. <code>steel-city</code>). Changing it later changes the Momentum URL and can break existing links; changing the team name alone does not change its address.</div>
+                            {% if form.subdomain.errors %}<div class="text-danger small mt-1">{{ form.subdomain.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">Choose one short team subdomain (e.g. <code>steel-city</code>). Changing it later changes the Momentum URL and can break existing links; changing the team name alone does not change its address.</div>
                         </div>
                         <div class="col-md-6 d-flex align-items-center">
                             <div class="form-check form-switch mt-3">

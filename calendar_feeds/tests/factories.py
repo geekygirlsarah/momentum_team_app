@@ -17,7 +17,7 @@ def make_lead_mentor_user(username="lead", password="password123"):  # nosec B10
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -59,7 +59,7 @@ def make_student_user(username="student", password="password123"):  # nosec B106
 
 
 def scoped_test_login(client, user, organization=None, host=None):
-    organization = organization or Organization.objects.get(slug="gos")
+    organization = organization or Organization.objects.get(subdomain="gos")
     org_settings = dict(organization.settings or {})
     org_settings.update(
         org_account_enabled=True,

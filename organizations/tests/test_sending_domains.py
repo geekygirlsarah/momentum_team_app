@@ -37,8 +37,8 @@ from programs.utils.notifications import (
 )
 class SendingDomainTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Alpha", slug="sender-alpha")
-        self.other = Organization.objects.create(name="Beta", slug="sender-beta")
+        self.org = Organization.objects.create(name="Alpha", subdomain="sender-alpha")
+        self.other = Organization.objects.create(name="Beta", subdomain="sender-beta")
         self.operator = User.objects.create_superuser(
             username="operator", email="operator@example.test"
         )

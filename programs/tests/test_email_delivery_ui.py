@@ -23,7 +23,7 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=_FILE_ENCRYPTION_KEY)
 class EmailDeliveryUITests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

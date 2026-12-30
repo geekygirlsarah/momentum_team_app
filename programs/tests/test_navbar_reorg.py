@@ -27,7 +27,7 @@ except ImportError:
 
 
 def _scoped_login(client, user, role):
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
@@ -62,7 +62,7 @@ class LeadMentorAdminDropdownSplitTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -158,7 +158,7 @@ class CurrentProgramDropdownTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -223,7 +223,7 @@ class PreviouslyOrphanedPagesNowLinkedTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )

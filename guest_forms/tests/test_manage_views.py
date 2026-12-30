@@ -30,7 +30,7 @@ class GuestFormManageViewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
         cls.org.settings = {
             **(cls.org.settings or {}),
@@ -40,7 +40,7 @@ class GuestFormManageViewTests(TestCase):
         cls.org.save(update_fields=["settings"])
         cls.beta = Organization.objects.create(
             name="Guest Review Beta",
-            slug="guest-review-beta",
+            subdomain="guest-review-beta",
         )
         cls.user = User.objects.create_user(
             username="leadmentor",

@@ -28,7 +28,9 @@ from organizations.models import (
 @override_settings(ALLOWED_HOSTS=[".momentumteam.app"])
 class LoginConcurrencyTests(TransactionTestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(name="Race", slug="login-race")
+        self.organization = Organization.objects.create(
+            name="Race", subdomain="login-race"
+        )
         self.user = get_user_model().objects.create_user(username="race-user")
         AccountOwnership.objects.create(
             user=self.user,

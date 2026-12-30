@@ -20,11 +20,11 @@ class ApplicationReviewTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Review Alpha",
-            slug="review-alpha",
+            subdomain="review-alpha",
         )
         self.beta = Organization.objects.create(
             name="Review Beta",
-            slug="review-beta",
+            subdomain="review-beta",
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha,

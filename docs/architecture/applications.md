@@ -528,7 +528,7 @@ later conversion error may remain in storage.
 
 ### Application reminders
 
-`send_application_reminders --organization <slug>` processes a bounded batch for
+`send_application_reminders --organization <subdomain>` processes a bounded batch for
 one active organization. Its `--dry-run` reports only an eligible-message count;
 it does not create claims, update application timestamps, or send email. No
 automatic scheduler is configured by this feature; operators invoke it on
@@ -566,7 +566,7 @@ guardian document verification.
 
 ### Application expiration
 
-`expire_applications --organization <slug> [--limit <count>]` checks a bounded
+`expire_applications --organization <subdomain> [--limit <count>]` checks a bounded
 batch for one active organization. It is read-only by default; only the explicit
 `--execute` option permanently deletes eligible applications and their owned
 uploaded files. The default batch size is 200 and the maximum is 500. No

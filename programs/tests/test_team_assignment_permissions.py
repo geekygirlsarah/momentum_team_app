@@ -43,9 +43,9 @@ def _scoped_login(client, user, organization):
 
 class TeamAssignmentOrganizationIsolationTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.other_organization = Organization.objects.create(
-            name="Other Organization", slug="other-assignments"
+            name="Other Organization", subdomain="other-assignments"
         )
         self.user = User.objects.create_user(
             username="org-lead", email="org-lead@example.com"

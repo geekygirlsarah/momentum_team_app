@@ -213,23 +213,26 @@ def _resolve_portal_url(raw_cfg: Dict[str, Any], org: Optional[Organization]) ->
     return get_organization_url(org) if org else ""
 
 
-def get_default_organization(slug: Optional[str] = None) -> Optional[Organization]:
-    """Return the active organization for the given slug, or None if not found.
+def get_default_organization(subdomain: Optional[str] = None) -> Optional[Organization]:
+    """Return the active organization for the given subdomain, or None if not found.
 
-    If ``slug`` is provided, looks up by that slug.
-    If ``slug`` is ``None``, uses the ``DEFAULT_ORGANIZATION_SLUG`` setting.
+    If ``subdomain`` is provided, looks up by that subdomain.
+    If ``subdomain`` is ``None``, uses the ``DEFAULT_ORGANIZATION_SLUG`` setting
+    (the existing configuration name is retained for deployment compatibility).
     Returns ``None`` when no matching active organization exists (instead of
     silently falling back to a hardcoded GoS row).
     """
     from organizations.models import Organization
 
-    target_slug = (
-        slug if slug is not None else getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
+    target_subdomain = (
+        subdomain
+        if subdomain is not None
+        else getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
     )
-    if not target_slug:
+    if not target_subdomain:
         return None
     return (
-        Organization.objects.filter(slug__iexact=target_slug, is_active=True)
+        Organization.objects.filter(subdomain__iexact=target_subdomain, is_active=True)
         .select_related("organization_settings")
         .first()
     )
@@ -267,8 +270,8 @@ def get_organization_momentum_url(organization: Optional[Organization] = None) -
     root_domain = _configured_root_domain()
     if not root_domain:
         return ""
-    if is_valid_tenant_label(organization.slug):
-        hostname = f"{organization.slug.lower()}.{root_domain}"
+    if is_valid_tenant_label(organization.subdomain):
+        hostname = f"{organization.subdomain.lower()}.{root_domain}"
         if _hostname_routes_to_organization(organization, hostname, root_domain):
             return f"https://{hostname}"
     return ""
@@ -343,9 +346,9 @@ def _hostname_claim_candidates(host, root_domain):
         settings__has_key="domain"
     )
     if host in LEGACY_ORGANIZATION_HOSTNAMES:
-        query |= models.Q(slug="gos")
+        query |= models.Q(subdomain="gos")
     if label:
-        query |= models.Q(slug__iexact=label)
+        query |= models.Q(subdomain__iexact=label)
 
     candidates = {}
     for organization in (
@@ -355,8 +358,11 @@ def _hostname_claim_candidates(host, root_domain):
     ):
         if (
             _organization_custom_hostname(organization) == host
-            or (host in LEGACY_ORGANIZATION_HOSTNAMES and organization.slug == "gos")
-            or (label and label == str(organization.slug or "").lower())
+            or (
+                host in LEGACY_ORGANIZATION_HOSTNAMES
+                and organization.subdomain == "gos"
+            )
+            or (label and label == str(organization.subdomain or "").lower())
         ):
             candidates[organization.pk] = organization
     return candidates
@@ -376,7 +382,7 @@ def _select_hostname_organization(host, registered_domain, candidates):
             or is_momentum_hostname(host)
             or (
                 host in LEGACY_ORGANIZATION_HOSTNAMES
-                and registered_domain.organization.slug != "gos"
+                and registered_domain.organization.subdomain != "gos"
             )
             or (
                 registered_domain.status
@@ -431,13 +437,15 @@ def build_organization_routing_snapshot(organizations, registered_domains):
         if not organization.is_active:
             continue
         add_claim(_organization_custom_hostname(organization), organization)
-        if organization.slug == "gos":
+        if organization.subdomain == "gos":
             for host in LEGACY_ORGANIZATION_HOSTNAMES:
                 add_claim(host, organization)
-        if is_valid_tenant_label(organization.slug):
+        if is_valid_tenant_label(organization.subdomain):
             for domain in {root_domain, "localhost"}:
                 if domain:
-                    add_claim(f"{organization.slug.lower()}.{domain}", organization)
+                    add_claim(
+                        f"{organization.subdomain.lower()}.{domain}", organization
+                    )
 
     return (
         root_domain,
@@ -468,7 +476,7 @@ def hostname_has_conflicting_claims(domain):
         or is_momentum_hostname(domain.hostname)
         or (
             domain.hostname in LEGACY_ORGANIZATION_HOSTNAMES
-            and domain.organization.slug != "gos"
+            and domain.organization.subdomain != "gos"
         )
     ):
         return True

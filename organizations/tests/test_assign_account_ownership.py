@@ -21,8 +21,12 @@ User = get_user_model()
 
 class AssignAccountOwnershipTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Alpha", slug="assignment-alpha")
-        self.other = Organization.objects.create(name="Beta", slug="assignment-beta")
+        self.org = Organization.objects.create(
+            name="Alpha", subdomain="assignment-alpha"
+        )
+        self.other = Organization.objects.create(
+            name="Beta", subdomain="assignment-beta"
+        )
         self.operator = User.objects.create_superuser(username="assignment-operator")
         self.user = User.objects.create_user(username="assignment-user")
         self.membership = UserOrganizationMembership.objects.create(

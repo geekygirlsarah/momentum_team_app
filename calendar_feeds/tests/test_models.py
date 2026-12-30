@@ -24,7 +24,7 @@ class LeadMentorFactoryTests(TestCase):
         self.assertTrue(
             UserOrganizationMembership.objects.filter(
                 user=lead,
-                organization=Organization.objects.get(slug="gos"),
+                organization=Organization.objects.get(subdomain="gos"),
                 role="LeadMentor",
                 is_active=True,
             ).exists()
@@ -33,7 +33,7 @@ class LeadMentorFactoryTests(TestCase):
     def test_inactive_lead_membership_does_not_bypass_feed_acl(self):
         lead = make_lead_mentor_user()
         membership = UserOrganizationMembership.objects.get(
-            user=lead, organization__slug="gos", role="LeadMentor"
+            user=lead, organization__subdomain="gos", role="LeadMentor"
         )
         membership.is_active = False
         membership.save(update_fields=["is_active"])
@@ -165,7 +165,7 @@ class CalendarFeedACLConstraintTests(TestCase):
         feed = make_feed()
         from organizations.models import Organization
 
-        gos = Organization.objects.get(slug="gos")
+        gos = Organization.objects.get(subdomain="gos")
         CalendarFeedACL.objects.create(feed=feed, role="Mentor", organization=gos)
         with self.assertRaises(Exception):
             CalendarFeedACL.objects.create(feed=feed, role="Mentor", organization=gos)

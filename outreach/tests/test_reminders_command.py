@@ -408,7 +408,7 @@ class SendOutreachRemindersCommandTest(TestCase):
 
     def test_reminders_skip_foreign_owned_signups_on_local_shift(self):
         foreign_org = Organization.objects.create(
-            name="Reminder Beta", slug="reminder-beta"
+            name="Reminder Beta", subdomain="reminder-beta"
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,

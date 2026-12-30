@@ -214,7 +214,7 @@ class ProgramDuesOwedViewTests(TestCase):
 
     def test_foreign_program_dues_are_not_returned(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Dues Org", slug="foreign-dues-org"
+            name="Foreign Dues Org", subdomain="foreign-dues-org"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,

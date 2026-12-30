@@ -17,7 +17,7 @@ class DashboardActiveStudentsMetricTests(TestCase):
     """
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -76,7 +76,7 @@ class DashboardActiveStudentsMetricTests(TestCase):
     @staticmethod
     def _make_student(graduated=False):
         return Student.objects.create(
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             legal_first_name="Metric",
             last_name=f"Student{Student.objects.count()}",
             graduation_year=2027,

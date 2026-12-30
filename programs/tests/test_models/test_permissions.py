@@ -7,7 +7,7 @@ class RolePermissionModelTests(TestCase):
     def test_unique_role_section(self):
         from organizations.models import Organization
 
-        org = Organization.objects.get(slug="gos")
+        org = Organization.objects.get(subdomain="gos")
         RolePermission.objects.filter(
             organization=org, role="Mentor", section="student_info"
         ).delete()

@@ -25,8 +25,12 @@ from programs.utils.merges import perform_student_merge
 
 class StudentApplicationAnswerTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Answer Org", slug="answer-org")
-        self.other = Organization.objects.create(name="Other Org", slug="answer-other")
+        self.org = Organization.objects.create(
+            name="Answer Org", subdomain="answer-org"
+        )
+        self.other = Organization.objects.create(
+            name="Other Org", subdomain="answer-other"
+        )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.student = Student.objects.create(
             organization=self.org,
@@ -300,7 +304,7 @@ class StudentApplicationAnswerTests(TestCase):
         output = StringIO()
         call_command(
             "report_application_answer_backfill",
-            organization=self.org.slug,
+            organization=self.org.subdomain,
             stdout=output,
         )
         self.assertIn(
@@ -331,7 +335,7 @@ class StudentApplicationAnswerTests(TestCase):
         output = StringIO()
         call_command(
             "report_application_answer_backfill",
-            organization=self.org.slug,
+            organization=self.org.subdomain,
             stdout=output,
         )
         self.assertIn("Applications requiring review: 0", output.getvalue())
@@ -361,7 +365,7 @@ class StudentApplicationAnswerTests(TestCase):
         output = StringIO()
         call_command(
             "report_application_answer_backfill",
-            organization=self.org.slug,
+            organization=self.org.subdomain,
             check_copied=True,
             stdout=output,
         )
@@ -439,7 +443,7 @@ class StudentApplicationAnswerTests(TestCase):
         output = StringIO()
         call_command(
             "report_application_answer_backfill",
-            organization=self.org.slug,
+            organization=self.org.subdomain,
             check_copied=True,
             stdout=output,
         )

@@ -25,10 +25,10 @@ from programs.models import Adult
 class ScopedAuthTestHelperTests(ScopedAuthTestMixin, TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Helper Alpha", slug="helper-alpha"
+            name="Helper Alpha", subdomain="helper-alpha"
         )
         self.other_organization = Organization.objects.create(
-            name="Helper Beta", slug="helper-beta"
+            name="Helper Beta", subdomain="helper-beta"
         )
         self.user = get_user_model().objects.create_user(username="helper-member")
         UserOrganizationMembership.objects.create(

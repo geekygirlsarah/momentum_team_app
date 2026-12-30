@@ -523,6 +523,7 @@ if not DEBUG and not TESTING:
 
 # No organization is implicitly selected in normal operation. Tests retain the
 # legacy GoS tenant unless they explicitly override this setting.
+# The legacy configuration name now identifies Organization.subdomain.
 DEFAULT_ORGANIZATION_SLUG = os.getenv("DEFAULT_ORGANIZATION_SLUG", "").strip()
 if TESTING and not DEFAULT_ORGANIZATION_SLUG:
     DEFAULT_ORGANIZATION_SLUG = "gos"

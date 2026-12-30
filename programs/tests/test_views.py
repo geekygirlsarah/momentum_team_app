@@ -13,7 +13,7 @@ class ViewTests(TestCase):
         self.user = User.objects.create_user(
             username="tester", password="pass12345", email="tester@example.com"
         )  # nosec B106
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"

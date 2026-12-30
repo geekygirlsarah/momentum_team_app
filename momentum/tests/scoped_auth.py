@@ -22,7 +22,7 @@ def _client_host(*, organization, platform, host):
     default_organization = get_default_organization()
     if default_organization and organization.pk == default_organization.pk:
         return "testserver"
-    return f"{organization.slug}.{root_domain}"
+    return f"{organization.subdomain}.{root_domain}"
 
 
 def scoped_login(

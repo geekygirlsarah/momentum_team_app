@@ -13,7 +13,7 @@ from outreach.models import OutreachEvent, OutreachShift
 def add_gos_membership(user, role):
     membership, _ = UserOrganizationMembership.objects.get_or_create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         defaults={"is_active": True},
     )

@@ -31,7 +31,7 @@ from programs.views.finances import SlidingScaleReviewDecideView
 
 
 def _gos():
-    return Organization.objects.get(slug="gos")
+    return Organization.objects.get(subdomain="gos")
 
 
 def _scoped_lead_login(client, user, organization):
@@ -304,7 +304,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_sliding_scale_create_rejects_foreign_student_choice(self):
         foreign_org = Organization.objects.create(
             name="Sliding Scale Beta",
-            slug="sliding-scale-beta",
+            subdomain="sliding-scale-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,
@@ -602,7 +602,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_foreign_pending_application_cannot_be_viewed_or_decided(self):
         foreign_org = Organization.objects.create(
             name="Review Beta",
-            slug="sliding-review-beta",
+            subdomain="sliding-review-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,
@@ -638,7 +638,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_scale_with_foreign_student_cannot_be_edited(self):
         foreign_org = Organization.objects.create(
             name="Scale Student Beta",
-            slug="scale-student-beta",
+            subdomain="scale-student-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,

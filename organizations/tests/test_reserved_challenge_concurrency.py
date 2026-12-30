@@ -56,7 +56,7 @@ def waits_for_postgres_lock(pid, finished):
 class ReservedChallengeConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Race", slug="reserved-race"
+            name="Race", subdomain="reserved-race"
         )
         self.user = get_user_model().objects.create_user(username="reserved-race")
         owner = AccountOwnership.objects.create(
@@ -230,7 +230,9 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
         self.assert_cross_store_claim_serializes("reserved", commit=False)
 
     def test_same_address_in_other_tenant_does_not_wait_for_claim(self):
-        other_org = Organization.objects.create(name="Other", slug="other-claim-race")
+        other_org = Organization.objects.create(
+            name="Other", subdomain="other-claim-race"
+        )
         other_user = get_user_model().objects.create_user(username="other-claim-race")
         other_owner = AccountOwnership.objects.create(
             user=other_user, organization=other_org

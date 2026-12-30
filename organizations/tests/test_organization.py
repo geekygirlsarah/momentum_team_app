@@ -59,20 +59,20 @@ def _login_lead(client, user, organization):
 
 class OrganizationModelTests(TestCase):
     def test_defaults(self):
-        org = Organization.objects.create(name="Test Org", slug="test-org")
+        org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.assertTrue(org.is_active)
         self.assertEqual(org.settings, {})
         self.assertEqual(str(org), "Test Org")
 
-    def test_slug_unique(self):
-        Organization.objects.create(name="First", slug="dup")
+    def test_subdomain_unique(self):
+        Organization.objects.create(name="First", subdomain="dup")
         with self.assertRaises(Exception):
-            Organization.objects.create(name="Second", slug="dup")
+            Organization.objects.create(name="Second", subdomain="dup")
 
 
 class GosOrganizationSeededByMigrationTests(TestCase):
     def test_gos_organization_exists(self):
-        org = Organization.objects.filter(slug="gos").first()
+        org = Organization.objects.filter(subdomain="gos").first()
         self.assertIsNotNone(org)
         self.assertEqual(org.name, "Girls of Steel")
         self.assertTrue(org.is_active)
@@ -87,14 +87,14 @@ class OrganizationMiddlewareTests(TestCase):
         middleware(request)
 
         self.assertIsNotNone(request.organization)
-        self.assertEqual(request.organization.slug, "gos")
+        self.assertEqual(request.organization.subdomain, "gos")
 
     def test_dashboard_request_gets_organization(self):
         # Full-stack: the middleware runs on real requests too.
         user = get_user_model().objects.create_user(
             username="boss", email="boss@example.com", password="pw"  # nosec B106
         )
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         UserOrganizationMembership.objects.create(
             user=user,
             organization=organization,
@@ -108,8 +108,8 @@ class OrganizationMiddlewareTests(TestCase):
 
 class ProgramForOrganizationTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other Org", slug="other")
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other Org", subdomain="other")
 
     def test_for_organization_none_returns_all(self):
         Program.objects.create(name="P1", organization=self.gos)
@@ -167,8 +167,8 @@ class ProgramForOrganizationTests(TestCase):
 
 class OrganizationManagerAndQuerySetTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other Org", slug="other")
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other Org", subdomain="other")
 
     def test_organization_queryset_and_manager_classes(self):
         self.assertTrue(issubclass(OrganizationQuerySet, object))
@@ -327,8 +327,8 @@ class OrganizationManagerAndQuerySetTests(TestCase):
 
 class MultiTenantViewFilteringTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other Org", slug="other")
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other Org", subdomain="other")
         self.lead_user = get_user_model().objects.create_superuser(
             username="lead_view",
             email="lead_view@example.com",

@@ -29,7 +29,7 @@ from programs.models import Adult, Student
 def _add_membership(user, role):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         is_active=True,
     )
@@ -52,7 +52,7 @@ def _parent_user(username="parent_user"):
 
 
 def _use_example_org_login_domain():
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     settings = dict(organization.settings or {})
     settings.update(
         org_account_enabled=True,

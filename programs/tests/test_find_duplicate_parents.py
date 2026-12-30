@@ -309,10 +309,10 @@ class FindDuplicateParentsTests(TestCase):
         self.assertIn(str(source.pk), audit.notes)
 
     def test_fix_does_not_merge_matching_parents_across_organizations(self):
-        gos = Organization.objects.get(slug="gos")
+        gos = Organization.objects.get(subdomain="gos")
         beta = Organization.objects.create(
             name="Duplicate Parent Beta",
-            slug="duplicate-parent-beta",
+            subdomain="duplicate-parent-beta",
         )
         local = _parent(
             "Taylor", "Parent", personal_email="taylor@example.test", organization=gos
@@ -332,10 +332,10 @@ class FindDuplicateParentsTests(TestCase):
         self.assertTrue(Adult.objects.filter(pk=foreign.pk).exists())
 
     def test_fix_skips_duplicate_group_with_foreign_relationship(self):
-        gos = Organization.objects.get(slug="gos")
+        gos = Organization.objects.get(subdomain="gos")
         beta = Organization.objects.create(
             name="Relationship Beta",
-            slug="relationship-beta",
+            subdomain="relationship-beta",
         )
         keep = _parent(
             "Taylor", "Parent", personal_email="taylor@example.test", organization=gos

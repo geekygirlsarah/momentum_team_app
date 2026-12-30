@@ -16,7 +16,7 @@ class AttendanceManagementTenantIsolationTests(TestCase):
         self.organization = get_default_organization()
         self.foreign_organization = Organization.objects.create(
             name="Attendance Foreign",
-            slug="attendance-foreign",
+            subdomain="attendance-foreign",
         )
         self.foreign_program = Program.objects.create(
             organization=self.foreign_organization, name="Foreign Program"

@@ -26,7 +26,7 @@ User = get_user_model()
 class OrganizationAccountModelMethodTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Sciencey Robotics", slug="sciencey"
+            name="Sciencey Robotics", subdomain="sciencey"
         )
 
     def test_default_organization_settings(self):
@@ -126,7 +126,7 @@ class OrganizationAccountModelMethodTests(TestCase):
 
         form_data = {
             "name": self.org.name,
-            "slug": self.org.slug,
+            "subdomain": self.org.subdomain,
             "is_active": "on",
             "portal_title": "Updated Portal",
             "footer_tagline": "Structured footer",
@@ -180,7 +180,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
     def setUp(self):
         self.custom_org = Organization.objects.create(
             name="Somewhere High School",
-            slug="somewhere-hs",
+            subdomain="somewhere-hs",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "School Account",
@@ -287,7 +287,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
     def test_personal_only_organization_allows_personal_email_for_all(self):
         personal_org = Organization.objects.create(
             name="Community Robotics",
-            slug="community-robotics",
+            subdomain="community-robotics",
             settings={
                 "org_account_enabled": False,
                 "org_email_domain": "",
@@ -312,7 +312,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
 class PortalOrgAccountSettingsViewTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.org = Organization.objects.create(name="Apex Robotics", slug="apex")
+        self.org = Organization.objects.create(name="Apex Robotics", subdomain="apex")
         self.lead_group, _ = Group.objects.get_or_create(name="Lead Mentors")
 
         self.lead_mentor_user = User.objects.create_user(
@@ -399,7 +399,7 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
     def test_platform_admin_form_saves_account_settings(self):
         form_data = {
             "name": "Sciencey Robotics",
-            "slug": "sciencey-team",
+            "subdomain": "sciencey-team",
             "is_active": True,
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
@@ -426,7 +426,7 @@ class AndrewIdManagementViewTenantTests(TestCase):
         self.client = Client()
         self.org = Organization.objects.create(
             name="Somewhere HS",
-            slug="somewhere-hs",
+            subdomain="somewhere-hs",
             settings={
                 "org_account_name": "School ID",
                 "org_email_domain": "somewhere.pa.k12.us",
@@ -498,7 +498,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
     def test_login_page_renders_custom_login_hint(self):
         org = Organization.objects.create(
             name="Sciencey Org",
-            slug="sciencey-org",
+            subdomain="sciencey-org",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Sciencey SSO",
@@ -522,7 +522,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
 
         other = Organization.objects.create(
             name="Other Org",
-            slug="other-org",
+            subdomain="other-org",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Other SSO",

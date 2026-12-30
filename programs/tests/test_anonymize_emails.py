@@ -52,7 +52,7 @@ class AnonymizeEmailsCommandTests(TestCase):
             },
         )
 
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         # A profile-workflow application in progress: an isolated, not-yet-
         # approved student profile plus its typed student/guardian drafts.
         self.draft_student_profile = Student.objects.create(

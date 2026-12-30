@@ -20,7 +20,7 @@ def _make_verified_mentor_app(email: str = "newmentor@example.com") -> Applicati
     """Helper: an Application with applicant_type=MENTOR and verified email."""
     from django.utils import timezone
 
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     app = Application.objects.create(
         organization=organization,
         applicant_type=Application.Type.MENTOR,

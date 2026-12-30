@@ -80,7 +80,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_distinct_student_threshold_sends_one_tenant_scoped_alert(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Recipient Organization", slug="foreign-alert-recipient"
+            name="Foreign Recipient Organization", subdomain="foreign-alert-recipient"
         )
         foreign_lead = User.objects.create(
             username="foreign_alert_lead", email="foreign-lead@example.com"
@@ -126,7 +126,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_foreign_student_and_adult_views_do_not_count_toward_tenant_threshold(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Organization", slug="foreign-alert-test"
+            name="Foreign Organization", subdomain="foreign-alert-test"
         )
         foreign_students = [
             Student.objects.create(
@@ -261,7 +261,7 @@ class ProfileAlertAdminVisibilityTests(TestCase):
             raise AssertionError("The configured default organization is required")
         self.organization = organization
         self.foreign_organization = Organization.objects.create(
-            name="Foreign Organization", slug="foreign-alert-admin-test"
+            name="Foreign Organization", subdomain="foreign-alert-admin-test"
         )
         self.lead = User.objects.create(
             username="alert_admin_lead", email="lead@example.com", is_staff=True

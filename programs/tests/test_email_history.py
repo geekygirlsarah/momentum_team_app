@@ -55,10 +55,10 @@ class EmailHistoryTests(TestCase):
     def setUp(self):
         mail.outbox = []
         self.alpha = Organization.objects.create(
-            name="History Alpha", slug="history-alpha"
+            name="History Alpha", subdomain="history-alpha"
         )
         self.beta = Organization.objects.create(
-            name="History Beta", slug="history-beta"
+            name="History Beta", subdomain="history-beta"
         )
         user_model = get_user_model()
         self.alpha_lead = user_model.objects.create_user(
@@ -96,7 +96,7 @@ class EmailHistoryTests(TestCase):
             self.client,
             user,
             organization=organization,
-            host=f"{organization.slug}.localhost",
+            host=f"{organization.subdomain}.localhost",
             login_email=user.email,
         )
 

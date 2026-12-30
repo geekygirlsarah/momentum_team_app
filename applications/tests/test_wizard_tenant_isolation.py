@@ -69,11 +69,11 @@ class ApplicationWizardTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Application Alpha",
-            slug="application-alpha",
+            subdomain="application-alpha",
         )
         self.beta = Organization.objects.create(
             name="Application Beta",
-            slug="application-beta",
+            subdomain="application-beta",
         )
         today = timezone.localdate()
         self.alpha_program = Program.objects.create(

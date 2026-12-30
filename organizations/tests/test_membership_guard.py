@@ -29,9 +29,11 @@ from organizations.models import (
 class TenantMembershipGuardTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Guard Team", slug="guard-team"
+            name="Guard Team", subdomain="guard-team"
         )
-        self.other = Organization.objects.create(name="Other Team", slug="other-team")
+        self.other = Organization.objects.create(
+            name="Other Team", subdomain="other-team"
+        )
         self.user = get_user_model().objects.create_user(
             username="guard-user", email="guard@example.com"
         )

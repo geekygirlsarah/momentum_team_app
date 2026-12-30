@@ -28,8 +28,10 @@ class SignedPermissionCleanupTests(TestCase):
         override = override_settings(MEDIA_ROOT=self.media.name)
         override.enable()
         self.addCleanup(override.disable)
-        self.organization = Organization.objects.get(slug="gos")
-        self.foreign = Organization.objects.create(name="Other", slug="cleanup-other")
+        self.organization = Organization.objects.get(subdomain="gos")
+        self.foreign = Organization.objects.create(
+            name="Other", subdomain="cleanup-other"
+        )
         self.program = Program.objects.create(
             organization=self.organization, name="Cleanup program"
         )
@@ -342,7 +344,7 @@ class SignedPermissionCommitTests(TransactionTestCase):
     def test_committed_delete_runs_cleanup(self):
         with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
             organization = Organization.objects.create(
-                name="Commit", slug="cleanup-commit"
+                name="Commit", subdomain="cleanup-commit"
             )
             program = Program.objects.create(organization=organization, name="Commit")
             school = School.objects.create(

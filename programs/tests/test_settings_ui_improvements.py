@@ -40,7 +40,7 @@ from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettin
 
 class SettingsUIImprovementsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -178,7 +178,7 @@ class SettingsUIImprovementsTests(TestCase):
         self._login(self.lead_user)
         organization = self.program.organization
         other_organization = Organization.objects.create(
-            name="Other Time Zone Organization", slug="other-time-zone"
+            name="Other Time Zone Organization", subdomain="other-time-zone"
         )
         update_organization_settings(other_organization, {"time_zone": "Europe/London"})
 
@@ -557,7 +557,7 @@ class SettingsUIImprovementsTests(TestCase):
     def test_program_groups_reject_foreign_organization_program(self):
         self._login(self.lead_user)
         other_org = Organization.objects.create(
-            slug="other-groups", name="Other Groups Organization"
+            subdomain="other-groups", name="Other Groups Organization"
         )
         other_program = Program.objects.create(
             name="Other Program", organization=other_org
@@ -581,7 +581,7 @@ class SettingsUIImprovementsTests(TestCase):
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_portal_address_tab_shows_momentum_address_and_setup_guidance(self):
         org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel Robotics"}
+            subdomain="gos", defaults={"name": "Girls of Steel Robotics"}
         )
         OrganizationDomain.objects.create(
             organization=org,
@@ -843,7 +843,7 @@ class SettingsUIImprovementsTests(TestCase):
         organization = self.program.organization
         self._active_sender_domain(organization, "approved.settings-team.example")
         other = Organization.objects.create(
-            name="Other Email Organization", slug="other-email-org"
+            name="Other Email Organization", subdomain="other-email-org"
         )
         self._active_sender_domain(other, "private.other.example")
         OrganizationSettings.objects.update_or_create(
@@ -890,7 +890,7 @@ class SettingsUIImprovementsTests(TestCase):
             activated_by=self.lead_user,
         )
         other = Organization.objects.create(
-            name="Foreign Sender Organization", slug="foreign-sender-org"
+            name="Foreign Sender Organization", subdomain="foreign-sender-org"
         )
         self._active_sender_domain(other, "mail.foreign-sender.example")
 
@@ -1024,7 +1024,7 @@ class SettingsUIImprovementsTests(TestCase):
         self._login(self.lead_user)
         domain = "shared.settings-team.example"
         other = Organization.objects.create(
-            name="Email Domain Owner", slug="email-domain-owner"
+            name="Email Domain Owner", subdomain="email-domain-owner"
         )
         OrganizationSettings.objects.create(
             organization=other,

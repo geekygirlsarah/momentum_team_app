@@ -11,7 +11,7 @@ class PreferredNameDisplayTest(TestCase):
     """Preferred names should be shown instead of legal names on list/detail pages."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = get_user_model().objects.create_user(
             username="leadmentor",
         )

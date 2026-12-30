@@ -33,8 +33,10 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 class ScopedAuthSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(name="Alpha", slug="session-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="session-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="session-alpha"
+        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="session-beta")
         User = get_user_model()
         self.user = User.objects.create_user(username="session-alpha-user")
         self.owner = AccountOwnership.objects.create(

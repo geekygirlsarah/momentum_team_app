@@ -58,7 +58,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="End To End Org",
-            slug="end-to-end-org",
+            subdomain="end-to-end-org",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -94,7 +94,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
 
     def _new_application(self, applicant_type, email):
         application = Application.objects.create(
@@ -311,7 +311,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             self.client,
             self.lead,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         response = self._approve(application)
         application.refresh_from_db()
@@ -330,7 +330,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             self.client,
             self.lead,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         # Direct approval still fails: identity/relationship proposals are
         # pending lead decisions.
@@ -373,7 +373,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             self.client,
             self.lead,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         self._resolve_and_confirm_all_proposals(application)
         self._approve(application)
@@ -427,7 +427,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             self.client,
             self.lead,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         upload_url = reverse(
             "application_review_upload_document",
@@ -516,7 +516,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             application, guardian_email="cross-org@example.test"
         )
         other_org = Organization.objects.create(
-            name="Other Org", slug="other-review-org"
+            name="Other Org", subdomain="other-review-org"
         )
         outside_lead = get_user_model().objects.create_user(
             username="outside-lead", email="outside@example.test", password=None
@@ -526,12 +526,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=outside_lead, organization=other_org, role="LeadMentor", is_active=True
         )
-        other_client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        other_client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         scoped_login(
             other_client,
             outside_lead,
             organization=other_org,
-            host=f"{other_org.slug}.localhost",
+            host=f"{other_org.subdomain}.localhost",
         )
         reviewer_list = other_client.get(reverse("application_review_list"))
         self.assertEqual(reviewer_list.status_code, 200)
@@ -560,7 +560,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             self.client,
             self.lead,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         upload_url = reverse(
             "application_review_upload_document",

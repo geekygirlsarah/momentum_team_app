@@ -21,8 +21,8 @@ from programs.permission_views import get_user_role
 
 class NavbarOrganizationTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other", subdomain="other")
         self.user = User.objects.create_user(username="navbar-user")
         self.local = Program.objects.create(organization=self.org, name="Local")
         self.foreign = Program.objects.create(organization=self.other, name="Foreign")

@@ -17,7 +17,7 @@ from organizations.models import AccountOwnership, Organization, ScopedLoginAddr
 class LoginAddressConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Race", slug="address-race"
+            name="Race", subdomain="address-race"
         )
         self.owners = []
         for index in range(2):

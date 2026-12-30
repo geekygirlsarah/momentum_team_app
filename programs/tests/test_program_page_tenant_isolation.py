@@ -17,10 +17,10 @@ from programs.models import Enrollment, Program, Student, Team
 class ProgramPageTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Program Alpha", slug="program-alpha"
+            name="Program Alpha", subdomain="program-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Program Beta", slug="program-beta"
+            name="Program Beta", subdomain="program-beta"
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Local Program", active=True

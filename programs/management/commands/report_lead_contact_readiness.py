@@ -11,14 +11,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--organization", help="Limit the report to an organization slug."
+            "--organization", help="Limit the report to an organization subdomain."
         )
 
     def handle(self, *args, **options):
         organizations = Organization.objects.order_by("pk")
-        slug = options["organization"]
-        if slug is not None:
-            organizations = organizations.filter(slug=slug)
+        subdomain = options["organization"]
+        if subdomain is not None:
+            organizations = organizations.filter(subdomain=subdomain)
             if not organizations.exists():
                 raise CommandError("Organization not found.")
         organization_ids = list(organizations.values_list("pk", flat=True))

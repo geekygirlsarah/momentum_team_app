@@ -53,7 +53,7 @@ class ApplicationProposalReviewTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Proposal Review Organization",
-            slug="proposal-review",
+            subdomain="proposal-review",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -80,12 +80,12 @@ class ApplicationProposalReviewTests(TestCase):
             is_active=True,
         )
         self.reviewer = reviewer
-        self.client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         scoped_login(
             self.client,
             reviewer,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         self.application = self.make_application()
 
@@ -323,7 +323,7 @@ class ApplicationProposalReviewTests(TestCase):
         )
         other_organization = Organization.objects.create(
             name="Foreign Proposal Review",
-            slug="foreign-proposal-review",
+            subdomain="foreign-proposal-review",
         )
         foreign_student = Student.objects.create(
             organization=other_organization,
@@ -428,12 +428,12 @@ class ApplicationProposalReviewTests(TestCase):
             role="Student",
             is_active=True,
         )
-        client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         scoped_login(
             client,
             unauthorized,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
 
         response = client.post(
@@ -760,7 +760,7 @@ class ApplicationProposalReviewTests(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Race Organization",
-            slug="foreign-race-review",
+            subdomain="foreign-race-review",
         )
         foreign_race = RaceEthnicity.objects.create(
             organization=foreign_organization,
@@ -794,7 +794,7 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Document Organization",
-            slug="foreign-document-review",
+            subdomain="foreign-document-review",
         )
         foreign_program = Program.objects.create(
             organization=foreign_organization, name="Foreign Program"
@@ -930,7 +930,7 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Fixed Answer Organization",
-            slug="foreign-fixed-answer",
+            subdomain="foreign-fixed-answer",
         )
         fixed = ApplicationFixedAnswer.objects.get(application=self.application)
         ApplicationFixedAnswer.objects.filter(pk=fixed.pk).update(
@@ -964,7 +964,7 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Question Set Organization",
-            slug="foreign-question-set",
+            subdomain="foreign-question-set",
         )
         question_set = ApplicationQuestionSet.objects.get(application=self.application)
         ApplicationQuestionSet.objects.filter(pk=question_set.pk).update(
@@ -998,7 +998,7 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Question Answer Organization",
-            slug="foreign-question-answer",
+            subdomain="foreign-question-answer",
         )
         answer = ApplicationQuestionAnswer.objects.get(
             question_set__application=self.application
@@ -1816,7 +1816,7 @@ class ApplicationProposalReviewTests(TestCase):
         self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Race Option Organization",
-            slug="foreign-race-option",
+            subdomain="foreign-race-option",
         )
         foreign_race = RaceEthnicity.objects.create(
             organization=foreign_organization,
@@ -1873,24 +1873,24 @@ class ApplicationProposalReviewTests(TestCase):
             self.client,
             ordinary_user,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         response = self.client.get(self.typed_profile_editor_url())
         self.assertEqual(response.status_code, 403)
 
         foreign_organization = Organization.objects.create(
             name="Foreign Typed Draft Organization",
-            slug="foreign-typed-draft-review",
+            subdomain="foreign-typed-draft-review",
         )
         scoped_login(
             self.client,
             self.reviewer,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         response = self.client.get(
             self.typed_profile_editor_url(),
-            HTTP_HOST=f"{foreign_organization.slug}.localhost",
+            HTTP_HOST=f"{foreign_organization.subdomain}.localhost",
         )
         self.assertIn(response.status_code, (403, 404))
 
@@ -1898,7 +1898,7 @@ class ApplicationProposalReviewTests(TestCase):
         self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Draft Owner",
-            slug="foreign-draft-owner",
+            subdomain="foreign-draft-owner",
         )
         student_draft = ApplicationStudentDraft.objects.get(
             application=self.application
@@ -1920,7 +1920,7 @@ class StructuredAnswerReviewTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Structured Answer Organization",
-            slug="structured-answer-review",
+            subdomain="structured-answer-review",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -1947,12 +1947,12 @@ class StructuredAnswerReviewTests(TestCase):
             is_active=True,
         )
         self.reviewer = reviewer
-        self.client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         scoped_login(
             self.client,
             reviewer,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         self.application = Application.objects.create(
             organization=self.organization,
@@ -2217,7 +2217,7 @@ class StructuredAnswerReviewTests(TestCase):
     def test_malformed_cross_organization_answer_ownership_fails_closed(self):
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
-            slug="foreign-answer-owner",
+            subdomain="foreign-answer-owner",
         )
         fixed = ApplicationFixedAnswer.objects.create(
             organization=self.organization,
@@ -2254,17 +2254,17 @@ class StructuredAnswerReviewTests(TestCase):
             self.client,
             ordinary_user,
             organization=self.organization,
-            host=f"{self.organization.slug}.localhost",
+            host=f"{self.organization.subdomain}.localhost",
         )
         response = self.client.get(self.editor_url())
         self.assertEqual(response.status_code, 403)
 
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
-            slug="foreign-answer-review",
+            subdomain="foreign-answer-review",
         )
         response = self.client.get(
             self.editor_url(),
-            HTTP_HOST=f"{foreign_organization.slug}.localhost",
+            HTTP_HOST=f"{foreign_organization.subdomain}.localhost",
         )
         self.assertIn(response.status_code, (403, 404))

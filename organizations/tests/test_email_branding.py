@@ -31,7 +31,7 @@ from programs.utils.notifications import send_templated_notification
 class OrganizationEmailBrandingTests(TestCase):
     def setUp(self):
         self.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel Robotics"}
+            subdomain="gos", defaults={"name": "Girls of Steel Robotics"}
         )
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org
@@ -77,7 +77,7 @@ class OrganizationEmailBrandingTests(TestCase):
 
     def test_default_branding_settings(self):
         organization = Organization.objects.create(
-            name="Nova Robotics", slug="nova-branding-defaults"
+            name="Nova Robotics", subdomain="nova-branding-defaults"
         )
         cfg = get_organization_email_settings(organization)
         self.assertEqual(cfg["primary_color"], "#334155")
@@ -140,7 +140,7 @@ class OrganizationEmailBrandingTests(TestCase):
         }
         self.org_settings.save()
         other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-robotics-settings"
+            name="Other Robotics", subdomain="other-robotics-settings"
         )
         other_settings = OrganizationSettings.objects.create(
             organization=other_org,
@@ -377,7 +377,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(
             context["organization_host_logo_url"], "https://example.com/host.png"
         )
-        other = Organization.objects.create(name="Other", slug="other-branding")
+        other = Organization.objects.create(name="Other", subdomain="other-branding")
         update_organization_email_settings(
             other, {"logo_url": "https://example.com/other.png"}
         )
@@ -549,9 +549,9 @@ class OrganizationEmailBrandingTests(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_email_sending_domain_does_not_determine_portal_url(self):
-        self.org.slug = "titanrobotics"
+        self.org.subdomain = "titanrobotics"
         self.org.settings = {}
-        self.org.save(update_fields=["slug"])
+        self.org.save(update_fields=["subdomain"])
         custom_cfg = {
             "custom_domain": {
                 "enabled": True,
@@ -813,7 +813,7 @@ class CanonicalEmailBrandingTests(TestCase):
 
         org = Organization.objects.create(
             name="Robots",
-            slug="robots",
+            subdomain="robots",
             settings={
                 "portal_url": "https://wrong.example.org",
                 "site_url": "https://other.example.org",

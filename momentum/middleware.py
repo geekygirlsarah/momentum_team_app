@@ -37,10 +37,10 @@ def _default_organization():
     """Return the configured default organization, or ``None`` when unset."""
     from organizations.models import Organization
 
-    slug = getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
-    if not slug:
+    subdomain = getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
+    if not subdomain:
         return None
-    return Organization.objects.filter(slug=slug).first()
+    return Organization.objects.filter(subdomain=subdomain).first()
 
 
 class MaintenanceModeMiddleware:

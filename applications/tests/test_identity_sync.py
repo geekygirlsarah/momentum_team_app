@@ -31,11 +31,11 @@ class IdentitySyncTestCase(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Identity Sync Org",
-            slug="identity-sync-org",
+            subdomain="identity-sync-org",
         )
         self.other_organization = Organization.objects.create(
             name="Other Identity Sync Org",
-            slug="other-identity-sync-org",
+            subdomain="other-identity-sync-org",
         )
 
     def _verified_application(self, applicant_type, email):
@@ -47,7 +47,7 @@ class IdentitySyncTestCase(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
             profile_workflow_version=1,
         )
-        client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
+        client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         response = verify_application_browser(client, application)
         request = response.wsgi_request
         request.organization = self.organization

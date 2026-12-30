@@ -60,7 +60,7 @@ def fake_geocode(*args, **kwargs):
 @override_settings(GEOCODING_DELAY_SECONDS=0)
 class StudentMapViewTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="mentor",
             password="pass12345",
@@ -192,7 +192,7 @@ class StudentMapViewTests(TestCase):
 
     def test_foreign_program_map_does_not_return_foreign_students(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Map Org", slug="foreign-map-org"
+            name="Foreign Map Org", subdomain="foreign-map-org"
         )
         foreign_program = Program.objects.create(
             name="Foreign Map Program", organization=foreign_org
@@ -270,7 +270,7 @@ class StudentMapViewTests(TestCase):
 
 class ParentConsentTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106
@@ -432,7 +432,7 @@ class ParentConsentTests(TestCase):
 @override_settings(GEOCODING_DELAY_SECONDS=0)
 class CarpoolButtonTests(TestCase):
     def test_program_detail_shows_map_view_for_lead_mentor(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         user = User.objects.create_user(
             username="mentor",
             password="pass12345",
@@ -456,7 +456,7 @@ class CarpoolButtonTests(TestCase):
         self.assertNotContains(resp, "Carpool Map")
 
     def test_parent_dashboard_shows_carpool_map_button(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         user = User.objects.create_user(
             username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106
@@ -485,7 +485,7 @@ class CarpoolButtonTests(TestCase):
         self.assertContains(resp, reverse("program_student_map", args=[program.pk]))
 
     def test_student_dashboard_shows_carpool_map_button(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         user = User.objects.create_user(
             username="student", password="pass12345", email="student@example.com"
         )  # nosec B106
@@ -513,7 +513,7 @@ class ParentCarpoolPermissionTests(TestCase):
     RolePermission configuration for the programs section."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106

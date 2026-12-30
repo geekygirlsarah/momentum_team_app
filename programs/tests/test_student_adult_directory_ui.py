@@ -17,7 +17,7 @@ from programs.models import (
 @override_settings(FILE_ENCRYPTION_KEY="ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 class StudentAdultDirectoryUITests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
 
         self.lead_user = User.objects.create_user(
@@ -223,7 +223,7 @@ class StudentAdultDirectoryUITests(TestCase):
 
     def test_program_alumni_page_hides_foreign_program_name(self):
         foreign_organization = Organization.objects.create(
-            name="Alumni Beta", slug="alumni-beta"
+            name="Alumni Beta", subdomain="alumni-beta"
         )
         foreign_program = Program.objects.create(
             organization=foreign_organization,
