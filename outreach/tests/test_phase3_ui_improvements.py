@@ -5,6 +5,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import Adult, Program, ProgramFeature, School, Student
@@ -21,6 +23,14 @@ class Phase3OutreachUITests(TestCase):
         )
         self.program = Program.objects.create(name="FRC 2026-2027", active=True)
         self.program.features.add(self.feat_outreach)
+        self.organization = self.program.organization
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="outreach_mentor", password="password123"  # nosec B106
@@ -28,6 +38,11 @@ class Phase3OutreachUITests(TestCase):
         self.mentor_user.groups.add(self.mentor_group)
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.organization,
+            defaults={"role": "Mentor", "is_active": True},
         )
 
         self.student_user = User.objects.create_user(
@@ -40,6 +55,11 @@ class Phase3OutreachUITests(TestCase):
             last_name="Lin",
             school=self.school,
             graduation_year=2028,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.organization,
+            defaults={"role": "Student", "is_active": True},
         )
 
         tomorrow = timezone.now().date() + timedelta(days=2)
@@ -58,10 +78,17 @@ class Phase3OutreachUITests(TestCase):
         self.shift.max_helpers = 4
         self.shift.save()
 
+    def login_as_member(self, user):
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host="testserver",
+            login_email=f"{user.username}@example.com",
+        )
+
     def test_student_event_list_stats_kpis_and_event_card(self):
-        self.client.login(
-            username="outreach_student", password="password123"
-        )  # nosec B106
+        self.login_as_member(self.student_user)
         resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
         self.assertEqual(resp.status_code, 200)
 
@@ -84,9 +111,7 @@ class Phase3OutreachUITests(TestCase):
         self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
 
     def test_mentor_event_list_summary_and_stats_button(self):
-        self.client.login(
-            username="outreach_mentor", password="password123"
-        )  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
         self.assertEqual(resp.status_code, 200)
 

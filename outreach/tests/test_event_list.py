@@ -5,8 +5,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Program, ProgramFeature, School, Student
 
 
@@ -28,6 +29,11 @@ class OutreachEventListTest(TestCase):
             last_name="Student",
             school=self.school,
             graduation_year=2027,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
         )
 
         today = timezone.now().date()
@@ -67,7 +73,7 @@ class OutreachEventListTest(TestCase):
         )
 
     def test_event_list_separation(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
 
@@ -86,7 +92,7 @@ class OutreachEventListTest(TestCase):
         self.assertNotIn("Active Event", past_names)
 
     def test_address_and_map_link_present(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         url = reverse("outreach:event_detail", args=[self.program.id, self.upcoming.pk])
         resp = self.client.get(url)
 
@@ -97,7 +103,7 @@ class OutreachEventListTest(TestCase):
         )
 
     def test_event_list_uses_compact_cards_with_detail_links(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         resp = self.client.get(reverse("outreach:event_list", args=[self.program.id]))
 
         self.assertContains(
@@ -109,7 +115,7 @@ class OutreachEventListTest(TestCase):
         self.assertNotContains(resp, 'data-bs-target="#collapseShifts')
 
     def test_accordion_present_when_past_events_exist(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
 
@@ -118,7 +124,7 @@ class OutreachEventListTest(TestCase):
 
     def test_accordion_absent_when_no_past_events(self):
         OutreachEvent.objects.filter(name="Past Event").delete()
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
 
@@ -167,7 +173,7 @@ class OutreachEventListTest(TestCase):
             role=OutreachSignup.CHAMPION,
         )
 
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
 
@@ -219,7 +225,12 @@ class OutreachEventListTest(TestCase):
 
         Adult.objects.create(user=mentor_user, is_mentor=True, mentor_active=True)
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=mentor_user,
+            organization=self.program.organization,
+            defaults={"role": "Mentor", "is_active": True},
+        )
+        scoped_test_login(self.client, mentor_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
 

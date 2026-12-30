@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group, User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -24,10 +24,33 @@ from calendar_feeds.tests.factories import (
     make_program,
     make_student_user,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import update_organization_settings
+from organizations.utils import get_default_organization, update_organization_settings
 
 
+def _login_as_default_org_member(client, user):
+    organization = get_default_organization()
+    org_settings = dict(organization.settings or {})
+    org_settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = org_settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=user.email or f"{user.username}@example.test",
+    )
+
+
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=["*"],
+)
 class CalendarViewTests(TestCase):
     def setUp(self):
         self.url = reverse("calendar_feeds:calendar_view")
@@ -52,7 +75,7 @@ class CalendarViewTests(TestCase):
             acls={"Mentor": (False, False)},
         )
         make_feed(name="Public", visibility=CalendarFeed.VISIBILITY_ANONYMOUS)
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["feeds"]), 2)
@@ -63,7 +86,7 @@ class CalendarViewTests(TestCase):
             visibility=CalendarFeed.VISIBILITY_MEMBERS,
             acls={"Mentor": (True, True), "Parent": (False, False)},
         )
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.mentor)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["feeds"]), 1)
@@ -74,7 +97,7 @@ class CalendarViewTests(TestCase):
             visibility=CalendarFeed.VISIBILITY_MEMBERS,
             acls={"Mentor": (True, True), "Parent": (False, False)},
         )
-        self.client.login(username="parent", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.parent)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["feeds"]), 0)
@@ -99,13 +122,23 @@ class CalendarViewTests(TestCase):
     def test_lead_membership_in_another_organization_is_denied(self):
         lead = User.objects.create_user(username="other-lead")
         lead.groups.add(Group.objects.get(name="LeadMentor"))
-        other = Organization.objects.create(name="Other", slug="other")
+        other = Organization.objects.create(
+            name="Other", slug="other", subdomain="other"
+        )
         UserOrganizationMembership.objects.create(
             user=lead, organization=other, role="LeadMentor", is_active=True
         )
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=other,
+            host="other.momentumteam.app",
+            login_email="other-lead@example.test",
+        )
 
-        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(
+            self.client.get(self.url, HTTP_HOST="testserver").status_code, 403
+        )
 
 
 class CalendarEventsAPITests(TestCase):
@@ -152,12 +185,12 @@ class FeedCreateViewTests(TestCase):
         self.mentor = make_mentor_user()
 
     def test_lead_mentor_can_access(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
     def test_get_renders_access_control_table_with_all_roles(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["acl_formset"].forms), 4)
@@ -193,7 +226,7 @@ class FeedCreateViewTests(TestCase):
             end_date=today - timedelta(days=100),
             active=False,
         )
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode("utf-8")
@@ -205,13 +238,13 @@ class FeedCreateViewTests(TestCase):
         self.assertIn("Past Season", content)
 
     def test_non_lead_redirected_home(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.mentor)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("home"))
 
     def test_create_feed_with_acls(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {
@@ -251,7 +284,7 @@ class FeedUpdateViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_edit_renders_access_control_table_when_no_acls_in_db(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["acl_formset"].forms), 4)
@@ -285,7 +318,7 @@ class FeedUpdateViewTests(TestCase):
             end_date=today - timedelta(days=100),
             active=False,
         )
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode("utf-8")
@@ -294,7 +327,7 @@ class FeedUpdateViewTests(TestCase):
         self.assertIn("Past / Archived Programs", content)
 
     def test_update_feed(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {
@@ -321,7 +354,7 @@ class FeedDeleteViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_delete_feed(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(self.url)
         self.assertRedirects(resp, reverse("calendar_feeds:feed_list"))
         self.assertFalse(CalendarFeed.objects.filter(pk=self.feed.pk).exists())
@@ -335,7 +368,7 @@ class FeedDeleteViewTests(TestCase):
             can_read=True,
             can_write=False,
         )
-        self.client.force_login(self.lead)
+        _login_as_default_org_member(self.client, self.lead)
 
         response = self.client.post(self.url)
 
@@ -352,7 +385,7 @@ class FeedDeleteViewTests(TestCase):
             start_datetime=timezone.now(),
             end_datetime=timezone.now() + timedelta(hours=1),
         )
-        self.client.force_login(self.lead)
+        _login_as_default_org_member(self.client, self.lead)
 
         response = self.client.post(self.url)
 
@@ -375,7 +408,7 @@ class FeedDeleteViewTests(TestCase):
             original_date=timezone.localdate(),
             change_type=EventException.CHANGE_DELETED,
         )
-        self.client.force_login(self.lead)
+        _login_as_default_org_member(self.client, self.lead)
 
         response = self.client.post(self.url)
 
@@ -394,25 +427,25 @@ class EventCreateViewTests(TestCase):
         self.parent = make_parent_user()
 
     def test_lead_can_create(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
     def test_lead_can_return_to_feed_list_from_event_form(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
 
         breadcrumb = f'href="{reverse("calendar_feeds:feed_list")}">Feeds</a>'
         self.assertContains(resp, breadcrumb)
 
     def test_readonly_acl_parent_cannot_create(self):
-        self.client.login(username="parent", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.parent)
         resp = self.client.get(self.url)
         self.assertRedirects(resp, self.calendar_url)
 
     def test_create_event(self):
         now = timezone.now()
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {
@@ -433,7 +466,7 @@ class EventCreateViewTests(TestCase):
         update_organization_settings(
             self.feed.organization, {"time_zone": "America/Chicago"}
         )
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
 
         response = self.client.post(
             self.url,
@@ -464,7 +497,7 @@ class EventUpdateViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_update_event(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {
@@ -490,7 +523,7 @@ class EventDeleteViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_delete_event(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(self.url)
         self.assertRedirects(resp, self.calendar_url)
         self.assertFalse(CalendarEvent.objects.filter(pk=self.event.pk).exists())
@@ -515,13 +548,13 @@ class EventExceptionCreateViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_lead_can_access(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
     def test_create_deleted_exception(self):
         target = self.event.start_datetime.date() + timedelta(weeks=1)
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {
@@ -554,7 +587,7 @@ class EventExceptionListViewTests(TestCase):
         self.lead = make_lead_mentor_user()
 
     def test_exceptions_listed(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["exceptions"]), 1)
@@ -568,7 +601,7 @@ class FeedACLUpdateViewTests(TestCase):
         self.mentor = make_mentor_user()
 
     def test_lead_can_access_and_sees_all_roles(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context["acl_formset"].forms), 4)
@@ -583,13 +616,13 @@ class FeedACLUpdateViewTests(TestCase):
         self.assertNotIn("acls-0-DELETE", content)
 
     def test_non_lead_redirected(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.mentor)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("home"))
 
     def test_update_acls_post(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        _login_as_default_org_member(self.client, self.lead)
         resp = self.client.post(
             self.url,
             {

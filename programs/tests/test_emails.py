@@ -3,13 +3,14 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     Enrollment,
@@ -23,15 +24,42 @@ from programs.models import (
 
 class EmailBalancesTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(username="admin")
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
+            username="admin", email="admin@example.com"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
         self.client = Client()
-        self.client.force_login(self.user)
-        self.program = Program.objects.create(name="Test Program", active=True)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
+        self.program = Program.objects.create(
+            name="Test Program", active=True, organization=self.organization
+        )
         self.s1 = Student.objects.create(
-            preferred_first_name="Alice", last_name="Alpha"
+            organization=self.organization,
+            preferred_first_name="Alice",
+            last_name="Alpha",
         )
         Enrollment.objects.create(student=self.s1, program=self.program)
         self.a1 = Adult.objects.create(
+            organization=self.organization,
             preferred_first_name="P1",
             last_name="A1",
             personal_email="a1@example.com",
@@ -40,9 +68,14 @@ class EmailBalancesTest(TestCase):
         self.s1.primary_contact = self.a1
         self.s1.save()
 
-        self.s2 = Student.objects.create(preferred_first_name="Bob", last_name="Beta")
+        self.s2 = Student.objects.create(
+            organization=self.organization,
+            preferred_first_name="Bob",
+            last_name="Beta",
+        )
         Enrollment.objects.create(student=self.s2, program=self.program)
         self.a2 = Adult.objects.create(
+            organization=self.organization,
             preferred_first_name="P2",
             last_name="A2",
             personal_email="a2@example.com",
@@ -58,10 +91,13 @@ class EmailBalancesTest(TestCase):
         FeeAssignment.objects.create(fee=f1, student=self.s2)
 
         self.s3 = Student.objects.create(
-            preferred_first_name="Charlie", last_name="Gamma"
+            organization=self.organization,
+            preferred_first_name="Charlie",
+            last_name="Gamma",
         )
         Enrollment.objects.create(student=self.s3, program=self.program)
         self.a3 = Adult.objects.create(
+            organization=self.organization,
             preferred_first_name="P3",
             last_name="A3",
             personal_email="a3@example.com",

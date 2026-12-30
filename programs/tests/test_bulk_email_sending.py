@@ -6,6 +6,8 @@ from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -18,21 +20,39 @@ from programs.models import (
 class BulkEmailSendingTests(TestCase):
     def setUp(self):
         mail.outbox = []
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.lead_user = User.objects.create_superuser(
+        self.lead_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
             password="password123",  # nosec B106
         )
+        self.lead_user.groups.add(self.lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
 
-        self.program = Program.objects.create(name="FRC 2026-2027", active=True)
+        self.program = Program.objects.create(
+            name="FRC 2026-2027", active=True, organization=self.organization
+        )
 
         self.student1 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Alice",
             last_name="Smith",
             personal_email="alice@example.com",
         )
         self.student2 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Bob",
             last_name="Jones",
             personal_email="bob@example.com",
@@ -46,6 +66,7 @@ class BulkEmailSendingTests(TestCase):
         )
 
         self.parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Carol",
             last_name="Smith",
             personal_email="carol@example.com",
@@ -59,7 +80,12 @@ class BulkEmailSendingTests(TestCase):
             relationship_to_student="parent",
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=self.lead_user.email,
+        )
 
     @mock.patch("programs.views.programs.send_messages_in_background")
     def test_program_email_creates_individual_recipient_messages(self, mock_send_bg):

@@ -261,6 +261,17 @@ address. In debug or tests it may fall back to `REMOTE_ADDR`; in production a
 missing or invalid Cloudflare header returns no client IP and requests share a
 conservative unresolved bucket. Do not set `FORWARDED_ALLOW_IPS` to `*` and do
 not use client-supplied `X-Forwarded-For` for rate limits or audit attribution.
+Scoped login, invitation, and recovery require the Cloudflare header unless
+the explicit `LOCAL_LOGIN_IP_ENABLED` local-development option is enabled. It
+accepts only direct loopback peers on localhost hosts, ignores supplied IP
+headers for those requests, and is rejected with `DEBUG=False` or on Render.
+Never use it behind a proxy or tunnel or on a shared server. The ingress probe
+always checks the Cloudflare header, even with the local option enabled.
+Scoped login emits operational outcome categories and a random per-POST trace
+ID without email addresses, codes, IP addresses, session keys, or challenge
+IDs. These logs are not audit records: restrict access and retention because
+timing and eligibility outcomes can still reveal account information. They
+do not change the generic public response. See `docs/operations.md`.
 allauth receives `ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"` outside
 debug and test mode. Its built-in limiter still uses its default cache until the
 staged scoped-login counters replace it at cutover.

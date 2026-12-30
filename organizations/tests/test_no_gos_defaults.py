@@ -313,7 +313,7 @@ class NoGoSDefaultsTests(TestCase):
         )
 
         response = Client().get(
-            reverse("account_login"), HTTP_HOST="copper-login.localhost"
+            reverse("tenant_login"), HTTP_HOST="copper-login.localhost"
         )
         body = response.content.decode("utf-8")
 

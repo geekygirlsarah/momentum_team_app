@@ -1,5 +1,7 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
 from threading import Barrier, Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -18,6 +20,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
 from organizations.login_identity import normalize_login_email
+from organizations.login_rate_limit import LoginRateLimitExceeded
 from organizations.models import (
     AccountOwnership,
     InvitationVerificationChallenge,
@@ -29,7 +32,7 @@ from organizations.scoped_auth_session import (
     SESSION_BINDING_KEY,
     bind_authenticated_session,
 )
-from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY
+from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -957,6 +960,57 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             REMOTE_ADDR="192.0.2.20",
         )
 
+    def test_login_branding_and_portal_contact_are_organization_specific(self):
+        self.alpha.set_setting("contact_email", "portal@example.test")
+        self.alpha.organization_settings.set_setting(
+            "email_settings",
+            {
+                "wordmark_url": "https://example.test/alpha.png",
+                "contact_email": "branding@example.test",
+            },
+        )
+        response = self.tenant_client.get(
+            reverse("tenant_login"), HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
+        )
+        self.assertContains(response, 'src="https://example.test/alpha.png"')
+        self.assertContains(response, 'href="mailto:portal@example.test"')
+        self.assertNotContains(response, "branding@example.test")
+
+        response = self.other_tenant_client.get(
+            reverse("tenant_login"), HTTP_HOST=f"auth-beta.{ROOT_DOMAIN}"
+        )
+        self.assertNotContains(response, 'class="bi bi-buildings d-block fs-1 mb-2"')
+        self.assertNotContains(response, 'alt="Beta logo"')
+        self.assertNotContains(response, "portal@example.test")
+        self.assertNotContains(response, "reply@example.com")
+
+    def test_pending_login_prioritizes_code_for_known_and_unknown_addresses(self):
+        for address in ("shared@example.test", "unknown@example.test"):
+            with self.subTest(address=address):
+                client = Client()
+                with patch(
+                    "organizations.scoped_login_delivery.send_otp_email", return_value=1
+                ):
+                    response = self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        address,
+                    )
+                content = response.content.decode()
+                self.assertLess(
+                    content.index('value="verify_code"'),
+                    content.index('value="request_code"'),
+                )
+                self.assertContains(response, '<details class="mb-4">')
+                self.assertContains(response, "Request another code or change email")
+                self.assertContains(response, "If you&#x27;re eligible", count=1)
+                self.assertGreater(
+                    content.index("If you&#x27;re eligible"),
+                    content.index('class="card-body p-4"'),
+                )
+                self.assertNotContains(response, address)
+
     def test_scoped_routes_are_disabled_by_default(self):
         with override_settings(SCOPED_AUTH_ROUTES_ENABLED=False):
             tenant_response = self.tenant_client.get(
@@ -1378,6 +1432,126 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertNotContains(response, "shared@example.test")
         self.assertNotContains(response, "mail failure")
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_failed_requests_look_the_same_as_an_unknown_email(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+
+        def observe(email):
+            client = Client()
+            requested = self.request_code(
+                client, "tenant_login", host, email, next_url="/profile/"
+            )
+            rejected = self.verify_code(client, "tenant_login", host, "000000")
+            return (
+                requested.redirect_chain,
+                requested.context["has_pending_code"],
+                rejected.status_code,
+                rejected.url,
+            )
+
+        unknown = observe("nobody@example.test")
+        with patch(
+            "organizations.scoped_login_delivery.send_otp_email",
+            side_effect=RuntimeError("mail failure"),
+        ):
+            undelivered = observe("shared@example.test")
+        with patch(
+            "organizations.scoped_auth_views.request_scoped_login_code",
+            side_effect=LoginRateLimitExceeded,
+        ):
+            rate_limited = observe("shared@example.test")
+
+        self.assertTrue(unknown[1])
+        self.assertEqual(undelivered, unknown)
+        self.assertEqual(rate_limited, unknown)
+
+    def test_invalid_email_request_does_not_create_challenge_or_next_state(self):
+        response = self.request_code(
+            self.tenant_client,
+            "tenant_login",
+            f"auth-alpha.{ROOT_DOMAIN}",
+            "not-an-email",
+            next_url="/profile/",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(CHALLENGE_SESSION_KEY, self.tenant_client.session)
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_rate_limited_request_does_not_create_challenge_or_next_state(self):
+        with patch(
+            "organizations.scoped_auth_views.request_scoped_login_code",
+            side_effect=LoginRateLimitExceeded,
+        ):
+            response = self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+                next_url="/profile/",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(CHALLENGE_SESSION_KEY, self.tenant_client.session)
+        self.assertNotIn(NEXT_SESSION_KEY, self.tenant_client.session)
+
+    def test_failed_replacement_request_clears_stale_challenge_and_next_state(self):
+        failures = ("invalid_email", "rate_limited", "delivery_failure")
+        for failure in failures:
+            with self.subTest(failure=failure):
+                client = Client()
+                with patch(
+                    "organizations.scoped_login_delivery.send_otp_email",
+                    return_value=1,
+                ):
+                    self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        "shared@example.test",
+                        next_url="/profile/",
+                    )
+
+                if failure == "invalid_email":
+                    self.request_code(
+                        client,
+                        "tenant_login",
+                        f"auth-alpha.{ROOT_DOMAIN}",
+                        "not-an-email",
+                        next_url="/other/",
+                    )
+                elif failure == "rate_limited":
+                    with patch(
+                        "organizations.scoped_auth_views.request_scoped_login_code",
+                        side_effect=LoginRateLimitExceeded,
+                    ):
+                        self.request_code(
+                            client,
+                            "tenant_login",
+                            f"auth-alpha.{ROOT_DOMAIN}",
+                            "shared@example.test",
+                            next_url="/other/",
+                        )
+                else:
+                    with patch(
+                        "organizations.scoped_login_delivery.send_otp_email",
+                        side_effect=RuntimeError("mail failure"),
+                    ):
+                        self.request_code(
+                            client,
+                            "tenant_login",
+                            f"auth-alpha.{ROOT_DOMAIN}",
+                            "shared@example.test",
+                            next_url="/other/",
+                        )
+
+                stale_state = {
+                    key
+                    for key in (CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY)
+                    if key in client.session
+                }
+                self.assertFalse(stale_state)
 
     def test_external_next_is_rejected_and_invalid_code_does_not_authenticate(self):
         with patch(
@@ -1509,6 +1683,195 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
                 REMOTE_ADDR="192.0.2.20",
             )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(
+            response,
+            "/login/?next=%2Fprofile%2F",
+            fetch_redirect_response=False,
+        )
         request_scoped_login_code.assert_not_called()
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
+
+    def test_scoped_login_diagnostics_correlate_delivery_without_secrets(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_login_delivery.send_otp_email", return_value=1
+            ) as send,
+        ):
+            self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+            code = send.call_args.args[1]
+            session_key = self.tenant_client.session.session_key
+            challenge_id = self.tenant_client.session[CHALLENGE_SESSION_KEY]
+            self.verify_code(self.tenant_client, "tenant_login", host, code)
+
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=delivery_started", output)
+        self.assertIn("outcome=backend_accepted", output)
+        self.assertIn("outcome=challenge_issued", output)
+        self.assertIn("outcome=verification_succeeded", output)
+        traces = [
+            re.search(r"trace_id=([0-9a-f]{32})", line).group(1)
+            for line in logs.output
+            if "outcome=backend_accepted" in line or "outcome=challenge_issued" in line
+        ]
+        self.assertEqual(len(traces), 2)
+        self.assertEqual(traces[0], traces[1])
+        for secret in (
+            "shared@example.test",
+            session_key,
+            challenge_id,
+            host,
+            "203.0.113.20",
+        ):
+            self.assertNotIn(secret, output)
+        self.assertNotRegex(
+            output, r"(?<![A-Za-z0-9])" + re.escape(code) + r"(?![A-Za-z0-9])"
+        )
+
+    def test_scoped_login_diagnostics_explain_no_recipient_and_rate_limit(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch("organizations.scoped_login_delivery.send_otp_email", return_value=1),
+        ):
+            for _ in range(6):
+                response = self.request_code(
+                    self.tenant_client, "tenant_login", host, "unknown@example.test"
+                )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=no_eligible_recipient", output)
+        self.assertIn("outcome=rate_limited", output)
+        self.assertIn("limit=email", output)
+        self.assertNotIn("unknown@example.test", output)
+        self.assertNotIn("203.0.113.20", output)
+
+    def test_scoped_login_diagnostics_explain_ip_and_delivery_failures_safely(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with self.assertLogs("organizations", level="INFO") as logs:
+            response = self.tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "shared@example.test"},
+                HTTP_HOST=host,
+                REMOTE_ADDR="192.0.2.20",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("outcome=client_ip_unavailable", "\n".join(logs.output))
+
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_login_delivery.send_otp_email",
+                side_effect=RuntimeError("secret code and recipient"),
+            ),
+        ):
+            response = self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=delivery_failed", output)
+        self.assertIn("RuntimeError", output)
+        self.assertNotIn("secret code and recipient", output)
+        self.assertNotIn("shared@example.test", output)
+        traces = [
+            re.search(r"trace_id=([0-9a-f]{32})", line).group(1)
+            for line in logs.output
+            if "Login code delivery failed" in line or "outcome=delivery_failed" in line
+        ]
+        self.assertEqual(len(traces), 2)
+        self.assertEqual(traces[0], traces[1])
+
+    def test_scoped_login_diagnostics_classify_combined_limits_and_bad_codes(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_auth_views.request_scoped_login_code",
+                side_effect=LoginRateLimitExceeded(
+                    "sensitive exception text", ip_limited=True, email_limited=True
+                ),
+            ),
+        ):
+            response = self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+            self.verify_code(self.tenant_client, "tenant_login", host, "not-a-code")
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=rate_limited", output)
+        self.assertIn("limit=ip_and_email", output)
+        self.assertIn("outcome=invalid_code_format", output)
+        self.assertNotIn("sensitive exception text", output)
+        self.assertNotIn("shared@example.test", output)
+        self.assertNotIn("not-a-code", output)
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.dummy.EmailBackend",
+                "OPTIONS": {},
+            }
+        }
+    )
+    def test_scoped_login_diagnostics_identify_dummy_backend(self):
+        with self.assertLogs("organizations", level="INFO") as logs:
+            response = self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+            )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=backend_accepted", output)
+        self.assertIn("backend=dummy", output)
+        self.assertNotIn("shared@example.test", output)
+
+    @override_settings(
+        DEBUG=True,
+        LOCAL_LOGIN_IP_ENABLED=True,
+        ALLOWED_HOSTS=[".localhost"],
+        DEFAULT_FROM_EMAIL="no-reply@example.test",
+        NOTIFICATION_FROM_EMAIL="",
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.console.EmailBackend",
+                "OPTIONS": {},
+            }
+        },
+    )
+    def test_local_login_without_cloudflare_header_delivers_usable_console_code(self):
+        output = StringIO()
+        with patch("sys.stdout", output):
+            response = self.tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "shared@example.test"},
+                HTTP_HOST="auth-alpha.localhost",
+                REMOTE_ADDR="127.0.0.1",
+            )
+        self.assertEqual(response.status_code, 302)
+        match = re.search(r"Your login code is:\s+([0-9]{6})\b", output.getvalue())
+        self.assertIsNotNone(match)
+        response = self.verify_code(
+            self.tenant_client, "tenant_login", "auth-alpha.localhost", match.group(1)
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            int(self.tenant_client.session[SESSION_KEY]), self.alpha_user.pk
+        )
+        self.make_owner("beta-only", "beta-only@example.test", self.beta)
+        output = StringIO()
+        with patch("sys.stdout", output):
+            response = self.other_tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "beta-only@example.test"},
+                HTTP_HOST="auth-alpha.localhost",
+                REMOTE_ADDR="127.0.0.1",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(output.getvalue(), "")
+        self.assertNotIn(SESSION_KEY, self.other_tenant_client.session)

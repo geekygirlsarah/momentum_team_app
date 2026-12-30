@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -113,6 +114,7 @@ class PlatformTenantTransitionTests(TestCase):
     def test_prepares_separate_platform_account_without_proving_email(self):
         from organizations.account_transition import prepare_platform_account
 
+        self.bind_actor()
         user = prepare_platform_account(self.request, " New@Example.test ")
         owner = AccountOwnership.objects.get(user=user)
         self.assertNotEqual(user.pk, self.actor.pk)
@@ -147,6 +149,7 @@ class PlatformTenantTransitionTests(TestCase):
     def test_platform_address_conflict_and_audit_failure_leave_no_new_user(self):
         from organizations.account_transition import prepare_platform_account
 
+        self.bind_actor()
         other = self.User.objects.create_superuser(username="other-platform")
         AccountOwnership.objects.create(
             user=other,
@@ -162,21 +165,24 @@ class PlatformTenantTransitionTests(TestCase):
                 prepare_platform_account(self.request, "new@example.test")
         self.assertEqual(self.User.objects.count(), before)
 
-    def test_split_is_disabled_until_scoped_authentication_is_enabled(self):
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_split_is_enabled_with_scoped_authentication(self):
         from organizations.account_transition import convert_superuser_to_tenant
 
+        self.bind_actor()
         user, profile = self.make_combined_user()
-        with self.assertRaises(PermissionDenied):
-            convert_superuser_to_tenant(
-                self.request,
-                user.pk,
-                self.organization.pk,
-                "team@example.test",
-                confirm_quiescent=True,
-            )
+        owner = convert_superuser_to_tenant(
+            self.request,
+            user.pk,
+            self.organization.pk,
+            "team@example.test",
+            confirm_quiescent=True,
+        )
         user.refresh_from_db()
-        self.assertTrue(user.is_superuser)
+        self.assertFalse(user.is_superuser)
         self.assertEqual(profile.user_id, user.pk)
+        self.assertEqual(owner.organization_id, self.organization.pk)
+        self.assertIsNone(owner.login_email_verified_at)
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_split_initial_address_enforces_forced_organization_email_policy(self):
@@ -408,6 +414,7 @@ class PlatformTenantTransitionTests(TestCase):
         self.assertTrue(user.is_superuser)
 
     def test_platform_preparation_view_requires_confirmation_and_csrf(self):
+        self.bind_actor()
         url = reverse("platform_admin:prepare_platform_account")
         response = self.client.get(url, HTTP_HOST="momentumteam.app")
         self.assertContains(response, "Prepare a separate platform account")
@@ -419,7 +426,7 @@ class PlatformTenantTransitionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.User.objects.count(), before)
         csrf_client = Client(enforce_csrf_checks=True)
-        csrf_client.force_login(self.actor)
+        scoped_login(csrf_client, self.actor, platform=True)
         response = csrf_client.post(
             url,
             {"login_email": "new@example.test", "confirmed_identity": "on"},
@@ -455,22 +462,25 @@ class PlatformTenantTransitionTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(AccountOwnership.objects.exists())
 
-    def test_conversion_view_is_unavailable_before_cutover(self):
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
+    def test_conversion_view_is_available_after_cutover_and_requires_confirmation(self):
         user, _ = self.make_combined_user()
+        self.bind_actor()
         url = reverse("platform_admin:convert_tenant_account", args=[user.pk])
         response = self.client.get(url, HTTP_HOST="momentumteam.app")
-        self.assertContains(response, "Conversion is unavailable")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["scoped_auth_enabled"])
+        self.assertContains(response, "Convert account")
         response = self.client.post(
             url,
             {
                 "organization": self.organization.pk,
                 "login_email": "team@example.test",
                 "confirmed_identity": "on",
-                "confirmed_quiescent": "on",
             },
             HTTP_HOST="momentumteam.app",
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
         user.refresh_from_db()
         self.assertTrue(user.is_superuser)
 

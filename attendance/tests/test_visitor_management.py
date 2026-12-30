@@ -1,6 +1,5 @@
 import datetime
 
-from django.contrib.auth.models import Group, User
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -8,16 +7,14 @@ from django.utils import timezone
 from attendance.models import AttendanceEvent, AttendanceSession
 from programs.models import Program
 
+from .base import make_lead_mentor_user, scoped_test_login
+
 
 class VisitorManagementTest(TestCase):
     def setUp(self):
         self.client = Client()
-        self.lead_mentor_user = User.objects.create_superuser(
-            username="leadmentor", email="lead@example.com", password="password"
-        )  # nosec B106
-        self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.lead_mentor_user.groups.add(self.lead_mentor_group)
-        self.client.login(username="leadmentor", password="password")  # nosec B106
+        self.lead_mentor_user = make_lead_mentor_user(username="leadmentor")
+        scoped_test_login(self.client, self.lead_mentor_user)
 
         self.program = Program.objects.create(
             name="Test Program", start_date=datetime.date(2026, 1, 1)

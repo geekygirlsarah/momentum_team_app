@@ -2,6 +2,7 @@ from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Program, Student
 
@@ -20,7 +21,6 @@ class StudentEditRedirectBackTests(TestCase):
         self.user.user_permissions.add(perm)
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
-        self.client.login(username="staff", password="pass12345")  # nosec B106
         self.student = Student.objects.create(
             legal_first_name="Jane",
             last_name="Smith",
@@ -31,6 +31,12 @@ class StudentEditRedirectBackTests(TestCase):
             organization=self.student.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.student.organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
         )
 
     def _valid_data(self):

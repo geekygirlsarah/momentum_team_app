@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -168,6 +169,12 @@ class ProgramMailMergeViewTests(TestCase):
             subdomain="mail-merge-alpha",
         )
         self.host = "mail-merge-alpha.localhost"
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         today = timezone.localdate()
         self.program = Program.objects.create(
             organization=self.organization,
@@ -187,7 +194,7 @@ class ProgramMailMergeViewTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(self.mentor)
+        self._login_as(self.mentor)
         self.permission, _ = RolePermission.objects.update_or_create(
             organization=self.organization,
             role="Mentor",
@@ -196,6 +203,15 @@ class ProgramMailMergeViewTests(TestCase):
         )
         self.first_student = self.make_student("Ada", "Lovelace", "ada@example.test")
         self.second_student = self.make_student("Grace", "Hopper", "grace@example.test")
+
+    def _login_as(self, user):
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host=self.host,
+            login_email=user.email,
+        )
 
     def make_student(self, first_name, last_name, email, organization=None):
         organization = organization or self.organization
@@ -291,7 +307,9 @@ class ProgramMailMergeViewTests(TestCase):
         self.assertContains(response, reverse("program_mail_merge"))
 
     def test_parent_cannot_use_mail_merge_even_if_permission_row_is_enabled(self):
-        parent = User.objects.create_user(username="mail_merge_parent")
+        parent = User.objects.create_user(
+            username="mail_merge_parent", email="parent@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=parent,
             organization=self.organization,
@@ -304,7 +322,7 @@ class ProgramMailMergeViewTests(TestCase):
             section="mail_merge",
             defaults={"can_read": True, "can_write": True},
         )
-        self.client.force_login(parent)
+        self._login_as(parent)
 
         response = self.client.get(reverse("program_mail_merge"), HTTP_HOST=self.host)
 
@@ -312,14 +330,16 @@ class ProgramMailMergeViewTests(TestCase):
         self.assertEqual(response["Location"], reverse("home"))
 
     def test_lead_mentor_can_use_mail_merge_without_mentor_permission(self):
-        lead = User.objects.create_user(username="mail_merge_lead")
+        lead = User.objects.create_user(
+            username="mail_merge_lead", email="lead@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=lead,
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        self._login_as(lead)
 
         response = self.client.get(reverse("program_mail_merge"), HTTP_HOST=self.host)
 
@@ -351,14 +371,16 @@ class ProgramMailMergeViewTests(TestCase):
             start_date=date(today.year - 2, 9, 1),
             end_date=date(today.year - 1, 5, 31),
         )
-        lead = User.objects.create_user(username="mail_merge_selector_lead")
+        lead = User.objects.create_user(
+            username="mail_merge_selector_lead", email="selector@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=lead,
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        self._login_as(lead)
 
         response = self.client.get(reverse("program_mail_merge"), HTTP_HOST=self.host)
 
@@ -400,14 +422,16 @@ class ProgramMailMergeViewTests(TestCase):
         Program.objects.filter(pk=self.program.pk).update(
             end_date=timezone.localdate() - timedelta(days=1)
         )
-        lead = User.objects.create_user(username="mail_merge_past_only_lead")
+        lead = User.objects.create_user(
+            username="mail_merge_past_only_lead", email="past@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=lead,
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        self._login_as(lead)
 
         response = self.client.get(reverse("program_mail_merge"), HTTP_HOST=self.host)
 
@@ -1049,14 +1073,28 @@ class MailMergePermissionSettingsTests(TestCase):
             slug="mail-merge-settings",
             subdomain="mail-merge-settings",
         )
-        lead = User.objects.create_user(username="mail_merge_settings_lead")
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        lead = User.objects.create_user(
+            username="mail_merge_settings_lead", email="settings@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=lead,
             organization=organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=organization,
+            host="mail-merge-settings.localhost",
+            login_email=lead.email,
+        )
 
         response = self.client.get(
             reverse("portal_settings"),

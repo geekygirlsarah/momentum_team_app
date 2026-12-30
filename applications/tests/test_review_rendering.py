@@ -7,14 +7,17 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
-from applications.tests.test_review_workflow import _reviewer_user
+from applications.tests.test_review_workflow import (
+    _reviewer_user,
+    _scoped_test_login,
+)
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 
 
 class BooleanRenderingReproductionTest(TestCase):
     def setUp(self):
         self.reviewer = _reviewer_user()
-        self.client.force_login(self.reviewer)
+        _scoped_test_login(self.client, self.reviewer)
 
     def test_boolean_fields_displayed_as_yes_no(self):
         app = Application.objects.create(
@@ -43,7 +46,7 @@ class ReviewListNameAndStatusLabelTest(TestCase):
 
     def setUp(self):
         self.reviewer = _reviewer_user()
-        self.client.force_login(self.reviewer)
+        _scoped_test_login(self.client, self.reviewer)
         self.list_url = reverse("application_review_list")
 
     def _app(self, **overrides):

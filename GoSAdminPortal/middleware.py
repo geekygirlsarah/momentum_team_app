@@ -75,6 +75,7 @@ EXEMPT_URL_NAMES = {
     "account_login",
     "account_logout",
     "tenant_login",
+    "tenant_login_legacy",
     "tenant_logout",
     "tenant_login_email_recovery",
     "account_signup",
@@ -173,9 +174,10 @@ class LoginRequiredMiddleware:
                 # 404, which would otherwise leak information about which paths
                 # exist.
                 continue
-            except Exception:
+            except Exception as exc:
                 logger.debug(
-                    "Unexpected error resolving path %s", candidate, exc_info=True
+                    "Unexpected error resolving path (error_type=%s)",
+                    type(exc).__name__,
                 )
                 continue
         return False
@@ -188,6 +190,7 @@ class TenantMembershipGuardMiddleware:
         "account_login",
         "account_logout",
         "tenant_login",
+        "tenant_login_legacy",
         "tenant_logout",
         "account_signup",
         "account_confirm_email",
@@ -230,11 +233,29 @@ class TenantMembershipGuardMiddleware:
         if not user.is_authenticated or user.is_superuser:
             return self.get_response(request)
 
-        from organizations.models import UserOrganizationMembership
+        permission_cache = getattr(user, "_request_permission_cache", None)
+        membership_rows = (
+            permission_cache.get("membership_rows")
+            if permission_cache is not None
+            else None
+        )
+        if membership_rows is None:
+            from organizations.models import UserOrganizationMembership
 
-        if UserOrganizationMembership.objects.filter(
-            user=user, organization=request.organization, is_active=True
-        ).exists():
+            membership_rows = tuple(
+                UserOrganizationMembership.objects.filter(user=user).values_list(
+                    "organization_id", "role", "is_active"
+                )
+            )
+            user._request_permission_cache = {
+                "membership_rows": membership_rows,
+                "role_permissions": {},
+            }
+        organization_id = getattr(request.organization, "pk", request.organization)
+        if any(
+            row_organization_id == organization_id and is_active
+            for row_organization_id, _role, is_active in membership_rows
+        ):
             return self.get_response(request)
         return HttpResponseForbidden("Forbidden")
 

@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import BackgroundChecksForm, BackgroundCheckTypeForm
 from programs.models import (
@@ -431,9 +432,17 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
         self.org = Organization.objects.create(
             name="Test Org", slug="test-org", subdomain="test-org"
         )
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
         self.user = User.objects.create_user(
-            username="lead", password="password123"  # nosec B106
-        )
+            username="lead",
+            password="password123",
+            email="lead@example.com",
+        )  # nosec B106
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
@@ -443,7 +452,13 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
             is_active=True,
         )
         self.client.defaults["HTTP_HOST"] = "test-org.momentumteam.app"
-        self.client.login(username="lead", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="test-org.momentumteam.app",
+            login_email=self.user.email,
+        )
 
     def test_create_background_check_type(self):
         url = reverse("portal_background_check_types")
@@ -473,11 +488,19 @@ class PortalBackgroundCheckTypeViewTests(TestCase):
         self.assertEqual(bct.student_min_age_during_program, 18)
 
     def test_regular_member_cannot_manage_background_check_types(self):
-        member = User.objects.create_user(username="regular-clearance-user")
+        member = User.objects.create_user(
+            username="regular-clearance-user", email="regular@example.com"
+        )
         UserOrganizationMembership.objects.create(
             user=member, organization=self.org, role="Mentor"
         )
-        self.client.force_login(member)
+        scoped_login(
+            self.client,
+            member,
+            organization=self.org,
+            host="test-org.momentumteam.app",
+            login_email=member.email,
+        )
         response = self.client.post(
             reverse("portal_background_check_types"),
             {"action": "add_type", "name": "Unauthorized"},

@@ -1,4 +1,5 @@
 from io import BytesIO
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
@@ -10,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -56,6 +58,22 @@ class OrganizationEmailBrandingTests(TestCase):
             defaults={"is_active": True},
         )
         self.url = reverse("portal_email_settings")
+
+    def login_as_lead(self):
+        org_settings = dict(self.org.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        self.org.settings = org_settings
+        self.org.save(update_fields=["settings"])
+        return scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+            login_email="lead@example.test",
+        )
 
     def test_default_branding_settings(self):
         organization = Organization.objects.create(
@@ -164,9 +182,7 @@ class OrganizationEmailBrandingTests(TestCase):
             "email_settings": {"portal_url": "https://old.example.com"}
         }
         self.org_settings.save()
-        self.client.login(
-            username="lead_mentor", password="testpassword123"
-        )  # nosec B106
+        self.login_as_lead()
         post_data = {
             "action": "update_branding",
             "primary_color": "#0055aa",
@@ -225,7 +241,7 @@ class OrganizationEmailBrandingTests(TestCase):
             "payment_settings": {"instructions": "Keep these instructions"},
         }
         self.org_settings.save()
-        self.client.force_login(self.user)
+        self.login_as_lead()
 
         self.client.post(
             self.url,
@@ -270,9 +286,7 @@ class OrganizationEmailBrandingTests(TestCase):
         }
     )
     def test_portal_settings_upload_logo_file(self):
-        self.client.login(
-            username="lead_mentor", password="testpassword123"
-        )  # nosec B106
+        self.login_as_lead()
 
         # Create a small valid test PNG image
         image_io = BytesIO()
@@ -307,9 +321,7 @@ class OrganizationEmailBrandingTests(TestCase):
         }
         self.org_settings.save()
 
-        self.client.login(
-            username="lead_mentor", password="testpassword123"
-        )  # nosec B106
+        self.login_as_lead()
         post_data = {
             "action": "update_branding",
             "primary_color": "#4a154b",
@@ -323,7 +335,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(cfg.get("logo_url"), "")
 
     def test_optional_logos_are_saved_preserved_and_removed_independently(self):
-        self.client.force_login(self.user)
+        self.login_as_lead()
         self.client.post(
             self.url,
             {
@@ -377,6 +389,29 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(
             context["organization_host_logo_url"], "https://example.com/other.png"
         )
+
+    def test_organization_email_settings_failure_log_omits_exception_details(self):
+        from GoSAdminPortal.context_processors import organization_context
+
+        request = RequestFactory().get("/")
+        request.organization = self.org
+        private_detail = "private@example.test tenant configuration"
+
+        with self.assertLogs(
+            "GoSAdminPortal.context_processors", level="DEBUG"
+        ) as captured:
+            with patch(
+                "organizations.utils.get_organization_email_settings",
+                side_effect=RuntimeError(private_detail),
+            ):
+                context = organization_context(request)
+
+        self.assertEqual(context["organization"], self.org)
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)
 
     def test_account_and_receipt_render_their_respective_logos(self):
         from GoSAdminPortal.context_processors import organization_context
@@ -446,7 +481,7 @@ class OrganizationEmailBrandingTests(TestCase):
         }
     )
     def test_optional_logo_uploads_reject_invalid_images(self):
-        self.client.force_login(self.user)
+        self.login_as_lead()
         for role in ("wordmark", "host_logo"):
             with self.subTest(role=role):
                 image_io = BytesIO()
@@ -599,9 +634,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertIn("Panther Pride", html_content)
 
     def test_portal_settings_page_renders_branding_controls(self):
-        self.client.login(
-            username="lead_mentor", password="testpassword123"
-        )  # nosec B106
+        self.login_as_lead()
         resp = self.client.get(reverse("portal_settings") + "?tab=branding")
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="branding-tab"')

@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import MentorAgreement, Student
 from programs.utils.profile_rate_limit import check_profile_rate_limit
@@ -37,7 +38,12 @@ class StudentProfileRateLimitViewTests(TestCase):
             )
             for index in range(3)
         ]
-        self.client.force_login(self.mentor)
+        scoped_login(
+            self.client,
+            self.mentor,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.mentor.pk}@andrew.cmu.edu",
+        )
 
     def _create_user(self, username, role, *, is_superuser=False):
         user = User.objects.create_user(
@@ -186,7 +192,12 @@ class StudentProfileRateLimitViewTests(TestCase):
 
     def test_lead_mentors_are_exempt(self):
         lead = self._create_user("lead", "LeadMentor")
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=self.organization,
+            login_email=f"scoped-test-{lead.pk}@andrew.cmu.edu",
+        )
 
         responses = [self._get_student(student) for student in self.students]
 
@@ -194,14 +205,23 @@ class StudentProfileRateLimitViewTests(TestCase):
             [response.status_code for response in responses], [200, 200, 200]
         )
 
-    def test_superusers_are_exempt(self):
+    def test_platform_session_cannot_access_tenant_profiles_without_tenant_context(
+        self,
+    ):
+        tenant_host = self.client.defaults["HTTP_HOST"]
         superuser = self._create_user("platform-admin", "LeadMentor", is_superuser=True)
-        self.client.force_login(superuser)
+        scoped_login(self.client, superuser, platform=True)
 
-        responses = [self._get_student(student) for student in self.students]
+        responses = [
+            self.client.get(
+                reverse("student_detail", kwargs={"pk": student.pk}),
+                HTTP_HOST=tenant_host,
+            )
+            for student in self.students
+        ]
 
         self.assertEqual(
-            [response.status_code for response in responses], [200, 200, 200]
+            [response.status_code for response in responses], [403, 403, 403]
         )
 
     @override_settings(TESTING=True, PROFILE_RATE_LIMIT_ENABLED=False)

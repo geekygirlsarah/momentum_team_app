@@ -9,6 +9,7 @@ from calendar_feeds.tests.factories import (
     make_mentor_user,
     make_parent_user,
     make_student_user,
+    scoped_test_login,
 )
 
 
@@ -53,7 +54,7 @@ class CalendarViewUITests(TestCase):
         self.assertContains(resp, "Outlook")
 
     def test_mentor_user_view_context_has_writable_feeds_and_token_url(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor)
         resp = self.client.get("/calendar/")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(self.public_feed, resp.context["feeds"])
@@ -68,7 +69,7 @@ class CalendarViewUITests(TestCase):
         self.assertIn(str(token), resp.context["personal_ics_url"])
 
     def test_parent_user_view_context(self):
-        self.client.login(username="parent", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.parent)
         resp = self.client.get("/calendar/")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(self.public_feed, resp.context["feeds"])

@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Enrollment,
@@ -28,15 +29,52 @@ def _add_lead_mentor_membership(user):
     )
 
 
+def _scoped_lead_mentor_login(client, user, organization):
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role="LeadMentor",
+        defaults={"is_active": True},
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
+
+
 class TeamSettingsTests(TestCase):
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
             username="admin", password=self.password, email="admin@example.com"
         )
-        self.client.login(username="admin", password=self.password)
         self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(self.lead_mentor_group)
+        _add_lead_mentor_membership(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def test_settings_page_accessible(self):
         url = reverse("portal_settings")
@@ -132,12 +170,16 @@ class AssignmentTests(TestCase):
     def setUp(self):
         self.password = "test_pass_123"  # nosec B105
         self.user = User.objects.create_user(
-            username="leadmentor", password=self.password
+            username="leadmentor",
+            password=self.password,
+            email="leadmentor@example.com",
         )
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(self.lead_group)
         _add_lead_mentor_membership(self.user)
-        self.client.login(username="leadmentor", password=self.password)
+        _scoped_lead_mentor_login(
+            self.client, self.user, Organization.objects.get(slug="gos")
+        )
         self.program = Program.objects.create(name="FLL 2025")
         self.student1 = Student.objects.create(
             legal_first_name="Alex", last_name="Smith"
@@ -416,11 +458,16 @@ class GroupBadgeRenderingTests(TestCase):
 
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.program = Program.objects.create(
+            name="Badge Program", organization=self.organization
+        )
+        self.user = User.objects.create_user(
             username="badgeadmin", password=self.password, email="admin@example.com"
         )
-        self.client.login(username="badgeadmin", password=self.password)
-        self.program = Program.objects.create(name="Badge Program")
+        self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(self.lead_group)
+        _scoped_lead_mentor_login(self.client, self.user, self.organization)
         self.team = Team.objects.create(
             team_type="FRC", number=1, name="Steel", color="#c1121f"
         )

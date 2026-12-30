@@ -8,6 +8,8 @@ from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization
 from programs.models import Adult, Program, Student
 
+from .base import scoped_test_login
+
 
 class AttendanceManagementTenantIsolationTests(TestCase):
     def setUp(self):
@@ -39,7 +41,12 @@ class AttendanceManagementTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.user)
+        scoped_test_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            host="testserver",
+        )
 
     def make_foreign_session(self, visitor_name="Foreign Visitor", check_out=None):
         return AttendanceSession.objects.create(

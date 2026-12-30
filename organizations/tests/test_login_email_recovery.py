@@ -138,6 +138,14 @@ class LoginEmailRecoveryTests(TransactionTestCase):
                 issued.code,
             )
         )
+        self.assertFalse(
+            verify_login_email_recovery(
+                request,
+                issued.recovery_id,
+                issued.challenge_id,
+                issued.code,
+            )
+        )
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.login_email, "new@example.test")
         self.assertEqual(self.owner.login_email_key, "new@example.test")
@@ -204,6 +212,109 @@ class LoginEmailRecoveryTests(TransactionTestCase):
         )
         challenge = LoginEmailRecoveryChallenge.objects.get(pk=issued.challenge_id)
         self.assertEqual(challenge.attempts, 5)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.login_email, "old@example.test")
+
+    def test_recovery_reissue_invalidates_the_previous_code(self):
+        request = self.request(self.lead)
+        change = request_login_email_recovery(
+            request, self.owner.pk, "recovered@example.test"
+        )
+        reviewer = self.request(self.other_lead)
+        first = review_login_email_recovery(
+            reviewer, change.pk, approve=True, client_ip="192.0.2.11"
+        )
+
+        replacement = issue_login_email_recovery_code(
+            reviewer, change.pk, client_ip="192.0.2.11"
+        )
+
+        self.assertNotEqual(first.challenge_id, replacement.challenge_id)
+        self.assertFalse(
+            verify_login_email_recovery(
+                reviewer, change.pk, first.challenge_id, first.code
+            )
+        )
+        self.assertTrue(
+            verify_login_email_recovery(
+                reviewer, change.pk, replacement.challenge_id, replacement.code
+            )
+        )
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.login_email, "recovered@example.test")
+
+    def test_recovery_rejects_malformed_codes_wrong_sessions_and_stale_status(self):
+        request = self.request(self.lead)
+        change = request_login_email_recovery(
+            request, self.owner.pk, "recovered@example.test"
+        )
+        reviewer = self.request(self.other_lead)
+        issued = review_login_email_recovery(
+            reviewer, change.pk, approve=True, client_ip="192.0.2.12"
+        )
+
+        self.assertFalse(
+            verify_login_email_recovery(reviewer, change.pk, "not-a-uuid", issued.code)
+        )
+        for malformed_code in (
+            "",
+            " 12345",
+            "\uff11\uff12\uff13\uff14\uff15\uff16",
+            "123456\n",
+        ):
+            with self.subTest(code=malformed_code):
+                self.assertFalse(
+                    verify_login_email_recovery(
+                        reviewer, change.pk, issued.challenge_id, malformed_code
+                    )
+                )
+
+        other_session = self.request(self.other_lead)
+        self.assertFalse(
+            verify_login_email_recovery(
+                other_session, change.pk, issued.challenge_id, issued.code
+            )
+        )
+        wrong_host = self.factory.post(
+            "/login-email-recovery/", HTTP_HOST="recovery-beta.momentumteam.app"
+        )
+        wrong_host.session = SessionStore(session_key=reviewer.session.session_key)
+        wrong_host.user = self.other_lead
+        OrganizationMiddleware(lambda req: None)(wrong_host)
+        self.assertFalse(
+            verify_login_email_recovery(
+                wrong_host, change.pk, issued.challenge_id, issued.code
+            )
+        )
+
+        change.status = LoginEmailChangeRequest.REJECTED
+        change.save(update_fields=["status"])
+        self.assertFalse(
+            verify_login_email_recovery(
+                reviewer, change.pk, issued.challenge_id, issued.code
+            )
+        )
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.login_email, "old@example.test")
+
+    def test_demoted_reviewer_cannot_complete_pending_recovery(self):
+        request = self.request(self.lead)
+        change = request_login_email_recovery(
+            request, self.owner.pk, "recovered@example.test"
+        )
+        reviewer = self.request(self.other_lead)
+        issued = review_login_email_recovery(
+            reviewer, change.pk, approve=True, client_ip="192.0.2.13"
+        )
+        UserOrganizationMembership.objects.filter(
+            user=self.other_lead, organization=self.alpha
+        ).update(is_active=False)
+
+        self.assertFalse(
+            verify_login_email_recovery(
+                reviewer, change.pk, issued.challenge_id, issued.code
+            )
+        )
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.login_email, "old@example.test")
 
@@ -434,6 +545,23 @@ class LoginEmailRecoveryTests(TransactionTestCase):
                     "recovered@example.test",
                 )
         self.assertFalse(LoginEmailChangeRequest.objects.exists())
+
+    def test_staff_recovery_audit_failure_rolls_back_request_before_notice(self):
+        with (
+            patch("organizations.login_email_recovery.log_event", return_value=None),
+            patch(
+                "organizations.login_email_recovery.send_templated_notification"
+            ) as send_notice,
+            self.assertRaisesRegex(RuntimeError, "audit logging failed"),
+        ):
+            request_login_email_recovery(
+                self.request(self.lead),
+                self.owner.pk,
+                "recovered@example.test",
+            )
+
+        self.assertFalse(LoginEmailChangeRequest.objects.exists())
+        send_notice.assert_not_called()
 
     def test_legacy_global_lead_group_does_not_authorize_recovery(self):
         legacy = get_user_model().objects.create_user(username="recovery-legacy-lead")

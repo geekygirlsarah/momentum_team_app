@@ -24,6 +24,7 @@ from attendance.signout_utils import (
     _set_unlocked,
 )
 from attendance.signout_views import _get_config_or_404
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -458,7 +459,12 @@ class SignoutTenantSecurityTests(TestCase):
             program=self.beta_program,
             label="Mismatched Station",
         )
-        self.client.force_login(self.mentor)
+        scoped_login(
+            self.client,
+            self.mentor,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
         response = self.client.get(
             reverse("digital_signout", args=[inconsistent_config.pk]),
             HTTP_HOST=self.alpha_host,
@@ -537,7 +543,12 @@ class SignoutTenantSecurityTests(TestCase):
         beta_mentor, _ = self.make_mentor(
             "beta-mentor", "mentor@beta.example", self.beta
         )
-        self.client.force_login(beta_mentor)
+        scoped_login(
+            self.client,
+            beta_mentor,
+            organization=self.beta,
+            host=self.beta_host,
+        )
         response = self.client.post(
             reverse("program_digital_signout", args=[self.alpha_program.pk]),
             {"action": "mark_absent", "student_id": self.student.pk},
@@ -562,7 +573,12 @@ class SignoutTenantSecurityTests(TestCase):
         lead, _ = self.make_mentor(
             "alpha-lead", "lead@alpha.example", self.alpha, role="LeadMentor"
         )
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
         response = self.client.get(
             reverse("program_digital_signout", args=[self.alpha_program.pk]),
             HTTP_HOST=self.alpha_host,
@@ -597,7 +613,12 @@ class SignoutTenantSecurityTests(TestCase):
         lead, _ = self.make_mentor(
             "alpha-lead", "lead@alpha.example", self.alpha, role="LeadMentor"
         )
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
         enrollment = Enrollment.objects.get(
             program=self.alpha_program, student=self.student
         )
@@ -631,7 +652,12 @@ class SignoutTenantSecurityTests(TestCase):
         lead, _ = self.make_mentor(
             "alpha-lead", "lead@alpha.example", self.alpha, role="LeadMentor"
         )
-        self.client.force_login(lead)
+        scoped_login(
+            self.client,
+            lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
         url = reverse("program_digital_signout", args=[self.alpha_program.pk])
         response = self.client.post(
             url,

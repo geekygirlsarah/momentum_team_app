@@ -7,7 +7,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, EventException
-from calendar_feeds.tests.factories import make_event, make_feed, make_lead_mentor_user
+from calendar_feeds.tests.factories import (
+    make_event,
+    make_feed,
+    make_lead_mentor_user,
+    scoped_test_login,
+)
 from calendar_feeds.views import _occurrence
 from organizations.models import Organization
 from organizations.utils import update_organization_settings
@@ -25,7 +30,7 @@ class OccurrenceEditorTests(TestCase):
             rrule_ical="FREQ=WEEKLY;COUNT=3",
             location="Room",
         )
-        self.client.force_login(self.user)
+        scoped_test_login(self.client, self.user)
 
     def url(self, name, day="2026-09-08"):
         return reverse(

@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     AddressGeocode,
@@ -14,6 +15,31 @@ from programs.models import (
     RolePermission,
     Student,
 )
+
+
+def _scoped_login(client, user, organization, role, host=None):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role=role,
+        defaults={"is_active": True},
+    )
+    if role in ("LeadMentor", "Mentor"):
+        group, _ = Group.objects.get_or_create(name=role)
+        user.groups.add(group)
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host,
+        login_email=user.email,
+    )
 
 
 class MockResponse:
@@ -34,28 +60,36 @@ def fake_geocode(*args, **kwargs):
 @override_settings(GEOCODING_DELAY_SECONDS=0)
 class StudentMapViewTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.user = User.objects.create_user(
-            username="mentor", password="pass12345"
+            username="mentor",
+            password="pass12345",
+            email="mentor@example.com",
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="mentor", password="pass12345")  # nosec B106
+        _scoped_login(self.client, self.user, self.organization, "LeadMentor")
 
-        self.program = Program.objects.create(name="Robot Camp", active=True)
+        self.program = Program.objects.create(
+            name="Robot Camp", active=True, organization=self.organization
+        )
         self.url = reverse("program_student_map", args=[self.program.pk])
 
     def _enroll(self, student):
-        Enrollment.objects.create(student=student, program=self.program)
+        Enrollment.objects.create(
+            organization=self.organization, student=student, program=self.program
+        )
 
     def _student(self, name, consent=True, phone=None, email=None):
         first, last = name.split(" ", 1)
         return Student.objects.create(
+            organization=self.organization,
             legal_first_name=first,
             last_name=last,
             address="100 Main St.",
@@ -156,6 +190,31 @@ class StudentMapViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "No student addresses available to map")
 
+    def test_foreign_program_map_does_not_return_foreign_students(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Map Org", slug="foreign-map-org"
+        )
+        foreign_program = Program.objects.create(
+            name="Foreign Map Program", organization=foreign_org
+        )
+        student = Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="MapStudent",
+        )
+        Enrollment.objects.create(
+            organization=foreign_org, program=foreign_program, student=student
+        )
+
+        response = self.client.get(
+            reverse("program_student_map", args=[foreign_program.pk])
+        )
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private MapStudent", status_code=response.status_code
+        )
+
     def test_lead_mentor_sees_all_students_regardless_of_consent(self):
         consenting = self._student("Consent Yes")
         non_consenting = self._student("Consent No", consent=False)
@@ -211,20 +270,31 @@ class StudentMapViewTests(TestCase):
 
 class ParentConsentTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.user = User.objects.create_user(
-            username="parent", password="pass12345"
+            username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106
         self.adult = Adult.objects.create(
-            user=self.user, legal_first_name="Parent", last_name="One", is_parent=True
+            organization=self.organization,
+            user=self.user,
+            legal_first_name="Parent",
+            last_name="One",
+            is_parent=True,
         )
-        self.client.login(username="parent", password="pass12345")  # nosec B106
+        _scoped_login(self.client, self.user, self.organization, "Parent")
 
-        self.program = Program.objects.create(name="Robot Camp", active=True)
+        self.program = Program.objects.create(
+            name="Robot Camp", active=True, organization=self.organization
+        )
         self.url = reverse("program_student_map", args=[self.program.pk])
 
     def _enroll(self, student):
-        Enrollment.objects.create(student=student, program=self.program)
-        AdultStudentRelationship.objects.create(adult=self.adult, student=student)
+        Enrollment.objects.create(
+            organization=self.organization, student=student, program=self.program
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.organization, adult=self.adult, student=student
+        )
 
     def test_parent_only_sees_consenting_students_on_carpool_map(self):
         consenting = Student.objects.create(
@@ -362,20 +432,23 @@ class ParentConsentTests(TestCase):
 @override_settings(GEOCODING_DELAY_SECONDS=0)
 class CarpoolButtonTests(TestCase):
     def test_program_detail_shows_map_view_for_lead_mentor(self):
+        organization = Organization.objects.get(slug="gos")
         user = User.objects.create_user(
-            username="mentor", password="pass12345"
+            username="mentor",
+            password="pass12345",
+            email="mentor@example.com",
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         user.groups.add(group)
         UserOrganizationMembership.objects.create(
             user=user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="mentor", password="pass12345")  # nosec B106
+        _scoped_login(self.client, user, organization, "LeadMentor")
 
-        program = Program.objects.create(name="Robot Camp")
+        program = Program.objects.create(name="Robot Camp", organization=organization)
         url = reverse("program_detail", args=[program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -383,34 +456,51 @@ class CarpoolButtonTests(TestCase):
         self.assertNotContains(resp, "Carpool Map")
 
     def test_parent_dashboard_shows_carpool_map_button(self):
+        organization = Organization.objects.get(slug="gos")
         user = User.objects.create_user(
-            username="parent", password="pass12345"
+            username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106
         adult = Adult.objects.create(
-            user=user, legal_first_name="Parent", last_name="One", is_parent=True
+            organization=organization,
+            user=user,
+            legal_first_name="Parent",
+            last_name="One",
+            is_parent=True,
         )
-        program = Program.objects.create(name="Robot Camp", active=True)
-        student = Student.objects.create(legal_first_name="Kid", last_name="One")
+        program = Program.objects.create(
+            name="Robot Camp", active=True, organization=organization
+        )
+        student = Student.objects.create(
+            organization=organization, legal_first_name="Kid", last_name="One"
+        )
         Enrollment.objects.create(student=student, program=program)
-        AdultStudentRelationship.objects.create(adult=adult, student=student)
+        AdultStudentRelationship.objects.create(
+            organization=organization, adult=adult, student=student
+        )
 
-        self.client.login(username="parent", password="pass12345")  # nosec B106
+        _scoped_login(self.client, user, organization, "Parent")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Carpool Map")
         self.assertContains(resp, reverse("program_student_map", args=[program.pk]))
 
     def test_student_dashboard_shows_carpool_map_button(self):
+        organization = Organization.objects.get(slug="gos")
         user = User.objects.create_user(
-            username="student", password="pass12345"
+            username="student", password="pass12345", email="student@example.com"
         )  # nosec B106
-        program = Program.objects.create(name="Robot Camp", active=True)
+        program = Program.objects.create(
+            name="Robot Camp", active=True, organization=organization
+        )
         student = Student.objects.create(
-            legal_first_name="Kid", last_name="One", user=user
+            organization=organization,
+            legal_first_name="Kid",
+            last_name="One",
+            user=user,
         )
         Enrollment.objects.create(student=student, program=program)
 
-        self.client.login(username="student", password="pass12345")  # nosec B106
+        _scoped_login(self.client, user, organization, "Student")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Carpool Map")
@@ -423,21 +513,29 @@ class ParentCarpoolPermissionTests(TestCase):
     RolePermission configuration for the programs section."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.user = User.objects.create_user(
-            username="parent", password="pass12345"
+            username="parent", password="pass12345", email="parent@example.com"
         )  # nosec B106
         self.adult = Adult.objects.create(
-            user=self.user, legal_first_name="Parent", last_name="One", is_parent=True
+            organization=self.organization,
+            user=self.user,
+            legal_first_name="Parent",
+            last_name="One",
+            is_parent=True,
         )
-        self.program = Program.objects.create(name="Robot Camp", active=True)
+        self.program = Program.objects.create(
+            name="Robot Camp", active=True, organization=self.organization
+        )
         self.url = reverse("program_student_map", args=[self.program.pk])
-        self.client.login(username="parent", password="pass12345")  # nosec B106
+        _scoped_login(self.client, self.user, self.organization, "Parent")
 
     def test_parent_can_access_carpool_map_when_programs_read_denied(self):
         RolePermission.objects.create(
             role="Parent", section="programs", can_read=False, can_write=False
         )
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Kid",
             last_name="One",
             address="100 Main St.",
@@ -446,8 +544,12 @@ class ParentCarpoolPermissionTests(TestCase):
             zip_code="15213",
             directory_consent=True,
         )
-        Enrollment.objects.create(student=student, program=self.program)
-        AdultStudentRelationship.objects.create(adult=self.adult, student=student)
+        Enrollment.objects.create(
+            organization=self.organization, student=student, program=self.program
+        )
+        AdultStudentRelationship.objects.create(
+            organization=self.organization, adult=self.adult, student=student
+        )
 
         with mock.patch(
             "programs.utils.geocoding.requests.get", side_effect=fake_geocode

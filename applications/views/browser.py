@@ -43,7 +43,9 @@ def _pending_resume_key(application):
 def _resume_source_digest(application):
     email = (application.email or "").strip().casefold()
     value = f"{application.organization_id}:{application.application_id}:{email}"
-    return salted_hmac("applications.resume_source", value).hexdigest()
+    return salted_hmac(
+        "applications.resume_source", value, algorithm="sha1"
+    ).hexdigest()
 
 
 def begin_pending_resume(request, source, target):

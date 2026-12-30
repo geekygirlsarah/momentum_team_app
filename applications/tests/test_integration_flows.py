@@ -18,6 +18,7 @@ from applications.models import (
     ApplicationStudentDraft,
 )
 from applications.tests.access_helpers import verify_application_browser
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Enrollment, Program, RaceEthnicity, School, Student
 
@@ -129,6 +130,23 @@ class ApplicationIntegrationFlowTests(TestCase):
                 {"decision": "approved"},
             )
             self.assertEqual(response.status_code, 302)
+
+    def _login_reviewer(self):
+        organization = self.program.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.reviewer,
+            organization=organization,
+            host="testserver",
+            login_email="reviewer@example.test",
+        )
 
     def test_student_application_to_conversion_flow(self):
         """
@@ -283,7 +301,7 @@ class ApplicationIntegrationFlowTests(TestCase):
         self.assertEqual(app.status, Application.Status.SUBMITTED)
 
         # --- Lead Mentor Review ---
-        self.client.force_login(self.reviewer)
+        self._login_reviewer()
 
         # Profile-workflow (version 1) applications require every identity
         # and relationship proposal to receive an explicit lead decision
@@ -431,7 +449,7 @@ class ApplicationIntegrationFlowTests(TestCase):
         # --- Review & Approve. Profile-workflow (version 1) applications
         # are finalized atomically at approval time, so there is no separate
         # "Convert" step. ---
-        self.client.force_login(self.reviewer)
+        self._login_reviewer()
         self._resolve_and_confirm_all_proposals(app_id)
         response = self.client.post(
             reverse("application_review_approve", args=[app_id]), follow=True

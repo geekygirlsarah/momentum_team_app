@@ -5,6 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -158,13 +159,29 @@ class StudentDocumentDownloadViewTests(TestCase):
 
         self.url = reverse("student_document_download", args=[self.doc.pk])
 
+    def _login_as(self, user):
+        organization = self.program.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host="testserver",
+            login_email=user.email,
+        )
+
     def test_anonymous_redirected_to_login(self):
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/accounts/login/", resp.url)
+        self.assertIn("/login/", resp.url)
 
     def test_lead_mentor_can_download(self):
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
@@ -174,7 +191,7 @@ class StudentDocumentDownloadViewTests(TestCase):
         self.assertEqual(b"".join(resp.streaming_content), self.file_content)
 
     def test_html_and_svg_documents_are_forced_to_attachments(self):
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user)
 
         for index, (filename, content) in enumerate(
             (
@@ -208,29 +225,29 @@ class StudentDocumentDownloadViewTests(TestCase):
                 b"".join(response.streaming_content)
 
     def test_mentor_can_download(self):
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(b"".join(resp.streaming_content), self.file_content)
 
     def test_linked_parent_can_download(self):
-        self.client.force_login(self.parent_user)
+        self._login_as(self.parent_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(b"".join(resp.streaming_content), self.file_content)
 
     def test_unrelated_parent_forbidden(self):
-        self.client.force_login(self.other_parent_user)
+        self._login_as(self.other_parent_user)
         resp = self.client.get(self.url)
         self.assertIn(resp.status_code, (302, 403))
 
     def test_student_owner_can_download(self):
-        self.client.force_login(self.student_user)
+        self._login_as(self.student_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(b"".join(resp.streaming_content), self.file_content)
 
     def test_other_student_forbidden(self):
-        self.client.force_login(self.other_student_user)
+        self._login_as(self.other_student_user)
         resp = self.client.get(self.url)
         self.assertIn(resp.status_code, (302, 403))

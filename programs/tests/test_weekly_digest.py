@@ -1806,6 +1806,44 @@ class WeeklyDigestRelationshipTenantIsolationTests(TestCase):
 
 
 class SendWeeklyDigestCommandTests(TestCase):
+    def test_zero_backend_result_only_counts_completed_dispatch(self):
+        with patch(
+            "programs.management.commands.send_weekly_digest."
+            "send_templated_notification",
+            return_value=0,
+        ) as dispatch:
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command("send_weekly_digest", force=True, stdout=self.out)
+        self.assertGreater(dispatch.call_count, 0)
+        completion = logs.records[-1].getMessage()
+        self.assertIn(f"dispatch_completed={dispatch.call_count}", completion)
+        self.assertIn("failed=0", completion)
+        self.assertNotIn("sent=", completion)
+        self.assertIn(
+            f"Successfully sent {dispatch.call_count} digest email(s).",
+            self.out.getvalue(),
+        )
+
+    def test_diagnostics_for_empty_dry_run(self):
+        with patch(
+            "programs.management.commands.send_weekly_digest."
+            "get_weekly_digest_recipients",
+            return_value=[],
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command(
+                    "send_weekly_digest",
+                    dry_run=True,
+                    email="private@example.test",
+                    stdout=StringIO(),
+                )
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("planned=0", end)
+        self.assertIn("dry_run=True", end)
+        self.assertNotIn("private@example.test", start + end)
+
     def setUp(self):
         self.out = StringIO()
         self.today = timezone.localdate()

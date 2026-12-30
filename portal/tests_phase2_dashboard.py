@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import OrderItem, Vendor
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
@@ -28,12 +29,22 @@ from programs.models import (
 
 class Phase2DashboardViewTests(TestCase):
     def setUp(self):
-        self.school = School.objects.create(name="Test High School")
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.school = School.objects.create(
+            name="Test High School", organization=self.organization
+        )
         # Relative to today so the program stays "Active" whenever the suite
         # runs. Program.status compares against timezone.now(), and Mentors/
         # Students only see Active programs on their dashboards.
         today = timezone.localdate()
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC 2026-2027",
             active=True,
             start_date=today - datetime.timedelta(days=30),
@@ -41,20 +52,39 @@ class Phase2DashboardViewTests(TestCase):
         )
         self.lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
 
+    def _login_as(self, user, role):
+        if not user.email:
+            user.email = f"{user.username}@example.com"
+            user.save(update_fields=["email"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email or f"{user.username}@example.com",
+        )
+
     def test_lead_mentor_dashboard_overview_and_quick_actions(self):
         lead_user = User.objects.create_user(
-            username="lead_user", password="password123"  # nosec B106
+            username="lead_user",
+            email="lead@example.com",
         )
         lead_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
 
         # Create student and application
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Jane",
             last_name="Doe",
             school=self.school,
@@ -75,7 +105,7 @@ class Phase2DashboardViewTests(TestCase):
             program=self.program,
         )
 
-        self.client.login(username="lead_user", password="password123")  # nosec B106
+        self._login_as(lead_user, "LeadMentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -92,18 +122,20 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_multi_role_user_dashboard_role_filter_tabs(self):
         multi_user = User.objects.create_user(
-            username="multi_user", password="password123"  # nosec B106
+            username="multi_user",
+            email="multi@example.com",
         )
         multi_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=multi_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
 
         # Adult profile as Parent and Mentor
         adult = Adult.objects.create(
+            organization=self.organization,
             user=multi_user,
             legal_first_name="Alex",
             last_name="MentorParent",
@@ -111,7 +143,15 @@ class Phase2DashboardViewTests(TestCase):
             is_mentor=True,
             phone_number="412-555-1234",
         )
+        for role in ("Mentor", "Parent"):
+            UserOrganizationMembership.objects.get_or_create(
+                user=multi_user,
+                organization=self.organization,
+                role=role,
+                defaults={"is_active": True},
+            )
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Sam",
             last_name="MentorParent",
             school=self.school,
@@ -122,7 +162,7 @@ class Phase2DashboardViewTests(TestCase):
         )
         Enrollment.objects.create(student=student, program=self.program, active=True)
 
-        self.client.login(username="multi_user", password="password123")  # nosec B106
+        self._login_as(multi_user, "LeadMentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -143,9 +183,11 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_student_dashboard_team_badges_and_quick_links(self):
         student_user = User.objects.create_user(
-            username="student_features", password="password123"  # nosec B106
+            username="student_features",
+            email="student@example.com",
         )
         student = Student.objects.create(
+            organization=self.organization,
             user=student_user,
             legal_first_name="Zoe",
             last_name="Robotics",
@@ -182,9 +224,7 @@ class Phase2DashboardViewTests(TestCase):
         )
         enrollment.groups.add(mechanical_group, alpha_crew_group)
 
-        self.client.login(
-            username="student_features", password="password123"
-        )  # nosec B106
+        self._login_as(student_user, "Student")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -202,9 +242,11 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_parent_dashboard_family_total_due_banner(self):
         parent_user = User.objects.create_user(
-            username="parent_due", password="password123"  # nosec B106
+            username="parent_due",
+            email="parent@example.com",
         )
         adult = Adult.objects.create(
+            organization=self.organization,
             user=parent_user,
             legal_first_name="Pat",
             last_name="Parent",
@@ -212,6 +254,7 @@ class Phase2DashboardViewTests(TestCase):
             phone_number="412-555-4321",
         )
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Chris",
             last_name="Parent",
             school=self.school,
@@ -229,7 +272,7 @@ class Phase2DashboardViewTests(TestCase):
             amount=Decimal("150.00"),
         )
 
-        self.client.login(username="parent_due", password="password123")  # nosec B106
+        self._login_as(parent_user, "Parent")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -241,9 +284,11 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_alumni_dashboard_rendering(self):
         alumni_user = User.objects.create_user(
-            username="alumni_user", password="password123"  # nosec B106
+            username="alumni_user",
+            email="alumni@example.com",
         )
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Former",
             last_name="Student",
             school=self.school,
@@ -251,6 +296,7 @@ class Phase2DashboardViewTests(TestCase):
             graduated=True,
         )
         adult = Adult.objects.create(
+            organization=self.organization,
             user=alumni_user,
             legal_first_name="Former",
             last_name="Student",
@@ -262,7 +308,7 @@ class Phase2DashboardViewTests(TestCase):
         )
         Enrollment.objects.create(student=student, program=self.program, active=False)
 
-        self.client.login(username="alumni_user", password="password123")  # nosec B106
+        self._login_as(alumni_user, "Alumni")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -275,18 +321,18 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_alumni_without_student_record_has_empty_enrollments(self):
         alumni_user = User.objects.create_user(
-            username="alumni_without_student", password="password123"  # nosec B106
+            username="alumni_without_student",
+            email="alumni-no-student@example.com",
         )
         Adult.objects.create(
+            organization=self.organization,
             user=alumni_user,
             legal_first_name="Former",
             last_name="Student",
             is_alumni=True,
         )
 
-        self.client.login(
-            username="alumni_without_student", password="password123"  # nosec B106
-        )
+        self._login_as(alumni_user, "Alumni")
         response = self.client.get(reverse("profile_dashboard"))
 
         self.assertEqual(response.status_code, 200)
@@ -296,9 +342,11 @@ class Phase2DashboardViewTests(TestCase):
 
     def test_student_dashboard_role_badge(self):
         student_user = User.objects.create_user(
-            username="student_dash", password="password123"  # nosec B106
+            username="student_dash",
+            email="student-dash@example.com",
         )
         student = Student.objects.create(
+            organization=self.organization,
             user=student_user,
             legal_first_name="Maya",
             last_name="Lin",
@@ -307,7 +355,7 @@ class Phase2DashboardViewTests(TestCase):
         )
         Enrollment.objects.create(student=student, program=self.program, active=True)
 
-        self.client.login(username="student_dash", password="password123")  # nosec B106
+        self._login_as(student_user, "Student")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 

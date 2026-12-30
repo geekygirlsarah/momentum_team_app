@@ -7,7 +7,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -42,6 +43,13 @@ class ApprovalFormParser(HTMLParser):
 class StaleTravelApprovalTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(slug="gos")
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
         self.program = Program.objects.create(
             organization=self.organization, name="Travel Approval Program"
         )
@@ -63,12 +71,19 @@ class StaleTravelApprovalTests(TestCase):
             program=self.program,
             active=True,
         )
-        self.guardian = User.objects.create_user(username="approval-guardian")
+        self.guardian = User.objects.create_user(
+            username="approval-guardian", email="guardian@example.com"
+        )
         self.guardian_adult = Adult.objects.create(
             organization=self.organization,
             user=self.guardian,
             is_parent=True,
             login_enabled=True,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.guardian,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
         )
         AdultStudentRelationship.objects.create(
             organization=self.organization,
@@ -116,7 +131,13 @@ class StaleTravelApprovalTests(TestCase):
         self.approve_url = reverse(
             "travel:signup_approve", args=[self.program.pk, self.signup.pk]
         )
-        self.client.force_login(self.guardian)
+        scoped_login(
+            self.client,
+            self.guardian,
+            organization=self.organization,
+            host="testserver",
+            login_email="guardian@example.com",
+        )
 
     def load_token(self, *expected_details):
         response = self.client.get(self.detail_url)
@@ -194,7 +215,18 @@ class StaleTravelApprovalTests(TestCase):
             is_parent=True,
             login_enabled=True,
         )
-        self.client.force_login(other_user)
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_user,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
+        scoped_login(
+            self.client,
+            other_user,
+            organization=self.organization,
+            host="testserver",
+            login_email="unlinked@example.com",
+        )
         response = self.post_approval(token)
         self.assertEqual(response.status_code, 302)
         self.assert_pending_unchanged()

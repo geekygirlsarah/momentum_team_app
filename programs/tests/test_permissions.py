@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -24,27 +25,39 @@ from programs.permission_views import can_user_read
 
 class ProfilePermissionsTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.student_user = User.objects.create_user(
-            username="student_user", password="password123", email="student@example.com"
-        )  # nosec B106
+            username="student_user", email="student@example.com"
+        )
         self.student = Student.objects.create(
+            organization=self.organization,
             user=self.student_user,
             preferred_first_name="Student",
             last_name="One",
             personal_email="student@example.com",
         )
         self.other_student_user = User.objects.create_user(
-            username="other_student", password="password123"
-        )  # nosec B106
+            username="other_student",
+            email="other-student@example.com",
+        )
         self.other_student = Student.objects.create(
+            organization=self.organization,
             user=self.other_student_user,
             preferred_first_name="Other",
             last_name="Student",
         )
         self.parent_user = User.objects.create_user(
-            username="parent_user", password="password123"
-        )  # nosec B106
+            username="parent_user",
+            email="parent@example.com",
+        )
         self.parent = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="One",
@@ -54,36 +67,45 @@ class ProfilePermissionsTests(TestCase):
             adult=self.parent, student=self.student, relationship_to_student="parent"
         )
         self.other_parent_user = User.objects.create_user(
-            username="other_parent", password="password123"
-        )  # nosec B106
+            username="other_parent",
+            email="other-parent@example.com",
+        )
         self.other_parent = Adult.objects.create(
+            organization=self.organization,
             user=self.other_parent_user,
             legal_first_name="Other",
             last_name="Parent",
             is_parent=True,
         )
         self.mentor_user = User.objects.create_user(
-            username="mentor_user", password="password123"
-        )  # nosec B106
+            username="mentor_user",
+            email="mentor@example.com",
+        )
         self.mentor = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="One",
             is_mentor=True,
         )
         self.alumni_user = User.objects.create_user(
-            username="alumni_user", password="password123"
-        )  # nosec B106
+            username="alumni_user",
+            email="alumni@example.com",
+        )
         self.alumni = Adult.objects.create(
+            organization=self.organization,
             user=self.alumni_user,
             legal_first_name="Alumni",
             last_name="One",
             is_alumni=True,
             student_record=self.other_student,
         )
-        self.lead_mentor_user = User.objects.create_superuser(
-            username="lead_mentor", password="password123"
-        )  # nosec B106
+        self.lead_mentor_user = User.objects.create_user(
+            username="lead_mentor",
+            email="lead@example.com",
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.lead_mentor_user.groups.add(lead_group)
         RolePermission.objects.update_or_create(
             role="Student",
             section="student_info",
@@ -121,23 +143,40 @@ class ProfilePermissionsTests(TestCase):
         )
         self.change_student_perm = Permission.objects.get(codename="change_student")
         self.change_adult_perm = Permission.objects.get(codename="change_adult")
+        self.lead_mentor_user.user_permissions.add(
+            self.change_student_perm, self.change_adult_perm
+        )
+
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
 
     def test_student_can_view_own_profile(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Student One")
 
     def test_student_cannot_view_other_student_profile(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_detail", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_student_can_edit_own_profile(self):
         self.student_user.user_permissions.add(self.change_student_perm)
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_edit", args=[self.student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -151,7 +190,7 @@ class ProfilePermissionsTests(TestCase):
         self.student.primary_contact = self.parent
         self.student.save()
         self.student_user.user_permissions.add(self.change_student_perm)
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_edit", args=[self.student.pk])
         post_data = {
             "legal_first_name": "Student",
@@ -171,26 +210,26 @@ class ProfilePermissionsTests(TestCase):
 
     def test_student_cannot_edit_other_student_profile(self):
         self.student_user.user_permissions.add(self.change_student_perm)
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_edit", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_parent_can_view_own_profile(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("adult_detail", args=[self.parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_parent_cannot_view_other_adult_profile(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("adult_detail", args=[self.other_parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_parent_can_edit_own_profile(self):
         self.parent_user.user_permissions.add(self.change_adult_perm)
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("parent_edit", args=[self.parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -201,7 +240,7 @@ class ProfilePermissionsTests(TestCase):
         self.assertContains(response, "mailto:leads@girlsofsteelrobotics.org")
 
     def test_lead_mentor_editing_student_sees_editable_parents_fields(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_mentor_user, "LeadMentor")
         url = reverse("student_edit", args=[self.student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -212,55 +251,55 @@ class ProfilePermissionsTests(TestCase):
 
     def test_parent_cannot_edit_other_adult_profile(self):
         self.parent_user.user_permissions.add(self.change_adult_perm)
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("parent_edit", args=[self.other_parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_parent_can_view_linked_student(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_parent_cannot_view_unlinked_student(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_detail", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_mentor_can_view_own_profile(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("adult_detail", args=[self.mentor.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_mentor_cannot_view_other_adult_profile(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("adult_detail", args=[self.other_parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_alumni_can_view_own_profile(self):
-        self.client.login(username="alumni_user", password="password123")  # nosec B106
+        self._login_as(self.alumni_user, "Alumni")
         url = reverse("adult_detail", args=[self.alumni.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_alumni_cannot_view_other_adult_profile(self):
-        self.client.login(username="alumni_user", password="password123")  # nosec B106
+        self._login_as(self.alumni_user, "Alumni")
         url = reverse("adult_detail", args=[self.parent.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_alumni_can_view_own_student_record(self):
-        self.client.login(username="alumni_user", password="password123")  # nosec B106
+        self._login_as(self.alumni_user, "Alumni")
         url = reverse("student_detail", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_lead_mentor_can_view_any_profile(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_mentor_user, "LeadMentor")
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -269,7 +308,7 @@ class ProfilePermissionsTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_student_list_is_filtered_for_parent(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_list")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -277,7 +316,7 @@ class ProfilePermissionsTests(TestCase):
         self.assertNotContains(response, "Other Student")
 
     def test_student_list_is_filtered_for_student(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("student_list")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -285,7 +324,7 @@ class ProfilePermissionsTests(TestCase):
         self.assertNotContains(response, "Other Student")
 
     def test_emergency_contacts_is_filtered_for_parent(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_emergency_contacts")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -346,23 +385,36 @@ class ProfilePermissionsTests(TestCase):
 
 class ParentStudentEditTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.parent_user = User.objects.create_user(
-            username="parent_user", password="password123"
-        )  # nosec B106
+            username="parent_user",
+            email="parent@example.com",
+        )
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="One",
             is_parent=True,
         )
-        self.child = Student.objects.create(legal_first_name="Child", last_name="One")
+        self.child = Student.objects.create(
+            organization=self.organization, legal_first_name="Child", last_name="One"
+        )
         AdultStudentRelationship.objects.create(
             adult=self.parent_adult,
             student=self.child,
             relationship_to_student="parent",
         )
         self.other_student = Student.objects.create(
-            preferred_first_name="Other", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Other",
+            last_name="Student",
         )
         RolePermission.objects.update_or_create(
             role="Parent",
@@ -370,21 +422,35 @@ class ParentStudentEditTests(TestCase):
             defaults={"can_read": True, "can_write": False},
         )
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_parent_can_view_child_detail(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_detail", args=[self.child.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_parent_cannot_view_other_student_detail(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_detail", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
 
     def test_parent_can_edit_child_student_even_if_can_write_is_false(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_edit", args=[self.child.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -393,7 +459,7 @@ class ParentStudentEditTests(TestCase):
         RolePermission.objects.filter(role="Parent", section="student_info").update(
             can_write=True
         )
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_edit", args=[self.child.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -402,7 +468,7 @@ class ParentStudentEditTests(TestCase):
         RolePermission.objects.filter(role="Parent", section="student_info").update(
             can_write=True
         )
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("student_edit", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -437,8 +503,18 @@ class StudentEditUpdatesExistingRecordTest(TestCase):
     """Editing a Student via StudentUpdateView must update the existing record."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(
+            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        )
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
-            username="staff", password="pass12345"  # nosec B106
+            username="staff",
+            email="staff@example.com",
         )
         perm = Permission.objects.get(codename="change_student")
         self.user.user_permissions.add(perm)
@@ -446,14 +522,18 @@ class StudentEditUpdatesExistingRecordTest(TestCase):
         self.user.groups.add(group)
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(
-                slug=settings.DEFAULT_ORGANIZATION_SLUG
-            ),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="staff", password="pass12345")  # nosec B106
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Jane",
             last_name="SMITH",
             date_of_birth=timezone.datetime(2008, 5, 15).date(),
@@ -536,9 +616,19 @@ class ApplicationConversionDeduplicatesStudentTest(TestCase):
 
 class ProgramPermissionTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(
+            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        )
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_mentor_user = User.objects.create_user(
-            username="lead_mentor", password="password123"
-        )  # nosec B106
+            username="lead_mentor",
+            email="lead@example.com",
+        )
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_mentor_user.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
@@ -550,49 +640,61 @@ class ProgramPermissionTests(TestCase):
             is_active=True,
         )
         self.mentor_user = User.objects.create_user(
-            username="mentor_user", password="password123"
-        )  # nosec B106
+            username="mentor_user",
+            email="mentor@example.com",
+        )
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
         )
         self.parent_user = User.objects.create_user(
-            username="parent_user", password="password123"
-        )  # nosec B106
+            username="parent_user",
+            email="parent@example.com",
+        )
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="User",
             is_parent=True,
         )
         self.student_user = User.objects.create_user(
-            username="student_user", password="password123"
-        )  # nosec B106
+            username="student_user",
+            email="student@example.com",
+        )
         self.student_profile = Student.objects.create(
-            user=self.student_user, preferred_first_name="Student", last_name="User"
+            organization=self.organization,
+            user=self.student_user,
+            preferred_first_name="Student",
+            last_name="User",
         )
         today = timezone.now().date()
         self.active_program = Program.objects.create(
+            organization=self.organization,
             name="Active Program",
             active=True,
             start_date=today - timedelta(days=10),
             end_date=today + timedelta(days=10),
         )
         self.past_program = Program.objects.create(
+            organization=self.organization,
             name="Past Program",
             active=True,
             start_date=today - timedelta(days=30),
             end_date=today - timedelta(days=10),
         )
         self.upcoming_program = Program.objects.create(
+            organization=self.organization,
             name="Upcoming Program",
             active=True,
             start_date=today + timedelta(days=10),
             end_date=today + timedelta(days=30),
         )
         self.inactive_program = Program.objects.create(
+            organization=self.organization,
             name="Inactive Program",
             active=False,
             start_date=today - timedelta(days=10),
@@ -604,28 +706,42 @@ class ProgramPermissionTests(TestCase):
             for section_code, section_name in sections:
                 RolePermission.objects.get_or_create(role=role, section=section_code)
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_student_cannot_view_program_detail(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("program_detail", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
 
     def test_parent_cannot_view_program_detail(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("program_detail", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
 
     def test_mentor_can_view_active_program(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_detail", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_mentor_cannot_view_past_program(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_detail", args=[self.past_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -634,20 +750,20 @@ class ProgramPermissionTests(TestCase):
     def test_mentor_can_view_upcoming_program(self):
         # Mentors get the same access to upcoming programs as current ones
         # (e.g. to review rosters and send emails before a program starts).
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_detail", args=[self.upcoming_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_mentor_cannot_view_inactive_program(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_detail", args=[self.inactive_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
 
     def test_lead_mentor_can_view_all_programs(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_mentor_user, "LeadMentor")
         for prog in [
             self.active_program,
             self.past_program,
@@ -661,7 +777,7 @@ class ProgramPermissionTests(TestCase):
             )
 
     def test_mentor_restricted_actions_in_context(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_detail", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -673,7 +789,7 @@ class ProgramPermissionTests(TestCase):
         self.assertFalse(response.context.get("can_view_documents"))
 
     def test_program_list_filtered_for_mentor(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_list")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -685,7 +801,7 @@ class ProgramPermissionTests(TestCase):
         self.assertNotIn(self.inactive_program, programs)
 
     def test_mentor_home_lists_past_programs_without_links(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 200)
         # Past programs are listed ...
@@ -699,19 +815,19 @@ class ProgramPermissionTests(TestCase):
         self.assertNotContains(response, "Inactive Program")
 
     def test_mentor_navbar_shows_programs_link(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         response = self.client.get(reverse("program_list"))
         self.assertContains(response, 'href="/programs/">Programs</a>')
 
     def test_program_list_empty_for_student(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("program_list")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["programs"]), 0)
 
     def test_mentor_can_access_program_email_for_active_program(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_email", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -719,7 +835,7 @@ class ProgramPermissionTests(TestCase):
     def test_mentor_can_send_email_for_upcoming_program(self):
         from django.core import mail
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_email", args=[self.upcoming_program.pk])
         data = {
             "program": self.upcoming_program.pk,
@@ -735,7 +851,7 @@ class ProgramPermissionTests(TestCase):
         self.assertIn("check@example.com", mail.outbox[0].to)
 
     def test_mentor_cannot_access_program_email_for_past_program(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_email", args=[self.past_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -749,7 +865,7 @@ class ProgramPermissionTests(TestCase):
             adult=self.parent_adult, student=child, relationship_to_student="parent"
         )
         Enrollment.objects.create(student=child, program=self.active_program)
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse("program_email", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -759,7 +875,7 @@ class ProgramPermissionTests(TestCase):
         Enrollment.objects.create(
             student=self.student_profile, program=self.active_program
         )
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse("program_email", args=[self.active_program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -768,45 +884,67 @@ class ProgramPermissionTests(TestCase):
 
 class FinancePermissionTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(
+            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        )
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_mentor_user = User.objects.create_user(
-            username="lead_mentor", password="password123"
-        )  # nosec B106
+            username="lead_mentor",
+            email="lead@example.com",
+        )
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_mentor_user.groups.add(lm_group)
         self.mentor_user = User.objects.create_user(
-            username="mentor_user", password="password123"
-        )  # nosec B106
+            username="mentor_user",
+            email="mentor@example.com",
+        )
         Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
         )
         self.parent_user = User.objects.create_user(
-            username="parent_user", password="password123"
-        )  # nosec B106
+            username="parent_user",
+            email="parent@example.com",
+        )
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="User",
             is_parent=True,
         )
         self.student_user = User.objects.create_user(
-            username="student_user", password="password123"
-        )  # nosec B106
+            username="student_user",
+            email="student@example.com",
+        )
         self.student_profile = Student.objects.create(
-            user=self.student_user, preferred_first_name="Student", last_name="User"
+            organization=self.organization,
+            user=self.student_user,
+            preferred_first_name="Student",
+            last_name="User",
         )
         self.alumni_user = User.objects.create_user(
-            username="alumni_user", password="password123"
-        )  # nosec B106
+            username="alumni_user",
+            email="alumni@example.com",
+        )
         Adult.objects.create(
+            organization=self.organization,
             user=self.alumni_user,
             legal_first_name="Alumni",
             last_name="User",
             is_alumni=True,
         )
-        self.program = Program.objects.create(name="Test Program", active=True)
+        self.program = Program.objects.create(
+            name="Test Program", active=True, organization=self.organization
+        )
         Enrollment.objects.create(
             student=self.student_profile, program=self.program, active=True
         )
@@ -816,8 +954,22 @@ class FinancePermissionTests(TestCase):
             relationship_to_student="parent",
         )
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_mentor_cannot_view_balance_sheet(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse(
             "program_student_balance", args=[self.program.pk, self.student_profile.pk]
         )
@@ -825,7 +977,7 @@ class FinancePermissionTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_student_cannot_view_own_balance_sheet(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        self._login_as(self.student_user, "Student")
         url = reverse(
             "program_student_balance", args=[self.program.pk, self.student_profile.pk]
         )
@@ -833,7 +985,7 @@ class FinancePermissionTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_alumni_cannot_view_balance_sheet(self):
-        self.client.login(username="alumni_user", password="password123")  # nosec B106
+        self._login_as(self.alumni_user, "Alumni")
         url = reverse(
             "program_student_balance", args=[self.program.pk, self.student_profile.pk]
         )
@@ -841,7 +993,7 @@ class FinancePermissionTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_parent_can_view_child_balance_sheet(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse(
             "program_student_balance", args=[self.program.pk, self.student_profile.pk]
         )
@@ -850,9 +1002,11 @@ class FinancePermissionTests(TestCase):
 
     def test_parent_cannot_view_other_student_balance_sheet(self):
         other_student = Student.objects.create(
-            preferred_first_name="Other", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Other",
+            last_name="Student",
         )
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        self._login_as(self.parent_user, "Parent")
         url = reverse(
             "program_student_balance", args=[self.program.pk, other_student.pk]
         )
@@ -862,9 +1016,11 @@ class FinancePermissionTests(TestCase):
     def test_parent_mentor_can_view_child_balance_sheet(self):
         """A parent who is also a mentor keeps parent finance access."""
         parent_mentor_user = User.objects.create_user(
-            username="parent_mentor_user", password="password123"
-        )  # nosec B106
+            username="parent_mentor_user",
+            email="parent-mentor@example.com",
+        )
         parent_mentor = Adult.objects.create(
+            organization=self.organization,
             user=parent_mentor_user,
             legal_first_name="Parent",
             last_name="Mentor",
@@ -876,9 +1032,7 @@ class FinancePermissionTests(TestCase):
             student=self.student_profile,
             relationship_to_student="parent",
         )
-        self.client.login(
-            username="parent_mentor_user", password="password123"
-        )  # nosec B106
+        self._login_as(parent_mentor_user, "Parent")
         url = reverse(
             "program_student_balance", args=[self.program.pk, self.student_profile.pk]
         )
@@ -888,9 +1042,11 @@ class FinancePermissionTests(TestCase):
     def test_parent_mentor_cannot_view_other_student_balance_sheet(self):
         """A parent+mentor must still be scoped to their own students for finance."""
         parent_mentor_user = User.objects.create_user(
-            username="parent_mentor_user2", password="password123"
-        )  # nosec B106
+            username="parent_mentor_user2",
+            email="parent-mentor2@example.com",
+        )
         Adult.objects.create(
+            organization=self.organization,
             user=parent_mentor_user,
             legal_first_name="Parent",
             last_name="Mentor",
@@ -898,11 +1054,11 @@ class FinancePermissionTests(TestCase):
             is_mentor=True,
         )
         other_student = Student.objects.create(
-            preferred_first_name="Other", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Other",
+            last_name="Student",
         )
-        self.client.login(
-            username="parent_mentor_user2", password="password123"
-        )  # nosec B106
+        self._login_as(parent_mentor_user, "Parent")
         url = reverse(
             "program_student_balance", args=[self.program.pk, other_student.pk]
         )
@@ -914,9 +1070,11 @@ class FinancePermissionTests(TestCase):
         from programs.permission_views import can_user_read
 
         user = User.objects.create_user(
-            username="parent_mentor_user3", password="password123"
-        )  # nosec B106
+            username="parent_mentor_user3",
+            email="parent-mentor3@example.com",
+        )
         Adult.objects.create(
+            organization=self.organization,
             user=user,
             legal_first_name="Parent",
             last_name="Mentor",
@@ -929,19 +1087,19 @@ class FinancePermissionTests(TestCase):
         self.assertTrue(can_user_read(user, "payments", org=self.program.organization))
 
     def test_mentor_cannot_view_payments_create(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_payment_create", args=[self.program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_mentor_cannot_view_dues_owed(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_dues_owed", args=[self.program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
 
     def test_mentor_cannot_view_email_balances(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         url = reverse("program_dues_email", args=[self.program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -951,69 +1109,96 @@ class MentorAdultAccessTests(TestCase):
     """Mentors should only see Adults who are parents with a student in an active program."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.mentor_user = User.objects.create_user(
-            username="mentor_user", password="password123"  # nosec B106
+            username="mentor_user",
+            email="mentor@example.com",
         )
         self.mentor = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.organization,
+            role="Mentor",
+            defaults={"is_active": True},
         )
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="adult_info",
             defaults={"can_read": True, "can_write": False},
         )
-        self.active_program = Program.objects.create(name="Active Program", active=True)
+        self.active_program = Program.objects.create(
+            name="Active Program", active=True, organization=self.organization
+        )
         self.inactive_program = Program.objects.create(
-            name="Inactive Program", active=False
+            name="Inactive Program", active=False, organization=self.organization
         )
         self.parent_with_active = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Parent",
             last_name="Active",
             is_parent=True,
         )
         self.student_active = Student.objects.create(
-            preferred_first_name="Active", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Active",
+            last_name="Student",
         )
         self.parent_with_active.students.add(self.student_active)
         Enrollment.objects.create(
             student=self.student_active, program=self.active_program
         )
         self.parent_with_inactive = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Parent",
             last_name="Inactive",
             is_parent=True,
         )
         self.student_inactive = Student.objects.create(
-            preferred_first_name="Inactive", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Inactive",
+            last_name="Student",
         )
         self.parent_with_inactive.students.add(self.student_inactive)
         Enrollment.objects.create(
             student=self.student_inactive, program=self.inactive_program
         )
         self.non_parent_adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Just",
             last_name="Mentor",
             is_mentor=True,
         )
+        scoped_login(
+            self.client,
+            self.mentor_user,
+            organization=self.organization,
+            login_email=self.mentor_user.email,
+        )
 
     def test_queryset_includes_parent_with_active_program_student(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
         response = self.client.get(reverse("adult_list"))
         self.assertEqual(response.status_code, 200)
         adults = list(response.context["adults"])
         self.assertIn(self.parent_with_active, adults)
 
     def test_queryset_excludes_parent_without_active_program_student(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
         response = self.client.get(reverse("adult_list"))
         adults = list(response.context["adults"])
         self.assertNotIn(self.parent_with_inactive, adults)
 
     def test_queryset_excludes_non_parent_adult(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
         response = self.client.get(reverse("adult_list"))
         adults = list(response.context["adults"])
         self.assertNotIn(self.non_parent_adult, adults)
@@ -1036,10 +1221,18 @@ class MentorAdultAccessTests(TestCase):
 
 class RoleProtectionTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.mentor_user = User.objects.create_user(
-            username="mentor", password="pass"
-        )  # nosec B106
+            username="mentor", email="mentor@example.com"
+        )
         self.mentor_profile = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Regular",
             last_name="Mentor",
@@ -1047,15 +1240,38 @@ class RoleProtectionTests(TestCase):
         )
         perm = Permission.objects.get(codename="change_adult")
         self.mentor_user.user_permissions.add(perm)
-        self.lead_user = User.objects.create_superuser(
-            username="lead", password="pass"
-        )  # nosec B106
+        self.lead_user = User.objects.create_user(
+            username="lead", email="lead@example.com"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.lead_user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.lead_user.user_permissions.add(perm)
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="adult_info",
             defaults={"can_read": True, "can_write": True},
         )
-        self.client.login(username="mentor", password="pass")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
+
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
 
     def test_mentor_cannot_uncheck_is_mentor_flag(self):
         url = reverse("adult_edit", args=[self.mentor_profile.pk])
@@ -1064,7 +1280,7 @@ class RoleProtectionTests(TestCase):
             "last_name": "Mentor Updated",
             "personal_email": "mentor@example.com",
         }
-        self.client.login(username="mentor", password="pass")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.post(url, data)
         self.assertEqual(resp.status_code, 302)
         self.mentor_profile.refresh_from_db()
@@ -1074,9 +1290,11 @@ class RoleProtectionTests(TestCase):
 
     def test_parent_cannot_change_students(self):
         parent_user = User.objects.create_user(
-            username="parent_user", password="pass"
-        )  # nosec B106
+            username="parent_user",
+            email="parent@example.com",
+        )
         parent_profile = Adult.objects.create(
+            organization=self.organization,
             user=parent_user,
             legal_first_name="Parent",
             last_name="User",
@@ -1089,7 +1307,7 @@ class RoleProtectionTests(TestCase):
             section="adult_info",
             defaults={"can_read": True, "can_write": True},
         )
-        self.client.login(username="parent_user", password="pass")  # nosec B106
+        self._login_as(parent_user, "Parent")
         url = reverse("parent_edit", args=[parent_profile.pk])
         data = {
             "legal_first_name": "Parent",
@@ -1104,7 +1322,7 @@ class RoleProtectionTests(TestCase):
         self.assertEqual(parent_profile.students.count(), 0)
 
     def test_lead_mentor_CAN_change_flags(self):
-        self.client.login(username="lead", password="pass")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         url = reverse("adult_edit", args=[self.mentor_profile.pk])
         data = {
             "legal_first_name": "Regular",
@@ -1122,9 +1340,18 @@ class RoleProtectionTests(TestCase):
 
 class PortalPermissionsUpdateTests(TestCase):
     def setUp(self):
-        self.password = "password123"  # nosec B105
+        self.organization = Organization.objects.get(
+            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        )
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_mentor = User.objects.create_user(
-            username="lead_mentor_user", password=self.password
+            username="lead_mentor_user",
+            email="lead@example.com",
         )
         self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_mentor.groups.add(self.lead_mentor_group)
@@ -1137,9 +1364,11 @@ class PortalPermissionsUpdateTests(TestCase):
             is_active=True,
         )
         self.mentor_user = User.objects.create_user(
-            username="mentor_user_perm", password=self.password
+            username="mentor_user_perm",
+            email="mentor@example.com",
         )
         Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
@@ -1149,8 +1378,22 @@ class PortalPermissionsUpdateTests(TestCase):
         self.mentor_user.groups.add(self.mentor_group)
         self.url = reverse("portal_permissions_update")
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_lead_mentor_can_update_permissions(self):
-        self.client.login(username="lead_mentor_user", password=self.password)
+        self._login_as(self.lead_mentor, "LeadMentor")
         perm, _ = RolePermission.objects.get_or_create(
             role="Mentor", section="attendance"
         )
@@ -1185,7 +1428,7 @@ class PortalPermissionsUpdateTests(TestCase):
         self.assertFalse(perm.can_write)
 
     def test_lead_mentor_can_update_permissions_legacy_fallback(self):
-        self.client.login(username="lead_mentor_user", password=self.password)
+        self._login_as(self.lead_mentor, "LeadMentor")
         perm, _ = RolePermission.objects.get_or_create(
             role="Mentor", section="attendance"
         )
@@ -1202,7 +1445,7 @@ class PortalPermissionsUpdateTests(TestCase):
         self.assertFalse(perm.can_write)
 
     def test_non_lead_mentor_cannot_update_permissions(self):
-        self.client.login(username="mentor_user_perm", password=self.password)
+        self._login_as(self.mentor_user, "Mentor")
         perm, _ = RolePermission.objects.get_or_create(
             role="Mentor", section="attendance"
         )
@@ -1218,7 +1461,7 @@ class PortalPermissionsUpdateTests(TestCase):
         self.assertFalse(perm.can_read)
 
     def test_orders_rows_default_off_for_parents_and_alumni(self):
-        self.client.login(username="lead_mentor_user", password=self.password)
+        self._login_as(self.lead_mentor, "LeadMentor")
         response = self.client.get(reverse("portal_settings"), {"tab": "permissions"})
         self.assertEqual(response.status_code, 200)
 
@@ -1235,7 +1478,7 @@ class PortalPermissionsUpdateTests(TestCase):
                 self.assertFalse(perm.can_write)
 
     def test_orders_parent_toggles_are_disabled_on_settings_page(self):
-        self.client.login(username="lead_mentor_user", password=self.password)
+        self._login_as(self.lead_mentor, "LeadMentor")
         response = self.client.get(reverse("portal_settings"), {"tab": "permissions"})
         self.assertContains(response, "See requested orders")
         self.assertContains(response, "View requested orders and their details.")
@@ -1261,17 +1504,13 @@ class GetUserRoleTests(TestCase):
     def test_superuser_is_lead_mentor(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_superuser(
-            username="admin", password="password123"
-        )  # nosec B106
+        user = User.objects.create_superuser(username="admin")
         self.assertEqual(get_user_role(user), "LeadMentor")
 
     def test_lead_mentor_group_is_lead_mentor(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="lm", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="lm")
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         user.groups.add(lm_group)
         self.assertEqual(get_user_role(user, org=self.organization), "LeadMentor")
@@ -1279,9 +1518,7 @@ class GetUserRoleTests(TestCase):
     def test_mentor_priority_over_parent_and_alumni(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="mentor_parent_alumni", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="mentor_parent_alumni")
         Adult.objects.create(
             user=user,
             legal_first_name="Test",
@@ -1295,9 +1532,7 @@ class GetUserRoleTests(TestCase):
     def test_parent_priority_over_alumni(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="parent_alumni", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent_alumni")
         Adult.objects.create(
             user=user,
             legal_first_name="Test",
@@ -1311,9 +1546,7 @@ class GetUserRoleTests(TestCase):
     def test_alumni_role(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="alumni_only", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="alumni_only")
         Adult.objects.create(
             user=user,
             legal_first_name="Test",
@@ -1327,9 +1560,7 @@ class GetUserRoleTests(TestCase):
     def test_student_profile_role(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="stu", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="stu")
         Student.objects.create(
             user=user, preferred_first_name="Student", last_name="User"
         )
@@ -1340,9 +1571,7 @@ class GetUserRoleTests(TestCase):
         from organizations.models import UserOrganizationMembership
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="lm_with_profile", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="lm_with_profile")
         Adult.objects.create(
             user=user, legal_first_name="Test", last_name="User", is_mentor=True
         )
@@ -1358,17 +1587,13 @@ class GetUserRoleTests(TestCase):
     def test_no_profile_or_group_returns_none(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="nobody", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="nobody")
         self.assertIsNone(get_user_role(user, org=self.organization))
 
     def test_group_fallback_mentor(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="mentor_group", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="mentor_group")
         group, _ = Group.objects.get_or_create(name="Mentor")
         user.groups.add(group)
         self.assertEqual(get_user_role(user, org=self.organization), "Mentor")
@@ -1376,9 +1601,7 @@ class GetUserRoleTests(TestCase):
     def test_group_fallback_parent(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="parent_group", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent_group")
         group, _ = Group.objects.get_or_create(name="Parent")
         user.groups.add(group)
         self.assertEqual(get_user_role(user, org=self.organization), "Parent")
@@ -1386,9 +1609,7 @@ class GetUserRoleTests(TestCase):
     def test_group_fallback_student(self):
         from programs.permission_views import get_user_role
 
-        user = User.objects.create_user(
-            username="student_group", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="student_group")
         group, _ = Group.objects.get_or_create(name="Student")
         user.groups.add(group)
         self.assertEqual(get_user_role(user, org=self.organization), "Student")
@@ -1411,9 +1632,7 @@ class UserRoleFlagTests(TestCase):
             user_is_parent,
         )
 
-        user = User.objects.create_user(
-            username="parent_only", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent_only")
         Adult.objects.create(
             user=user, legal_first_name="Test", last_name="User", is_parent=True
         )
@@ -1428,9 +1647,7 @@ class UserRoleFlagTests(TestCase):
             user_is_parent,
         )
 
-        user = User.objects.create_user(
-            username="parent_mentor", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent_mentor")
         Adult.objects.create(
             user=user,
             legal_first_name="Test",
@@ -1449,9 +1666,7 @@ class UserRoleFlagTests(TestCase):
             user_is_parent,
         )
 
-        user = User.objects.create_user(
-            username="all_three", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="all_three")
         Adult.objects.create(
             user=user,
             legal_first_name="Test",
@@ -1467,9 +1682,7 @@ class UserRoleFlagTests(TestCase):
     def test_mentor_only(self):
         from programs.permission_views import user_is_parent
 
-        user = User.objects.create_user(
-            username="mentor_only", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="mentor_only")
         Adult.objects.create(
             user=user, legal_first_name="Test", last_name="User", is_mentor=True
         )
@@ -1488,9 +1701,7 @@ class UserRoleFlagTests(TestCase):
         self.assertFalse(user_is_mentor(AnonymousUser()))
         self.assertFalse(user_is_alumni(AnonymousUser()))
 
-        user = User.objects.create_user(
-            username="nobody", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="nobody")
         self.assertFalse(user_is_parent(user))
         self.assertFalse(user_is_mentor(user))
         self.assertFalse(user_is_alumni(user))
@@ -1498,9 +1709,7 @@ class UserRoleFlagTests(TestCase):
     def test_parent_group_fallback(self):
         from programs.permission_views import user_is_parent
 
-        user = User.objects.create_user(
-            username="parent_group", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent_group")
         group, _ = Group.objects.get_or_create(name="Parent")
         user.groups.add(group)
         self.assertTrue(user_is_parent(user, org=self.organization))
@@ -1508,9 +1717,7 @@ class UserRoleFlagTests(TestCase):
     def test_mentor_group_fallback(self):
         from programs.permission_views import user_is_mentor
 
-        user = User.objects.create_user(
-            username="mentor_group", password="password123"
-        )  # nosec B106
+        user = User.objects.create_user(username="mentor_group")
         group, _ = Group.objects.get_or_create(name="Mentor")
         user.groups.add(group)
         self.assertTrue(user_is_mentor(user, org=self.organization))
@@ -1520,9 +1727,7 @@ class SignalGroupAssignmentTests(TestCase):
     """Tests that post_save receivers for Adult and Student fire correctly."""
 
     def test_mentor_adult_added_to_mentor_group_on_save(self):
-        user = User.objects.create_user(
-            username="mentor1", password="password"
-        )  # nosec B106
+        user = User.objects.create_user(username="mentor1")
         adult = Adult.objects.create(
             legal_first_name="Mel",
             last_name="Mentor",
@@ -1534,9 +1739,7 @@ class SignalGroupAssignmentTests(TestCase):
         self.assertTrue(user.groups.filter(name="Mentor").exists())
 
     def test_parent_adult_added_to_parent_group_on_save(self):
-        user = User.objects.create_user(
-            username="parent1", password="password"
-        )  # nosec B106
+        user = User.objects.create_user(username="parent1")
         adult = Adult.objects.create(
             legal_first_name="Pat",
             last_name="Parent",
@@ -1548,9 +1751,7 @@ class SignalGroupAssignmentTests(TestCase):
         self.assertTrue(user.groups.filter(name="Parent").exists())
 
     def test_student_with_user_added_to_student_group_on_save(self):
-        user = User.objects.create_user(
-            username="student1", password="password"
-        )  # nosec B106
+        user = User.objects.create_user(username="student1")
         student = Student.objects.create(
             legal_first_name="Sam",
             last_name="Student",
@@ -1575,9 +1776,7 @@ class UnlinkedStudentOutreachPermissionsTests(TestCase):
         from programs.models import Program, ProgramFeature
 
         self.group_student, _ = Group.objects.get_or_create(name="Student")
-        self.user = User.objects.create_user(
-            username="unlinked", password="password"
-        )  # nosec B106
+        self.user = User.objects.create_user(username="unlinked")
         self.user.groups.add(self.group_student)
         # Explicitly ensure no student_profile exists
         from programs.models import Student

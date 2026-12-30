@@ -5,7 +5,11 @@ from datetime import date, time
 from django.test import TestCase
 
 from calendar_feeds.models import CalendarEvent, CalendarFeed
-from calendar_feeds.tests.factories import make_lead_mentor_user, make_program
+from calendar_feeds.tests.factories import (
+    make_lead_mentor_user,
+    make_program,
+    scoped_test_login,
+)
 from outreach.models import OutreachEvent, OutreachShift
 from travel.models import TravelEvent
 
@@ -13,7 +17,7 @@ from travel.models import TravelEvent
 class FeedCreationInitialSyncTests(TestCase):
     def setUp(self):
         self.lead = make_lead_mentor_user()
-        self.client.login(username="lead", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead)
         self.program = make_program("Robotics Season")
 
         # Create existing outreach and travel items prior to feed creation

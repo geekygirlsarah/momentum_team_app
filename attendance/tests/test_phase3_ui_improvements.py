@@ -6,9 +6,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from organizations.models import UserOrganizationMembership
+from organizations.utils import get_default_organization
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
-from .base import make_lead_mentor_user
+from .base import make_lead_mentor_user, scoped_test_login
 
 
 class Phase3AttendanceUITests(TestCase):
@@ -25,6 +27,11 @@ class Phase3AttendanceUITests(TestCase):
         self.mentor_user.groups.add(self.mentor_group)
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=get_default_organization(),
+            defaults={"role": "Mentor", "is_active": True},
         )
 
         self.feat_att, _ = ProgramFeature.objects.get_or_create(
@@ -73,9 +80,7 @@ class Phase3AttendanceUITests(TestCase):
                 duration_minutes=30,
             )
 
-        self.client.login(
-            username="lead_attendance", password="password123"  # nosec B106
-        )
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(reverse("all_attendance"))
         self.assertEqual(resp.status_code, 200)
 
@@ -92,9 +97,7 @@ class Phase3AttendanceUITests(TestCase):
 
     def test_all_attendance_unique_attendees_breakdown_full_range(self):
         """When no sessions exist, the breakdown reads 0 / 0 / 0."""
-        self.client.login(
-            username="lead_attendance", password="password123"  # nosec B106
-        )
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(reverse("all_attendance"))
         self.assertEqual(resp.context["unique_attendees"], 0)
         self.assertEqual(resp.context["unique_students"], 0)
@@ -118,9 +121,7 @@ class Phase3AttendanceUITests(TestCase):
             check_out=None,
         )
 
-        self.client.login(
-            username="lead_attendance", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(reverse("all_attendance"))
         self.assertEqual(resp.status_code, 200)
 
@@ -154,9 +155,7 @@ class Phase3AttendanceUITests(TestCase):
             check_out=None,
         )
 
-        self.client.login(
-            username="mentor_attendance", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(reverse("attendance_active"))
         self.assertEqual(resp.status_code, 200)
 

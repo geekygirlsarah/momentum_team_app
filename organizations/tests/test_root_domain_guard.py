@@ -1,6 +1,7 @@
 from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -19,6 +20,7 @@ class RootDomainGuardTests(TestCase):
             "/calendar/",
             "/apply/",
             "/profile/",
+            "/login/",
             "/tenant-login/",
             "/tenant-logout/",
         ):
@@ -52,9 +54,7 @@ class RootDomainGuardTests(TestCase):
         self.assertNotEqual(response.status_code, 404)
 
     def test_unknown_host_is_rejected_instead_of_redirected(self):
-        response = self.client.get(
-            "/accounts/login/", HTTP_HOST="unknown.momentumteam.app"
-        )
+        response = self.client.get("/login/", HTTP_HOST="unknown.momentumteam.app")
 
         self.assertEqual(response.status_code, 404)
 
@@ -77,7 +77,12 @@ class RootDomainGuardTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=user, organization=alpha, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=alpha,
+            host=f"alpha-host.{ROOT}",
+        )
 
         root_response = self.client.get("/programs/", HTTP_HOST=ROOT)
         self.assertRedirects(root_response, "/", fetch_redirect_response=False)

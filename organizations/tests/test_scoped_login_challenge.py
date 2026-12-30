@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
@@ -125,6 +126,40 @@ class ScopedLoginChallengeTests(TransactionTestCase):
             verify_challenge(self.request(), issued.challenge_id, issued.code),
             self.user,
         )
+
+    def test_expiry_is_exclusive_at_the_exact_boundary(self):
+        issued = self.issue()
+        challenge = ScopedLoginChallenge.objects.get(pk=issued.challenge_id)
+
+        with patch(
+            "organizations.login_challenge.timezone.now",
+            return_value=challenge.expires_at,
+        ):
+            self.assertIsNone(
+                verify_challenge(self.request(), issued.challenge_id, issued.code)
+            )
+
+        with patch(
+            "organizations.login_challenge.timezone.now",
+            return_value=challenge.expires_at - timedelta(microseconds=1),
+        ):
+            self.assertEqual(
+                verify_challenge(self.request(), issued.challenge_id, issued.code),
+                self.user,
+            )
+
+    def test_malformed_ids_and_codes_fail_without_raising(self):
+        issued = self.issue()
+        self.assertIsNone(verify_challenge(self.request(), "not-a-uuid", issued.code))
+
+        for index, code in enumerate(
+            ("１２３４５６", "12345 ", "123456\n", None, 123456)
+        ):
+            with self.subTest(code=code):
+                challenge = self.issue(f"malformed-{index}@example.test")
+                self.assertIsNone(
+                    verify_challenge(self.request(), challenge.challenge_id, code)
+                )
 
     def test_other_host_or_browser_session_cannot_verify(self):
         issued = self.issue()

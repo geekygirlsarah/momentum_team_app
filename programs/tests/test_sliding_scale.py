@@ -14,6 +14,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import SlidingScaleForm
 from programs.models import (
@@ -31,6 +32,34 @@ from programs.views.finances import SlidingScaleReviewDecideView
 
 def _gos():
     return Organization.objects.get(slug="gos")
+
+
+def _scoped_lead_login(client, user, organization):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+    user.groups.add(lead_group)
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role="LeadMentor",
+        defaults={"is_active": True},
+    )
+    user.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="programs", codename="view_student"
+        )
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
@@ -81,17 +110,47 @@ class SlidingScaleApplicationTests(TestCase):
         self.student.primary_contact = self.parent_adult
         self.student.save()
         self.parent_user = User.objects.create_user(
-            username="parent", password="password"
+            username="parent", password="password", email="parent@example.com"
         )  # nosec B106
         self.parent_adult.user = self.parent_user
         self.parent_adult.save()
         self.parent_adult.students.add(self.student)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.parent_user,
+            organization=self.program.organization,
+            role="Parent",
+            defaults={"is_active": True},
+        )
         self.student_user = User.objects.create_user(
-            username="student_login", password="password"
+            username="student_login",
+            password="password",
+            email="student@example.com",
         )  # nosec B106
         self.student.user = self.student_user
         self.student.save()
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.program.organization,
+            role="Student",
+            defaults={"is_active": True},
+        )
         self.apply_url = reverse("sliding_scale_apply", args=[self.student.pk])
+
+    def _login_as(self, user, host=None):
+        organization = self.program.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def test_parent_can_apply_for_sliding_scale(self):
         Adult.objects.create(
@@ -101,7 +160,7 @@ class SlidingScaleApplicationTests(TestCase):
             last_name="Mentor",
             personal_email="lead-contact@example.com",
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         mail.outbox = []
         pdf = SimpleUploadedFile(
             "tax_form.pdf", b"fake pdf content", content_type="application/pdf"
@@ -138,7 +197,7 @@ class SlidingScaleApplicationTests(TestCase):
         )
 
     def test_student_cannot_apply(self):
-        self.client.login(username="student_login", password="password")  # nosec B106
+        self._login_as(self.student_user)
         response = self.client.post(
             self.apply_url,
             {"family_size": 3, "adjusted_gross_income": "20000.00"},
@@ -148,7 +207,7 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertFalse(SlidingScale.objects.filter(student=self.student).exists())
 
     def test_mentor_cannot_apply(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user)
         response = self.client.post(
             self.apply_url,
             {"family_size": 3, "adjusted_gross_income": "20000.00"},
@@ -161,7 +220,7 @@ class SlidingScaleApplicationTests(TestCase):
         other_student = Student.objects.create(
             legal_first_name="Other", last_name="Student"
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         url = reverse("sliding_scale_apply", args=[other_student.pk])
         response = self.client.post(
             url, {"family_size": 3, "adjusted_gross_income": "20000.00"}, follow=False
@@ -170,7 +229,7 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertFalse(SlidingScale.objects.filter(student=other_student).exists())
 
     def test_parent_cannot_apply_twice_while_pending(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         self.client.post(
             self.apply_url,
             {"family_size": 3, "adjusted_gross_income": "20000.00"},
@@ -188,7 +247,7 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_apply_page_includes_estimated_discount_settings(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         response = self.client.get(self.apply_url)
         self.assertEqual(response.status_code, 200)
         settings_obj = SlidingScaleSettings.get_solo(_gos())
@@ -214,10 +273,10 @@ class SlidingScaleApplicationTests(TestCase):
             ],
         )
 
-    def _login_lead_with_add_permission(self):
+    def _login_lead_with_add_permission(self, host=None):
         perm = Permission.objects.get(codename="add_slidingscale")
         self.lead_mentor_user.user_permissions.add(perm)
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user, host=host)
 
     def test_sliding_scale_create_page_includes_calculator(self):
         self._login_lead_with_add_permission()
@@ -253,7 +312,7 @@ class SlidingScaleApplicationTests(TestCase):
             legal_first_name="Foreign",
             last_name="Student",
         )
-        self._login_lead_with_add_permission()
+        self._login_lead_with_add_permission(host="gos.localhost")
         url = reverse("sliding_scale_create")
 
         response = self.client.get(url, HTTP_HOST="gos.localhost")
@@ -304,14 +363,14 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertEqual(sliding.percent, Decimal("50.00"))
 
     def test_review_list_shows_add_button(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("sliding_scale_review_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Add Sliding Scale")
         self.assertContains(response, reverse("sliding_scale_create"))
 
     def test_program_detail_has_no_add_sliding_scale_button(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("program_detail", args=[self.program.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Add Sliding Scale")
@@ -330,7 +389,7 @@ class SlidingScaleApplicationTests(TestCase):
             reviewed_by=self.lead_mentor_user,
             reviewed_at=timezone.now(),
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("sliding_scale_review_list"))
         self.assertEqual(response.status_code, 200)
         edit_pending = reverse("sliding_scale_edit", args=[pending.pk])
@@ -341,7 +400,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_lead_mentor_can_edit_sliding_scale(self):
         perm = Permission.objects.get(codename="change_slidingscale")
         self.lead_mentor_user.user_permissions.add(perm)
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         sliding = SlidingScale.objects.create(
             student=self.student,
             family_size=2,
@@ -375,7 +434,7 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertEqual(sliding.expiration_date, datetime.date(2027, 1, 1))
 
     def test_parent_can_withdraw_pending_application(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         pdf = SimpleUploadedFile(
             "tax_form.pdf", b"fake pdf content", content_type="application/pdf"
         )
@@ -406,7 +465,7 @@ class SlidingScaleApplicationTests(TestCase):
             adjusted_gross_income=Decimal("10000.00"),
             status=SlidingScale.STATUS_PENDING,
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         withdraw_url = reverse("sliding_scale_withdraw", args=[other_application.pk])
         response = self.client.post(withdraw_url, follow=False)
         self.assertEqual(response.status_code, 302)
@@ -414,7 +473,7 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_mentor_cannot_withdraw_application(self):
         application = self._create_pending_application()
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user)
         withdraw_url = reverse("sliding_scale_withdraw", args=[application.pk])
         response = self.client.post(withdraw_url, follow=False)
         self.assertEqual(response.status_code, 302)
@@ -425,7 +484,7 @@ class SlidingScaleApplicationTests(TestCase):
         application.status = SlidingScale.STATUS_APPROVED
         application.percent = Decimal("50.00")
         application.save()
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         withdraw_url = reverse("sliding_scale_withdraw", args=[application.pk])
         response = self.client.post(withdraw_url, follow=False)
         self.assertEqual(response.status_code, 302)
@@ -439,7 +498,7 @@ class SlidingScaleApplicationTests(TestCase):
         self.assertTrue(SlidingScale.objects.filter(pk=application.pk).exists())
 
     def test_uploaded_documents_are_encrypted_at_rest(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(self.parent_user)
         content = b"highly sensitive income data"
         pdf = SimpleUploadedFile("secret.pdf", content, content_type="application/pdf")
         self.client.post(
@@ -477,7 +536,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_lead_mentor_can_view_decrypted_tax_form(self):
         application = self._create_pending_application()
         tax_form = application.tax_forms.first()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         url = reverse(
             "sliding_scale_tax_form_view",
             args=[application.pk, tax_form.pk],
@@ -495,7 +554,7 @@ class SlidingScaleApplicationTests(TestCase):
     def test_mentor_cannot_view_tax_form(self):
         application = self._create_pending_application()
         tax_form = application.tax_forms.first()
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user)
         url = reverse(
             "sliding_scale_tax_form_view",
             args=[application.pk, tax_form.pk],
@@ -505,20 +564,20 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_lead_mentor_can_view_review_queue(self):
         self._create_pending_application()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("sliding_scale_review_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, str(self.student))
 
     def test_mentor_cannot_view_review_queue(self):
         self._create_pending_application()
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user)
         response = self.client.get(reverse("sliding_scale_review_list"))
         self.assertEqual(response.status_code, 302)
 
     def test_lead_mentor_can_approve_application(self):
         application = self._create_pending_application()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         mail.outbox = []
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
@@ -597,7 +656,7 @@ class SlidingScaleApplicationTests(TestCase):
         )
         permission = Permission.objects.get(codename="change_slidingscale")
         self.lead_mentor_user.user_permissions.add(permission)
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
 
         response = self.client.get(reverse("sliding_scale_edit", args=[scale.pk]))
 
@@ -606,7 +665,7 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_approval_succeeds_even_if_tax_form_file_is_locked(self):
         application = self._create_pending_application()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         with mock.patch(
             "django.db.models.fields.files.FieldFile.delete",
             side_effect=PermissionError(
@@ -632,7 +691,7 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_lead_mentor_decline_requires_reason(self):
         application = self._create_pending_application()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
             url, {"action": "decline", "decline_reason": ""}, follow=False
@@ -643,7 +702,7 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_lead_mentor_can_decline_application(self):
         application = self._create_pending_application()
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         mail.outbox = []
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
@@ -666,7 +725,7 @@ class SlidingScaleApplicationTests(TestCase):
 
     def test_mentor_cannot_decide_application(self):
         application = self._create_pending_application()
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user)
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
             url, {"action": "approve", "percent": "50"}, follow=False
@@ -706,6 +765,13 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
 
     def setUp(self):
         self.program = Program.objects.create(name="Test Program", active=True)
+        organization = self.program.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
         self.student = Student.objects.create(
             legal_first_name="Test",
             last_name="Student",
@@ -733,6 +799,14 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
         self.student.save()
         self.parent_adult.students.add(self.student)
 
+    def _login_as_lead(self):
+        scoped_login(
+            self.client,
+            self.lead_mentor_user,
+            organization=self.program.organization,
+            login_email=self.lead_mentor_user.email,
+        )
+
     def _decided_application(
         self, date, expiration_date, status=SlidingScale.STATUS_APPROVED
     ):
@@ -750,7 +824,7 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
         """The Review/Approve page must not be reachable for a record that has
         already been decided, so it can never wipe its effective/expiration dates."""
         application = self._decided_application(datetime.date(2025, 8, 1), None)
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as_lead()
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
             url,
@@ -773,7 +847,7 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
             datetime.date(2026, 8, 1),
             status=SlidingScale.STATUS_PENDING,
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as_lead()
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
             url,
@@ -793,7 +867,7 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
         application = self._decided_application(
             None, None, status=SlidingScale.STATUS_PENDING
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as_lead()
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.post(
             url,
@@ -813,7 +887,7 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
             datetime.date(2026, 8, 1),
             status=SlidingScale.STATUS_PENDING,
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self._login_as_lead()
         url = reverse("sliding_scale_review_decide", args=[application.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -899,12 +973,12 @@ class EncryptedFileRepeatedOpenTests(TestCase):
 
 class SlidingScaleTimeRestrictedTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             password="password",
             email="admin@example.com",  # nosec B106
         )
-        self.client.login(username="admin", password="password")  # nosec B106
+        _scoped_lead_login(self.client, self.user, _gos())
 
     def test_sliding_scale_respects_date(self):
         program = Program.objects.create(name="Time Program 2")
@@ -1016,12 +1090,12 @@ class SlidingScaleTimeRestrictedTests(TestCase):
 class BalanceSheetSlidingScaleTest(TestCase):
     def setUp(self):
         password = "password"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             password=password,
             email="admin@example.com",
         )
-        self.client.login(username="admin", password=password)
+        _scoped_lead_login(self.client, self.user, _gos())
 
     def test_adjusted_rate_column_presence_and_values(self):
         program = Program.objects.create(name="Sliding Program")

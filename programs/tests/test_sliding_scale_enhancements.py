@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import SlidingScale, Student
 
@@ -48,7 +49,12 @@ class SlidingScaleEnhancementsTests(TestCase):
         for codename in ["add_slidingscale", "change_slidingscale"]:
             perm = Permission.objects.get(codename=codename)
             self.lead_user.user_permissions.add(perm)
-        self.client.login(username="lead_user", password="password")  # nosec B106
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=Organization.objects.get(slug="gos"),
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
 
     def test_manual_sliding_scale_creation_records_creator(self):
         """When a staff/lead manually creates a sliding scale, reviewed_by and reviewed_at are populated."""

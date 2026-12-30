@@ -74,11 +74,9 @@ def send_invitation_email(invitation: OrganizationInvitation, request=None) -> b
             logger.error("Invitation email delivery was not confirmed.")
             return False
         return True
-    except Exception as e:
+    except Exception as exc:
         logger.error(
-            "Failed to send invitation email to %s: %s",
-            invitation.email,
-            e,
-            exc_info=True,
+            "Failed to send invitation email (error_type=%s).",
+            type(exc).__name__,
         )
         return False

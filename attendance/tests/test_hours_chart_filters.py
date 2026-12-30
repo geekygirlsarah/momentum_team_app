@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta
 
-from django.contrib.auth.models import User
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -8,14 +7,14 @@ from django.utils import timezone
 from attendance.models import AttendanceSession
 from programs.models import Enrollment, Program, ProgramFeature, Student
 
+from .base import make_lead_mentor_user, scoped_test_login
+
 
 class AttendanceHoursChartFilterTest(TestCase):
     def setUp(self):
         self.client = Client()
-        self.user = User.objects.create_superuser(
-            username="admin", password="password"
-        )  # nosec B106
-        self.client.login(username="admin", password="password")  # nosec B106
+        self.user = make_lead_mentor_user(username="admin")
+        scoped_test_login(self.client, self.user)
 
         # Create a program with attendance feature
         self.program = Program.objects.create(

@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -33,15 +34,29 @@ from programs.models import (
 class MessagingUIImprovementsTests(TestCase):
     def setUp(self):
         mail.outbox = []
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Create groups
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.mentor_group, _ = Group.objects.get_or_create(name="Mentor")
 
         # Create users
-        self.lead_user = User.objects.create_superuser(
+        self.lead_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
             password="password123",  # nosec B106
+        )
+        self.lead_user.groups.add(self.lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
         )
         self.mentor_user = User.objects.create_user(
             username="mentor_user",
@@ -51,18 +66,20 @@ class MessagingUIImprovementsTests(TestCase):
         self.mentor_user.groups.add(self.mentor_group)
         UserOrganizationMembership.objects.create(
             user=self.mentor_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="Mentor",
             is_active=True,
         )
 
         # Create programs
-        self.active_program = Program.objects.create(name="FRC 2026-2027", active=True)
+        self.active_program = Program.objects.create(
+            name="FRC 2026-2027", active=True, organization=self.organization
+        )
         self.upcoming_program = Program.objects.create(
-            name="Summer Camp 2027", active=True
+            name="Summer Camp 2027", active=True, organization=self.organization
         )
         self.inactive_program = Program.objects.create(
-            name="Past Season 2024", active=False
+            name="Past Season 2024", active=False, organization=self.organization
         )
 
         # Create teams and groups.
@@ -82,16 +99,19 @@ class MessagingUIImprovementsTests(TestCase):
 
         # Create students
         self.student_mech = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Maya",
             last_name="Mech",
             personal_email="maya@example.com",
         )
         self.student_soft = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Sofia",
             last_name="Soft",
             personal_email="sofia@example.com",
         )
         self.student_unassigned = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Uma",
             last_name="Unassigned",
             personal_email="uma@example.com",
@@ -120,6 +140,7 @@ class MessagingUIImprovementsTests(TestCase):
 
         # Parents
         self.parent_mech = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Peter",
             last_name="Mech",
             personal_email="peter_parent@example.com",
@@ -130,6 +151,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.parent_mech.students.add(self.student_mech)
 
         self.parent_soft = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Sarah",
             last_name="Soft",
             personal_email="sarah_parent@example.com",
@@ -141,6 +163,7 @@ class MessagingUIImprovementsTests(TestCase):
 
         # Mentor adult
         self.adult_mentor = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Mitch",
             last_name="Mentor",
             personal_email="mitch_mentor@example.com",
@@ -149,8 +172,25 @@ class MessagingUIImprovementsTests(TestCase):
             login_enabled=True,
         )
 
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        if role in ("LeadMentor", "Mentor"):
+            group, _ = Group.objects.get_or_create(name=role)
+            user.groups.add(group)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_lead_mentor_sees_all_programs_in_dropdown(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "FRC 2026-2027")
@@ -158,7 +198,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Past Season 2024")
 
     def test_mentor_only_sees_active_readable_programs(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "FRC 2026-2027")
@@ -166,21 +206,21 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertNotContains(response, "Past Season 2024")
 
     def test_mentor_does_not_see_past_programs_toggle(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Show past &amp; archived programs")
         self.assertNotContains(response, "js-toggle-past-programs")
 
     def test_mentor_cannot_email_inactive_program(self):
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, "Mentor")
         response = self.client.get(
             reverse("program_email", args=[self.inactive_program.pk])
         )
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_preselection_via_program_email_url(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(
             reverse("program_email", args=[self.active_program.pk])
         )
@@ -189,7 +229,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "FRC 2026-2027")
 
     def test_preselection_via_query_param(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(
             f"{reverse('program_messaging')}?program={self.active_program.pk}"
         )
@@ -197,7 +237,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, f'value="{self.active_program.pk}"')
 
     def test_send_email_all_students_and_parents(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students", "parents"],
@@ -213,7 +253,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Email sent to 5 recipient(s)")
 
     def test_group_filter_by_group(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students", "parents"],
@@ -230,7 +270,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Email sent to 2 recipient(s)")
 
     def test_team_filter_by_team(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students"],
@@ -247,7 +287,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Email sent to 1 recipient(s)")
 
     def test_multiple_group_filters_use_or_without_duplicates(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students", "parents"],
@@ -273,7 +313,7 @@ class MessagingUIImprovementsTests(TestCase):
         )
 
     def test_group_and_team_filters_are_combined(self):
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.post(
             reverse("program_messaging"),
             {
@@ -293,7 +333,7 @@ class MessagingUIImprovementsTests(TestCase):
         )
 
     def test_sent_email_uses_normalized_wrapped_and_text_alternative(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "program": self.active_program.pk,
             "recipient_groups": ["students"],
@@ -344,7 +384,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertNotIn("uma@example.com", emails)
 
     def test_ui_contains_assignment_filter_sections_and_csp_nonce(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Audience Type")
@@ -368,7 +408,7 @@ class MessagingUIImprovementsTests(TestCase):
         Team.objects.create(team_type="FLL", number=303, name="Orphan FLL")
         ProgramGroup.objects.create(name="Orphan Group", program=self.active_program)
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         # Assignments with enrolled students still render.
@@ -396,7 +436,7 @@ class MessagingUIImprovementsTests(TestCase):
             active=True,
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Graduated Team")
@@ -417,13 +457,13 @@ class MessagingUIImprovementsTests(TestCase):
             active=False,
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Dropped Out Team")
 
     def test_send_test_email_without_program_or_recipient_groups(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "test_email": "preview@example.com",
             "subject": "Formatting Preview",
@@ -437,7 +477,7 @@ class MessagingUIImprovementsTests(TestCase):
         self.assertContains(response, "Email sent to 1 recipient(s) (test only).")
 
     def test_send_broadcast_validation_requires_program_and_groups(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         post_data = {
             "subject": "Missing Program and Groups",
             "body": "<p>Test body</p>",
@@ -454,7 +494,7 @@ class MessagingUIImprovementsTests(TestCase):
         )
 
     def test_send_email_with_pasted_image_attaches_cid_image(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         png_data_url = (
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
             "hKmMIQAAAABJRU5ErkJggg=="

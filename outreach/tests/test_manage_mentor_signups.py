@@ -15,7 +15,11 @@ from django.utils.formats import localize
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.forms import OutreachManageMentorSignupsForm
 from outreach.models import OutreachMentorSignup, OutreachShift
-from outreach.tests.factories import add_gos_membership, create_outreach_event
+from outreach.tests.factories import (
+    add_gos_membership,
+    create_outreach_event,
+    scoped_test_login,
+)
 from programs.models import Adult, Program, ProgramFeature, School
 
 
@@ -57,6 +61,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
             is_mentor=True,
             mentor_active=True,
         )
+        add_gos_membership(self.mentor_user, "Mentor")
 
         self.mentor2_user = User.objects.create_user(
             username="mentor2", password="password"  # nosec B106
@@ -68,6 +73,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
             is_mentor=True,
             mentor_active=True,
         )
+        add_gos_membership(self.mentor2_user, "Mentor")
 
         self.event = create_outreach_event(
             program=self.program,
@@ -89,20 +95,20 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         )
 
     def test_lead_mentor_can_access_manage_view(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Supporting Mentors")
 
     def test_manage_dialog_shows_friendly_date(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(self.manage_url)
         html = resp.content.decode()
         self.assertIn(f"({localize(self.shift.date)})", html)
         self.assertNotIn(str(self.shift.date), html)
 
     def test_success_message_shows_friendly_date(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.post(
             self.manage_url, {"mentors": [self.mentor_adult.pk]}, follow=True
         )
@@ -111,7 +117,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         self.assertNotIn(str(self.shift.date), html)
 
     def test_success_message_shown_once(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.post(
             self.manage_url, {"mentors": [self.mentor_adult.pk]}, follow=True
         )
@@ -123,7 +129,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         self.assertEqual(html.count(message), 1)
 
     def test_regular_mentor_is_denied(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 302)
         self.assertNotEqual(resp.url, self.manage_url)
@@ -144,7 +150,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
                 is_active=True,
             ).exists()
         )
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 302)
         self.assertNotEqual(resp.url, self.manage_url)
@@ -166,7 +172,14 @@ class OutreachManageMentorSignupsViewTest(TestCase):
             graduation_year=2027,
         )
         Enrollment.objects.create(student=student, program=self.program, active=True)
-        self.client.login(username="student", password="password")  # nosec B106
+        from organizations.models import UserOrganizationMembership
+
+        UserOrganizationMembership.objects.get_or_create(
+            user=student_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        scoped_test_login(self.client, student_user)
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 302)
         self.assertNotEqual(resp.url, self.manage_url)
@@ -177,7 +190,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         self.assertIn("login", resp.url)
 
     def test_lead_mentor_can_add_mentors(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.post(
             self.manage_url, {"mentors": [self.mentor_adult.pk, self.mentor2_adult.pk]}
         )
@@ -197,7 +210,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
     def test_lead_mentor_can_remove_mentors(self):
         OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
         OutreachMentorSignup.objects.create(adult=self.mentor2_adult, shift=self.shift)
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.post(self.manage_url, {"mentors": [self.mentor_adult.pk]})
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(self.shift.mentor_signups.count(), 1)
@@ -208,7 +221,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         )
 
     def test_submitting_mentor_twice_is_idempotent(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         self.client.post(self.manage_url, {"mentors": [self.mentor_adult.pk]})
         self.client.post(self.manage_url, {"mentors": [self.mentor_adult.pk]})
         self.assertEqual(
@@ -220,7 +233,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
 
     def test_regular_mentor_cannot_post(self):
         OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(self.manage_url, {"mentors": []})
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(
@@ -230,12 +243,12 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         )
 
     def test_event_list_shows_manage_button_to_lead_mentor_only(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.manage_url)
 
         self.client.logout()
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, self.manage_url)
 
@@ -300,7 +313,7 @@ class MentorSignupDuplicatePickerTest(TestCase):
         self.assertEqual(pks.count(self.mentor_adult.pk), 1)
 
     def test_dialog_renders_mentor_once(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(self.manage_url)
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode()

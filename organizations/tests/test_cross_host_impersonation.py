@@ -14,6 +14,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from GoSAdminPortal.middleware import OrganizationMiddleware
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -65,7 +66,12 @@ class CrossHostImpersonationTests(TestCase):
             is_active=True,
         )
         self.platform_client = Client()
-        self.platform_client.force_login(self.platform_admin)
+        scoped_login(
+            self.platform_client,
+            self.platform_admin,
+            platform=True,
+            host="momentumteam.app",
+        )
 
     def test_starting_support_impersonation_keeps_platform_session_admin(self):
         response = self.start_handoff()
@@ -201,6 +207,8 @@ class CrossHostImpersonationTests(TestCase):
         second = Organization.objects.create(
             name="Beta Team", slug="beta", subdomain="beta"
         )
+        self.target_owner.organization = second
+        self.target_owner.save(update_fields=["organization"])
         UserOrganizationMembership.objects.create(
             user=self.target_user, organization=second, role="Parent", is_active=True
         )
@@ -234,7 +242,12 @@ class CrossHostImpersonationTests(TestCase):
 
     def test_platform_handoff_creation_requires_csrf(self):
         client = Client(enforce_csrf_checks=True)
-        client.force_login(self.platform_admin)
+        scoped_login(
+            client,
+            self.platform_admin,
+            platform=True,
+            host="momentumteam.app",
+        )
 
         response = client.post(
             reverse(
@@ -269,7 +282,7 @@ class CrossHostImpersonationTests(TestCase):
         )
 
         self.assertEqual(denied.status_code, 403)
-        self.assertRedirects(wrong_host, reverse("home"), fetch_redirect_response=False)
+        self.assertEqual(wrong_host.status_code, 403)
         self.assertFalse(SupportImpersonationHandoff.objects.exists())
 
     def test_missing_or_inactive_membership_cannot_start_handoff(self):
@@ -343,7 +356,12 @@ class CrossHostImpersonationTests(TestCase):
             kwargs={"handoff_id": prepared.context["handoff_id"]},
         )
         different_session = Client()
-        different_session.force_login(self.platform_admin)
+        scoped_login(
+            different_session,
+            self.platform_admin,
+            platform=True,
+            host="momentumteam.app",
+        )
 
         self.assertEqual(
             different_session.get(
@@ -687,7 +705,12 @@ class CrossHostImpersonationTests(TestCase):
         )
         response = self.start_handoff()
         tenant_client = Client()
-        tenant_client.force_login(current_user)
+        scoped_login(
+            tenant_client,
+            current_user,
+            organization=self.organization,
+            host="alpha.momentumteam.app",
+        )
 
         prepared = self.prepare_handoff(response, tenant_client)
         self.assertEqual(prepared.status_code, 200)
@@ -729,7 +752,12 @@ class CrossHostImpersonationTests(TestCase):
         response = self.start_handoff()
         self.assertIn("portal.example.org", response.context["tenant_post_url"])
         tenant_client = Client()
-        tenant_client.force_login(current_user)
+        scoped_login(
+            tenant_client,
+            current_user,
+            organization=self.organization,
+            host="portal.example.org",
+        )
 
         prepared = self.prepare_handoff(
             response, tenant_client, host="portal.example.org"
@@ -764,7 +792,12 @@ class CrossHostImpersonationTests(TestCase):
         )
         response = self.start_handoff()
         tenant_client = Client()
-        tenant_client.force_login(current_user)
+        scoped_login(
+            tenant_client,
+            current_user,
+            organization=self.organization,
+            host="alpha.momentumteam.app",
+        )
 
         with (
             patch("programs.permission_views.user_is_mentor", return_value=True),
@@ -797,7 +830,7 @@ class CrossHostImpersonationTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith(settings.LOGIN_URL))
+        self.assertTrue(response.url.startswith(reverse("tenant_login")))
 
     def test_exit_banner_survives_originating_admin_demotion(self):
         response = self.start_handoff()

@@ -119,6 +119,27 @@ class ResolveAddressPointsTests(TestCase):
         entry = AddressGeocode.objects.get(address="100 main st. pittsburgh pa 15213")
         self.assertFalse(entry.found)
 
+    def test_remote_failure_log_excludes_address_and_exception_details(self):
+        address = "Private Student Address 123"
+        private_detail = f"request failed for {address}"
+
+        with self.assertLogs("programs.utils.geocoding", level="WARNING") as captured:
+            with mock.patch(
+                "programs.utils.geocoding._geocode_remote",
+                side_effect=RuntimeError(private_detail),
+            ):
+                result = resolve_address_points([address])
+
+        self.assertEqual(result, {address: None})
+        entry = AddressGeocode.objects.get(address=normalize_address(address))
+        self.assertFalse(entry.found)
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(address, record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)
+
     def test_blank_addresses_return_none_without_calls(self):
         with mock.patch(
             "programs.utils.geocoding.requests.get",

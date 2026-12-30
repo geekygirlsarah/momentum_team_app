@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student, Team
 
@@ -38,7 +39,13 @@ class ProgramPageTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host="program-alpha.localhost",
+            login_email="program-alpha-lead@example.test",
+        )
 
     def _student(self, organization, first_name):
         return Student.objects.create(

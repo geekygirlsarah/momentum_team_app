@@ -2,9 +2,12 @@ import datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import StudentBalanceModelChoiceField
 from programs.models import Enrollment, Fee, Program, SlidingScale, Student
 from programs.utils import (
@@ -19,21 +22,51 @@ User = get_user_model()
 
 class PastProgramSlidingScaleTest(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         password = "password"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             password=password,
             email="admin@example.com",
         )
-        self.client.login(username="admin", password=password)
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="view_student"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def test_past_program_sliding_scale_applies_discount(self):
         """A program in the past with an expired sliding scale active during the program
 
         must receive the sliding scale discount.
         """
-        student = Student.objects.create(legal_first_name="Past", last_name="Student")
+        student = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Past",
+            last_name="Student",
+        )
         program = Program.objects.create(
+            organization=self.organization,
             name="Fall 2025 Program",
             start_date=datetime.date(2025, 9, 13),
             end_date=datetime.date(2025, 12, 21),
@@ -76,19 +109,24 @@ class PastProgramSlidingScaleTest(TestCase):
         receives the sliding scale corresponding to its timeframe.
         """
         student = Student.objects.create(
-            legal_first_name="MultiYear", last_name="Student"
+            organization=self.organization,
+            legal_first_name="MultiYear",
+            last_name="Student",
         )
         p2024 = Program.objects.create(
+            organization=self.organization,
             name="2024 Program",
             start_date=datetime.date(2024, 9, 1),
             end_date=datetime.date(2024, 12, 20),
         )
         p2025 = Program.objects.create(
+            organization=self.organization,
             name="2025 Program",
             start_date=datetime.date(2025, 9, 13),
             end_date=datetime.date(2025, 12, 21),
         )
         p2026 = Program.objects.create(
+            organization=self.organization,
             name="2026 Program",
             start_date=datetime.date(2026, 9, 1),
             end_date=datetime.date(2026, 12, 20),

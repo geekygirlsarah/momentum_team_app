@@ -11,6 +11,7 @@ from audit.events import AuditEvent
 from audit.forms import OrganizationAuditFilterForm
 from audit.models import AuditLog, LoginAddressAuditDetail
 from audit.service import log_event
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -19,12 +20,19 @@ from organizations.models import (
 )
 
 
-@override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+@override_settings(
+    FILE_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
 class LoginAddressAuditEventTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Audit", slug="audit-login-address"
+            name="Audit",
+            slug="audit-login-address",
+            subdomain="audit-login-address",
         )
+        self.host = f"{self.organization.subdomain}.momentumteam.app"
         self.user = get_user_model().objects.create_user(username="audit-login-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user, organization=self.organization
@@ -131,17 +139,27 @@ class LoginAddressAuditEventTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=lead, organization=self.organization, role="LeadMentor"
         )
-        self.client.force_login(lead)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        scoped_login(
+            self.client,
+            lead,
+            organization=self.organization,
+            host=self.host,
+        )
+        self.assertEqual(self.client.get(url, HTTP_HOST=self.host).status_code, 404)
         self.assertFalse(
             AuditLog.objects.filter(
                 event=AuditEvent.SENSITIVE_DATA_VIEW,
                 resource_type="LoginAddressAuditDetail",
             ).exists()
         )
-
         admin = get_user_model().objects.create_superuser(username="audit-admin")
-        self.client.force_login(admin)
+        admin_email = f"audit-platform-admin-{admin.pk}@example.test"
+        scoped_login(
+            self.client,
+            admin,
+            platform=True,
+            login_email=admin_email,
+        )
         with self.assertLogs("audit", level="INFO") as logs:
             response = self.client.get(url)
         self.assertContains(response, "old@example.test")

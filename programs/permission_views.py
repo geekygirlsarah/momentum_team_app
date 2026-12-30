@@ -27,8 +27,15 @@ ORDERS_SECTIONS = {
 }
 
 
-def _get_role_permission(role, section, org=None):
-    return (
+def _get_role_permission(role, section, org=None, user=None):
+    cache = getattr(user, "_request_permission_cache", None)
+    key = (getattr(org, "pk", org), role, section)
+    if cache is not None:
+        role_permissions = cache.setdefault("role_permissions", {})
+        if key in role_permissions:
+            return role_permissions[key]
+
+    permission = (
         RolePermission.objects.for_organization(org)
         .filter(role=role, section=section)
         .order_by(
@@ -36,6 +43,9 @@ def _get_role_permission(role, section, org=None):
         )
         .first()
     )
+    if cache is not None:
+        role_permissions[key] = permission
+    return permission
 
 
 def _user_membership_state(user, org):
@@ -49,11 +59,19 @@ def _user_membership_state(user, org):
     """
     from organizations.models import UserOrganizationMembership
 
-    rows = list(
-        UserOrganizationMembership.objects.filter(user=user).values_list(
-            "organization_id", "role", "is_active"
+    cache = getattr(user, "_request_permission_cache", None)
+    if cache is not None:
+        rows = cache.get("membership_rows")
+    else:
+        rows = None
+    if rows is None:
+        rows = tuple(
+            UserOrganizationMembership.objects.filter(user=user).values_list(
+                "organization_id", "role", "is_active"
+            )
         )
-    )
+        if cache is not None:
+            cache["membership_rows"] = rows
     org_id = getattr(org, "pk", None)
     roles_in_org = {
         role
@@ -351,7 +369,7 @@ def can_user_read(user, section, obj=None, org=None):
     if section == "travel_details":
         if role != "Mentor":
             return False
-        perm = _get_role_permission(role, section, org=org)
+        perm = _get_role_permission(role, section, org=org, user=user)
         return perm.can_read if perm else True
     if section == "program_groups" and role != "Mentor":
         return False
@@ -368,7 +386,7 @@ def can_user_read(user, section, obj=None, org=None):
         if role not in ("Student", "Mentor"):
             return False
         if section == "orders-view":
-            perm = _get_role_permission(role, "orders-view", org=org)
+            perm = _get_role_permission(role, "orders-view", org=org, user=user)
             return perm.can_read if perm else True
         return True
 
@@ -395,10 +413,10 @@ def can_user_read(user, section, obj=None, org=None):
     # is a parent, even if they also hold mentor/alumni flags (get_user_role
     # would report those roles instead).
     if is_parent and section in ["payments", "sliding_scale", "fees"]:
-        perm = _get_role_permission("Parent", section, org=org)
+        perm = _get_role_permission("Parent", section, org=org, user=user)
         can_read_section = perm.can_read if perm else True
     else:
-        perm = _get_role_permission(role, section, org=org)
+        perm = _get_role_permission(role, section, org=org, user=user)
         # Default to True for read, except for attendance for mentors
         default_read = True
         if role == "Mentor" and section == "attendance":
@@ -568,7 +586,7 @@ def can_user_write(user, section, obj=None, org=None):
     if section == "travel_details":
         if role != "Mentor":
             return False
-        perm = _get_role_permission(role, section, org=org)
+        perm = _get_role_permission(role, section, org=org, user=user)
         return perm.can_write if perm else False
     if role == "Student" and section == "outreach":
         if obj:
@@ -664,7 +682,7 @@ def can_user_write(user, section, obj=None, org=None):
             # orders, add shipping, or use the (view-only) section's write
             # column.
             return False
-        perm = _get_role_permission(role, section, org=org)
+        perm = _get_role_permission(role, section, org=org, user=user)
         if section == "orders-view":
             # Viewing only; the write column mirrors view permission.
             return perm.can_write if perm else True

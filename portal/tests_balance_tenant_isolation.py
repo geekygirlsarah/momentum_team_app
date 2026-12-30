@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from GoSAdminPortal.test_runner import _assign_default_test_org
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from portal.views import DashboardView, ParentPaymentsView
 from programs.models import (
@@ -63,9 +64,16 @@ class ParentBalanceTenantIsolationTests(TestCase):
             slug="parent-balance-beta",
             subdomain="parent-balance-beta",
         )
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
         self.alpha_host = "parent-balance-alpha.localhost"
         self.parent_user = User.objects.create_user(
-            username="parent-balance-user", password="password123"  # nosec B106
+            username="parent-balance-user",
+            email="parent-balance@example.test",
         )
         self.parent = Adult.objects.create(
             user=self.parent_user,
@@ -137,12 +145,21 @@ class ParentBalanceTenantIsolationTests(TestCase):
             )
 
     def _payments(self):
-        self.client.force_login(self.parent_user)
+        self._login_parent()
         return self.client.get(reverse("parent_payments"), HTTP_HOST=self.alpha_host)
 
     def _dashboard(self):
-        self.client.force_login(self.parent_user)
+        self._login_parent()
         return self.client.get(reverse("profile_dashboard"), HTTP_HOST=self.alpha_host)
+
+    def _login_parent(self):
+        scoped_login(
+            self.client,
+            self.parent_user,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.parent_user.email,
+        )
 
     def assert_balance_unavailable_on_both_parent_screens(self):
         payments = self._payments()

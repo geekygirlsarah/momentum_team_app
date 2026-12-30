@@ -20,6 +20,21 @@ from programs.models import Program, ProgramDocument
 
 
 class ApplicationReminderTests(TestCase):
+    def test_diagnostics_sanitize_exception_type_without_exception_text(self):
+        from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+
+        error_type = type("Unsafe\nType=Name", (Exception,), {})
+        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertRaises(error_type):
+                with JobDiagnostics(
+                    "send_application_reminders", dry_run=False, count_keys=("planned",)
+                ):
+                    raise error_type("private@example.test")
+        completion = logs.records[-1].getMessage()
+        self.assertIn("status=error exception_type=Unsafe_Type_Name", completion)
+        self.assertNotIn("\n", completion)
+        self.assertNotIn("private@example.test", completion)
+
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Reminder Tests", slug="reminder-tests", subdomain="reminder-tests"
@@ -152,6 +167,45 @@ class ApplicationReminderTests(TestCase):
                 organization="missing-organization",
                 dry_run=True,
             )
+
+    def test_command_diagnostics_correlate_counts_and_hide_exception_details(self):
+        from io import StringIO
+
+        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            call_command(
+                "send_application_reminders",
+                organization=self.organization.slug,
+                dry_run=True,
+                stdout=StringIO(),
+            )
+        self.assertEqual(len(logs.records), 2)
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn(f"organization_id={self.organization.pk}", end)
+        self.assertIn("dry_run=True", end)
+        self.assertIn("planned=0", end)
+        self.assertNotIn(self.organization.slug, start + end)
+
+        with patch(
+            "applications.management.commands.send_application_reminders."
+            "run_application_reminder_batch",
+            side_effect=ValueError("private@example.test"),
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                with self.assertRaises(ValueError):
+                    call_command(
+                        "send_application_reminders",
+                        organization=self.organization.slug,
+                        stdout=StringIO(),
+                    )
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("status=error", end)
+        self.assertIn("exception_type=ValueError", end)
+        self.assertIn(f"organization_id={self.organization.pk}", end)
+        self.assertNotIn("private@example.test", start + end)
 
     def test_overlapping_triggers_are_combined_and_delivered_once(self):
         now = timezone.now()

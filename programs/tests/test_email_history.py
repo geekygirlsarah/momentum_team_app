@@ -28,6 +28,7 @@ from applications.services import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from GoSAdminPortal.adapter import AccountAdapter
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.services import send_submission_confirmation_email
 from organizations.models import Organization, UserOrganizationMembership
@@ -81,6 +82,22 @@ class EmailHistoryTests(TestCase):
             organization=self.beta,
             role="LeadMentor",
             is_active=True,
+        )
+        for organization in (self.alpha, self.beta):
+            organization_settings = dict(organization.settings or {})
+            organization_settings.update(
+                org_account_enabled=True, org_email_domain="example.test"
+            )
+            organization.settings = organization_settings
+            organization.save(update_fields=["settings"])
+
+    def _login_as(self, user, organization):
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=f"{organization.subdomain}.localhost",
+            login_email=user.email,
         )
 
     def _send_history_message(
@@ -308,7 +325,7 @@ class EmailHistoryTests(TestCase):
             batch=foreign_batch,
             subject="foreign batch subject",
         )
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha)
 
         response = self.client.get(
             reverse("email_history_list"), HTTP_HOST="history-alpha.localhost"
@@ -343,7 +360,7 @@ class EmailHistoryTests(TestCase):
 
     def test_exact_recipient_search_uses_fingerprint_and_non_lead_is_denied(self):
         self._send_history_message(self.alpha, "find-this@example.test")
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha)
 
         found = self.client.get(
             reverse("email_history_list"),
@@ -370,7 +387,7 @@ class EmailHistoryTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(mentor)
+        self._login_as(mentor, self.alpha)
         denied = self.client.get(
             reverse("email_history_list"), HTTP_HOST="history-alpha.localhost"
         )
@@ -416,7 +433,7 @@ class EmailHistoryTests(TestCase):
 
     def test_audit_entries_do_not_include_message_content_or_addresses(self):
         record = self._send_history_message(self.alpha, "private-address@example.test")
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha)
         self.client.get(
             reverse("email_history_detail", args=[record.pk]),
             HTTP_HOST="history-alpha.localhost",

@@ -28,6 +28,84 @@ Before running state-changing commands, migrations, merges, backfills, or delete
 | Migrations | `python manage.py makemigrations --check` / `python manage.py migrate --check --plan` | Check before deploy |
 | Security & types | `bandit -r . -x ./venv,./.venv`, `mypy --strict` | Do not add suppressions without explicit approval |
 
+## Testing in Scoped Auth Mode
+
+- To test login in an isolated local browser without Cloudflare, set
+  `LOCAL_LOGIN_IP_ENABLED=true` and `DEBUG=true`, start the local server bound
+  to loopback, and visit the team's `*.localhost` host. Remove the flag after
+  testing. Never use a proxy or tunnel, or expose the server to other users:
+  a local proxy can make remote requests look like loopback requests. The flag
+  is rejected in production mode and on Render. It does not configure email;
+  for synthetic accounts, select `EMAIL_BACKEND=console` to print the code to
+  the server terminal. Normal sender, eligibility, and rate-limit checks apply.
+- Use `GoSAdminPortal.tests.scoped_auth.scoped_login(client, user, ...)` for authenticated tests with `SCOPED_AUTH_ROUTES_ENABLED=True`. It creates or verifies scoped test ownership, resolves the requested host through `OrganizationMiddleware`, and binds the session with the production `bind_authenticated_session` function; later client requests use that same host. When omitted, it reuses a non-default host already on the client or infers exactly one active membership.
+- Tenant tests must provide an active non-superuser membership and satisfy the organization login-email policy. Use `platform=True` only for superuser tests on the platform host; keep explicit unbound-session tests when testing guard denials.
+- `ScopedAuthTestMixin.login_as(user, ...)` is available for `TestCase` classes and infers `self.organization` or `self.org` when present.
+
+### Scoped-login diagnostics
+
+Application logs at `INFO` include `scoped_login` outcomes for code requests
+and verification. Each POST has a new random `trace_id`; delivery and request
+outcomes for the same POST share it, but a later verification POST does not.
+The view also logs tenant/platform scope and the organization ID where known.
+
+- `client_ip_unavailable` means the trusted client IP could not be resolved.
+- `rate_limited` reports `limit=email`, `ip`, or `ip_and_email`; email limits
+  use a fixed hour across hosts and IP limits use a fixed minute.
+- `no_eligible_recipient` means no eligible account or first-login profile was
+  selected. Use Switch-over Readiness to investigate account setup; this event
+  does not identify which eligibility rule failed.
+- `delivery_started` marks the start of synchronous delivery; `backend_accepted`
+  means the configured backend reported success, not that an email reached an
+  inbox. Their `backend` category distinguishes console, dummy, redirected,
+  and other mailers; the dummy backend discards messages.
+  `delivery_failed` and the correlated error type help distinguish a rejected
+  sender or backend failure. `challenge_issued` alone does not imply a message
+  was sent.
+- Verification is reported as succeeded, rejected, invalid format, or missing
+  pending challenge. Rejected verification does not distinguish an incorrect
+  code from expiry, scope mismatch, or revoked eligibility.
+
+These are operational logs, not audit entries. Restrict access and retention:
+even without addresses or codes, outcomes can disclose account eligibility
+through timing or correlation. Normal traffic and repeated rejected requests
+can generate many log entries. In local console-mail mode, the mail backend
+itself prints complete messages and codes; use only synthetic accounts.
+
+### Email and cleanup diagnostics
+
+Background email dispatch logs a random `run_id`, internal organization IDs
+where known, and message counts. `backend_accepted` means the backend reported
+acceptance, not inbox delivery; `partial_or_unknown` and `delivery_unknown`
+require checking email history and provider records before retrying. A
+`pre_send_failed` outcome means the backend was not called. Delivery mapping
+warnings include the organization ID but omit the provider ID and recipient.
+The platform Email Delivery Quarantine page can help identify unmatched events.
+
+Signed travel file cleanup warnings include the organization and pending
+deletion IDs, not file paths. To inspect one organization's backlog without
+deleting anything, run
+`python manage.py retry_signed_permission_cleanup --organization-id <id> --dry-run`.
+After investigation, the same command without `--dry-run` retries deletion:
+that is a write operation, so follow the operational safety rules above.
+
+Job start/completion logs cannot detect a job that never starts or a stopped
+service. Detecting missed runs requires an independently configured scheduler
+or external heartbeat alert; these application logs do not configure one.
+
+Membership synchronization failures log at `ERROR`; calendar synchronization
+failures log at `WARNING`. Import summaries include organization ID and aggregate
+counts, not filenames or rows; a failed import may have already written some
+records, so inspect its counts and data before retrying.
+
+The documented reminder, digest, and expiration jobs emit `scheduled_job`
+start, per-organization where available, and completion records sharing a
+`run_id`. `status=success` means the command returned normally, not that every
+item succeeded; inspect the counts, including failed, unknown, and skipped.
+For weekly, monthly, calendar, and outreach jobs, `dispatch_completed` counts
+calls that returned without an exception, not provider acceptance or delivery.
+Counts may be incomplete after an error or interruption.
+
 ## Multi-Tenant Auth & Cutover
 
 - Readiness & cleanup: `report_tenant_account_readiness` (ID-only, read-only; add `--summary-only` to skip the per-ID list) and Platform Admin → Switch-over Readiness group findings into **Fix before the switch-over** (e.g. active members with no login address — run `backfill_account_ownership`), **Worth a look**, and **Normal** (unlinked profiles, unconfirmed login addresses, differing profile emails — no action). Each type states how to fix it. Confirm identity before setting a login address; never link accounts by email alone.

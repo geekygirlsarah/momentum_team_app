@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -40,6 +41,28 @@ def _grant_memberships(user, *roles):
             role=role,
             defaults={"is_active": True},
         )
+
+
+def _scoped_test_login(client, user, host=None, platform=False):
+    organization = None if platform else Organization.objects.get(slug="gos")
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    if organization:
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host,
+        login_email=user.email,
+        platform=platform,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -394,19 +417,19 @@ class MentorAgreementMiddlewareTests(TestCase):
         _grant_memberships(self.student, "Student")
 
     def test_mentor_without_agreement_redirected(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/mentor-agreement/", response.url)
 
     def test_parent_mentor_without_agreement_redirected(self):
-        self.client.force_login(self.parent_mentor)
+        _scoped_test_login(self.client, self.parent_mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/mentor-agreement/", response.url)
 
     def test_lead_mentor_without_agreement_redirected(self):
-        self.client.force_login(self.lead_mentor)
+        _scoped_test_login(self.client, self.lead_mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/mentor-agreement/", response.url)
@@ -415,27 +438,27 @@ class MentorAgreementMiddlewareTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.mentor.adult_profile, agreement=self.agreement
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
     def test_parent_only_not_redirected(self):
-        self.client.force_login(self.parent_only)
+        _scoped_test_login(self.client, self.parent_only)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
     def test_student_not_redirected(self):
-        self.client.force_login(self.student)
+        _scoped_test_login(self.client, self.student)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
     def test_agreement_page_accessible_without_agreement(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertEqual(response.status_code, 200)
 
     def test_next_url_preserved_in_redirect(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/mentor-agreement/", response.url)
@@ -444,14 +467,14 @@ class MentorAgreementMiddlewareTests(TestCase):
     def test_no_active_agreement_passes_through(self):
         self.agreement.is_active = False
         self.agreement.save()
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
     def test_unauthenticated_not_affected(self):
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertIn("/login/", response.url)
 
     def test_mentor_with_partial_agreements_redirected(self):
         """Mentor who accepted only one of two active agreements is redirected."""
@@ -466,7 +489,7 @@ class MentorAgreementMiddlewareTests(TestCase):
             effective_date="2025-01-01",
             is_active=True,
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/mentor-agreement/", response.url)
@@ -487,7 +510,7 @@ class MentorAgreementMiddlewareTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.mentor.adult_profile, agreement=yearly
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
@@ -502,7 +525,7 @@ class MentorAgreementMiddlewareDisabledTests(TestCase):
             user=user, legal_first_name="Mentor", last_name="User", is_mentor=True
         )
         _grant_memberships(user, "Mentor")
-        self.client.force_login(user)
+        _scoped_test_login(self.client, user)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
@@ -535,7 +558,7 @@ class MentorAgreementViewTests(TestCase):
         _grant_memberships(self.mentor, "Mentor")
 
     def test_get_renders_pending_agreement(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Version 1")
@@ -545,7 +568,7 @@ class MentorAgreementViewTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.adult, agreement=self.agreement
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
 
         response = self.client.get(reverse("mentor_data_access_policy"))
 
@@ -560,7 +583,7 @@ class MentorAgreementViewTests(TestCase):
             "<a href='javascript:alert(2)'>unsafe link</a>"
         )
         self.agreement.save(update_fields=["content"])
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
 
         agreement_response = self.client.get(reverse("mentor_agreement"))
         policy_response = self.client.get(reverse("mentor_data_access_policy"))
@@ -592,7 +615,7 @@ class MentorAgreementViewTests(TestCase):
             mentor_data_access_policy_view(request)
 
     def test_post_agree_creates_acceptance_and_redirects(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "agree"})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, "/profile/")
@@ -612,7 +635,7 @@ class MentorAgreementViewTests(TestCase):
             effective_date="2025-01-01",
             is_active=True,
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "agree"})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, "/profile/")
@@ -628,7 +651,7 @@ class MentorAgreementViewTests(TestCase):
         )
 
     def test_post_agree_respects_next_param(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(
             reverse("mentor_agreement") + "?next=/programs/",
             {"action": "agree"},
@@ -637,19 +660,19 @@ class MentorAgreementViewTests(TestCase):
         self.assertEqual(response.url, "/programs/")
 
     def test_post_disagree_logs_out(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "disagree"})
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertIn("/login/", response.url)
         response2 = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response2.status_code, 302)
-        self.assertIn("/accounts/login/", response2.url)
+        self.assertIn("/login/", response2.url)
 
     def test_post_disagree_shows_message(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {"action": "disagree"})
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/accounts/login/", response.url)
+        self.assertIn("/login/", response.url)
         login_response = self.client.get(response.url)
         self.assertContains(login_response, "must agree")
 
@@ -657,7 +680,7 @@ class MentorAgreementViewTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.adult, agreement=self.agreement
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "already accepted")
@@ -670,18 +693,18 @@ class MentorAgreementViewTests(TestCase):
     def test_no_active_agreement_shows_message(self):
         self.agreement.is_active = False
         self.agreement.save()
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "no active")
 
     def test_version_shown_in_template(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "Version 1")
 
     def test_post_without_action_shows_page(self):
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.post(reverse("mentor_agreement"), {})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "I Agree")
@@ -691,7 +714,7 @@ class MentorAgreementViewTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.adult, agreement=self.agreement
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "already accepted")
         # The pending section should not show this agreement's content
@@ -709,7 +732,7 @@ class MentorAgreementViewTests(TestCase):
             effective_date="2025-01-01",
             is_active=True,
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "Data Access Policy v1")
         self.assertContains(response, "Yearly Mentor Agreement")
@@ -727,7 +750,7 @@ class MentorAgreementViewTests(TestCase):
         MentorAgreementAcceptance.objects.create(
             adult=self.adult, agreement=self.agreement
         )
-        self.client.force_login(self.mentor)
+        _scoped_test_login(self.client, self.mentor)
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "Yearly Doc")
         self.assertNotContains(response, "Data Access Policy v1")
@@ -752,7 +775,7 @@ class PortalAgreementViewTests(TestCase):
             is_mentor=True,
         )
         _grant_memberships(self.lead, "Mentor", "LeadMentor")
-        self.client.force_login(self.lead)
+        _scoped_test_login(self.client, self.lead)
 
     def test_add_agreement_creates_new(self):
         response = self.client.post(
@@ -905,7 +928,7 @@ class PortalAgreementViewTests(TestCase):
             user=user, legal_first_name="Regular", last_name="User", is_mentor=True
         )
         _grant_memberships(user, "Mentor")
-        self.client.force_login(user)
+        _scoped_test_login(self.client, user)
         response = self.client.get("/programs/settings/?tab=agreements")
         self.assertIn(response.status_code, (403, 302))
 
@@ -993,6 +1016,8 @@ class MentorAgreementSubmissionTests(TestCase):
 
 @override_settings(
     MENTOR_AGREEMENT_ENABLED=True,
+    ALLOWED_HOSTS=["testserver", "gos.localhost", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
         "staticfiles": {
@@ -1034,8 +1059,16 @@ class MentorAgreementUploadViewTests(TestCase):
         )
         _grant_memberships(self.mentor, "Mentor")
 
+    def _login(self, user=None, platform=False):
+        _scoped_test_login(
+            self.client,
+            user or self.mentor,
+            host=None if platform else "gos.localhost",
+            platform=platform,
+        )
+
     def test_get_shows_upload_form_for_pdf_agreement(self):
-        self.client.force_login(self.mentor)
+        self._login()
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "Upload Signed Copy")
         self.assertContains(response, "Not yet uploaded")
@@ -1049,7 +1082,7 @@ class MentorAgreementUploadViewTests(TestCase):
             agreement=self.pdf_agreement,
             file=SimpleUploadedFile("signed.pdf", b"signed agreement bytes"),
         )
-        self.client.force_login(self.mentor)
+        self._login()
 
         page = self.client.get(reverse("mentor_agreement"), HTTP_HOST="gos.localhost")
         download_url = reverse(
@@ -1084,7 +1117,7 @@ class MentorAgreementUploadViewTests(TestCase):
             username="agreement-lead", password="password"
         )  # nosec B106
         _grant_memberships(lead, "LeadMentor")
-        self.client.force_login(lead)
+        self._login(lead)
 
         response = self.client.get(
             reverse("mentor_agreement_submission_download", args=[submission.pk]),
@@ -1093,7 +1126,9 @@ class MentorAgreementUploadViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
-    def test_platform_superuser_can_download_tenant_submission(self):
+    def test_platform_superuser_cannot_download_tenant_submission_without_org_context(
+        self,
+    ):
         submission = MentorAgreementSubmission.objects.create(
             organization=self.organization,
             adult=self.adult,
@@ -1103,14 +1138,14 @@ class MentorAgreementUploadViewTests(TestCase):
         admin = User.objects.create_superuser(
             username="agreement-platform-admin", email="admin@example.test"
         )
-        self.client.force_login(admin)
+        self._login(admin, platform=True)
 
         response = self.client.get(
             reverse("mentor_agreement_submission_download", args=[submission.pk]),
-            HTTP_HOST="gos.localhost",
+            HTTP_HOST="localhost",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_other_mentor_cannot_download_submission(self):
         submission = MentorAgreementSubmission.objects.create(
@@ -1244,7 +1279,7 @@ class MentorAgreementUploadViewTests(TestCase):
         self.assertEqual(denied_paths, [404, 404])
 
     def test_get_shows_markdown_checkbox_not_upload(self):
-        self.client.force_login(self.mentor)
+        self._login()
         response = self.client.get(reverse("mentor_agreement"))
         self.assertContains(response, "Code of Conduct")
         # Markdown-only agreement should not show upload form;
@@ -1253,7 +1288,7 @@ class MentorAgreementUploadViewTests(TestCase):
         self.assertContains(response, "upload_agreement_id", 1)
 
     def test_upload_creates_submission(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1272,7 +1307,7 @@ class MentorAgreementUploadViewTests(TestCase):
         )
 
     def test_upload_redirects_back(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1286,7 +1321,7 @@ class MentorAgreementUploadViewTests(TestCase):
         self.assertIn("/mentor-agreement/", response.url)
 
     def test_upload_shows_success_message(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1302,7 +1337,7 @@ class MentorAgreementUploadViewTests(TestCase):
         self.assertContains(response, "Signed copy uploaded")
 
     def test_upload_replaces_existing(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded1 = SimpleUploadedFile("signed1.pdf", b"%PDF-1.4 first")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1334,13 +1369,13 @@ class MentorAgreementUploadViewTests(TestCase):
 
     def test_agree_requires_upload_for_pdf_agreement(self):
         """Agree POST without upload for PDF agreement shows error."""
-        self.client.force_login(self.mentor)
+        self._login()
         response = self.client.post(reverse("mentor_agreement"), {"action": "agree"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Please upload signed copies")
 
     def test_agree_succeeds_after_upload(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1367,13 +1402,13 @@ class MentorAgreementUploadViewTests(TestCase):
 
     def test_agree_markdown_only_does_not_require_upload(self):
         """Markdown-only agreements don't require uploads."""
-        self.client.force_login(self.mentor)
+        self._login()
         response = self.client.post(reverse("mentor_agreement"), {"action": "agree"})
         # Should error on PDF agreement, not markdown
         self.assertContains(response, "Please upload signed copies")
 
     def test_upload_shows_timestamp_after_upload(self):
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1390,7 +1425,7 @@ class MentorAgreementUploadViewTests(TestCase):
 
     def test_upload_enables_checkbox(self):
         """After upload, the checkbox for the PDF agreement should be enabled."""
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),
@@ -1410,7 +1445,7 @@ class MentorAgreementUploadViewTests(TestCase):
 
     def test_upload_without_file_shows_error(self):
         """Upload POST without a file should redirect with error message."""
-        self.client.force_login(self.mentor)
+        self._login()
         response = self.client.post(
             reverse("mentor_agreement"),
             {
@@ -1423,7 +1458,7 @@ class MentorAgreementUploadViewTests(TestCase):
 
     def test_upload_invalid_agreement_id(self):
         """Upload with invalid agreement_id shows error."""
-        self.client.force_login(self.mentor)
+        self._login()
         uploaded = SimpleUploadedFile("signed.pdf", b"%PDF-1.4 fake content")
         response = self.client.post(
             reverse("mentor_agreement"),

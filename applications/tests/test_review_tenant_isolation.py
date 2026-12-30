@@ -5,12 +5,13 @@ from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core import mail
 from django.http import Http404
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationCleanupView, ApplicationReviewListView
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -54,8 +55,13 @@ class ApplicationReviewTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.user)
         self.alpha_host = "review-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
 
     def make_application(
         self,
@@ -103,29 +109,56 @@ class ApplicationReviewTenantIsolationTests(TestCase):
             role="Student",
             is_active=True,
         )
+        beta_reviewer = get_user_model().objects.create_user(
+            username="beta-student-reviewer",
+            email="beta-student@example.test",
+        )
+        beta_reviewer.groups.add(Group.objects.get(name="LeadMentor"))
+        UserOrganizationMembership.objects.create(
+            user=beta_reviewer,
+            organization=self.beta,
+            role="Student",
+            is_active=True,
+        )
+        beta_client = Client(HTTP_HOST="review-beta.localhost")
+        scoped_login(
+            beta_client,
+            beta_reviewer,
+            organization=self.beta,
+            host="review-beta.localhost",
+        )
         application = self.make_application(
             organization=self.beta,
             program=self.beta_program,
             email="private-beta-review@example.test",
         )
 
-        response = self.client.get(
-            reverse("application_review_list"), HTTP_HOST="review-beta.localhost"
-        )
+        response = beta_client.get(reverse("application_review_list"))
 
         self.assertEqual(response.status_code, 403)
         self.assertNotIn(str(application.application_id).encode(), response.content)
         self.assertNotIn(b"private-beta-review@example.test", response.content)
 
-    def test_superuser_can_review_current_organization(self):
-        admin = get_user_model().objects.create_superuser(
-            username="platform-review-admin", email="admin@example.test"
+    def test_lead_mentor_can_review_current_organization(self):
+        lead = get_user_model().objects.create_user(
+            username="beta-review-lead", email="beta-lead@example.test"
         )
-        self.client.force_login(admin)
+        lead.groups.add(Group.objects.get(name="LeadMentor"))
+        UserOrganizationMembership.objects.create(
+            user=lead,
+            organization=self.beta,
+            role="LeadMentor",
+            is_active=True,
+        )
+        beta_client = Client(HTTP_HOST="review-beta.localhost")
+        scoped_login(
+            beta_client,
+            lead,
+            organization=self.beta,
+            host="review-beta.localhost",
+        )
 
-        response = self.client.get(
-            reverse("application_review_list"), HTTP_HOST="review-beta.localhost"
-        )
+        response = beta_client.get(reverse("application_review_list"))
 
         self.assertEqual(response.status_code, 200)
 

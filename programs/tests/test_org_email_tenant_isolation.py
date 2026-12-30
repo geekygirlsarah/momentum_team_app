@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 
@@ -14,8 +15,16 @@ class OrganizationAccountTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Account Beta", slug="account-beta", subdomain="account-beta"
         )
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
         self.lead = get_user_model().objects.create_user(
-            username="account-alpha-lead", password="password123"
+            username="account-alpha-lead",
+            password="password123",
+            email="alpha-lead@example.test",
         )  # nosec B106
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.alpha, role="LeadMentor", is_active=True
@@ -39,8 +48,14 @@ class OrganizationAccountTenantIsolationTests(TestCase):
             is_mentor=True,
             org_account_id="betamentor",
         )
-        self.client.force_login(self.lead)
         self.alpha_host = "account-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.lead.email,
+        )
         self.url = reverse("org_email_management")
 
     def tenant_get(self, path=None, data=None):

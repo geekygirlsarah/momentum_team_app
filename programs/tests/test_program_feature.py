@@ -2,6 +2,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.forms import ProgramForm
 from programs.models import Program, ProgramFeature
@@ -66,7 +67,12 @@ class SignoutSheetFeatureTests(TestCase):
         self.detail_url = reverse("program_detail", args=[self.program.pk])
 
     def _render(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_login(
+            self.client,
+            self.lead_mentor,
+            organization=self.program.organization,
+            login_email=f"scoped-test-{self.lead_mentor.pk}@andrew.cmu.edu",
+        )
         return self.client.get(self.detail_url)
 
     def test_buttons_hidden_when_feature_disabled(self):

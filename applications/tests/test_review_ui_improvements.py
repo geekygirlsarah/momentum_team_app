@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
+from applications.tests.test_review_workflow import _scoped_test_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -45,7 +46,7 @@ def _ensure_reviewer():
 class ApplicationReviewUIImprovementsTests(TestCase):
     def setUp(self):
         self.reviewer = _ensure_reviewer()
-        self.client.force_login(self.reviewer)
+        _scoped_test_login(self.client, self.reviewer)
         self.program = Program.objects.create(
             name="Girls of Steel FRC 2026-2027",
             active=True,

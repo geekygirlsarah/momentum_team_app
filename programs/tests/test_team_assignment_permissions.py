@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -22,17 +23,40 @@ from programs.models import (
 )
 
 
+def _scoped_login(client, user, organization):
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
+
+
 class TeamAssignmentOrganizationIsolationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(slug="gos")
         self.other_organization = Organization.objects.create(
             name="Other Organization", slug="other-assignments"
         )
-        self.user = User.objects.create_user(username="org-lead")
-        UserOrganizationMembership.objects.create(
-            user=self.user, organization=self.organization, role="LeadMentor"
+        self.user = User.objects.create_user(
+            username="org-lead", email="org-lead@example.com"
         )
-        self.client.force_login(self.user)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        _scoped_login(self.client, self.user, self.organization)
         self.program = Program.objects.create(
             name="Our program", organization=self.organization
         )
@@ -206,7 +230,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
         # Mentor user
         self.mentor_user = User.objects.create_user(
-            username="mentor", password="pass123"
+            username="mentor", password="pass123", email="mentor@example.com"
         )  # nosec B106
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user,
@@ -218,7 +242,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
         # Lead mentor
         self.lead_user = User.objects.create_user(
-            username="lead", password="pass123"
+            username="lead", password="pass123", email="lead@example.com"
         )  # nosec B106
         self.lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
         self.lead_user.groups.add(self.lead_group)
@@ -226,6 +250,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
             user=self.lead_user,
             organization=self.active_program.organization,
             role="LeadMentor",
+            is_active=True,
         )
 
         # Ensure RolePermission rows exist
@@ -244,7 +269,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
         )
 
     def test_mentor_blocked_without_permission_for_active_program(self):
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_assignment", args=[self.active_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
@@ -262,7 +287,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_allowed_with_permission_for_active_program(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_assignment", args=[self.active_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -281,7 +306,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_allowed_for_upcoming_program(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_assignment", args=[self.upcoming_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -304,7 +329,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_blocked_for_past_program_even_with_permission(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         for prog in [self.past_program, self.inactive_program]:
             url = reverse("program_assignment", args=[prog.pk])
             resp = self.client.get(url)
@@ -321,7 +346,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_blocked_for_enrollment_update_on_past_program(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         enrollment = Enrollment.objects.get(
             student=self.student1, program=self.past_program
         )
@@ -335,7 +360,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_can_update_team_via_enrollment_update_on_active(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         enrollment = Enrollment.objects.get(
             student=self.student1, program=self.active_program
         )
@@ -349,7 +374,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_mentor_cannot_toggle_active_status(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         enrollment = Enrollment.objects.get(
             student=self.student1, program=self.active_program
         )
@@ -364,7 +389,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
         self.assertTrue(enrollment.active)
 
     def test_lead_mentor_can_still_access_past_program(self):
-        self.client.login(username="lead", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.lead_user, self.active_program.organization)
         url = reverse("program_assignment", args=[self.past_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -386,7 +411,7 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_detail_button_visible_for_mentor_with_permission_on_active(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_detail", args=[self.active_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -394,14 +419,14 @@ class MentorTeamAssignmentPermissionTests(TestCase):
 
     def test_detail_button_hidden_for_mentor_on_past_program(self):
         self._enable_mentor_assign()
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_detail", args=[self.past_program.pk])
         # Past program detail itself is blocked for mentors (can_user_read programs)
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
 
     def test_detail_button_hidden_without_permission(self):
-        self.client.login(username="mentor", password="pass123")  # nosec B106
+        _scoped_login(self.client, self.mentor_user, self.active_program.organization)
         url = reverse("program_detail", args=[self.active_program.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
