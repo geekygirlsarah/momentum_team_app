@@ -16,6 +16,7 @@ from audit.models import AuditLog
 from audit.service import log_event
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, AdultStudentRelationship, Student
 
 
@@ -23,13 +24,9 @@ class OrganizationAuditLogTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(subdomain="gos")
         self.other = Organization.objects.create(name="Other", subdomain="audit-other")
-        org_settings = dict(self.org.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.test")
         )
-        self.org.settings = org_settings
-        self.org.save(update_fields=["settings"])
         self.lead = get_user_model().objects.create_user("audit-lead", is_staff=True)
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.org, role="LeadMentor", is_active=True

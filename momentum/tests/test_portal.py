@@ -21,6 +21,7 @@ from momentum.tests.scoped_auth import scoped_login
 from momentum.views import handler500
 from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.tests.factories import create_organization
 
 
 @contextmanager
@@ -360,7 +361,7 @@ class LoginPolicyByRoleTest(TestCase):
     """Role-specific organization email requirements govern scoped login."""
 
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Scoped Login Policy",
             subdomain="scoped-login-policy",
             settings={

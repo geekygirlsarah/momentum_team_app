@@ -41,12 +41,10 @@ from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettin
 class SettingsUIImprovementsTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
             username="lead_mentor",
@@ -113,12 +111,9 @@ class SettingsUIImprovementsTests(TestCase):
 
     def _login(self, user, organization=None, host=None):
         organization = organization or self.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

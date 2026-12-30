@@ -15,6 +15,7 @@ from PIL import Image
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -56,13 +57,10 @@ class SignedPermissionFormTests(TestCase):
         self.addCleanup(settings_override.disable)
 
         self.organization = Organization.objects.get(subdomain="gos")
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
         self.foreign_organization = Organization.objects.create(
             name="Other Travel Organization",
             subdomain="other-travel-signed",

@@ -11,6 +11,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -35,13 +36,10 @@ from travel.views import _event_travelers
 class TravelRoomingAndEmergencyContactsTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="travel", defaults={"name": "Travel"}
         )

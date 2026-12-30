@@ -4,18 +4,17 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, AdultStudentRelationship, RolePermission, Student
 
 
 class ParentNavigationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         # Create a parent user
         self.parent_user = User.objects.create_user(
             username="parent_user",

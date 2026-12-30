@@ -33,6 +33,7 @@ from organizations.reserved_login_challenge import (
     verify_reserved_challenge,
 )
 from organizations.reserved_login_lookup import find_organization_login_address
+from organizations.tests.factories import create_organization
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
@@ -43,7 +44,7 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 )
 class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Alpha",
             subdomain="reserved-challenge-alpha",
             settings={

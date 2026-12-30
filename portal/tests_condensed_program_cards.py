@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -28,12 +29,10 @@ from programs.models import (
 class CondensedProgramCardsTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.school = School.objects.create(
             name="Central High", organization=self.organization
         )

@@ -12,6 +12,7 @@ from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.review import GuestFormReviewListView
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -32,12 +33,13 @@ class GuestFormManageViewTests(TestCase):
         cls.org, _ = Organization.objects.get_or_create(
             subdomain="gos", defaults={"name": "Girls of Steel"}
         )
-        cls.org.settings = {
-            **(cls.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        cls.org.save(update_fields=["settings"])
+        update_organization_settings(
+            cls.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         cls.beta = Organization.objects.create(
             name="Guest Review Beta",
             subdomain="guest-review-beta",
@@ -63,12 +65,10 @@ class GuestFormManageViewTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.org
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

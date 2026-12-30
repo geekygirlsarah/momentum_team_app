@@ -30,6 +30,7 @@ from organizations.models import (
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_settings,
+    update_organization_settings,
 )
 from programs.models import Adult, Student
 from programs.permission_views import get_user_role
@@ -232,11 +233,13 @@ class NoGoSDefaultsTests(TestCase):
         organization = Organization.objects.create(
             name="Copper Robotics", subdomain="copper-org-email"
         )
-        organization.settings = {
-            "org_account_enabled": True,
-            "org_account_name": "Organization account",
-        }
-        organization.save(update_fields=["settings"])
+        update_organization_settings(
+            organization,
+            {
+                "org_account_enabled": True,
+                "org_account_name": "Organization account",
+            },
+        )
         lead = User.objects.create_user(username="copper-lead")
         UserOrganizationMembership.objects.create(
             user=lead,

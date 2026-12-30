@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     AddressGeocode,
     Adult,
@@ -18,12 +19,9 @@ from programs.models import (
 
 
 def _scoped_login(client, user, organization, role, host=None):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     UserOrganizationMembership.objects.get_or_create(
         user=user,
         organization=organization,

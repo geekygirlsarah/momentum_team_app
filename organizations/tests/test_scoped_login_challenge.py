@@ -20,6 +20,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -224,7 +225,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
         self.alpha.set_setting("org_account_enabled", True, save=False)
         self.alpha.set_setting("org_email_domain", "school.example", save=False)
         self.alpha.set_setting("force_mentor_org_email", True, save=False)
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(self.alpha, self.alpha.settings)
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
 
@@ -240,7 +241,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
         self.alpha.set_setting("org_account_enabled", True, save=False)
         self.alpha.set_setting("org_email_domain", "school.example", save=False)
         self.alpha.set_setting("force_mentor_org_email", True, save=False)
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(self.alpha, self.alpha.settings)
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
 

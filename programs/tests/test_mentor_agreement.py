@@ -20,6 +20,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     MentorAgreement,
@@ -49,12 +50,9 @@ def _scoped_test_login(client, user, host=None, platform=False):
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
     if organization:
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,

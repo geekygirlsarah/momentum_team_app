@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Fee, Program, SlidingScale, Student
 from programs.utils.balances import get_student_balance_data
 
@@ -19,12 +20,10 @@ from programs.utils.balances import get_student_balance_data
 class OverlappingSlidingScaleUITests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         # Create Lead Mentor user
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(

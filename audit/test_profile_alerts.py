@@ -13,6 +13,7 @@ from audit.profile_alerts import check_profile_access_anomaly
 from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -34,13 +35,10 @@ class ProfileAccessAlertTests(TestCase):
         if organization is None:
             raise AssertionError("The configured default organization is required")
         self.organization = organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         self.mentor = self._create_member("alert_mentor", "Mentor")
         self.lead = self._create_member("alert_lead", "LeadMentor")
         self.students = [

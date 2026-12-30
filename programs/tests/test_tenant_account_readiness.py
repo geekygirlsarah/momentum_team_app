@@ -13,6 +13,7 @@ from organizations.models import (
     ScopedLoginAddress,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -62,12 +63,14 @@ class TenantAccountReadinessTests(TestCase):
         self.assertIn("How to fix: Run backfill_account_ownership", output)
 
     def test_members_whose_emails_break_role_policy_are_flagged(self):
-        self.alpha.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
         mentor_parent = User.objects.create_user(username="mentor-parent")
         for role in ("Mentor", "Parent"):
             UserOrganizationMembership.objects.create(
@@ -104,8 +107,7 @@ class TenantAccountReadinessTests(TestCase):
         self.assertIn(f"NO_LOGIN_ADDRESS user={school.pk}", output)
         self.assertNotIn("STAGED_OWNER_LOGIN_NOT_ALLOWED", output)
 
-        self.alpha.settings["force_parent_org_email"] = True
-        self.alpha.save(update_fields=["settings"])
+        self.alpha.set_setting("force_parent_org_email", True)
         output = self.run_report()
         self.assertIn(
             f"STAGED_OWNER_LOGIN_NOT_ALLOWED ownership={owner.pk} user={parent.pk} "

@@ -8,6 +8,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Enrollment,
 )
@@ -33,12 +34,9 @@ def _scoped_lead_mentor_login(client, user, organization):
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     UserOrganizationMembership.objects.get_or_create(
         user=user,
         organization=organization,
@@ -57,12 +55,10 @@ class TeamSettingsTests(TestCase):
     def setUp(self):
         self.password = "password"  # nosec B105
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin", password=self.password, email="admin@example.com"
         )

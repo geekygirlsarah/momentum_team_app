@@ -30,6 +30,7 @@ from applications.models import Application
 from applications.services import convert_application_to_student
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 User = get_user_model()
@@ -111,13 +112,10 @@ def _make_application(data, **overrides):
 class LegacyStepKeyRegressionTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             _reviewer_user(),

@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.forms import (
     OutreachEventForm,
     OutreachManageMentorSignupsForm,
@@ -31,13 +32,9 @@ class OutreachManagementTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Outreach Beta", subdomain="outreach-beta"
         )
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="outreach", defaults={"name": "Outreach"}
         )

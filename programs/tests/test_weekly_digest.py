@@ -1089,17 +1089,11 @@ class WeeklyDigestServiceTests(TestCase):
             get_organization_timezone(organization), timezone.get_default_timezone()
         )
 
-    def test_structured_organization_timezone_is_used_when_shared_setting_is_missing(
-        self,
-    ):
+    def test_canonical_organization_timezone_is_used(self):
         from organizations.utils import get_organization_timezone
 
         organization = self.student.organization
-        organization.settings = {}
-        OrganizationSettings.objects.update_or_create(
-            organization=organization,
-            defaults={"data": {"time_zone": "Europe/London"}},
-        )
+        update_organization_settings(organization, {"time_zone": "Europe/London"})
 
         self.assertEqual(get_organization_timezone(organization).key, "Europe/London")
 

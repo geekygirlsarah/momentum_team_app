@@ -18,6 +18,7 @@ from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, Vendor
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -45,13 +46,9 @@ def _scoped_test_login(client, user, *, platform=False):
     if platform:
         return scoped_login(client, user, platform=True)
     organization = get_default_organization()
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,

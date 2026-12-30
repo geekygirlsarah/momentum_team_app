@@ -20,6 +20,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.test_organization_invitations import create_verified_ownership
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 from programs.permission_views import (
     get_user_role,
@@ -31,10 +32,9 @@ User = get_user_model()
 
 
 def _login_gos_member(client, user, organization):
-    settings = dict(organization.settings or {})
-    settings.update(org_account_enabled=True, org_email_domain="example.com")
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
+    )
     try:
         login_email = user.account_ownership.login_email or None
     except AccountOwnership.DoesNotExist:
@@ -55,13 +55,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105 B106
         self.gos = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.gos.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.gos, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.gos.settings = organization_settings
-        self.gos.save(update_fields=["settings"])
 
         self.lead_user = User.objects.create_user(
             username="lead_coach",

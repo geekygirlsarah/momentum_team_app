@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import Adult, Program, ProgramFeature, School, Student
@@ -24,13 +25,10 @@ class Phase3OutreachUITests(TestCase):
         self.program = Program.objects.create(name="FRC 2026-2027", active=True)
         self.program.features.add(self.feat_outreach)
         self.organization = self.program.organization
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="outreach_mentor", password="password123"  # nosec B106

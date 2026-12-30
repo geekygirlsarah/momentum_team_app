@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import StudentBalanceModelChoiceField
 from programs.models import Enrollment, Fee, Program, SlidingScale, Student
 from programs.utils import (
@@ -23,12 +24,10 @@ User = get_user_model()
 class PastProgramSlidingScaleTest(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         password = "password"  # nosec B105
         self.user = User.objects.create_user(
             username="admin",

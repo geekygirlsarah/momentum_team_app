@@ -6,18 +6,17 @@ from applications.models import Application
 from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, School, Student
 
 
 class ListSortingTest(TestCase):
     def setUp(self):
         self.organization = get_default_organization()
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",

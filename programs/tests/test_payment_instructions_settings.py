@@ -13,6 +13,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Adult, AdultStudentRelationship, Student
 from programs.views.portal_settings import PortalPaymentInstructionsView
 
@@ -121,12 +122,10 @@ class PaymentInstructionsTenantTests(TestCase):
         if not user.email:
             user.email = f"{user.username}@example.test"
             user.save(update_fields=["email"])
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

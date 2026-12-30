@@ -65,7 +65,11 @@ from organizations.profile_repair import (
     membership_gaps_fingerprint,
 )
 from organizations.scoped_auth_session import bind_authenticated_session
-from organizations.utils import get_organization_email_settings
+from organizations.tests.factories import create_organization
+from organizations.utils import (
+    get_organization_email_settings,
+    update_organization_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -1145,7 +1149,6 @@ class PlatformOrganizationManagementTests(TestCase):
         organization = Organization.objects.create(
             name="Structured Time Zone Organization",
             subdomain="structured-time-zone",
-            settings={},
         )
         OrganizationSettings.objects.create(
             organization=organization, data={"time_zone": "Europe/London"}
@@ -1156,7 +1159,7 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertEqual(form.fields["time_zone"].initial, "Europe/London")
 
     def test_detail_and_editor_use_the_teams_current_branding(self):
-        organization = Organization.objects.create(
+        organization = create_organization(
             name="Shared Branding Team",
             subdomain="shared-branding",
             settings={
@@ -1164,9 +1167,9 @@ class PlatformOrganizationManagementTests(TestCase):
                 "contact_email": "obsolete@example.test",
             },
         )
-        OrganizationSettings.objects.create(
-            organization=organization,
-            data={
+        update_organization_settings(
+            organization,
+            {
                 "email_settings": {
                     "primary_color": "#abcdef",
                     "contact_email": "current@example.test",
@@ -1196,12 +1199,12 @@ class PlatformOrganizationManagementTests(TestCase):
             "force_alumni_org_email": True,
             "allowed_domains": "legacy.example.test",
         }
-        org = Organization.objects.create(
+        org = create_organization(
             name="Established team", subdomain="established", settings=policy
         )
-        config = OrganizationSettings.objects.create(
-            organization=org,
-            data={
+        config = update_organization_settings(
+            org,
+            {
                 **policy,
                 "email_settings": {
                     "reply_to_email": "original@example.test",
@@ -1299,7 +1302,7 @@ class PlatformOrganizationManagementTests(TestCase):
         )
         self.assertTrue(form.is_valid(), form.errors)
         updated_policy = {"org_account_enabled": True, "force_mentor_org_email": True}
-        Organization.objects.filter(pk=org.pk).update(settings=updated_policy)
+        update_organization_settings(org, updated_policy)
         config.data = {
             **updated_policy,
             "email_settings": {"notification_from_email": "latest@example.test"},
@@ -1341,7 +1344,7 @@ class PlatformOrganizationManagementTests(TestCase):
         DEFAULT_REPLY_TO_EMAIL="support@example.test",
     )
     def test_launch_checklist_separates_configuration_from_verified_login(self):
-        org = Organization.objects.create(
+        org = create_organization(
             name="Launch team",
             subdomain="launch-team",
             settings={"contact_email": "team@example.test"},
@@ -1396,17 +1399,18 @@ class PlatformOrganizationManagementTests(TestCase):
             login_email_verified_at=timezone.now(),
         )
         url = reverse("platform_admin:organization_detail", args=[org.pk])
-        org.settings.update(
-            org_account_enabled=True,
-            org_email_domain="school.example.test",
-            force_mentor_org_email=True,
+        update_organization_settings(
+            org,
+            dict(
+                org_account_enabled=True,
+                org_email_domain="school.example.test",
+                force_mentor_org_email=True,
+            ),
         )
-        org.save(update_fields=["settings"])
         response = self.client.get(url)
         checklist = {item["key"]: item for item in response.context["launch_checklist"]}
         self.assertFalse(checklist["lead_login"]["complete"])
-        org.settings["org_email_domain"] = "example.test"
-        org.save(update_fields=["settings"])
+        org.set_setting("org_email_domain", "example.test")
         response = self.client.get(url)
         checklist = {item["key"]: item for item in response.context["launch_checklist"]}
         self.assertTrue(checklist["lead_login"]["complete"])

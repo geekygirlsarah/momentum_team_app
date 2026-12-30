@@ -67,7 +67,9 @@ def _lock_legacy_claims():
     if connection.vendor == "postgresql":
         table = connection.ops.quote_name(Organization._meta.db_table)
         with connection.cursor() as cursor:
-            cursor.execute(f"LOCK TABLE {table} IN SHARE MODE")
+            # Canonical settings writers lock organization rows first.
+            # Block those locks while checking claims across all organizations.
+            cursor.execute(f"LOCK TABLE {table} IN EXCLUSIVE MODE")
     elif connection.vendor != "sqlite":
         raise RecoveryError(
             "Recovery approval is unavailable for this database backend."
@@ -96,8 +98,8 @@ def _eligible(domain, organization, recovery=None, *, lock_organizations=False):
     organizations = Organization.objects.order_by("pk")
     if lock_organizations:
         _lock_legacy_claims()
-        organizations = organizations.select_for_update()
-    organizations = list(organizations.only("pk", "settings", "is_active"))
+        organizations = organizations.select_for_update(of=("self",))
+    organizations = list(organizations.select_related("organization_settings"))
     if not any(org.pk == organization.pk and org.is_active for org in organizations):
         return False
     return not any(

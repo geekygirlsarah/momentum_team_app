@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import BackgroundChecksForm
 from programs.models import Adult, BackgroundCheck, BackgroundCheckType, Student
 
@@ -95,12 +96,10 @@ class BackgroundChecksViewTests(TestCase):
         from django.contrib.auth.models import Group, User
 
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
 
         self.bct_fbi = BackgroundCheckType.objects.create(
             organization=self.organization,
@@ -247,12 +246,10 @@ class StudentDetailBackgroundCheckViewTests(TestCase):
         from programs.models import Enrollment, Program, ProgramFeature
 
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.bct_fbi = BackgroundCheckType.objects.create(
             organization=self.organization,
             name="FBI Fingerprint (Act 114)",

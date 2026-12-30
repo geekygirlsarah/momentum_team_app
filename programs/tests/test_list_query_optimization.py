@@ -24,7 +24,10 @@ from organizations.models import (
     OrganizationDomain,
     UserOrganizationMembership,
 )
-from organizations.utils import get_organization_email_settings
+from organizations.utils import (
+    get_organization_email_settings,
+    update_organization_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -47,12 +50,9 @@ def _count_queries(func):
 
 
 def _scoped_lead_login(client, user, organization):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -107,15 +107,17 @@ class EmailSettingsQueryOptimizationTest(TestCase):
 
         self.domain.status = OrganizationDomain.STATUS_ACTIVE
         self.domain.save(update_fields=["status"])
-        self.second.settings = {"custom_domain": "alpha.example.org"}
-        self.second.save(update_fields=["settings"])
+        update_organization_settings(
+            self.second, {"custom_domain": "alpha.example.org"}
+        )
         self.assertEqual(str(first_url), "https://alpha.momentumteam.app")
         self.assertEqual(str(second_url), "https://beta.momentumteam.app")
 
         self.domain.status = OrganizationDomain.STATUS_DISABLED
         self.domain.save(update_fields=["status"])
-        self.second.settings = {"custom_domain": "alpha.momentumteam.app"}
-        self.second.save(update_fields=["settings"])
+        update_organization_settings(
+            self.second, {"custom_domain": "alpha.momentumteam.app"}
+        )
         self.assertEqual(str(first_url), "")
         self.assertEqual(str(second_url), "https://beta.momentumteam.app")
         rendered = render_to_string(

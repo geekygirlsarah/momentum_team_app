@@ -21,10 +21,12 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.platform_forms import PlatformOrganizationForm
+from organizations.tests.factories import create_organization
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_url,
     update_organization_email_settings,
+    update_organization_settings,
 )
 from programs.models import Adult
 from programs.utils.notifications import send_templated_notification
@@ -131,8 +133,7 @@ class OrganizationEmailBrandingTests(TestCase):
     def test_login_and_email_share_contact_even_with_a_stale_legacy_value(self):
         from momentum.context_processors import organization_context
 
-        self.org.settings["contact_email"] = "stale@example.test"
-        self.org.save(update_fields=["settings"])
+        self.org.set_setting("contact_email", "stale@example.test")
         update_organization_email_settings(
             self.org, {"contact_email": "current@example.test"}
         )
@@ -187,13 +188,9 @@ class OrganizationEmailBrandingTests(TestCase):
         self.url = reverse("portal_email_settings")
 
     def login_as_lead(self):
-        org_settings = dict(self.org.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.test")
         )
-        self.org.settings = org_settings
-        self.org.save(update_fields=["settings"])
         return scoped_login(
             self.client,
             self.user,
@@ -679,7 +676,7 @@ class OrganizationEmailBrandingTests(TestCase):
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_email_sending_domain_does_not_determine_portal_url(self):
         self.org.subdomain = "titanrobotics"
-        self.org.settings = {}
+        update_organization_settings(self.org, {})
         self.org.save(update_fields=["subdomain"])
         custom_cfg = {
             "custom_domain": {
@@ -951,7 +948,7 @@ class CanonicalEmailBrandingTests(TestCase):
     def test_active_domain_then_disabled_domain_ignore_all_legacy_overrides(self):
         from django.utils import timezone
 
-        org = Organization.objects.create(
+        org = create_organization(
             name="Robots",
             subdomain="robots",
             settings={

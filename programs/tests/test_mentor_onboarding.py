@@ -8,6 +8,7 @@ from django.urls import reverse
 from applications.models import Application
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     BackgroundCheck,
@@ -29,12 +30,10 @@ class MentorOnboardingTests(TestCase):
             name="Other Organization", subdomain="other"
         )
         for organization in (self.organization, self.other_organization):
-            organization_settings = dict(organization.settings or {})
-            organization_settings.update(
-                org_account_enabled=True, org_email_domain="example.test"
+            update_organization_settings(
+                organization,
+                dict(org_account_enabled=True, org_email_domain="example.test"),
             )
-            organization.settings = organization_settings
-            organization.save(update_fields=["settings"])
         BackgroundCheckType.objects.filter(organization=self.organization).update(
             is_active=False
         )

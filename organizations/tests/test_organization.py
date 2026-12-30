@@ -22,6 +22,7 @@ from organizations.models import (
     OrganizationQuerySet,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachEvent, OutreachLocation
 from portal.views import DashboardView
 from programs.models import (
@@ -44,10 +45,9 @@ from programs.views.students import StudentListView
 
 
 def _login_lead(client, user, organization):
-    settings = dict(organization.settings or {})
-    settings.update(org_account_enabled=True, org_email_domain="example.com")
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
+    )
     return scoped_login(
         client,
         user,

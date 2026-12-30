@@ -7,6 +7,7 @@ from django.utils import timezone
 from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     Enrollment,
@@ -115,13 +116,10 @@ def scoped_test_login(client, user, *, organization=None, host=None, platform=Fa
             organization = memberships[0].organization
 
     if organization is not None:
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
 
     return scoped_login(
         client,

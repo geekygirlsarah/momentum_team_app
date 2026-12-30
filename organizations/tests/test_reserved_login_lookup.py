@@ -14,12 +14,13 @@ from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
+from organizations.tests.factories import create_organization
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 class ReservedLoginLookupTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
+        self.alpha = create_organization(
             name="Alpha",
             subdomain="reserved-lookup-alpha",
             settings={

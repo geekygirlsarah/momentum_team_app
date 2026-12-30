@@ -14,6 +14,7 @@ from organizations.models import (
     ScopedLoginAddress,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 
 User = get_user_model()
@@ -126,12 +127,14 @@ class AssignAccountOwnershipTests(TestCase):
         self.assertNotIn(email, str(audit.after))
 
     def test_initial_login_address_must_follow_forced_organization_email_policy(self):
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaisesMessage(CommandError, "(@school.example)") as raised:
             self.run_command(execute=True, login_email="initial@example.test")
@@ -146,12 +149,14 @@ class AssignAccountOwnershipTests(TestCase):
     def test_inactive_membership_role_does_not_apply_login_policy(self):
         """A former mentor (inactive Mentor membership) who is still an active
         parent only needs an address the Parent role allows."""
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
         self.membership.is_active = False
         self.membership.save(update_fields=["is_active"])
         UserOrganizationMembership.objects.create(

@@ -11,6 +11,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -34,12 +35,10 @@ class AdultProfileRateLimitTests(TestCase):
     def setUp(self):
         caches["security"].clear()
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.mentor = self.create_user("mentor", "Mentor")
         RolePermission.objects.update_or_create(
             organization=self.organization,
@@ -90,12 +89,9 @@ class AdultProfileRateLimitTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

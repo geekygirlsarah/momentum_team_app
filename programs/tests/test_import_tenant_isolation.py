@@ -15,6 +15,7 @@ from momentum.test_runner import (
 )
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -59,12 +60,13 @@ class TenantImportIsolationTests(TestCase):
             name="Import Beta",
             subdomain="import-beta",
         )
-        self.beta.settings = {
-            **(self.beta.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.beta.save(update_fields=["settings"])
+        update_organization_settings(
+            self.beta,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.user = get_user_model().objects.create_user(
             username="import-beta-lead",
             password="password123",

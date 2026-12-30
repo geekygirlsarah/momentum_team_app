@@ -4,11 +4,15 @@ from datetime import date, time
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarEvent, CalendarFeed
+from calendar_feeds.sources.travel import initial_sync
 from calendar_feeds.tests.factories import make_feed, make_program
+from organizations.utils import update_organization_settings
 from travel.models import TravelDeparture, TravelEvent
 
 
@@ -22,6 +26,39 @@ class TravelSyncTests(TestCase):
             visibility=CalendarFeed.VISIBILITY_MEMBERS,
             program=self.program,
         )
+
+    def test_initial_sync_loads_organization_settings_once_for_all_events(self):
+        update_organization_settings(
+            self.program.organization, {"time_zone": "Europe/London"}
+        )
+        for index in range(3):
+            TravelEvent.objects.create(
+                program=self.program,
+                name=f"Settings Sync Trip {index}",
+                start_date=date(2026, 12, 12),
+                end_date=date(2026, 12, 12),
+                start_time=time(9),
+                end_time=time(16),
+            )
+
+        with CaptureQueriesContext(connection) as queries:
+            count = initial_sync(self.feed)
+
+        self.assertEqual(count, 3)
+        settings_queries = [
+            query["sql"]
+            for query in queries
+            if query["sql"].lstrip().upper().startswith("SELECT")
+            and "organizations_organizationsettings" in query["sql"]
+        ]
+        self.assertEqual(len(settings_queries), 1)
+        for event in CalendarEvent.objects.filter(feed=self.feed):
+            self.assertEqual(
+                timezone.localtime(
+                    event.start_datetime, ZoneInfo("Europe/London")
+                ).time(),
+                time(9),
+            )
 
     def test_travel_event_creates_calendar_event(self):
         travel = TravelEvent.objects.create(

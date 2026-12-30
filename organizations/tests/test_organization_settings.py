@@ -22,6 +22,7 @@ from organizations.models import (
     OrganizationSettings,
     SettingsDict,
 )
+from organizations.tests.factories import create_organization
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_setting,
@@ -34,7 +35,7 @@ class OrganizationSettingsModelTests(TestCase):
 
     def setUp(self):
         self.gos = Organization.objects.get(subdomain="gos")
-        self.rival = Organization.objects.create(
+        self.rival = create_organization(
             name="Rival Robotics",
             subdomain="rival",
             settings={
@@ -126,7 +127,7 @@ class TemplateSettingsAccessTests(TestCase):
 
     def setUp(self):
         self.gos = Organization.objects.get(subdomain="gos")
-        self.rival = Organization.objects.create(
+        self.rival = create_organization(
             name="Rival Robotics",
             subdomain="rival",
             settings={

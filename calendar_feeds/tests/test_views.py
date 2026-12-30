@@ -32,13 +32,9 @@ from organizations.utils import update_organization_settings
 
 def _login_as_default_org_member(client, user):
     organization = get_default_organization()
-    org_settings = dict(organization.settings or {})
-    org_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = org_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,

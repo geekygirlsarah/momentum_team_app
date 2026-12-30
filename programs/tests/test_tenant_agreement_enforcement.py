@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     MentorAgreement,
@@ -29,12 +30,13 @@ class TenantAgreementEnforcementTests(TestCase):
             name="Alpha", subdomain="agreement-alpha"
         )
         self.beta = Organization.objects.create(name="Beta", subdomain="agreement-beta")
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.user = User.objects.create_user(
             username="agreement-mentor", email="agreement-mentor@example.test"
         )

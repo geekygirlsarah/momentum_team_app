@@ -112,24 +112,25 @@ class SinglePortalAddressMigrationTests(TransactionTestCase):
             OldDomain.objects.create(organization=team, hostname=f"{slug}.example.test")
             team_ids.append((team.pk, slug))
 
-        MigrationExecutor(connection).migrate(
-            [("organizations", "0030_rename_organization_slug_subdomain")]
+        after = [("organizations", "0030_rename_organization_slug_subdomain")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(after)
+        RenamedOrganization = executor.loader.project_state(after).apps.get_model(
+            "organizations", "Organization"
         )
 
         for team_id, slug in team_ids:
             with self.subTest(slug=slug):
-                team = Organization.objects.get(pk=team_id)
+                team = RenamedOrganization.objects.get(pk=team_id)
                 self.assertEqual(team.subdomain, slug)
+                self.assertEqual(team.settings["contact_email"], "support@example.test")
                 self.assertEqual(
-                    team.get_setting("contact_email"), "support@example.test"
-                )
-                self.assertEqual(
-                    OrganizationSettings.objects.get(organization=team).data,
+                    OrganizationSettings.objects.get(organization_id=team.pk).data,
                     {"portal_title": f"{slug} Portal"},
                 )
                 self.assertTrue(
                     OrganizationDomain.objects.filter(
-                        organization=team, hostname=f"{slug}.example.test"
+                        organization_id=team.pk, hostname=f"{slug}.example.test"
                     ).exists()
                 )
         self.assertNotIn(
@@ -175,16 +176,19 @@ class OrganizationSubdomainRenameMigrationTests(TransactionTestCase):
             slug="gos", defaults={"name": "Girls of Steel"}
         )
 
-        MigrationExecutor(connection).migrate(
-            [("organizations", "0030_rename_organization_slug_subdomain")]
+        after = [("organizations", "0030_rename_organization_slug_subdomain")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(after)
+        RenamedOrganization = executor.loader.project_state(after).apps.get_model(
+            "organizations", "Organization"
         )
 
-        renamed = Organization.objects.get(subdomain="rename-team")
+        renamed = RenamedOrganization.objects.get(subdomain="rename-team")
         self.assertEqual(renamed.pk, team.pk)
-        self.assertEqual(Organization.objects.get(subdomain="gos").pk, gos.pk)
-        self.assertEqual(renamed.get_setting("contact_email"), "support@example.test")
+        self.assertEqual(RenamedOrganization.objects.get(subdomain="gos").pk, gos.pk)
+        self.assertEqual(renamed.settings["contact_email"], "support@example.test")
         self.assertEqual(
-            OrganizationSettings.objects.get(organization=renamed).data,
+            OrganizationSettings.objects.get(organization_id=renamed.pk).data,
             {"portal_title": "Rename Team Portal"},
         )
         self.assertEqual(
@@ -195,7 +199,9 @@ class OrganizationSubdomainRenameMigrationTests(TransactionTestCase):
             renamed.pk,
         )
         with self.assertRaises(IntegrityError):
-            Organization.objects.create(name="Duplicate", subdomain="rename-team")
+            RenamedOrganization.objects.create(
+                name="Duplicate", subdomain="rename-team"
+            )
 
         executor = MigrationExecutor(connection)
         executor.migrate(before)

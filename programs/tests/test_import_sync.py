@@ -8,6 +8,7 @@ from django.urls import reverse
 from attendance.models import AttendanceEvent, AttendanceSession
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -22,12 +23,13 @@ from programs.models.email_claims import ProfileEmailClaim
 class ImportSyncTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(subdomain="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.password = "password123"  # nosec B105
         self.user = User.objects.create_user(
             username="admin",
@@ -295,12 +297,13 @@ class ImportEmailCoordinationTests(TestCase):
 
     def setUp(self):
         self.org = Organization.objects.get(subdomain="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.password = "password123"  # nosec B105
         self.user = User.objects.create_user(
             username="admin",
@@ -413,12 +416,13 @@ class ImportSampleCsvIntegrationTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
         self.org = Organization.objects.get(subdomain="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",

@@ -23,6 +23,7 @@ from applications.models import Application
 from applications.services import PENDING_STATUSES, applications_for_user
 from momentum.tests.scoped_auth import ScopedAuthTestMixin
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 
@@ -53,13 +54,9 @@ def _parent_user(username="parent_user"):
 
 def _use_example_org_login_domain():
     organization = Organization.objects.get(subdomain="gos")
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     return organization
 
 

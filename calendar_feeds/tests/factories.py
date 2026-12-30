@@ -65,8 +65,9 @@ def scoped_test_login(client, user, organization=None, host=None):
         org_account_enabled=True,
         org_email_domain="example.test",
     )
-    organization.settings = org_settings
-    organization.save(update_fields=["settings"])
+    from organizations.utils import update_organization_settings
+
+    update_organization_settings(organization, org_settings)
     return scoped_login(
         client,
         user,

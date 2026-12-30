@@ -23,6 +23,7 @@ from organizations.scoped_auth_session import (
     bind_authenticated_session,
 )
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -145,12 +146,14 @@ class ScopedAuthSessionTests(TransactionTestCase):
             bind_authenticated_session(self.request())
 
     def test_session_binding_rechecks_forced_organization_email_policy(self):
-        self.alpha.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(self.request())

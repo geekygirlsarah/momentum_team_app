@@ -39,20 +39,7 @@ def validate_iana_timezone(value: str) -> str:
 
 def get_organization_timezone(organization):
     """Return an organization's time zone, falling back safely for legacy data."""
-    organization_settings = getattr(organization, "settings", None)
-    time_zone_name = (
-        organization_settings.get("time_zone")
-        if hasattr(organization_settings, "get")
-        else None
-    )
-    if time_zone_name is None:
-        try:
-            structured_settings = organization.organization_settings
-        except (AttributeError, OrganizationSettings.DoesNotExist):
-            structured_settings = None
-        structured_data = getattr(structured_settings, "data", None)
-        if isinstance(structured_data, dict):
-            time_zone_name = structured_data.get("time_zone")
+    time_zone_name = get_organization_setting(organization, "time_zone")
     try:
         return ZoneInfo(validate_iana_timezone(time_zone_name))
     except ValidationError:
@@ -316,8 +303,8 @@ def _tenant_label_for_hostname(host, root_domain):
 
 def _hostname_claim_candidates(host, root_domain):
     label = _tenant_label_for_hostname(host, root_domain)
-    query = models.Q(settings__has_key="custom_domain") | models.Q(
-        settings__has_key="domain"
+    query = models.Q(organization_settings__data__has_key="custom_domain") | models.Q(
+        organization_settings__data__has_key="domain"
     )
     if label:
         query |= models.Q(subdomain__iexact=label)
@@ -379,7 +366,7 @@ def _resolve_hostname(host, root_domain):
         return None
     registered_domain = (
         OrganizationDomain.objects.filter(hostname=host)
-        .select_related("organization")
+        .select_related("organization__organization_settings")
         .first()
     )
     return _select_hostname_organization(
@@ -730,18 +717,13 @@ def update_organization_settings(
     organization: Organization,
     new_settings: Dict[str, Any],
 ) -> OrganizationSettings:
-    """Save settings into OrganizationSettings.data and update organization.settings."""
+    """Merge settings into the single locked organization settings document."""
     with transaction.atomic():
         locked_org, org_settings = _get_locked_organization_settings(organization)
         org_settings.data.update(new_settings)
         org_settings.save(update_fields=["data", "updated_at"])
 
-        organization_data = (
-            dict(locked_org.settings) if isinstance(locked_org.settings, dict) else {}
-        )
-        organization_data.update(new_settings)
-        locked_org.settings = organization_data
-        locked_org.save(update_fields=["settings", "updated_at"])
-        organization.settings = organization_data
+        locked_org.save(update_fields=["updated_at"])
+        organization.organization_settings = org_settings
         organization.updated_at = locked_org.updated_at
     return org_settings

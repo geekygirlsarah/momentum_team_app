@@ -4,18 +4,16 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import AdultForm, StudentForm
 from programs.models import Adult, Student
 from programs.views.org_emails import _get_adult_sponsor_choices
 
 
 def _scoped_login(client, user, organization):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,

@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 
@@ -20,12 +21,10 @@ class ProgramListGroupingTests(TestCase):
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.organization,

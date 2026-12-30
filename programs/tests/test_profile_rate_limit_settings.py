@@ -11,6 +11,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.tests.factories import create_organization
 from programs.utils.profile_rate_limit import get_profile_rate_limit_settings
 from programs.views.portal_settings import PortalProfileRateLimitSettingsView
 
@@ -18,24 +19,18 @@ from programs.views.portal_settings import PortalProfileRateLimitSettingsView
 @override_settings(TESTING=True)
 class ProfileRateLimitSettingsTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
+        self.alpha = create_organization(
             name="Alpha Profile Limits",
             subdomain="alpha-profile-limits",
             settings={"unrelated": {"keep": True}},
         )
-        self.beta = Organization.objects.create(
+        self.beta = create_organization(
             name="Beta Profile Limits",
             subdomain="beta-profile-limits",
             settings={"unrelated": {"keep": True}},
         )
-        self.alpha_settings = OrganizationSettings.objects.create(
-            organization=self.alpha,
-            data={"unrelated": {"keep": True}},
-        )
-        self.beta_settings = OrganizationSettings.objects.create(
-            organization=self.beta,
-            data={"unrelated": {"keep": True}},
-        )
+        self.alpha_settings = OrganizationSettings.objects.get(organization=self.alpha)
+        self.beta_settings = OrganizationSettings.objects.get(organization=self.beta)
         user_model = get_user_model()
         self.lead = user_model.objects.create_user(
             username="alpha-profile-lead",

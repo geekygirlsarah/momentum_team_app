@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Program, Student, Team
 
 
@@ -18,10 +19,9 @@ class FirstStatusManagementTests(TestCase):
         self.beta = Organization.objects.create(
             name="FIRST Beta", subdomain="first-beta"
         )
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         user_model = get_user_model()
         self.lead = user_model.objects.create_user(
             username="first-alpha-lead", email="lead@example.test"

@@ -188,9 +188,11 @@ def initial_sync(feed):
         logger.warning("Skipping travel sync for invalid feed '%s'", feed.name)
         return 0
 
-    events = TravelEvent.objects.filter(
-        organization_id=feed.organization_id
-    ).prefetch_related("departures")
+    events = (
+        TravelEvent.objects.filter(organization_id=feed.organization_id)
+        .select_related("organization__organization_settings")
+        .prefetch_related("departures")
+    )
     if feed.program:
         if feed.program.organization_id != feed.organization_id:
             logger.warning(

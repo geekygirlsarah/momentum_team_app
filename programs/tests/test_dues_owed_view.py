@@ -8,6 +8,7 @@ from django.utils.crypto import get_random_string
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Enrollment,
     Fee,
@@ -38,12 +39,10 @@ class ProgramDuesOwedViewTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.user,

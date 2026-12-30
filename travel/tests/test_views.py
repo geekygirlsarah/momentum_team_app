@@ -17,7 +17,7 @@ from django.utils import timezone
 from audit.models import AuditLog
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_organization_url
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -60,13 +60,10 @@ class TravelViewTest(TestCase):
         self.other_program = Program.objects.create(name="No Travel Program")
 
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead = User.objects.create_user(
             username="lead", email="lead@example.com", password="password"
         )  # nosec B106
@@ -271,8 +268,9 @@ class TravelViewTest(TestCase):
         )
 
     def test_last_reminder_shows_latest_confirmed_manual_or_automatic_delivery(self):
-        self.organization.settings = {"time_zone": "America/New_York"}
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization, {"time_zone": "America/New_York"}
+        )
         signup = TravelSignup.objects.create(
             event=self.event, student=self.student, status=TravelSignup.INTERESTED
         )

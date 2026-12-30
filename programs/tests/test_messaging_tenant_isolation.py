@@ -15,6 +15,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -40,10 +41,9 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             subdomain="messaging-beta",
         )
         self.host = "messaging-alpha.localhost"
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         self.alpha_program = Program.objects.create(
             organization=self.alpha,
             name="Alpha Program",

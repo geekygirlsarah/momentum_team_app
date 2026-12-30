@@ -34,6 +34,7 @@ from organizations.scoped_auth_session import (
     bind_authenticated_session,
 )
 from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -298,14 +299,16 @@ class FirstProfileLoginTests(TransactionTestCase):
 
     def test_role_address_policy_is_rechecked_after_code(self):
         _, code = self.request_code()
-        self.org.settings.update(
-            {
-                "org_account_enabled": True,
-                "org_email_domain": "team.example.test",
-                "force_parent_org_email": True,
-            }
+        update_organization_settings(
+            self.org,
+            dict(
+                {
+                    "org_account_enabled": True,
+                    "org_email_domain": "team.example.test",
+                    "force_parent_org_email": True,
+                }
+            ),
         )
-        self.org.save(update_fields=["settings"])
         self.verify(code)
         self.profile.refresh_from_db()
         self.assertIsNone(self.profile.user_id)
@@ -609,12 +612,14 @@ class InvitedLeadMentorBootstrapTests(TransactionTestCase):
         )
 
     def test_forced_mentor_email_policy_blocks_off_domain_invitation(self):
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         response, code = self.request_code()
 
@@ -958,9 +963,9 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
     @override_settings(DEFAULT_REPLY_TO_EMAIL="platform-support@example.test")
     def test_login_branding_and_portal_contact_are_organization_specific(self):
         self.alpha.set_setting("contact_email", "portal@example.test")
-        OrganizationSettings.objects.create(
-            organization=self.alpha,
-            data={
+        update_organization_settings(
+            self.alpha,
+            {
                 "email_settings": {
                     "wordmark_url": "https://example.test/alpha.png",
                     "contact_email": "branding@example.test",

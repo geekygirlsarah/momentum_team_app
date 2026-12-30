@@ -18,6 +18,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -168,12 +169,10 @@ class ProgramMailMergeViewTests(TestCase):
             subdomain="mail-merge-alpha",
         )
         self.host = "mail-merge-alpha.localhost"
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         today = timezone.localdate()
         self.program = Program.objects.create(
             organization=self.organization,
@@ -1068,12 +1067,10 @@ class MailMergePermissionSettingsTests(TestCase):
             name="Mail Merge Settings",
             subdomain="mail-merge-settings",
         )
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         lead = User.objects.create_user(
             username="mail_merge_settings_lead", email="settings@example.test"
         )

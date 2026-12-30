@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import BackgroundChecksForm, BackgroundCheckTypeForm
 from programs.models import (
     Adult,
@@ -430,12 +431,13 @@ class BackgroundCheckTypeFormTests(TestCase):
 class PortalBackgroundCheckTypeViewTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.user = User.objects.create_user(
             username="lead",
             password="password123",

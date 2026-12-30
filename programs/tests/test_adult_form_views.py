@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import AdultForm
 from programs.models import Adult
 from programs.models.email_claims import ProfileEmailClaim
@@ -29,12 +30,9 @@ def _make_staff(username="staff"):
 
 
 def _scoped_staff_login(client, user, organization, permission_codenames):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -115,12 +113,10 @@ class AdultCreateViewTest(TestCase):
 
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user, self.password = _make_staff()
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(lead_group)

@@ -23,6 +23,7 @@ from calendar_feeds.models import (
 from calendar_feeds.views import CalendarEventsAPIView, CalendarView, FeedACLUpdateView
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 
@@ -82,13 +83,10 @@ class CalendarFeedTenantIsolationTests(TestCase):
         return UserCalendarToken.objects.create(user=user).token
 
     def login_as_member(self, user, organization, host=None):
-        org_settings = dict(organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = org_settings
-        organization.save(update_fields=["settings"])
         host = host or (self.other_host if organization == self.other else "testserver")
         return scoped_login(
             self.client,

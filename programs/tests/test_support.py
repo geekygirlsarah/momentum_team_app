@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.management.commands.cleanup_support_tickets import retention_cutoff
 from programs.models import Adult, Student, SupportMessage, SupportTicket
 
@@ -60,12 +61,10 @@ class SupportWorkflowTests(TestCase):
             scoped_login(client, user, platform=True, host=self.root)
             return
         organization = organization or self.org
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             client,
             user,

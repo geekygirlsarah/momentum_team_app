@@ -18,6 +18,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -74,10 +75,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
             UserOrganizationMembership.objects.create(
                 organization=org, user=self.user, role="LeadMentor", is_active=True
             )
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         scoped_login(
             self.client,
             self.user,
@@ -214,10 +214,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        beta_settings = dict(self.beta.settings or {})
-        beta_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.beta.settings = beta_settings
-        self.beta.save(update_fields=["settings"])
+        update_organization_settings(
+            self.beta, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         beta_client = Client()
         scoped_login(
             beta_client,

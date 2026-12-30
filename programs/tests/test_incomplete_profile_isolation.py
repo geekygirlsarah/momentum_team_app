@@ -13,6 +13,7 @@ from api.kiosk_views import _active_students_for_kiosk
 from applications.models import Application
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -38,12 +39,13 @@ class IncompleteProfileIsolationTests(TestCase):
             name="Other Profile Isolation",
             subdomain="profile-isolation-other",
         )
-        self.organization.settings = {
-            **(self.organization.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.program = Program.objects.create(
             organization=self.organization,
             name="Isolation Program",

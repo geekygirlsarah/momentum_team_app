@@ -24,6 +24,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Program, ProgramDocument
 from programs.utils.notifications import get_sender_connection
 
@@ -101,13 +102,9 @@ def _reviewer_user(username="lead"):
 
 def _scoped_test_login(client, user):
     organization = Organization.objects.get(subdomain="gos")
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,

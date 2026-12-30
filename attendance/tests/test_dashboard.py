@@ -8,6 +8,7 @@ from django.utils import timezone
 from attendance.models import AttendanceSession
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
 
@@ -21,13 +22,10 @@ class DashboardAttendanceTests(TestCase):
             preferred_first_name="Test", last_name="Student", user=self.user
         )
         self.organization = self.student.organization
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         UserOrganizationMembership.objects.get_or_create(
             user=self.user,
             organization=self.organization,

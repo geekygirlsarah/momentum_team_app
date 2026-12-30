@@ -22,6 +22,7 @@ from organizations.utils import (
     get_organization_email_settings,
     get_sender_accounts,
     update_organization_email_settings,
+    update_organization_settings,
 )
 from programs.forms import ProgramEmailBalancesForm, ProgramEmailForm
 from programs.models import Adult, Program
@@ -306,13 +307,9 @@ class PortalEmailSettingsViewTests(TestCase):
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org
         )
-        org_settings = dict(self.org.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.org.settings = org_settings
-        self.org.save(update_fields=["settings"])
         now = timezone.now()
         OrganizationDomain.objects.update_or_create(
             organization=self.org,
@@ -337,13 +334,9 @@ class PortalEmailSettingsViewTests(TestCase):
 
     def login_as_member(self, user, organization=None, host="testserver"):
         organization = organization or self.org
-        org_settings = dict(organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = org_settings
-        organization.save(update_fields=["settings"])
         return scoped_login(
             self.client,
             user,
@@ -365,8 +358,9 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(resp.url, reverse("home"))
 
     def test_non_lead_cannot_update_separate_email_forms(self):
-        original_data = deepcopy(self.org_settings.data)
         self.login_as_member(self.mentor_user)
+        self.org_settings.refresh_from_db()
+        original_data = deepcopy(self.org_settings.data)
         for data in (
             {
                 "action": "update_general_email_settings",

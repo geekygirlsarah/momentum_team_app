@@ -178,6 +178,28 @@ Portal Settings, login help, and an email preview agree afterward. Reversing
 not reconstruct conflicting old values. An application rollback therefore
 requires a reviewed data-restoration plan, not just reversing the migration.
 
+Migration `organizations.0032_retire_legacy_organization_settings` moves the
+remaining legacy settings into `OrganizationSettings.data` before dropping the
+old organization JSON column. Existing legacy values win for the previously
+shared time-zone/account keys; effective email/payment settings stay canonical,
+and nonconflicting custom values are preserved. It handles missing settings rows
+and null documents. Ambiguous custom values, malformed JSON, structured-only
+policies or portal claims that would become newly active, and inactive
+legacy-only email/payment configuration stop the atomic migration with an
+organization-ID-only error. Review the affected organization through the
+approved operational process and explicitly reconcile its values before retrying;
+do not bypass this guard or print sensitive setting contents into logs.
+
+Back up and stop settings writers/jobs before deploying the schema and
+application together. Confirm organization-account restrictions, time zone,
+custom-host routing, labels, branding, and payment guidance afterward. Python
+`organization.settings` reads remain supported as a view of the single canonical
+document; constructor arguments, ORM filters/updates, and `save(update_fields=...)`
+can no longer reference a `settings` column. Persist changes through the settings
+helpers. Reversing `0032` restores the latest canonical settings into the legacy
+column, not the pre-deployment duplicates. This does not change `0031`'s separate
+rollback limitations.
+
 Renaming a team's display name does not change its portal address. Changing the
 team subdomain changes its hostname without preserving the old address.
 Update subdomain-based job arguments, replace shared/bookmarked links, and have

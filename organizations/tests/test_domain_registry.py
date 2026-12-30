@@ -34,17 +34,17 @@ from organizations.models import (
     generate_domain_verification_token,
 )
 from organizations.platform_forms import PlatformOrganizationForm
-from organizations.utils import get_organization_momentum_url, get_organization_url
+from organizations.utils import (
+    get_organization_momentum_url,
+    get_organization_url,
+    update_organization_settings,
+)
 
 
 def _tenant_scoped_login(client, user, organization, host):
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,
@@ -171,8 +171,9 @@ class OrganizationDomainRegistryTests(TestCase):
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_pending_domain_keeps_explicit_legacy_custom_domain_route(self):
-        self.gos.settings = {"custom_domain": "portal.girlsofsteelrobotics.org"}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(
+            self.gos, {"custom_domain": "portal.girlsofsteelrobotics.org"}
+        )
         domain = self.make_domain(self.gos, "portal.girlsofsteelrobotics.org")
 
         response = self.client.get("/login/", HTTP_HOST=domain.hostname)
@@ -204,10 +205,10 @@ class OrganizationDomainRegistryTests(TestCase):
                         )
 
     def test_disabled_legacy_custom_domain_does_not_route(self):
-        self.other.settings = {
-            "custom_domain": {"enabled": False, "domain": "robotigers.example.org"}
-        }
-        self.other.save(update_fields=["settings"])
+        update_organization_settings(
+            self.other,
+            {"custom_domain": {"enabled": False, "domain": "robotigers.example.org"}},
+        )
         cache.set("org_resolve:host:robotigers.example.org", self.other.pk, timeout=300)
 
         response = self.client.get(
@@ -240,26 +241,24 @@ class OrganizationDomainRegistryTests(TestCase):
 
     def test_duplicate_legacy_custom_domains_fail_closed(self):
         for org in (self.gos, self.other):
-            org.settings = {"custom_domain": "gos.example.org"}
-            org.save(update_fields=["settings"])
+            update_organization_settings(org, {"custom_domain": "gos.example.org"})
 
         self.assert_ambiguous_host_is_rejected(
             "gos.example.org", (self.gos.pk, self.other.pk)
         )
 
     def test_legacy_custom_domain_cannot_collide_with_tenant_subdomain(self):
-        self.gos.settings = {"custom_domain": "robotigers.momentumteam.app"}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(
+            self.gos, {"custom_domain": "robotigers.momentumteam.app"}
+        )
 
         self.assert_ambiguous_host_is_rejected(
             "robotigers.momentumteam.app", (self.gos.pk, self.other.pk)
         )
 
     def test_duplicate_custom_domain_claims_fail_closed_for_former_alias(self):
-        self.gos.settings = {"custom_domain": "gosadmin.com"}
-        self.gos.save(update_fields=["settings"])
-        self.other.settings = {"custom_domain": "gosadmin.com"}
-        self.other.save(update_fields=["settings"])
+        update_organization_settings(self.gos, {"custom_domain": "gosadmin.com"})
+        update_organization_settings(self.other, {"custom_domain": "gosadmin.com"})
 
         self.assert_ambiguous_host_is_rejected(
             "gosadmin.com", (self.gos.pk, self.other.pk)
@@ -331,8 +330,9 @@ class OrganizationDomainRegistryTests(TestCase):
         self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_ACTIVE
         )
-        self.gos.settings = {"custom_domain": "robotigers.example.org"}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(
+            self.gos, {"custom_domain": "robotigers.example.org"}
+        )
 
         self.assertEqual(
             get_organization_url(self.other), "https://robotigers.momentumteam.app"
@@ -467,7 +467,9 @@ class OrganizationDomainRegistryTests(TestCase):
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_only_registered_active_domain_is_used_for_organization_links(self):
-        self.other.settings = {"custom_domain": "legacy.example.org"}
+        update_organization_settings(
+            self.other, {"custom_domain": "legacy.example.org"}
+        )
         self.assertEqual(
             get_organization_url(self.other), "https://robotigers.momentumteam.app"
         )
@@ -770,8 +772,7 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_ACTIVE
         )
-        self.gos.settings = {"custom_domain": domain.hostname}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(self.gos, {"custom_domain": domain.hostname})
         scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
@@ -796,8 +797,7 @@ class OrganizationDomainRegistryTests(TestCase):
         domain = self.make_domain(
             self.other, "robotigers.example.org", OrganizationDomain.STATUS_DNS_VERIFIED
         )
-        self.gos.settings = {"custom_domain": domain.hostname}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(self.gos, {"custom_domain": domain.hostname})
         scoped_login(self.client, operator, platform=True)
         url = reverse(
             "platform_admin:organization_domain_action",
@@ -1032,8 +1032,7 @@ class OrganizationDomainRecoveryTests(TestCase):
         self.assertContains(response, recovery.verification_txt_value)
 
     def test_existing_custom_domain_claim_cannot_be_recovered_by_another_tenant(self):
-        self.original.settings = {"custom_domain": "gosadmin.com"}
-        self.original.save(update_fields=["settings"])
+        update_organization_settings(self.original, {"custom_domain": "gosadmin.com"})
         alias = OrganizationDomain.objects.create(
             organization=self.original, hostname="gosadmin.com"
         )
@@ -1167,8 +1166,9 @@ class OrganizationDomainRecoveryTests(TestCase):
             SimpleNamespace(strings=[recovery.verification_txt_value.encode("ascii")])
         ]
         self.verify_recovery(recovery)
-        self.original.settings = {"custom_domain": self.domain.hostname}
-        self.original.save(update_fields=["settings"])
+        update_organization_settings(
+            self.original, {"custom_domain": self.domain.hostname}
+        )
         self.approve_recovery(recovery)
         self.domain.refresh_from_db()
         self.assertEqual(self.domain.organization, self.original)
@@ -1201,8 +1201,7 @@ class OrganizationDomainRecoveryTests(TestCase):
             {"custom_domain": "elsewhere.example.org", "domain": self.domain.hostname},
         ):
             with self.subTest(settings=settings):
-                self.original.settings = settings
-                self.original.save(update_fields=["settings"])
+                update_organization_settings(self.original, settings)
                 self.tenant_post(
                     self.lead,
                     self.requester,
@@ -1279,7 +1278,7 @@ class OrganizationDomainRecoveryTests(TestCase):
             database.ops.quote_name.return_value = '"organizations_organization"'
             domain_recovery._lock_legacy_claims()
             database.cursor.return_value.__enter__.return_value.execute.assert_called_once_with(
-                'LOCK TABLE "organizations_organization" IN SHARE MODE'
+                'LOCK TABLE "organizations_organization" IN EXCLUSIVE MODE'
             )
 
 

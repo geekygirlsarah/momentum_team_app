@@ -36,6 +36,7 @@ from organizations.scoped_auth_session import (
     ScopedSessionGuardMiddleware,
     bind_authenticated_session,
 )
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -507,12 +508,14 @@ class LoginEmailRecoveryTests(TransactionTestCase):
         self.assertEqual(issued.recipient, "recovered@example.test")
 
     def test_forced_organization_email_policy_applies_to_recovery_address(self):
-        self.alpha.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaises(ValidationError):
             request_login_email_recovery(

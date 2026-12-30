@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import SlidingScaleForm
 from programs.models import (
     Adult,
@@ -35,12 +36,9 @@ def _gos():
 
 
 def _scoped_lead_login(client, user, organization):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -138,12 +136,9 @@ class SlidingScaleApplicationTests(TestCase):
 
     def _login_as(self, user, host=None):
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -763,12 +758,9 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
     def setUp(self):
         self.program = Program.objects.create(name="Test Program", active=True)
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         self.student = Student.objects.create(
             legal_first_name="Test",
             last_name="Student",

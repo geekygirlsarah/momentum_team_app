@@ -13,6 +13,7 @@ from badges.models import Badge, StudentBadge
 from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from portal.views import DashboardView, MyProfileView
 from programs.models import (
     Adult,
@@ -33,12 +34,9 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 class DashboardOrganizationTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(subdomain="gos")
-        organization_settings = dict(self.org.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.org.settings = organization_settings
-        self.org.save(update_fields=["settings"])
         self.other_org = Organization.objects.create(name="Other", subdomain="other")
         self.user = User.objects.create_user(
             username="dashboard-user", email="dashboard@example.com"
@@ -65,12 +63,9 @@ class DashboardOrganizationTests(TestCase):
         return self.client.get(reverse("profile_dashboard"))
 
     def _login_as(self, user, organization):
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

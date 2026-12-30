@@ -32,6 +32,7 @@ from guest_forms.services import send_submission_confirmation_email
 from momentum.adapter import AccountAdapter
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     EmailHistory,
     EmailHistoryAddress,
@@ -84,12 +85,10 @@ class EmailHistoryTests(TestCase):
             is_active=True,
         )
         for organization in (self.alpha, self.beta):
-            organization_settings = dict(organization.settings or {})
-            organization_settings.update(
-                org_account_enabled=True, org_email_domain="example.test"
+            update_organization_settings(
+                organization,
+                dict(org_account_enabled=True, org_email_domain="example.test"),
             )
-            organization.settings = organization_settings
-            organization.save(update_fields=["settings"])
 
     def _login_as(self, user, organization):
         scoped_login(

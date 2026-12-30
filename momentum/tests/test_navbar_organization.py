@@ -8,6 +8,7 @@ from badges.models import Badge, StudentBadge
 from momentum.context_processors import navbar_context
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -566,12 +567,14 @@ class NavbarOrganizationTests(TestCase):
             is_alumni=True,
             photo="private/navbar-avatar.jpg",
         )
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example.test",
-            "force_parent_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example.test",
+                "force_parent_org_email": True,
+            },
+        )
         scoped_login(
             self.client,
             self.user,

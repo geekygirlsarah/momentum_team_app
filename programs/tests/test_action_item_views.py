@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.action_item_utils import visible_action_items_for_user
 from programs.models import (
     ActionItem,
@@ -34,12 +35,9 @@ def _scoped_login(client, user, organization):
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,

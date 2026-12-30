@@ -33,7 +33,7 @@ class SchoolDistrictBackfillMigrationTest(TransactionTestCase):
     def _restore_default_organization(self):
         organization, _ = Organization.objects.get_or_create(
             subdomain="gos",
-            defaults={"name": "Girls of Steel", "is_active": True, "settings": {}},
+            defaults={"name": "Girls of Steel", "is_active": True},
         )
         OrganizationSettings.objects.get_or_create(organization=organization)
 

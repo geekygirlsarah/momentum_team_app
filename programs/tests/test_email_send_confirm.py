@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 MODAL_MARKERS = [
@@ -39,12 +40,13 @@ MODAL_MARKERS = [
 class EmailSendConfirmModalTests(TestCase):
     def _organization(self):
         organization = Organization.objects.get(subdomain="gos")
-        organization.settings = {
-            **(organization.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        organization.save(update_fields=["settings"])
+        update_organization_settings(
+            organization,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         return organization
 
     def _login_as(self, username, role, email):

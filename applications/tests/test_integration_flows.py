@@ -20,6 +20,7 @@ from applications.models import (
 from applications.tests.access_helpers import verify_application_browser
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Program, RaceEthnicity, School, Student
 
 
@@ -133,13 +134,10 @@ class ApplicationIntegrationFlowTests(TestCase):
 
     def _login_reviewer(self):
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.reviewer,

@@ -101,11 +101,15 @@ def _active_organizations_with_portal_urls():
         get_organization_url,
     )
 
-    organizations = list(Organization.objects.filter(is_active=True).order_by("name"))
+    organizations = list(
+        Organization.objects.filter(is_active=True)
+        .select_related("organization_settings")
+        .order_by("name")
+    )
     registered_domains = list(
-        OrganizationDomain.objects.select_related("organization").order_by(
-            "created_at", "pk"
-        )
+        OrganizationDomain.objects.select_related(
+            "organization__organization_settings"
+        ).order_by("created_at", "pk")
     )
     routing_snapshot = build_organization_routing_snapshot(
         organizations, registered_domains

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from django.db import connection, models, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TransactionTestCase
 
 
 class SharedBrandingMigrationTests(TransactionTestCase):
@@ -64,7 +64,9 @@ class SharedBrandingMigrationTests(TransactionTestCase):
             name="Empty Team", subdomain="empty-branding"
         )
 
-        restore_schema()
+        MigrationExecutor(connection).migrate(
+            [("organizations", "0031_consolidate_organization_branding")]
+        )
 
         existing.refresh_from_db()
         legacy.refresh_from_db()
@@ -123,8 +125,16 @@ class SharedBrandingMigrationTests(TransactionTestCase):
         )
 
 
-class SharedBrandingReconciliationTests(TestCase):
+class SharedBrandingReconciliationTests(TransactionTestCase):
     def setUp(self):
+        def restore_schema():
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+        self.addCleanup(restore_schema)
+        MigrationExecutor(connection).migrate(
+            [("organizations", "0030_rename_organization_slug_subdomain")]
+        )
         self.apps = (
             MigrationExecutor(connection)
             .loader.project_state(

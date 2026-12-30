@@ -26,7 +26,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.services import send_invitation_email
-from organizations.utils import get_organization_url
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import Adult
 from programs.permission_views import (
     get_user_role,
@@ -48,13 +48,9 @@ def create_verified_ownership(user, organization, email):
 
 
 def _login_org_member(client, user, organization, *, login_email=None):
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.com",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     if login_email is None:
         try:
             login_email = user.account_ownership.login_email or None

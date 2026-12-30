@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import FeeAssignmentEditForm, FeeForm
 from programs.models import (
     Enrollment,
@@ -52,10 +53,9 @@ class FinanceTenantIsolationTests(TestCase):
         )
         self.alpha_host = "finance-alpha.localhost"
         self.beta_host = "finance-beta.localhost"
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
 
         self.user = User.objects.create_user(
             username="finance-lead", email="finance-lead@example.test"

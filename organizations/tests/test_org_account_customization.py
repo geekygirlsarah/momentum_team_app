@@ -12,6 +12,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.platform_forms import PlatformOrganizationForm
+from organizations.tests.factories import create_organization
 from organizations.utils import (
     update_organization_email_settings,
     update_organization_payment_settings,
@@ -81,14 +82,14 @@ class OrganizationAccountModelMethodTests(TestCase):
         self.assertEqual(self.org.get_setting("org_email_domain"), "sciencey.org")
         self.assertTrue(self.org.get_setting("force_student_org_email"))
 
-    def test_shared_setting_precedence_and_model_setters_keep_stores_in_sync(self):
+    def test_model_setters_update_the_same_settings_document(self):
         org_settings = OrganizationSettings.objects.create(
             organization=self.org, data={"org_account_enabled": True}
         )
         self.assertTrue(org_settings.get_setting("org_account_enabled"))
 
-        self.org.settings["org_account_enabled"] = False
-        self.org.save(update_fields=["settings", "updated_at"])
+        self.org.set_setting("org_account_enabled", False)
+        org_settings.refresh_from_db()
         self.assertFalse(org_settings.get_setting("org_account_enabled"))
 
         org_settings.set_setting("org_account_enabled", True)
@@ -102,13 +103,15 @@ class OrganizationAccountModelMethodTests(TestCase):
         self.assertFalse(org_settings.data["org_account_enabled"])
 
     def test_platform_form_preserves_structured_settings_and_syncs_shared_fields(self):
-        self.org.settings = {
-            "custom_legacy_setting": "keep legacy value",
-        }
-        self.org.save(update_fields=["settings", "updated_at"])
-        org_settings = OrganizationSettings.objects.create(
-            organization=self.org,
-            data={
+        update_organization_settings(
+            self.org,
+            {
+                "custom_legacy_setting": "keep legacy value",
+            },
+        )
+        org_settings = update_organization_settings(
+            self.org,
+            {
                 "email_settings": {
                     "primary_color": "#123456",
                     "footer_text": "Structured footer",
@@ -179,7 +182,7 @@ class OrganizationAccountModelMethodTests(TestCase):
 
 class ScopedOrganizationLoginPolicyTests(TestCase):
     def setUp(self):
-        self.custom_org = Organization.objects.create(
+        self.custom_org = create_organization(
             name="Somewhere High School",
             subdomain="somewhere-hs",
             settings={
@@ -286,7 +289,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
         )
 
     def test_personal_only_organization_allows_personal_email_for_all(self):
-        personal_org = Organization.objects.create(
+        personal_org = create_organization(
             name="Community Robotics",
             subdomain="community-robotics",
             settings={
@@ -425,7 +428,7 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
 class AndrewIdManagementViewTenantTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.org = Organization.objects.create(
+        self.org = create_organization(
             name="Somewhere HS",
             subdomain="somewhere-hs",
             settings={
@@ -497,7 +500,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         ALLOWED_HOSTS=[".localhost", "testserver"],
     )
     def test_login_page_renders_custom_login_hint(self):
-        org = Organization.objects.create(
+        org = create_organization(
             name="Sciencey Org",
             subdomain="sciencey-org",
             settings={
@@ -508,11 +511,9 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "force_student_org_email": True,
             },
         )
-        OrganizationSettings.objects.create(
-            organization=org,
-            data={
-                "email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}
-            },
+        update_organization_settings(
+            org,
+            {"email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}},
         )
         response = self.client.get("/login/", HTTP_HOST="sciencey-org.localhost")
         self.assertEqual(response.status_code, 200)
@@ -521,7 +522,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         self.assertContains(response, "@scienceyrobotics.org")
         self.assertContains(response, "Sciencey SSO")
 
-        other = Organization.objects.create(
+        other = create_organization(
             name="Other Org",
             subdomain="other-org",
             settings={
@@ -531,11 +532,9 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "force_mentor_org_email": True,
             },
         )
-        OrganizationSettings.objects.create(
-            organization=other,
-            data={
-                "email_settings": {"logo_url": "https://example.test/other-logo.png"}
-            },
+        update_organization_settings(
+            other,
+            {"email_settings": {"logo_url": "https://example.test/other-logo.png"}},
         )
         other_response = self.client.get("/login/", HTTP_HOST="other-org.localhost")
         self.assertEqual(other_response.status_code, 200)

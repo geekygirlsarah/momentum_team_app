@@ -14,6 +14,7 @@ from applications.services import (
 )
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 
 
@@ -152,13 +153,10 @@ class MentorReviewToConversionStoryTest(TestCase):
 
     def _login_reviewer(self, app):
         reviewer = self._reviewer(app.organization)
-        organization_settings = dict(app.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            app.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        app.organization.settings = organization_settings
-        app.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             reviewer,

@@ -11,7 +11,6 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from organizations.forms import OrganizationBrandingForm
 from organizations.models import (
-    SHARED_ORGANIZATION_SETTING_KEYS,
     Organization,
     OrganizationSettings,
     UserOrganizationMembership,
@@ -152,6 +151,17 @@ class PlatformProfileContactEmailForm(forms.Form):
 class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
     """Form to create and edit organizations along with their OrganizationSettings."""
 
+    setting_fields = (
+        "time_zone",
+        "org_account_enabled",
+        "org_account_name",
+        "org_email_domain",
+        "force_mentor_org_email",
+        "force_student_org_email",
+        "force_parent_org_email",
+        "force_alumni_org_email",
+    )
+
     reply_to_email = forms.EmailField(
         required=False,
         max_length=254,
@@ -218,11 +228,6 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance and self.instance.pk:
-            organization_data = (
-                dict(self.instance.settings)
-                if isinstance(self.instance.settings, dict)
-                else {}
-            )
             structured_data = (
                 OrganizationSettings.objects.filter(organization=self.instance)
                 .values_list("data", flat=True)
@@ -230,18 +235,14 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
             )
             if not isinstance(structured_data, dict):
                 structured_data = {}
-            for key in SHARED_ORGANIZATION_SETTING_KEYS:
+            for key in self.setting_fields:
                 if key not in self.fields:
                     continue
-                if key in organization_data:
-                    self.fields[key].initial = organization_data[key]
-                elif key in structured_data:
+                if key in structured_data:
                     self.fields[key].initial = structured_data[key]
             # Hide initial lead mentor field on edit
             self.fields.pop("initial_lead_mentor_email", None)
-            time_zone_name = organization_data.get("time_zone")
-            if time_zone_name is None:
-                time_zone_name = structured_data.get("time_zone")
+            time_zone_name = structured_data.get("time_zone")
             try:
                 self.fields["time_zone"].initial = validate_iana_timezone(
                     time_zone_name
@@ -280,9 +281,8 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
 
     def save(self, commit=True):
         org = super().save(commit=False)
-        settings_dict = dict(org.settings) if isinstance(org.settings, dict) else {}
         shared_settings = {}
-        for key in SHARED_ORGANIZATION_SETTING_KEYS:
+        for key in self.setting_fields:
             # Unrendered policies and retired settings must not be cleared by
             # a quick-start edit, including edits submitted from an older tab.
             if key not in self.data:
@@ -291,8 +291,6 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
             if val is not None:
                 shared_settings[key] = val
 
-        settings_dict.update(shared_settings)
-        org.settings = settings_dict
         if not commit:
             return org
 
@@ -302,11 +300,6 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
                 for field in self._meta.fields:
                     setattr(saved_org, field, getattr(org, field))
                 org = saved_org
-                settings_dict = (
-                    dict(org.settings) if isinstance(org.settings, dict) else {}
-                )
-                settings_dict.update(shared_settings)
-                org.settings = settings_dict
 
             org.save()
             (

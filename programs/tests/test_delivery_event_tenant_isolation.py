@@ -11,6 +11,7 @@ from applications.models import Application
 from momentum.test_runner import _assign_default_test_org
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     EmailDeliveryEvent,
@@ -50,12 +51,13 @@ class EmailDeliveryTenantIsolationTests(TestCase):
             name="Delivery Beta", subdomain="delivery-beta"
         )
         for organization in (self.alpha, self.beta):
-            organization.settings = {
-                **(organization.settings or {}),
-                "org_account_enabled": True,
-                "org_email_domain": "example.test",
-            }
-            organization.save(update_fields=["settings"])
+            update_organization_settings(
+                organization,
+                {
+                    "org_account_enabled": True,
+                    "org_email_domain": "example.test",
+                },
+            )
         self.alpha_host = "delivery-alpha.localhost"
         self.beta_host = "delivery-beta.localhost"
         self.alpha_program = Program.objects.create(

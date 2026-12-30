@@ -17,6 +17,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.scoped_auth_session import bind_authenticated_session
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 
 
@@ -190,12 +191,14 @@ class PlatformTenantTransitionTests(TestCase):
 
         self.bind_actor()
         user, _ = self.make_combined_user()
-        self.organization.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaises(ValidationError):
             convert_superuser_to_tenant(
@@ -225,12 +228,14 @@ class PlatformTenantTransitionTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=user, organization=self.organization, role="Parent", is_active=False
         )
-        self.organization.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_parent_org_email": True,
-        }
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_parent_org_email": True,
+            },
+        )
 
         owner = convert_superuser_to_tenant(
             self.request,

@@ -21,6 +21,7 @@ from momentum.test_runner import (
 )
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -46,10 +47,9 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             )
 
         self.alpha = Organization.objects.get(subdomain="gos")
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         self.beta = Organization.objects.create(
             name="Guest Files Beta",
             subdomain="guest-files-beta",
@@ -72,12 +72,10 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.alpha
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

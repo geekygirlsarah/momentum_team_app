@@ -14,6 +14,7 @@ from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
 from organizations.models import Organization
+from organizations.tests.factories import create_organization
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 from travel.models import (
     TravelDeparture,
@@ -30,7 +31,7 @@ from travel.reminders import (
 
 class TravelReminderTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Travel Reminder Tests",
             subdomain="travel-reminder-tests",
             settings={"time_zone": "America/Los_Angeles"},
@@ -592,7 +593,7 @@ class TravelReminderTests(TestCase):
 
 class TravelReminderConcurrencyTests(TransactionTestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Travel Reminder Lock Test",
             subdomain="travel-reminder-lock-test",
             settings={"time_zone": "America/Los_Angeles"},

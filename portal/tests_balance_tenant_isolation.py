@@ -11,6 +11,7 @@ from django.utils import timezone
 from momentum.test_runner import _assign_default_test_org
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from portal.views import DashboardView, ParentPaymentsView
 from programs.models import (
     Adult,
@@ -62,12 +63,13 @@ class ParentBalanceTenantIsolationTests(TestCase):
             name="Balance Beta",
             subdomain="parent-balance-beta",
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.alpha_host = "parent-balance-alpha.localhost"
         self.parent_user = User.objects.create_user(
             username="parent-balance-user",
