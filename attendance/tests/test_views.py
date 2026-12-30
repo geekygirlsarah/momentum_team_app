@@ -6,8 +6,8 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession, KioskConfig
+from momentum.test_runner import get_default_organization
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import Adult, Program, ProgramFeature, RolePermission, Student
 
 from .base import (

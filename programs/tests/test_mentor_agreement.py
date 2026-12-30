@@ -563,6 +563,7 @@ class MentorAgreementViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Version 1")
         self.assertContains(response, "I Agree")
+        self.assertContains(response, "<title>Mentor Agreements | Momentum</title>")
 
     def test_data_access_policy_can_be_read_after_acceptance(self):
         MentorAgreementAcceptance.objects.create(

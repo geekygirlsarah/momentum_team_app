@@ -12,7 +12,6 @@ from django.test import (
     RequestFactory,
     TestCase,
     TransactionTestCase,
-    override_settings,
 )
 from django.urls import reverse
 from django.utils.crypto import get_random_string
@@ -28,7 +27,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
-from organizations.utils import get_default_organization
+from organizations.utils import get_organization_settings
 from programs.models import Adult, Student
 from programs.permission_views import get_user_role
 from programs.signals import sync_adult_memberships, sync_student_memberships
@@ -110,9 +109,9 @@ class LegacyGoSDefaultsMigrationTests(TransactionTestCase):
 
 
 class NoGoSDefaultsTests(TestCase):
-    def test_empty_default_organization_slug_does_not_resolve_an_organization(self):
-        with override_settings(DEFAULT_ORGANIZATION_SLUG=""):
-            self.assertIsNone(get_default_organization())
+    def test_no_organization_context_uses_neutral_settings(self):
+        self.assertEqual(get_organization_settings().get("portal_title"), "")
+        self.assertFalse(get_organization_settings().get("org_account_enabled"))
 
     def test_new_organization_has_neutral_role_and_account_defaults(self):
         organization = Organization.objects.create(
@@ -193,7 +192,6 @@ class NoGoSDefaultsTests(TestCase):
             UserOrganizationMembership.objects.filter(user=member).exists()
         )
 
-    @override_settings(DEFAULT_ORGANIZATION_SLUG="")
     def test_email_settings_without_request_organization_does_not_mutate_tenants(self):
         superuser = User.objects.create_superuser(
             username="platform-admin",

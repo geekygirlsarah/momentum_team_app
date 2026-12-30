@@ -5,12 +5,6 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
-LEGACY_ORGANIZATION_HOSTNAMES = {
-    "portal.girlsofsteelrobotics.org",
-    "girlsofsteelrobotics.org",
-    "gosadmin.com",
-}
-
 DOMAIN_TXT_PREFIX = "_momentum-verification"
 _DOMAIN_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 

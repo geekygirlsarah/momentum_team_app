@@ -24,9 +24,10 @@ from calendar_feeds.tests.factories import (
     make_program,
     make_student_user,
 )
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization, update_organization_settings
+from organizations.utils import update_organization_settings
 
 
 def _login_as_default_org_member(client, user):

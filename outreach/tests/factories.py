@@ -4,9 +4,9 @@ from datetime import datetime
 
 from django.utils import timezone
 
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 from outreach.models import OutreachEvent, OutreachShift
 
 

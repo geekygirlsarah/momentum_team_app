@@ -804,7 +804,6 @@ class OrganizationEmailBrandingTests(TestCase):
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class CanonicalEmailBrandingTests(TestCase):
-    @override_settings(DEFAULT_ORGANIZATION_SLUG="missing")
     def test_missing_organization_does_not_link_to_generic_site(self):
         self.assertEqual(get_organization_email_settings()["portal_url"], "")
 

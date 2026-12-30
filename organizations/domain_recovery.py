@@ -11,7 +11,6 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.service import log_event
 from organizations.domain_utils import (
-    LEGACY_ORGANIZATION_HOSTNAMES,
     get_legacy_custom_hostname,
     is_momentum_hostname,
     normalize_domain_hostname,
@@ -82,7 +81,6 @@ def _eligible(domain, organization, recovery=None, *, lock_organizations=False):
         or domain.dns_verified_at is not None
         or domain.activated_at is not None
         or domain.activated_by_id is not None
-        or domain.hostname in LEGACY_ORGANIZATION_HOSTNAMES
         or is_momentum_hostname(domain.hostname)
     ):
         return False

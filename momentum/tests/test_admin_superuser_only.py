@@ -4,9 +4,9 @@ from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase
 
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
 
 TARGET_APP_LABELS = {
     "applications",

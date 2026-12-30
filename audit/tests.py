@@ -14,10 +14,10 @@ from audit.events import AuditEvent
 from audit.logging_handlers import AuditStderrHandler, AuditStdoutHandler
 from audit.models import AuditLog
 from audit.service import log_deletion, log_event
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, Vendor
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import (
     Adult,
     AdultStudentRelationship,

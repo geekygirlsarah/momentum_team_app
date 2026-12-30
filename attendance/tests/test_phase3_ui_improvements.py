@@ -6,8 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from momentum.test_runner import get_default_organization
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 from .base import make_lead_mentor_user, scoped_test_login

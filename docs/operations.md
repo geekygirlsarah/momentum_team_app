@@ -153,11 +153,18 @@ reversing `0029` does not restore former alias values.
 
 Renaming a team's display name does not change its portal address. Changing the
 team subdomain changes its hostname without preserving the old address.
-Update subdomain-based job arguments and `DEFAULT_ORGANIZATION_SLUG` if applicable
-(the configuration name is retained for compatibility but now selects `subdomain`),
-replace shared/bookmarked links, and have users sign in on the new host. Keep
-the legacy `gos` identifier unless its special legacy-host routing is separately
-reviewed.
+Update subdomain-based job arguments, replace shared/bookmarked links, and have
+users sign in on the new host. Custom-domain routing follows explicit
+organization claims rather than a special subdomain.
+
+Before deploying removal of the old hardcoded GoS hostnames, inventory every
+hostname still in use and confirm it has an active, DNS-verified and
+operator-activated `OrganizationDomain` record for its owner. A DNS CNAME or a
+previously working URL alone does not establish such a record. Existing
+free-form custom-domain settings are a temporary compatibility route, not
+verified registry records. Confirm trusted host admission and HTTPS as usual;
+unconfigured hostnames will return 404 after deployment. No domain records are
+created or activated automatically.
 
 ## Multi-Tenant Auth & Cutover
 

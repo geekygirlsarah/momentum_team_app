@@ -368,7 +368,15 @@ class MarketingHomePageTests(TestCase):
         self.assertEqual(response.url, reverse("profile_dashboard"))
 
     def test_gos_legacy_cname_redirects_to_login_for_anonymous(self):
-        """Anonymous request to portal.girlsofsteelrobotics.org acts as GoS tenant site."""
+        """A registered custom hostname acts as its owner's tenant site."""
+        OrganizationDomain.objects.create(
+            organization=self.gos,
+            hostname="portal.girlsofsteelrobotics.org",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=timezone.now(),
+            activated_at=timezone.now(),
+            activated_by=self.platform_admin,
+        )
         response = self.client.get("/", HTTP_HOST="portal.girlsofsteelrobotics.org")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith(reverse("tenant_login")))

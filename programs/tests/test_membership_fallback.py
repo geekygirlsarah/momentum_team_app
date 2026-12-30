@@ -349,7 +349,7 @@ class ScopedFallbackTests(TestCase):
         for outcome in (None, RuntimeError("no default organization")):
             with self.subTest(outcome=outcome):
                 with patch(
-                    "organizations.utils.get_default_organization",
+                    "momentum.test_runner.get_default_organization",
                     side_effect=outcome if isinstance(outcome, Exception) else None,
                     return_value=None,
                 ):
@@ -368,7 +368,7 @@ class ScopedFallbackTests(TestCase):
         user = User.objects.create_user(username="missing_default_legacy")
         user.groups.add(Group.objects.get_or_create(name="LeadMentor")[0])
 
-        with patch("organizations.utils.get_default_organization", return_value=None):
+        with patch("momentum.test_runner.get_default_organization", return_value=None):
             self.assertIsNone(get_user_role(user))
             self.assertFalse(user_is_lead_mentor(user))
             self.assertEqual(get_user_role(user, org=self.gos), "LeadMentor")

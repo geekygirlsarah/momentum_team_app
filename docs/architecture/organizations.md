@@ -26,7 +26,7 @@ Represents an independent tenant in the platform.
 - `is_active`: Boolean flag indicating if the organization is active.
 - `settings`: JSONField storing organization-specific configuration overrides.
 
-The legacy Girls of Steel organization with subdomain `gos` is seeded via data migration `0002_seed_gos_organization`. It is not an implicit runtime fallback: production leaves `DEFAULT_ORGANIZATION_SLUG` empty unless an operator explicitly configures it; test settings retain `gos` for legacy fixtures. This external configuration name is retained for deployment compatibility and now selects `Organization.subdomain`.
+Historical migration `0002_seed_gos_organization` seeded Girls of Steel. No organization is implicitly selected for real requests; hostname resolution uses organization records and domain claims.
 
 ### Account ownership and scoped login
 
@@ -544,13 +544,13 @@ Stores custom portal hostnames separately from free-form organization settings:
 - New requests begin in `pending_verification`; the organization proves DNS control with the displayed TXT challenge.
 - DNS proof moves a domain to `dns_verified`, but only an operator may activate it after confirming DNS routing, HTTPS, and trusted host admission.
 - Only active registry records are used for newly registered custom-domain routing and canonical portal links. Disabling an active record takes effect on the next request, including requests that have a cached hostname mapping.
-- Existing GoS aliases and previously configured free-form custom domains remain as temporary compatibility routes; they are not automatically copied into or marked active in the registry. A pending registry request does not interrupt an existing legacy route, but disabling its registry record blocks that route. Inventory, verify, and transition these hosts before removing the compatibility paths.
+- Previously configured free-form custom domains remain as temporary compatibility routes; they are not automatically copied into or marked active in the registry. A pending registry request does not interrupt an existing free-form route, but disabling its registry record blocks that route. Inventory, verify, and transition these hosts before removing the compatibility paths.
 - Requests reserve their hostname even before DNS verification and after disablement. There is no automatic expiry. Do not treat an unverified reservation as proof of ownership.
 - A domain record's hostname and organization are immutable through ordinary model saves. The only approved identity change is the locked, audited recovery transition below; bulk database updates outside that service bypass validation and must not change those fields.
 
 ### Recovery of an unverified reservation
 
-1. A lead mentor on the requesting tenant's portal requests recovery of the reserved hostname. Only another tenant's never-verified, never-activated pending reservation is eligible; verified, active, disabled and legacy alias claims are not transferred. Existing free-form custom-domain claims also block recovery.
+1. A lead mentor on the requesting tenant's portal requests recovery of the reserved hostname. Only another tenant's never-verified, never-activated pending reservation is eligible; verified, active and disabled claims are not transferred. Existing free-form custom-domain claims also block recovery.
 2. The requesting tenant publishes its independent TXT challenge and checks it in portal settings. Challenges and recovery records are scoped to that tenant. A revoked request cannot be approved; a new request gets a new challenge. Competing tenants may each request recovery, but cannot reuse one another's proof.
 3. A root-domain platform superuser reviews the request on the requesting organization's platform detail page. Approval rechecks the reservation identity, status, legacy claims, and the fresh TXT proof while holding the registry lock. Failure or a DNS error leaves ownership unchanged. A competing claim, changed original token, or original verification makes older requests ineligible; revoke and request again if appropriate.
 4. Successful approval records the old and new organization IDs in the audit log and retains recovery history and original reservation attribution. The registry row becomes DNS-verified but **not active**. The operator must separately confirm routing, HTTPS, and trusted host admission, and activate it using the existing activation workflow. Until then the recovered domain does not route to the new tenant.
@@ -589,12 +589,11 @@ All organization-owned models across apps (`programs`, `applications`, `attendan
 
 Resolution uses the validated request hostname only; `HttpRequest.get_host()` enforces Django's `ALLOWED_HOSTS` before routing:
 1. **Root Marketing Domain**: The configured `MOMENTUM_ROOT_DOMAIN` (default `localhost` in settings) and its `www` host, plus the Momentum marketing root, have no organization context and serve the platform's public pages.
-2. **Legacy Aliases**: Known GoS hosts (such as `portal.girlsofsteelrobotics.org` and `gosadmin.com`) resolve to the active `gos` organization.
-3. **Registered Custom Domains**: An exact hostname match against an active `OrganizationDomain` record in the `active` state resolves that tenant. New records require an exact DNS TXT challenge and explicit operator activation after HTTPS and host admission are ready. The hostname must also pass Django `ALLOWED_HOSTS` or a trusted, validated ingress boundary.
-4. **Tenant Subdomains**: One tenant label beneath `MOMENTUM_ROOT_DOMAIN` or `.localhost` resolves by matching the organization's `subdomain`.
-5. **No Match**: An unresolved host has no organization. Middleware returns a direct 404 for non-platform hosts rather than falling back to a session or `DEFAULT_ORGANIZATION_SLUG`. Static and media paths remain exempt; Django's synthetic `testserver` host uses the configured default organization only while tests run.
+2. **Registered Custom Domains**: An exact hostname match against an active `OrganizationDomain` record in the `active` state resolves that tenant. New records require an exact DNS TXT challenge and explicit operator activation after HTTPS and host admission are ready. The hostname must also pass Django `ALLOWED_HOSTS` or a trusted, validated ingress boundary.
+3. **Tenant Subdomains**: One tenant label beneath `MOMENTUM_ROOT_DOMAIN` or `.localhost` resolves by matching the organization's `subdomain`.
+4. **No Match**: An unresolved host has no organization. Middleware returns a direct 404 for non-platform hosts rather than falling back to a session or default organization. Static and media paths remain exempt; Django's synthetic `testserver` host uses a test fixture only while tests run.
 
-Existing free-form custom-domain settings and GoS aliases remain temporary compatibility routes during transition; they are not treated as verified registry records. Do not migrate them into the registry as active without inventory and verification. Organization-routing headers are ignored. Do not rely on the hostname as a substitute for membership and object-level authorization; tenant views must still enforce their established access rules.
+Existing free-form custom-domain settings remain temporary compatibility routes during transition; they are not treated as verified registry records. Do not migrate them into the registry as active without inventory and verification. Former hardcoded GoS aliases require an explicit organization domain claim. Organization-routing headers are ignored. Do not rely on the hostname as a substitute for membership and object-level authorization; tenant views must still enforce their established access rules.
 
 ### Authenticated tenant membership guard
 

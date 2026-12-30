@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-30
 
 ### Changed
+- Former hardcoded GoS hostnames now resolve only through organization-owned domain configuration; the default-organization environment variable is no longer used. Verify existing custom-domain records before deployment.
+- Mentor agreement seeding now requires an organization and policy file, and scopes versioning and deactivation to that organization.
+- Shared agreement, guest-review, and installable-app labels no longer use GoS- or CMU-specific branding.
 - Organizations now use one Team subdomain field instead of separate slug and subdomain aliases. Migration `organizations.0029_single_portal_address` removes the redundant alias; `0030_rename_organization_slug_subdomain` renames the retained slug to subdomain without changing its values. GoS keeps its `gos` address and legacy domains.
 - Platform Admin organization creation now prioritizes team identity, portal address, time zone, support contact, and email reply-to, with optional branding and deferred advanced setup.
 - With scoped login enabled, creation prepares the initial Lead Mentor invitation without sending it or matching an existing global account. The organization detail page now shows a launch checklist and prominent invitation preparation/send/retry actions; the first program can be configured after the Lead Mentor joins.

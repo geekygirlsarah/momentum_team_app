@@ -20,7 +20,7 @@ requested organization is:
 Role and boolean-helper checks (`get_user_role`, `user_is_*`) resolve only
 within an explicitly supplied organization. Non-superusers without organization
 context receive no role and fail boolean checks; authorization never resolves
-`DEFAULT_ORGANIZATION_SLUG` as a fallback. Superusers remain organization-agnostic.
+a default organization as a fallback. Superusers remain organization-agnostic.
 
 Scoping rules:
 

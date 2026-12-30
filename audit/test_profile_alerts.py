@@ -10,9 +10,9 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.profile_alerts import check_profile_access_anomaly
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import Adult, Student
 
 User = get_user_model()

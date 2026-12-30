@@ -10,7 +10,6 @@ from django.utils import timezone
 from django.utils.functional import lazy
 
 from .domain_utils import (
-    LEGACY_ORGANIZATION_HOSTNAMES,
     get_legacy_custom_hostname,
     is_momentum_hostname,
     is_valid_domain_label,
@@ -213,31 +212,6 @@ def _resolve_portal_url(raw_cfg: Dict[str, Any], org: Optional[Organization]) ->
     return get_organization_url(org) if org else ""
 
 
-def get_default_organization(subdomain: Optional[str] = None) -> Optional[Organization]:
-    """Return the active organization for the given subdomain, or None if not found.
-
-    If ``subdomain`` is provided, looks up by that subdomain.
-    If ``subdomain`` is ``None``, uses the ``DEFAULT_ORGANIZATION_SLUG`` setting
-    (the existing configuration name is retained for deployment compatibility).
-    Returns ``None`` when no matching active organization exists (instead of
-    silently falling back to a hardcoded GoS row).
-    """
-    from organizations.models import Organization
-
-    target_subdomain = (
-        subdomain
-        if subdomain is not None
-        else getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
-    )
-    if not target_subdomain:
-        return None
-    return (
-        Organization.objects.filter(subdomain__iexact=target_subdomain, is_active=True)
-        .select_related("organization_settings")
-        .first()
-    )
-
-
 def get_organization_url(organization: Optional[Organization] = None) -> str:
     """Return the canonical public URL for an organization."""
     if not organization:
@@ -345,8 +319,6 @@ def _hostname_claim_candidates(host, root_domain):
     query = models.Q(settings__has_key="custom_domain") | models.Q(
         settings__has_key="domain"
     )
-    if host in LEGACY_ORGANIZATION_HOSTNAMES:
-        query |= models.Q(subdomain="gos")
     if label:
         query |= models.Q(subdomain__iexact=label)
 
@@ -356,13 +328,8 @@ def _hostname_claim_candidates(host, root_domain):
         .filter(query)
         .select_related("organization_settings")
     ):
-        if (
-            _organization_custom_hostname(organization) == host
-            or (
-                host in LEGACY_ORGANIZATION_HOSTNAMES
-                and organization.subdomain == "gos"
-            )
-            or (label and label == str(organization.subdomain or "").lower())
+        if _organization_custom_hostname(organization) == host or (
+            label and label == str(organization.subdomain or "").lower()
         ):
             candidates[organization.pk] = organization
     return candidates
@@ -380,10 +347,6 @@ def _select_hostname_organization(host, registered_domain, candidates):
                 OrganizationDomain.STATUS_ACTIVE,
             }
             or is_momentum_hostname(host)
-            or (
-                host in LEGACY_ORGANIZATION_HOSTNAMES
-                and registered_domain.organization.subdomain != "gos"
-            )
             or (
                 registered_domain.status
                 in {
@@ -437,9 +400,6 @@ def build_organization_routing_snapshot(organizations, registered_domains):
         if not organization.is_active:
             continue
         add_claim(_organization_custom_hostname(organization), organization)
-        if organization.subdomain == "gos":
-            for host in LEGACY_ORGANIZATION_HOSTNAMES:
-                add_claim(host, organization)
         if is_valid_tenant_label(organization.subdomain):
             for domain in {root_domain, "localhost"}:
                 if domain:
@@ -471,13 +431,8 @@ def _hostname_routes_to_organization(organization, host, root_domain):
 def hostname_has_conflicting_claims(domain):
     """Check whether a proposed activation conflicts with another tenant."""
     root_domain = _configured_root_domain()
-    if (
-        _is_platform_hostname(domain.hostname, root_domain)
-        or is_momentum_hostname(domain.hostname)
-        or (
-            domain.hostname in LEGACY_ORGANIZATION_HOSTNAMES
-            and domain.organization.subdomain != "gos"
-        )
+    if _is_platform_hostname(domain.hostname, root_domain) or is_momentum_hostname(
+        domain.hostname
     ):
         return True
     return any(
@@ -504,6 +459,8 @@ def resolve_organization_from_request(request) -> Optional[Organization]:
     # Keep Django's synthetic test host compatible with legacy tests only. It is
     # never used as a fallback for a real hostname.
     if host == "testserver" and getattr(settings, "TESTING", False):
+        from momentum.test_runner import get_default_organization
+
         organization = get_default_organization()
         request._cached_organization = organization
         request._is_platform_domain = organization is None

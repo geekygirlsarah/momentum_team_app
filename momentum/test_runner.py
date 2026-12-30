@@ -19,6 +19,17 @@ from django.utils.deprecation import (
 _default_org_id = None
 
 
+def get_default_organization():
+    """Return the seeded organization used by legacy test fixtures."""
+    from organizations.models import Organization
+
+    return (
+        Organization.objects.filter(subdomain="gos", is_active=True)
+        .select_related("organization_settings")
+        .first()
+    )
+
+
 def _assign_default_test_org(sender, instance, **kwargs):
     """Give new org-owned instances created without an organization the seeded GoS org.
 

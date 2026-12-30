@@ -1,6 +1,8 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -13,12 +15,75 @@ from programs.models import (
     Adult,
     Enrollment,
     Fee,
+    MentorAgreement,
     Payment,
     Program,
     School,
     SlidingScale,
     Student,
 )
+
+
+class SeedMentorAgreementCommandTest(TestCase):
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="Other", subdomain="other-team"
+        )
+        self.other = Organization.objects.get(subdomain="gos")
+        self.other_agreement = MentorAgreement.objects.create(
+            organization=self.other,
+            slug="data-access-policy",
+            version=3,
+            title="Other agreement",
+            content="Other policy",
+            effective_date=date.today(),
+        )
+
+    def test_seed_and_deactivate_are_scoped_to_the_requested_organization(self):
+        with TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy.md"
+            policy.write_text("Test policy", encoding="utf-8")
+            call_command(
+                "seed_mentor_agreement",
+                "--organization",
+                self.organization.subdomain,
+                "--file",
+                str(policy),
+                stdout=StringIO(),
+            )
+        agreement = MentorAgreement.objects.get(organization=self.organization)
+        self.assertEqual(agreement.version, 1)
+        self.assertEqual(agreement.content, "Test policy")
+        self.assertEqual(
+            agreement.title, "Other Mentor Data Access and Safeguarding Agreement"
+        )
+        self.other_agreement.refresh_from_db()
+        self.assertTrue(self.other_agreement.is_active)
+
+        call_command(
+            "seed_mentor_agreement",
+            "--organization",
+            self.organization.subdomain,
+            "--deactivate",
+            stdout=StringIO(),
+        )
+        agreement.refresh_from_db()
+        self.other_agreement.refresh_from_db()
+        self.assertFalse(agreement.is_active)
+        self.assertTrue(self.other_agreement.is_active)
+
+    def test_missing_organization_or_policy_is_rejected(self):
+        with self.assertRaises(CommandError):
+            call_command("seed_mentor_agreement", "--deactivate", stdout=StringIO())
+        with self.assertRaises(CommandError):
+            call_command(
+                "seed_mentor_agreement",
+                "--organization",
+                self.organization.subdomain,
+                stdout=StringIO(),
+            )
+        self.other_agreement.refresh_from_db()
+        self.assertTrue(self.other_agreement.is_active)
 
 
 class SeedDbCommandTest(TestCase):

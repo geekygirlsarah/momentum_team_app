@@ -207,7 +207,7 @@ MIDDLEWARE = [
     # Placed after AuthenticationMiddleware so the 429 page can render the
     # authenticated navbar.
     "momentum.middleware.ApplyRateLimitMiddleware",
-    # Attaches request.organization (single hardcoded GoS org for now).
+    # Attaches the organization resolved from the request hostname.
     "momentum.middleware.OrganizationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     # After MessageMiddleware: the custom 404 handler posts a message.
@@ -520,13 +520,6 @@ TESTING = (
 
 if not DEBUG and not TESTING:
     ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"
-
-# No organization is implicitly selected in normal operation. Tests retain the
-# legacy GoS tenant unless they explicitly override this setting.
-# The legacy configuration name now identifies Organization.subdomain.
-DEFAULT_ORGANIZATION_SLUG = os.getenv("DEFAULT_ORGANIZATION_SLUG", "").strip()
-if TESTING and not DEFAULT_ORGANIZATION_SLUG:
-    DEFAULT_ORGANIZATION_SLUG = "gos"
 
 # Use fast MD5 hasher during test runs to significantly reduce test execution time.
 if TESTING:

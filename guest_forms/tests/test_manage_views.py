@@ -110,6 +110,21 @@ class GuestFormManageViewTests(TestCase):
         self.assertContains(resp, 'name="legal_notices_url"')
         self.assertContains(resp, 'name="safety_guidelines_url"')
 
+    def test_review_uses_generic_legal_notice_label(self):
+        guest_form = GuestForm.objects.create(
+            name="Guest Form",
+            file=self._pdf(),
+            organization=self.org,
+        )
+        submission = self._submission(guest_form, self.org)
+
+        response = self.client.get(
+            reverse("guest_form_review_detail", args=[submission.pk])
+        )
+
+        self.assertContains(response, "Legal Notices")
+        self.assertNotContains(response, "CMU Legal Notices")
+
     @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
     def test_create_rejects_unapproved_blank_form_file(self):
         response = self.client.post(

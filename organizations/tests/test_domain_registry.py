@@ -95,6 +95,40 @@ class OrganizationDomainRegistryTests(TestCase):
             fields.update(activated_at=now, activated_by=user)
         return OrganizationDomain.objects.create(**fields)
 
+    def test_unconfigured_former_alias_does_not_resolve(self):
+        response = self.client.get("/login/", HTTP_HOST="gosadmin.com")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIsNone(response.wsgi_request.organization)
+
+    @override_settings(TESTING=False, DEFAULT_ORGANIZATION_SLUG="gos")
+    def test_removed_default_setting_cannot_route_an_unconfigured_host(self):
+        response = self.client.get("/login/", HTTP_HOST="gosadmin.com")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIsNone(response.wsgi_request.organization)
+
+    def test_former_alias_uses_active_registered_owner_after_subdomain_change(self):
+        domain = self.make_domain(
+            self.other, "gosadmin.com", OrganizationDomain.STATUS_ACTIVE
+        )
+        self.other.subdomain = "renamed-team"
+        self.other.save(update_fields=["subdomain"])
+
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.organization, self.other)
+        self.assertEqual(get_organization_url(self.other), "https://gosadmin.com")
+
+    def test_pending_former_alias_does_not_route_without_a_configured_claim(self):
+        domain = self.make_domain(self.gos, "portal.girlsofsteelrobotics.org")
+
+        response = self.client.get("/login/", HTTP_HOST=domain.hostname)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIsNone(response.wsgi_request.organization)
+
     def test_domain_form_normalizes_hostnames_and_rejects_reserved_values(self):
         form = OrganizationDomainRequestForm(
             data={"hostname": "Portal.Example.org."}, organization=self.other
@@ -106,7 +140,6 @@ class OrganizationDomainRegistryTests(TestCase):
             "https://portal.example.org",
             "127.0.0.1",
             "robotigers.momentumteam.app",
-            "portal.girlsofsteelrobotics.org",
         ):
             with self.subTest(hostname=hostname):
                 form = OrganizationDomainRequestForm(
@@ -115,11 +148,13 @@ class OrganizationDomainRegistryTests(TestCase):
                 self.assertFalse(form.is_valid())
                 self.assertIn("hostname", form.errors)
 
-        gos_form = OrganizationDomainRequestForm(
-            data={"hostname": "portal.girlsofsteelrobotics.org"},
-            organization=self.gos,
-        )
-        self.assertTrue(gos_form.is_valid(), gos_form.errors)
+        for organization in (self.gos, self.other):
+            with self.subTest(organization=organization):
+                form = OrganizationDomainRequestForm(
+                    data={"hostname": "portal.girlsofsteelrobotics.org"},
+                    organization=organization,
+                )
+                self.assertTrue(form.is_valid(), form.errors)
 
     def test_registered_gos_alias_can_be_disabled_without_legacy_fallback(self):
         domain = self.make_domain(
@@ -135,7 +170,9 @@ class OrganizationDomainRegistryTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
 
-    def test_pending_gos_alias_keeps_the_existing_legacy_route(self):
+    def test_pending_domain_keeps_explicit_legacy_custom_domain_route(self):
+        self.gos.settings = {"custom_domain": "portal.girlsofsteelrobotics.org"}
+        self.gos.save(update_fields=["settings"])
         domain = self.make_domain(self.gos, "portal.girlsofsteelrobotics.org")
 
         response = self.client.get("/login/", HTTP_HOST=domain.hostname)
@@ -218,7 +255,9 @@ class OrganizationDomainRegistryTests(TestCase):
             "robotigers.momentumteam.app", (self.gos.pk, self.other.pk)
         )
 
-    def test_legacy_custom_domain_cannot_collide_with_gos_alias(self):
+    def test_duplicate_custom_domain_claims_fail_closed_for_former_alias(self):
+        self.gos.settings = {"custom_domain": "gosadmin.com"}
+        self.gos.save(update_fields=["settings"])
         self.other.settings = {"custom_domain": "gosadmin.com"}
         self.other.save(update_fields=["settings"])
 
@@ -992,7 +1031,9 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
         self.assertContains(response, recovery.verification_txt_value)
 
-    def test_legacy_alias_cannot_be_recovered_by_another_tenant(self):
+    def test_existing_custom_domain_claim_cannot_be_recovered_by_another_tenant(self):
+        self.original.settings = {"custom_domain": "gosadmin.com"}
+        self.original.save(update_fields=["settings"])
         alias = OrganizationDomain.objects.create(
             organization=self.original, hostname="gosadmin.com"
         )
@@ -1003,6 +1044,24 @@ class OrganizationDomainRecoveryTests(TestCase):
         self.client.logout()
         response = self.client.get("/login/", HTTP_HOST=alias.hostname)
         self.assertEqual(response.wsgi_request.organization, self.original)
+
+    def test_former_alias_can_request_recovery_but_does_not_route(self):
+        alias = OrganizationDomain.objects.create(
+            organization=self.original, hostname="gosadmin.com"
+        )
+        self.tenant_post(
+            self.lead, self.requester, "request_recovery", hostname=alias.hostname
+        )
+        self.assertTrue(
+            self.recovery_model.objects.filter(
+                domain=alias, organization=self.requester
+            ).exists()
+        )
+        alias.refresh_from_db()
+        self.assertEqual(alias.organization, self.original)
+        self.client.logout()
+        response = self.client.get("/login/", HTTP_HOST=alias.hostname)
+        self.assertEqual(response.status_code, 404)
 
     @patch("organizations.domain_verification.dns.resolver.resolve")
     def test_only_root_platform_superuser_can_approve(self, resolve):

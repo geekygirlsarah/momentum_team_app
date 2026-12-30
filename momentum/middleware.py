@@ -33,16 +33,6 @@ def _is_public_policy_path(path):
     return False
 
 
-def _default_organization():
-    """Return the configured default organization, or ``None`` when unset."""
-    from organizations.models import Organization
-
-    subdomain = getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
-    if not subdomain:
-        return None
-    return Organization.objects.filter(subdomain=subdomain).first()
-
-
 class MaintenanceModeMiddleware:
     """Show a standalone maintenance page before session or tenant access."""
 

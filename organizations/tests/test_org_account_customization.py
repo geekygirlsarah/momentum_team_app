@@ -13,7 +13,6 @@ from organizations.models import (
 )
 from organizations.platform_forms import PlatformOrganizationForm
 from organizations.utils import (
-    get_default_organization,
     update_organization_email_settings,
     update_organization_payment_settings,
     update_organization_settings,

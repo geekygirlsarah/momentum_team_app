@@ -16,11 +16,11 @@ from django.urls import reverse
 from audit.middleware import AuditHistoryMiddleware
 from momentum.adapter import _find_or_provision_user_for_email
 from momentum.middleware import LoginRequiredMiddleware, MentorAgreementMiddleware
+from momentum.test_runner import get_default_organization
 from momentum.tests.scoped_auth import scoped_login
 from momentum.views import handler500
 from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 
 
 @contextmanager

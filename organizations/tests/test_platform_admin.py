@@ -779,6 +779,16 @@ class PlatformAdminAccessControlTests(TestCase):
 
     def test_platform_admin_denied_on_tenant_custom_domain(self):
         """Platform admin views must raise Http404 when requested via tenant custom domain."""
+        from organizations.models import OrganizationDomain
+
+        OrganizationDomain.objects.create(
+            organization=self.org,
+            hostname="portal.girlsofsteelrobotics.org",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=timezone.now(),
+            activated_at=timezone.now(),
+            activated_by=self.superuser,
+        )
         factory = RequestFactory()
         request = factory.get(
             reverse("platform_admin:dashboard"),

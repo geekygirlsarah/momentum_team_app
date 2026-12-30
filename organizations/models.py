@@ -1239,7 +1239,6 @@ class OrganizationDomain(models.Model):
 
     def clean(self):
         from organizations.domain_utils import (
-            LEGACY_ORGANIZATION_HOSTNAMES,
             get_legacy_custom_hostname,
             is_momentum_hostname,
             normalize_domain_hostname,
@@ -1269,13 +1268,6 @@ class OrganizationDomain(models.Model):
                 if is_momentum_hostname(self.hostname):
                     errors["hostname"] = (
                         "Use the assigned Momentum address, not a subdomain."
-                    )
-                elif self.hostname in LEGACY_ORGANIZATION_HOSTNAMES and not (
-                    self.organization_id
-                    and self.organization.subdomain.lower() == "gos"
-                ):
-                    errors["hostname"] = (
-                        "This hostname is reserved for an existing portal."
                     )
                 elif self.organization_id:
                     for organization in Organization.objects.exclude(
@@ -1401,9 +1393,5 @@ from django.dispatch import receiver
 
 @receiver([post_save, post_delete], sender=Organization)
 def clear_organization_cache(sender, **kwargs):
-    with suppress(Exception):
-        from momentum.middleware import _default_organization
-
-        _default_organization.cache_clear()
     with suppress(Exception):
         cache.clear()

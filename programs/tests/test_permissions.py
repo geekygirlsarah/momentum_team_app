@@ -4,7 +4,6 @@ portal permissions updates, and get_user_role."""
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
@@ -503,9 +502,7 @@ class StudentEditUpdatesExistingRecordTest(TestCase):
     """Editing a Student via StudentUpdateView must update the existing record."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(
-            subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-        )
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -616,9 +613,7 @@ class ApplicationConversionDeduplicatesStudentTest(TestCase):
 
 class ProgramPermissionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-        )
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -633,9 +628,7 @@ class ProgramPermissionTests(TestCase):
         self.lead_mentor_user.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor_user,
-            organization=Organization.objects.get(
-                subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-            ),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -884,9 +877,7 @@ class ProgramPermissionTests(TestCase):
 
 class FinancePermissionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-        )
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -1340,9 +1331,7 @@ class RoleProtectionTests(TestCase):
 
 class PortalPermissionsUpdateTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-        )
+        self.organization = Organization.objects.get(subdomain="gos")
         organization_settings = dict(self.organization.settings or {})
         organization_settings.update(
             org_account_enabled=True, org_email_domain="example.com"
@@ -1357,9 +1346,7 @@ class PortalPermissionsUpdateTests(TestCase):
         self.lead_mentor.groups.add(self.lead_mentor_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(
-                subdomain=settings.DEFAULT_ORGANIZATION_SLUG
-            ),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )

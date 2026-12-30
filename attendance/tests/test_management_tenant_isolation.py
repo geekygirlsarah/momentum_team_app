@@ -4,8 +4,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession, RFIDCard
+from momentum.test_runner import get_default_organization
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import Adult, Program, Student
 
 from .base import scoped_test_login

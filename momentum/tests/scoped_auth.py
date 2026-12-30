@@ -5,10 +5,10 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 from momentum.middleware import OrganizationMiddleware
+from momentum.test_runner import get_default_organization
 from organizations.login_identity import normalize_login_email
 from organizations.models import AccountOwnership, UserOrganizationMembership
 from organizations.scoped_auth_session import bind_authenticated_session
-from organizations.utils import get_default_organization
 
 
 def _client_host(*, organization, platform, host):
