@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-30
+
+### Changed
+- Platform Admin organization creation now prioritizes team identity, portal address, time zone, support contact, and email reply-to, with optional branding and deferred advanced setup.
+- With scoped login enabled, creation prepares the initial Lead Mentor invitation without sending it or matching an existing global account. The organization detail page now shows a launch checklist and prominent invitation preparation/send/retry actions; the first program can be configured after the Lead Mentor joins.
+- Quick-start edits preserve unsubmitted school-account and login-email policies, historical allowed-domain values, and unrelated email/payment settings. The unused Allowed Email Domains input and its automatic-routing claims have been removed.
+- Organization health diagnostics exclude disabled accounts and foreign-organization profiles, agreements, acceptance records, and clearances. Health status no longer claims end-to-end launch readiness.
+
 ## 2026-12-29
 
 ### Added

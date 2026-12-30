@@ -106,6 +106,39 @@ For weekly, monthly, calendar, and outreach jobs, `dispatch_completed` counts
 calls that returned without an exception, not provider acceptance or delivery.
 Counts may be incomplete after an error or interruption.
 
+## Onboarding a New Organization
+
+The current workflow is operator-led; it does not enable public self-service
+organization registration.
+
+1. On the root-domain Platform Admin Organizations page, choose **Create team**.
+   Set the name, a short slug, active status, the team's time zone, public support
+   email, and email reply-to address. Leave the alternative subdomain blank to
+   use the slug. Enter the initial Lead Mentor email if known; creation prepares
+   an invitation but does not send it. Branding is optional.
+2. On the organization detail page, use the **Launch checklist**. Open the
+   canonical portal/login link and verify DNS and HTTPS. Check the effective
+   email sender and confirm the shared sender is configured with the provider.
+   Prefer the existing Momentum address and shared sender for a quick launch;
+   no custom-domain approval is needed for the configured platform sender.
+3. Prepare an invitation if one was not supplied at creation, then choose
+   **Send or resend**. Sending renews a pending invitation for fourteen days.
+   If delivery fails, correct the portal/sender setup and retry the same
+   invitation rather than creating another organization. Backend acceptance
+   does not prove receipt: ask the Lead Mentor to check their inbox, accept,
+   and confirm they can open the team portal.
+4. After the Lead Mentor joins, create the first active program using the
+   checklist link. Team-portal links need a tenant session or the existing
+   Switch Portal Context support workflow. Configure agreements, clearances,
+   permissions, school-account requirements, and financial settings only as
+   needed; custom portal and sending domains retain their separate review steps.
+
+The checklist reports configuration and verified identity evidence, not live
+delivery or a current login session. Existing organization-account policies are
+preserved when editing quick-start settings. The removed Allowed Email Domains
+input never implemented routing or access control; historical values are kept.
+No onboarding data migration is required.
+
 ## Multi-Tenant Auth & Cutover
 
 - Readiness & cleanup: `report_tenant_account_readiness` (ID-only, read-only; add `--summary-only` to skip the per-ID list) and Platform Admin → Switch-over Readiness group findings into **Fix before the switch-over** (e.g. active members with no login address — run `backfill_account_ownership`), **Worth a look**, and **Normal** (unlinked profiles, unconfirmed login addresses, differing profile emails — no action). Each type states how to fix it. Confirm identity before setting a login address; never link accounts by email alone.

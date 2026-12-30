@@ -10,7 +10,7 @@
                         <i class="bi bi-arrow-left"></i>
                     </a>
                     <h4 class="fw-bold text-dark mb-0">
-                        {% if object %}Edit Organization: {{ object.name }}{% else %}Register New Organization{% endif %}
+                        {% if object %}Edit Organization: {{ object.name }}{% else %}Create team{% endif %}
                     </h4>
                 </div>
             </div>
@@ -25,90 +25,108 @@
                     </div>
                     {% endif %}
 
-                    <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">1. Organization Identity & Subdomain</h5>
+                    {% if not object %}
+                    <div class="alert alert-info mb-4">
+                        <strong>Create team &rarr; Check readiness &rarr; Invite Lead Mentor</strong>
+                        <div class="small mt-1">Start with a Momentum address and the shared email sender. The next page helps you check setup before sending an invitation.</div>
+                    </div>
+                    {% endif %}
+                    <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">1. Team &amp; portal address</h5>
                     <div class="row g-3 mb-4">
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">Organization Name <span class="text-danger">*</span></label>
+                            <label for="{{ form.name.id_for_label }}" class="form-label fw-semibold">Organization Name <span class="text-danger">*</span></label>
                             {{ form.name }}
                             {% if form.name.errors %}<div class="text-danger small mt-1">{{ form.name.errors.0 }}</div>{% endif %}
                             <div class="form-text small text-muted">Full public title of the organization or team.</div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">URL Slug <span class="text-danger">*</span></label>
+                            <label for="{{ form.slug.id_for_label }}" class="form-label fw-semibold">URL Slug <span class="text-danger">*</span></label>
                             {{ form.slug }}
                             {% if form.slug.errors %}<div class="text-danger small mt-1">{{ form.slug.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Unique internal and URL identifier (e.g. <code>steel-city-robotics</code>).</div>
+                            <div class="form-text small text-muted">Use a short team identifier (e.g. <code>steel-city-robotics</code>). It also supplies the portal subdomain when the optional field below is blank.</div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">Subdomain (Optional)</label>
+                            <label for="{{ form.subdomain.id_for_label }}" class="form-label fw-semibold">Different subdomain (Optional)</label>
                             <div class="input-group">
                                 {{ form.subdomain }}
-                                <span class="input-group-text">.momentum</span>
+                                <span class="input-group-text">.{{ momentum_root_domain }}</span>
                             </div>
                             {% if form.subdomain.errors %}<div class="text-danger small mt-1">{{ form.subdomain.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Dedicated tenant subdomain host for this team.</div>
+                            <div class="form-text small text-muted">Leave blank to use the slug. The next page shows the team's canonical portal and login links; custom domains can wait.</div>
                         </div>
                         <div class="col-md-6 d-flex align-items-center">
                             <div class="form-check form-switch mt-3">
                                 {{ form.is_active }}
                                 <label class="form-check-label fw-semibold" for="{{ form.is_active.id_for_label }}">Organization Active</label>
-                                <div class="form-text small text-muted">Inactive organizations block portal access for all non-superuser members.</div>
+                                <div class="form-text small text-muted">The team must be active before invitations and tenant sign-in can work.</div>
                             </div>
                         </div>
                     </div>
 
-                    {% if form.initial_lead_mentor_email %}
-                    <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">2. Initial Lead Mentor</h5>
+                    <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">2. Launch essentials</h5>
                     <div class="row g-3 mb-4">
-                        <div class="col-md-12">
-                            <label class="form-label fw-semibold">Lead Mentor Email</label>
+                        {% if form.initial_lead_mentor_email %}
+                        <div class="col-md-6">
+                            <label for="{{ form.initial_lead_mentor_email.id_for_label }}" class="form-label fw-semibold">Initial Lead Mentor email (Optional)</label>
                             {{ form.initial_lead_mentor_email }}
                             {% if form.initial_lead_mentor_email.errors %}<div class="text-danger small mt-1">{{ form.initial_lead_mentor_email.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">If an existing user matches this email, they will be assigned immediately. Otherwise, an invitation token will be created.</div>
+                            <div class="form-text small text-muted">
+                                {% if scoped_invitation_enabled %}An invitation will be prepared, not sent. Check readiness on the next page, then send it. No existing account is linked by matching email.{% else %}Legacy login is enabled: an existing user may be assigned, otherwise an invitation is prepared.{% endif %}
+                                Leave blank to prepare an invitation later.
+                            </div>
+                        </div>
+                        {% endif %}
+                        <div class="col-md-6">
+                            <label for="{{ form.time_zone.id_for_label }}" class="form-label fw-semibold">Time Zone <span class="text-danger">*</span></label>
+                            {{ form.time_zone }}
+                            {% if form.time_zone.errors %}<div class="text-danger small mt-1">{{ form.time_zone.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">{{ form.time_zone.help_text }}</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.contact_email.id_for_label }}" class="form-label fw-semibold">Public support email</label>
+                            {{ form.contact_email }}
+                            {% if form.contact_email.errors %}<div class="text-danger small mt-1">{{ form.contact_email.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">Shown on the team's login page so people know where to ask for help.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.reply_to_email.id_for_label }}" class="form-label fw-semibold">Email reply-to address</label>
+                            {{ form.reply_to_email }}
+                            {% if form.reply_to_email.errors %}<div class="text-danger small mt-1">{{ form.reply_to_email.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">{{ form.reply_to_email.help_text }} This does not change or approve the sending address.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.phone.id_for_label }}" class="form-label fw-semibold">Contact Phone (Optional)</label>
+                            {{ form.phone }}
+                            {% if form.phone.errors %}<div class="text-danger small mt-1">{{ form.phone.errors.0 }}</div>{% endif %}
                         </div>
                     </div>
-                    {% endif %}
 
-                    <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">{% if form.initial_lead_mentor_email %}3{% else %}2{% endif %}. Portal Branding & Settings</h5>
-                    <div class="row g-3 mb-4">
+                    <details class="mb-4"{% if form.portal_title.errors or form.footer_tagline.errors or form.theme_color.errors %} open{% endif %}>
+                        <summary class="fw-semibold text-dark">Optional portal branding</summary>
+                        <div class="row g-3 mt-1">
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">Portal Title</label>
+                            <label for="{{ form.portal_title.id_for_label }}" class="form-label fw-semibold">Portal Title</label>
                             {{ form.portal_title }}
                             {% if form.portal_title.errors %}<div class="text-danger small mt-1">{{ form.portal_title.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">Leave blank to use the team's name.</div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">Footer Tagline</label>
+                            <label for="{{ form.footer_tagline.id_for_label }}" class="form-label fw-semibold">Footer Tagline</label>
                             {{ form.footer_tagline }}
                             {% if form.footer_tagline.errors %}<div class="text-danger small mt-1">{{ form.footer_tagline.errors.0 }}</div>{% endif %}
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">Contact Email</label>
-                            {{ form.contact_email }}
-                            {% if form.contact_email.errors %}<div class="text-danger small mt-1">{{ form.contact_email.errors.0 }}</div>{% endif %}
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Contact Phone</label>
-                            {{ form.phone }}
-                            {% if form.phone.errors %}<div class="text-danger small mt-1">{{ form.phone.errors.0 }}</div>{% endif %}
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Time Zone</label>
-                            {{ form.time_zone }}
-                            {% if form.time_zone.errors %}<div class="text-danger small mt-1">{{ form.time_zone.errors.0 }}</div>{% endif %}
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Theme Color</label>
+                            <label for="{{ form.theme_color.id_for_label }}" class="form-label fw-semibold">Theme Color</label>
                             <div class="d-flex align-items-center gap-2">
                                 {{ form.theme_color }}
                             </div>
                             {% if form.theme_color.errors %}<div class="text-danger small mt-1">{{ form.theme_color.errors.0 }}</div>{% endif %}
                         </div>
-                        <div class="col-md-12">
-                            <label class="form-label fw-semibold">Allowed Email Domains</label>
-                            {{ form.allowed_domains }}
-                            {% if form.allowed_domains.errors %}<div class="text-danger small mt-1">{{ form.allowed_domains.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Auto-route incoming users with matching email domains (one domain per line).</div>
                         </div>
+                    </details>
+                    <div class="border rounded p-3 bg-light">
+                        <h6 class="fw-bold">Advanced setup can wait</h6>
+                        <p class="small mb-0">After the Lead Mentor joins, use the team's Portal Settings for school-account requirements, permissions, agreements, clearances, and payment instructions. Existing account policies are preserved here. Add the first program from the launch checklist; custom portal and sending domains are separate, optional operator-reviewed steps.</p>
                     </div>
                 </div>
                 <div class="card-footer bg-light py-3 d-flex justify-content-between align-items-center">
@@ -116,7 +134,7 @@
                         Cancel
                     </a>
                     <button type="submit" class="btn btn-danger fw-semibold px-4">
-                        {% if object %}Save Changes{% else %}Create Organization{% endif %}
+                        {% if object %}Save Changes{% else %}Create team{% endif %}
                     </button>
                 </div>
             </form>

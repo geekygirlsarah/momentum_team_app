@@ -1,5 +1,7 @@
 """Forms for Platform Administration."""
 
+from zoneinfo import available_timezones
+
 from django import forms
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -167,21 +169,23 @@ class PlatformOrganizationForm(forms.ModelForm):
         required=False,
         help_text="Contact telephone number.",
     )
-    time_zone = forms.CharField(
-        max_length=50,
-        initial=timezone.get_default_timezone_name(),
-        help_text="Primary time zone (e.g. 'America/New_York', 'America/Chicago').",
+    reply_to_email = forms.EmailField(
+        required=False,
+        max_length=254,
+        help_text="Where replies to team emails should go. Blank uses the shared default.",
     )
-    theme_color = forms.CharField(
-        max_length=20,
+    time_zone = forms.ChoiceField(
+        choices=[(zone, zone) for zone in sorted(available_timezones())],
+        initial=timezone.get_default_timezone_name,
+        error_messages={"invalid_choice": "Enter a valid IANA time zone."},
+        help_text="Used for the team's calendar, attendance, and scheduled emails.",
+    )
+    theme_color = forms.RegexField(
+        regex=r"^#[0-9a-fA-F]{6}$",
         initial="#0056b3",
         widget=forms.TextInput(attrs={"type": "color"}),
+        error_messages={"invalid": "Enter a six-digit hex color (e.g. #0056b3)."},
         help_text="Primary branding/theme color.",
-    )
-    allowed_domains = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 2}),
-        required=False,
-        help_text="Allowed email domains for auto-matching, one per line or comma-separated.",
     )
     org_account_enabled = forms.BooleanField(
         required=False,
@@ -224,7 +228,7 @@ class PlatformOrganizationForm(forms.ModelForm):
     # Initial Lead Mentor (Creation only)
     initial_lead_mentor_email = forms.EmailField(
         required=False,
-        help_text="Email of user to assign/invite as initial Lead Mentor for this organization.",
+        help_text="Prepare an invitation for the team's administrator; send it after checking readiness.",
     )
 
     class Meta:
@@ -252,6 +256,8 @@ class PlatformOrganizationForm(forms.ModelForm):
             if not isinstance(structured_data, dict):
                 structured_data = {}
             for key in SHARED_ORGANIZATION_SETTING_KEYS:
+                if key not in self.fields:
+                    continue
                 if key in organization_data:
                     self.fields[key].initial = organization_data[key]
                 elif key in structured_data:
@@ -267,6 +273,19 @@ class PlatformOrganizationForm(forms.ModelForm):
                 )
             except ValidationError:
                 self.fields["time_zone"].initial = timezone.get_default_timezone_name()
+            email_data = structured_data.get("email_settings", {})
+            if isinstance(email_data, dict):
+                self.fields["reply_to_email"].initial = email_data.get(
+                    "reply_to_email", ""
+                )
+
+        for field in self.fields.values():
+            if isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field.widget, forms.Select):
+                field.widget.attrs["class"] = "form-select"
+            else:
+                field.widget.attrs["class"] = "form-control"
 
     def clean_time_zone(self):
         return validate_iana_timezone(self.cleaned_data.get("time_zone"))
@@ -322,6 +341,10 @@ class PlatformOrganizationForm(forms.ModelForm):
         settings_dict = dict(org.settings) if isinstance(org.settings, dict) else {}
         shared_settings = {}
         for key in SHARED_ORGANIZATION_SETTING_KEYS:
+            # Unrendered policies and retired settings must not be cleared by
+            # a quick-start edit, including edits submitted from an older tab.
+            if key not in self.data:
+                continue
             val = self.cleaned_data.get(key)
             if val is not None:
                 shared_settings[key] = val
@@ -354,9 +377,22 @@ class PlatformOrganizationForm(forms.ModelForm):
                 dict(settings_obj.data) if isinstance(settings_obj.data, dict) else {}
             )
             structured_data.update(shared_settings)
+            if "reply_to_email" in self.data:
+                email_data = structured_data.get("email_settings")
+                email_data = dict(email_data) if isinstance(email_data, dict) else {}
+                email_data["reply_to_email"] = self.cleaned_data["reply_to_email"]
+                structured_data["email_settings"] = email_data
             settings_obj.data = structured_data
             settings_obj.save(update_fields=["data", "updated_at"])
         return org
+
+
+class PlatformLeadMentorInvitationForm(forms.Form):
+    email = forms.EmailField(
+        max_length=254,
+        label="Lead Mentor email",
+        widget=forms.EmailInput(attrs={"class": "form-control"}),
+    )
 
 
 class PlatformMemberForm(forms.ModelForm):

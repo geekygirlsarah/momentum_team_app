@@ -519,7 +519,7 @@ A OneToOne singleton per organization containing structured settings.
 
 ### Settings ownership and synchronization
 
-`Organization.settings` remains the canonical store for the shared platform-managed fields: portal title, footer tagline, public contact details, time zone, theme color, allowed domains, and organization-account options. For these keys, a stored value in `Organization.settings` takes precedence; when that key is absent, platform administration can initialize it from `OrganizationSettings.data`. Platform saves synchronize only these shared keys into both documents and preserve unrelated keys in each document. The model setters and portal organization-account settings action follow the same rule.
+`Organization.settings` remains the canonical store for the shared platform-managed fields: portal title, footer tagline, public contact details, time zone, theme color, and organization-account options. For these keys, a stored value in `Organization.settings` takes precedence; when that key is absent, platform administration can initialize it from `OrganizationSettings.data`. Platform saves synchronize only submitted shared keys into both documents and preserve unrelated keys in each document, including unrendered organization-account policies. The model setters and portal organization-account settings action follow the same ownership rule. The retired `allowed_domains` field is no longer offered by Platform Admin: it never implemented automatic email routing or scoped-login authorization. Existing stored values are retained, not deleted or interpreted as access rules.
 
 Tenant-specific structured settings remain owned by `OrganizationSettings.data`, including `email_settings` and `payment_settings`; they are not copies of the entire platform settings document. Email and payment actions merge their own keys into the latest structured document, and sender-account list changes are applied to the latest locked list. These writers lock the organization first and its settings row second in a transaction, so platform saves and portal updates do not replace unrelated or concurrently saved values. Row-level locking is effective on PostgreSQL; SQLite only provides its database-level locking behavior.
 
@@ -670,6 +670,41 @@ Dedicated platform administration endpoints (`/platform-admin/`) are strictly re
 - **Platform Announcements (`/platform-admin/announcements/`)**: Active superusers can publish, review, and mark as read global announcements on the root domain; platform routes remain unavailable on tenant hosts. The former `/platform-admin/notifications/` paths remain available for existing links.
 - **Support Impersonation (`/platform-admin/impersonate/<id>/`)**: Active platform superusers select a specific active organization membership. The platform creates a five-minute, one-use POST handoff to that tenant's canonical HTTPS host. A narrowly CSRF-exempt, read-only bootstrap validates the high-entropy token issued only after a CSRF-protected platform request; a same-origin, CSRF-protected POST then consumes it and binds it to the existing tenant session. The browser returns to the platform, where the original superuser session is rechecked and issues a second one-use proof; a CSRF-protected tenant POST accepts that proof only in the bound tenant session. These steps preserve existing tenant cookies even for custom domains on another site. A separate CSRF-protected confirmation is required before replacing any existing tenant login. The platform session remains a superuser session only on the platform host; the tenant session authenticates as the selected member and cannot elevate to superuser. Every stage rechecks the selected host, account states, and membership; audit failure blocks starting access. Abandoned pending handoffs are closed when replaced. The tenant displays an impersonation banner and ends the tenant session on exit, while the separate platform session remains intact. Audit events record start and end (`USER_IMPERSONATED` and `IMPERSONATION_ENDED`).
 - **Cross-Tenant Audit Log Explorer (`/platform-admin/audit/`)**: Searchable and filterable history of security events, administrative updates, and access records; it is restricted to platform superusers.
+
+### Operator-led team onboarding
+
+With scoped login enabled, organization creation follows **Create team -> Check
+readiness -> Invite Lead Mentor**. The quick-start form collects team identity,
+an optional alternative Momentum subdomain, time zone, public support contact,
+email reply-to address, and an optional initial Lead Mentor email. Branding is
+optional. Blank alternative subdomains use the slug through the canonical
+organization URL helper; portal addresses are never inferred from email domains.
+
+Creation prepares a pending Lead Mentor invitation without sending email or
+linking an existing account by its global email address. The organization detail
+page can also prepare an invitation later. Preparation and organization
+creation/settings updates are transactional and fail if their audit write fails.
+The explicit send/resend action refreshes a pending invitation's fourteen-day
+expiry and uses the existing scoped invitation delivery service. Backend
+acceptance is not evidence of inbox delivery, and a pending invitation does not
+record whether delivery was attempted.
+
+The detail page's launch checklist separates active organization, canonical
+portal address, support contact, authorized effective sender, invitation
+acceptance, verified eligible local Lead Mentor identity, and first active
+program. Identity readiness requires tenant ownership, an active non-superuser
+account and local Lead Mentor membership, a verified login address, no reserved
+address collision, and compliance with every active local role's email policy.
+It does not establish a current session or live DNS, HTTPS, provider, or inbox
+health. Creating the first program is a post-invitation step, not a gate.
+
+The reply-to address merges into `OrganizationSettings.data.email_settings`
+without changing the sender, named identities, approval records, or other
+structured settings. Custom portal/sending domains and school-account,
+permission, agreement, clearance, and financial setup remain separate Portal
+Settings/operator workflows. Health diagnostics exclude disabled accounts and
+foreign profiles, agreements, acceptance records, and clearance records/types;
+agreement compliance is not required when the team has no active agreements.
 
 Tenant Lead Mentors use `/audit/` for the organization's attributed audit
 activity. The page excludes platform-wide and unassigned records; audit
