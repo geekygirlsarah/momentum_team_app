@@ -34,11 +34,9 @@ class ScopedLoginSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="login-session-alpha", subdomain="login-session-alpha"
+            name="Alpha", slug="login-session-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="login-session-beta", subdomain="login-session-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", slug="login-session-beta")
         self.user = get_user_model().objects.create_user(username="login-session-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user,

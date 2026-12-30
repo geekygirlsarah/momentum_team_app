@@ -12,12 +12,10 @@ class StudentActivationTenantPermissionTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Activation Alpha",
             slug="activation-alpha",
-            subdomain="activation-alpha",
         )
         self.beta = Organization.objects.create(
             name="Activation Beta",
             slug="activation-beta",
-            subdomain="activation-beta",
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"

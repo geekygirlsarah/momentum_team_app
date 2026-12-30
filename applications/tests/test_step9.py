@@ -88,7 +88,6 @@ class Step9DocumentsTests(TestCase):
         self.organization = Organization.objects.create(
             name="Document Tests",
             slug="document-tests",
-            subdomain="document-tests",
         )
         self.program = Program.objects.create(
             name="Summer 2030",
@@ -193,7 +192,7 @@ class Step9DocumentsTests(TestCase):
                 },
             },
         )
-        self.client.defaults["HTTP_HOST"] = f"{app.organization.subdomain}.localhost"
+        self.client.defaults["HTTP_HOST"] = f"{app.organization.slug}.localhost"
         verify_application_browser(self.client, app)
 
         response = self.client.post(

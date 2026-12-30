@@ -366,7 +366,6 @@ class AutoEmailNotificationsTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Payment Fee Beta",
             slug="payment-fee-beta",
-            subdomain="payment-fee-beta",
         )
         Fee.objects.create(
             organization=foreign_org,
@@ -398,7 +397,6 @@ class AutoEmailNotificationsTest(TestCase):
         foreign_org = Organization.objects.create(
             name="New Fee Beta",
             slug="new-fee-beta",
-            subdomain="new-fee-beta",
         )
         mail.outbox = []
 

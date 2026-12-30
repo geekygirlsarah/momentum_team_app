@@ -17,10 +17,10 @@ TEST_FILE_KEY = Fernet.generate_key().decode()
 class ProgramSensitiveTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Sensitive Alpha", slug="sensitive-alpha", subdomain="sensitive-alpha"
+            name="Sensitive Alpha", slug="sensitive-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Sensitive Beta", slug="sensitive-beta", subdomain="sensitive-beta"
+            name="Sensitive Beta", slug="sensitive-beta"
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program", active=True

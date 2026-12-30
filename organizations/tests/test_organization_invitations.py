@@ -75,7 +75,7 @@ class OrganizationInvitationTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", slug="other"
         )
 
         # Standard non-superuser, non-staff user
@@ -1066,7 +1066,7 @@ class OrganizationInvitationCRUDTests(TestCase):
 class InvitationEmailServiceTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotigers", slug="robotigers", subdomain="robotigers-team"
+            name="Robotigers", slug="robotigers"
         )
         self.invitation = OrganizationInvitation.objects.create(
             organization=self.organization,
@@ -1123,7 +1123,7 @@ class InvitationEmailServiceTests(TestCase):
         self.assertTrue(send_invitation_email(self.invitation))
 
         self.assert_invitation_sent_to(
-            send_notification, "https://robotigers-team.momentumteam.app"
+            send_notification, "https://robotigers.momentumteam.app"
         )
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
@@ -1158,12 +1158,8 @@ class InvitationEmailServiceTests(TestCase):
 
     @patch("organizations.services.send_templated_notification")
     def test_missing_safe_tenant_url_never_sends(self, send_notification):
-        Organization.objects.create(
-            name="Collision Team", slug="robotigers-team", subdomain="robotigers"
-        )
-        other = Organization.objects.create(
-            name="Another Team", slug="another", subdomain="another"
-        )
+        Organization.objects.create(name="Collision Team", slug="ROBOTIGERS")
+        other = Organization.objects.create(name="Another Team", slug="another")
         self.assertEqual(get_organization_url(self.organization), "")
         self.assertEqual(
             get_organization_url(other), "https://another.momentumteam.app"

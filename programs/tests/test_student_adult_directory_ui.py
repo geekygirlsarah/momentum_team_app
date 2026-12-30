@@ -223,7 +223,7 @@ class StudentAdultDirectoryUITests(TestCase):
 
     def test_program_alumni_page_hides_foreign_program_name(self):
         foreign_organization = Organization.objects.create(
-            name="Alumni Beta", slug="alumni-beta", subdomain="alumni-beta"
+            name="Alumni Beta", slug="alumni-beta"
         )
         foreign_program = Program.objects.create(
             organization=foreign_organization,

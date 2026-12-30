@@ -40,19 +40,13 @@
                             <div class="form-text small text-muted">Full public title of the organization or team.</div>
                         </div>
                         <div class="col-md-6">
-                            <label for="{{ form.slug.id_for_label }}" class="form-label fw-semibold">URL Slug <span class="text-danger">*</span></label>
-                            {{ form.slug }}
-                            {% if form.slug.errors %}<div class="text-danger small mt-1">{{ form.slug.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Use a short team identifier (e.g. <code>steel-city-robotics</code>). It also supplies the portal subdomain when the optional field below is blank.</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="{{ form.subdomain.id_for_label }}" class="form-label fw-semibold">Different subdomain (Optional)</label>
+                            <label for="{{ form.slug.id_for_label }}" class="form-label fw-semibold">Portal address <span class="text-danger">*</span></label>
                             <div class="input-group">
-                                {{ form.subdomain }}
+                                {{ form.slug }}
                                 <span class="input-group-text">.{{ momentum_root_domain }}</span>
                             </div>
-                            {% if form.subdomain.errors %}<div class="text-danger small mt-1">{{ form.subdomain.errors.0 }}</div>{% endif %}
-                            <div class="form-text small text-muted">Leave blank to use the slug. The next page shows the team's canonical portal and login links; custom domains can wait.</div>
+                            {% if form.slug.errors %}<div class="text-danger small mt-1">{{ form.slug.errors.0 }}</div>{% endif %}
+                            <div class="form-text small text-muted">Choose one short team address (e.g. <code>steel-city</code>). Changing it later changes the Momentum URL and can break existing links; changing the team name alone does not change its address.</div>
                         </div>
                         <div class="col-md-6 d-flex align-items-center">
                             <div class="form-check form-switch mt-3">

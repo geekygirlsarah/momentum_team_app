@@ -22,9 +22,7 @@ from programs.models import Adult, AdultStudentRelationship, Student
 class OrganizationAuditLogTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(
-            name="Other", slug="audit-other", subdomain="audit-other"
-        )
+        self.other = Organization.objects.create(name="Other", slug="audit-other")
         org_settings = dict(self.org.settings or {})
         org_settings.update(
             org_account_enabled=True,
@@ -151,8 +149,8 @@ class OrganizationAuditLogTests(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", ALLOWED_HOSTS=["*"])
     def test_foreign_lead_sees_only_foreign_organization_on_its_host(self):
-        self.other.subdomain = "audit-other"
-        self.other.save(update_fields=["subdomain"])
+        self.other.slug = "audit-other"
+        self.other.save(update_fields=["slug"])
         foreign_lead = get_user_model().objects.create_user("other-lead")
         UserOrganizationMembership.objects.create(
             user=foreign_lead,
@@ -357,11 +355,13 @@ class AuditBackfillTests(TestCase):
         )
 
     def backfill(self):
-        historical_apps = (
-            MigrationExecutor(connection)
-            .loader.project_state([("audit", "0011_backfill_gos_audit_organization")])
-            .apps
-        )
+        executor = MigrationExecutor(connection)
+        historical_apps = executor.loader.project_state(
+            [
+                ("audit", "0011_backfill_gos_audit_organization"),
+                *executor.loader.graph.leaf_nodes("organizations"),
+            ]
+        ).apps
         self.migration.backfill_first_organization(
             historical_apps, SimpleNamespace(connection=connection)
         )

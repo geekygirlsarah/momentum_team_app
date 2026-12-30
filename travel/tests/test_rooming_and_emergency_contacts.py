@@ -812,7 +812,7 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
 
     def test_foreign_event_and_foreign_room_field_are_rejected(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Travel Org", slug="foreign-travel", subdomain="foreign-travel"
+            name="Foreign Travel Org", slug="foreign-travel"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign Travel Program"

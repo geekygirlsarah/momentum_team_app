@@ -135,9 +135,7 @@
                         <a href="{% url 'platform_admin:organization_detail' m.org.pk %}" class="text-decoration-none text-dark">
                             {{ m.org.name }}
                         </a>
-                        {% if m.org.subdomain %}
-                        <span class="badge bg-light text-secondary border ms-1">{{ m.org.subdomain }}</span>
-                        {% endif %}
+                        <span class="badge bg-light text-secondary border ms-1">{{ m.org.slug }}</span>
                     </td>
                     <td class="text-center">{{ m.programs_count }}</td>
                     <td class="text-center">{{ m.students_count }}</td>

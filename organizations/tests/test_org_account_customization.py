@@ -127,7 +127,6 @@ class OrganizationAccountModelMethodTests(TestCase):
         form_data = {
             "name": self.org.name,
             "slug": self.org.slug,
-            "subdomain": "",
             "is_active": "on",
             "portal_title": "Updated Portal",
             "footer_tagline": "Structured footer",
@@ -313,9 +312,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
 class PortalOrgAccountSettingsViewTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.org = Organization.objects.create(
-            name="Apex Robotics", slug="apex", subdomain="apex"
-        )
+        self.org = Organization.objects.create(name="Apex Robotics", slug="apex")
         self.lead_group, _ = Group.objects.get_or_create(name="Lead Mentors")
 
         self.lead_mentor_user = User.objects.create_user(
@@ -403,7 +400,6 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
         form_data = {
             "name": "Sciencey Robotics",
             "slug": "sciencey-team",
-            "subdomain": "sciencey",
             "is_active": True,
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
@@ -431,7 +427,6 @@ class AndrewIdManagementViewTenantTests(TestCase):
         self.org = Organization.objects.create(
             name="Somewhere HS",
             slug="somewhere-hs",
-            subdomain="somewhere",
             settings={
                 "org_account_name": "School ID",
                 "org_email_domain": "somewhere.pa.k12.us",
@@ -504,7 +499,6 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         org = Organization.objects.create(
             name="Sciencey Org",
             slug="sciencey-org",
-            subdomain="sciencey",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Sciencey SSO",
@@ -519,7 +513,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}
             },
         )
-        response = self.client.get("/login/", HTTP_HOST="sciencey.localhost")
+        response = self.client.get("/login/", HTTP_HOST="sciencey-org.localhost")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sciencey Org Portal")
         self.assertContains(response, 'src="https://example.test/sciencey-logo.png"')
@@ -529,7 +523,6 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         other = Organization.objects.create(
             name="Other Org",
             slug="other-org",
-            subdomain="other",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Other SSO",
@@ -543,7 +536,7 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "email_settings": {"logo_url": "https://example.test/other-logo.png"}
             },
         )
-        other_response = self.client.get("/login/", HTTP_HOST="other.localhost")
+        other_response = self.client.get("/login/", HTTP_HOST="other-org.localhost")
         self.assertEqual(other_response.status_code, 200)
         self.assertContains(other_response, "Other Org Portal")
         self.assertContains(other_response, "@other.example.test")

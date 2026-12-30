@@ -166,7 +166,6 @@ class ProgramMailMergeViewTests(TestCase):
         self.organization = Organization.objects.create(
             name="Mail Merge Alpha",
             slug="mail-merge-alpha",
-            subdomain="mail-merge-alpha",
         )
         self.host = "mail-merge-alpha.localhost"
         organization_settings = dict(self.organization.settings or {})
@@ -480,7 +479,6 @@ class ProgramMailMergeViewTests(TestCase):
         foreign_org = Organization.objects.create(
             name="Mail Merge Beta",
             slug="mail-merge-beta",
-            subdomain="mail-merge-beta",
         )
         foreign_student = self.make_student(
             "Foreign", "Student", "foreign@example.test", organization=foreign_org
@@ -563,7 +561,7 @@ class ProgramMailMergeViewTests(TestCase):
 
     def test_forged_groups_are_rejected_on_get_and_post(self):
         other_org = Organization.objects.create(
-            name="Other Org", slug="other-merge-org", subdomain="other-merge-org"
+            name="Other Org", slug="other-merge-org"
         )
         other_program = Program.objects.create(
             organization=self.organization, name="Other Program"
@@ -624,7 +622,6 @@ class ProgramMailMergeViewTests(TestCase):
         foreign_org = Organization.objects.create(
             name="Mail Merge Gamma",
             slug="mail-merge-gamma",
-            subdomain="mail-merge-gamma",
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,
@@ -865,7 +862,6 @@ class ProgramMailMergeViewTests(TestCase):
         other_organization = Organization.objects.create(
             name="Mail Merge Beta",
             slug="mail-merge-beta",
-            subdomain="mail-merge-beta",
         )
         self.make_parent(
             self.first_student,
@@ -1071,7 +1067,6 @@ class MailMergePermissionSettingsTests(TestCase):
         organization = Organization.objects.create(
             name="Mail Merge Settings",
             slug="mail-merge-settings",
-            subdomain="mail-merge-settings",
         )
         organization_settings = dict(organization.settings or {})
         organization_settings.update(

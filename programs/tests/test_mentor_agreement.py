@@ -1171,7 +1171,6 @@ class MentorAgreementUploadViewTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Agreement Beta",
             slug="agreement-beta",
-            subdomain="agreement-beta",
         )
         foreign_adult = Adult.objects.create(
             organization=foreign_organization,
@@ -1206,7 +1205,6 @@ class MentorAgreementUploadViewTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Agreement Adult Beta",
             slug="agreement-adult-beta",
-            subdomain="agreement-adult-beta",
         )
         foreign_adult = Adult.objects.create(
             organization=foreign_organization,
@@ -1233,7 +1231,6 @@ class MentorAgreementUploadViewTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Agreement Owner Beta",
             slug="agreement-owner-beta",
-            subdomain="agreement-owner-beta",
         )
         foreign_agreement = MentorAgreement.objects.create(
             organization=foreign_organization,

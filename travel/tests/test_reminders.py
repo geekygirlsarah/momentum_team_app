@@ -33,13 +33,11 @@ class TravelReminderTests(TestCase):
         self.organization = Organization.objects.create(
             name="Travel Reminder Tests",
             slug="travel-reminder-tests",
-            subdomain="travel-reminder-tests",
             settings={"time_zone": "America/Los_Angeles"},
         )
         self.foreign_organization = Organization.objects.create(
             name="Foreign Travel Reminder Tests",
             slug="foreign-travel-reminder-tests",
-            subdomain="foreign-travel-reminder-tests",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -399,7 +397,6 @@ class TravelReminderTests(TestCase):
         inactive = Organization.objects.create(
             name="Inactive Reminder Tests",
             slug="inactive-reminder-tests",
-            subdomain="inactive-reminder-tests",
             is_active=False,
         )
         inactive_signup = self.make_organization_signup(inactive)
@@ -596,7 +593,6 @@ class TravelReminderConcurrencyTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Travel Reminder Lock Test",
             slug="travel-reminder-lock-test",
-            subdomain="travel-reminder-lock-test",
             settings={"time_zone": "America/Los_Angeles"},
         )
         program = Program.objects.create(

@@ -22,7 +22,6 @@ class UserRoleTemplateTagTests(TestCase):
         organization = Organization.objects.create(
             name="Template Role Tenant",
             slug="template-role-tenant",
-            subdomain="template-role-tenant",
         )
         user = get_user_model().objects.create_user(username="template-role-lead")
         UserOrganizationMembership.objects.create(

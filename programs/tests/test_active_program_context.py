@@ -12,7 +12,6 @@ class ActiveProgramContextTests(TestCase):
         self.other_organization = Organization.objects.create(
             name="Context Other Team",
             slug="context-other-team",
-            subdomain="context-other-team",
         )
         self.user = get_user_model().objects.create_user(username="context-lead")
         UserOrganizationMembership.objects.create(

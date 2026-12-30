@@ -14,7 +14,6 @@ class ApplicantCustomQuestionTests(TestCase):
         self.organization = Organization.objects.create(
             name="Applicant Questions",
             slug="applicant-questions",
-            subdomain="applicant-questions",
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Question Program"
@@ -282,7 +281,6 @@ class ApplicantCustomQuestionTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Other Applicant Questions",
             slug="other-applicant-questions",
-            subdomain="other-applicant-questions",
         )
         foreign_program = Program.objects.create(
             organization=foreign_organization, name="Foreign Program"

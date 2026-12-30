@@ -640,9 +640,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_clearing_sender_override_is_organization_scoped(self):
-        other = Organization.objects.create(
-            name="Other Team", slug="sender-other", subdomain="sender-other"
-        )
+        other = Organization.objects.create(name="Other Team", slug="sender-other")
         other_settings = OrganizationSettings.objects.create(
             organization=other,
             data={"email_settings": {"notification_from_email": "other@example.test"}},
@@ -692,9 +690,7 @@ class PortalEmailSettingsViewTests(TestCase):
             )
 
     def test_separate_email_forms_update_only_current_organization(self):
-        other = Organization.objects.create(
-            name="Other Team", slug="other-email-forms", subdomain="other-email-forms"
-        )
+        other = Organization.objects.create(name="Other Team", slug="other-email-forms")
         other_settings = OrganizationSettings.objects.create(
             organization=other,
             data={"email_settings": {"notification_from_email": "old@other.example"}},
@@ -998,9 +994,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
     def test_sender_preferences_are_scoped_to_request_organization(self):
-        other = Organization.objects.create(
-            name="Other Team", slug="sender-pref-other", subdomain="sender-pref-other"
-        )
+        other = Organization.objects.create(name="Other Team", slug="sender-pref-other")
         UserOrganizationMembership.objects.create(
             user=self.lead_user, organization=other, role="LeadMentor", is_active=True
         )

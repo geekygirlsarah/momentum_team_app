@@ -27,12 +27,10 @@ class TransitionPrivateMediaCommandTests(TestCase):
         self.organization = Organization.objects.create(
             name="Transition Alpha",
             slug="transition-alpha",
-            subdomain="transition-alpha",
         )
         self.foreign_organization = Organization.objects.create(
             name="Transition Beta",
             slug="transition-beta",
-            subdomain="transition-beta",
         )
         self.program = Program.objects.create(
             organization=self.organization,

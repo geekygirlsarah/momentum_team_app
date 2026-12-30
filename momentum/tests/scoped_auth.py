@@ -22,9 +22,7 @@ def _client_host(*, organization, platform, host):
     default_organization = get_default_organization()
     if default_organization and organization.pk == default_organization.pk:
         return "testserver"
-    if organization.subdomain:
-        return f"{organization.subdomain}.{root_domain}"
-    raise ValueError("Pass host for organizations without a configured subdomain.")
+    return f"{organization.slug}.{root_domain}"
 
 
 def scoped_login(

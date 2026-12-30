@@ -25,12 +25,8 @@ from programs.utils.merges import perform_student_merge
 
 class StudentApplicationAnswerTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Answer Org", slug="answer-org", subdomain="answer-org"
-        )
-        self.other = Organization.objects.create(
-            name="Other Org", slug="answer-other", subdomain="answer-other"
-        )
+        self.org = Organization.objects.create(name="Answer Org", slug="answer-org")
+        self.other = Organization.objects.create(name="Other Org", slug="answer-other")
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.student = Student.objects.create(
             organization=self.org,

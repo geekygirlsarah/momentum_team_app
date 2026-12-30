@@ -30,7 +30,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other = Organization.objects.create(
-            name="Other Organization", slug="calendar-other", subdomain="calendar-other"
+            name="Other Organization", slug="calendar-other"
         )
         self.other_host = "calendar-other.localhost"
 

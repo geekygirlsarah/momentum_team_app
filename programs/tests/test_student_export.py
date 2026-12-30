@@ -538,7 +538,6 @@ class ProgramStudentExportExtendedTests(TestCase):
         other_org = Organization.objects.create(
             name="Other Organization",
             slug="other-organization",
-            subdomain="other-organization",
         )
         foreign_student = Student.objects.create(
             organization=other_org,

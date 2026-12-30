@@ -236,7 +236,7 @@ class AdultProfileRateLimitTests(TestCase):
 
     def test_rate_limit_service_separates_same_user_budgets_by_organization(self):
         other_org = Organization.objects.create(
-            name="Other", slug="adult-throttle-other", subdomain="adult-throttle-other"
+            name="Other", slug="adult-throttle-other"
         )
         for _ in range(2):
             allowed, retry_after = check_profile_rate_limit(

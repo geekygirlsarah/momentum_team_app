@@ -13,13 +13,10 @@ from programs.models import Program
 
 class CustomQuestionReviewTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Review", slug="question-review", subdomain="question-review"
-        )
+        self.org = Organization.objects.create(name="Review", slug="question-review")
         self.other = Organization.objects.create(
             name="Other",
             slug="question-review-other",
-            subdomain="question-review-other",
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.app = Application.objects.create(

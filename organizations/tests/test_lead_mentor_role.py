@@ -62,7 +62,7 @@ class LeadMentorRolePermissionTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", slug="other"
         )
 
         # Standard non-superuser, non-staff user

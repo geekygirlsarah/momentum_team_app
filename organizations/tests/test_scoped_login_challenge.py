@@ -29,12 +29,8 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 class ScopedLoginChallengeTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="challenge-alpha", subdomain="challenge-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="challenge-beta", subdomain="challenge-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", slug="challenge-alpha")
+        self.beta = Organization.objects.create(name="Beta", slug="challenge-beta")
         self.user = get_user_model().objects.create_user(username="challenge-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user,

@@ -31,12 +31,8 @@ User = get_user_model()
 class TenantLoginFormsTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="tenant-alpha", subdomain="tenant-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="tenant-beta", subdomain="tenant-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", slug="tenant-alpha")
+        self.beta = Organization.objects.create(name="Beta", slug="tenant-beta")
         self.first = self.create_user("alpha-user", self.alpha)
         self.second = self.create_user("beta-user", self.beta)
         self.platform = User.objects.create_superuser(

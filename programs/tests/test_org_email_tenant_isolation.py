@@ -10,10 +10,10 @@ from programs.models import Adult, Student
 class OrganizationAccountTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Account Alpha", slug="account-alpha", subdomain="account-alpha"
+            name="Account Alpha", slug="account-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Account Beta", slug="account-beta", subdomain="account-beta"
+            name="Account Beta", slug="account-beta"
         )
         self.alpha.settings = {
             **(self.alpha.settings or {}),

@@ -308,7 +308,6 @@ class TravelViewTest(TestCase):
         foreign = Organization.objects.create(
             name="Foreign reminder",
             slug="foreign-reminder",
-            subdomain="foreign-reminder",
         )
         inconsistent = delivery(
             TravelReminderDelivery.ReminderType.AFTER_SIGNUP,
@@ -415,7 +414,6 @@ class TravelViewTest(TestCase):
         foreign = Organization.objects.create(
             name="Foreign reminders",
             slug="foreign-reminders",
-            subdomain="foreign-reminders",
         )
         foreign_program = Program.objects.create(organization=foreign, name="Foreign")
         foreign_event = TravelEvent.objects.create(
@@ -456,7 +454,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Travel",
             slug="foreign-travel",
-            subdomain="foreign-travel",
         )
         foreign_departure = TravelDeparture.objects.create(
             organization=foreign_organization,
@@ -696,7 +693,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Finance",
             slug="foreign-finance",
-            subdomain="foreign-finance",
         )
         Payment.objects.create(
             organization=foreign_organization,
@@ -1476,7 +1472,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Competition RSVP",
             slug="foreign-competition-rsvp",
-            subdomain="foreign-competition-rsvp",
         )
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
@@ -2366,7 +2361,6 @@ class TravelViewTest(TestCase):
         other_organization = Organization.objects.create(
             name="Travel Beta",
             slug="travel-beta",
-            subdomain="travel-beta",
         )
         foreign_event = TravelEvent.objects.create(
             organization=other_organization,
@@ -3086,7 +3080,6 @@ class TravelViewTest(TestCase):
         other_organization = Organization.objects.create(
             name="Travel Other",
             slug="travel-other",
-            subdomain="travel-other",
         )
         foreign_student = Student.objects.create(
             organization=other_organization,
@@ -3264,7 +3257,6 @@ class TravelViewTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Foreign Trip Attendees",
             slug="foreign-trip-attendees",
-            subdomain="foreign-trip-attendees",
         )
         foreign_departure = TravelDeparture.objects.create(
             organization=foreign_org,
@@ -3429,7 +3421,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Travel Notification Organization",
             slug="foreign-travel-notification",
-            subdomain="foreign-travel-notification",
         )
         foreign_parent = Adult.objects.create(
             organization=foreign_organization,
@@ -3471,9 +3462,7 @@ class TravelViewTest(TestCase):
             self.assertEqual(resp.status_code, 200, msg=username)
 
     def test_lead_role_is_scoped_to_the_current_organization(self):
-        other = Organization.objects.create(
-            name="Other Organization", slug="other", subdomain="other"
-        )
+        other = Organization.objects.create(name="Other Organization", slug="other")
         UserOrganizationMembership.objects.create(
             user=self.lead,
             organization=other,
@@ -3772,7 +3761,7 @@ class TravelViewTest(TestCase):
 
     def test_invalid_departure_choice_is_not_replaced_with_local_default(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Travel", slug="foreign-travel", subdomain="foreign-travel"
+            name="Foreign Travel", slug="foreign-travel"
         )
         foreign_departure = TravelDeparture.objects.create(
             organization=foreign_organization,
@@ -3795,7 +3784,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Cost Org",
             slug="foreign-cost-org",
-            subdomain="foreign-cost-org",
         )
         foreign_cost = TravelCostOption.objects.create(
             organization=foreign_organization,
@@ -4171,7 +4159,6 @@ class TravelViewTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Foreign Bulk Travel",
             slug="foreign-bulk-travel",
-            subdomain="foreign-bulk-travel",
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign Program"
@@ -4273,7 +4260,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Travel Costs",
             slug="foreign-travel-costs",
-            subdomain="foreign-travel-costs",
         )
         foreign_cost = TravelCostOption.objects.create(
             organization=foreign_organization,
@@ -4394,7 +4380,7 @@ class TravelViewTest(TestCase):
 
     def test_student_with_foreign_profile_cannot_sign_up(self):
         other_org = Organization.objects.create(
-            name="Other Organization", slug="other-travel", subdomain="other-travel"
+            name="Other Organization", slug="other-travel"
         )
         user = User.objects.create_user(
             username="foreign-profile-student", password="password"
@@ -4824,7 +4810,6 @@ class TravelViewTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Foreign Bulk Organization",
             slug="foreign-bulk-organization",
-            subdomain="foreign-bulk-organization",
         )
         foreign_parent = Adult.objects.create(
             organization=foreign_org,
@@ -4887,7 +4872,6 @@ class TravelViewTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Foreign Travel Organization",
             slug="foreign-travel-approval",
-            subdomain="foreign-travel-approval",
         )
         foreign_parent = Adult.objects.create(
             organization=foreign_org,
@@ -4918,7 +4902,6 @@ class TravelViewTest(TestCase):
         foreign_org = Organization.objects.create(
             name="Foreign Signup Organization",
             slug="foreign-travel-signup",
-            subdomain="foreign-travel-signup",
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,
@@ -5289,7 +5272,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Action Foreign",
             slug="travel-action-foreign",
-            subdomain="travel-action-foreign",
         )
         foreign_student = Student.objects.create(
             organization=foreign_organization,
@@ -5368,7 +5350,6 @@ class TravelViewTest(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Notice Foreign",
             slug="travel-notice-foreign",
-            subdomain="travel-notice-foreign",
         )
         signup = TravelSignup.objects.create(
             organization=foreign_organization,
@@ -6088,7 +6069,6 @@ class TravelOrganizationCreationTests(TestCase):
         self.organization = Organization.objects.create(
             name="Travel Ownership Org",
             slug="travel-ownership",
-            subdomain="travel-ownership",
         )
         self.host = "travel-ownership.localhost"
         self.feature, _ = ProgramFeature.objects.get_or_create(
@@ -6182,7 +6162,7 @@ class TravelOrganizationCreationTests(TestCase):
     def tenant_post(self, url, data=None, user=None, organization=None):
         login_organization = organization or self.organization
         login_host = (
-            f"{login_organization.subdomain}.localhost"
+            f"{login_organization.slug}.localhost"
             if login_organization != self.organization
             else self.host
         )
@@ -6201,7 +6181,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Remove Foreign",
             slug="travel-remove-foreign",
-            subdomain="travel-remove-foreign",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
         foreign_event = TravelEvent.objects.create(
@@ -6269,7 +6248,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Departure Foreign",
             slug="travel-departure-foreign",
-            subdomain="travel-departure-foreign",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
         foreign_event = TravelEvent.objects.create(
@@ -6337,7 +6315,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Mutation Beta",
             slug="travel-mutation-beta",
-            subdomain="travel-mutation-beta",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
         foreign_program.features.add(self.feature)
@@ -6404,7 +6381,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Child Beta",
             slug="travel-child-beta",
-            subdomain="travel-child-beta",
         )
         departure = TravelDeparture.objects.create(
             organization=foreign_organization,
@@ -6426,7 +6402,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Delete Beta",
             slug="travel-delete-beta",
-            subdomain="travel-delete-beta",
         )
         foreign_departure, foreign_cost = self.create_foreign_event_children()
         foreign_student = Student.objects.create(
@@ -6585,7 +6560,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Mentor Profile Beta",
             slug="travel-mentor-profile-beta",
-            subdomain="travel-mentor-profile-beta",
         )
         foreign_mentor = User.objects.create_user(
             username="foreign-profile-lead", password="password"
@@ -6619,7 +6593,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Parent Profile Beta",
             slug="travel-parent-profile-beta",
-            subdomain="travel-parent-profile-beta",
         )
         foreign_parent = Adult.objects.create(
             organization=foreign_organization,
@@ -6659,7 +6632,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Mentor Organization",
             slug="foreign-mentor-organization",
-            subdomain="foreign-mentor-organization",
         )
         foreign_mentor = Adult.objects.create(
             organization=foreign_organization,
@@ -6725,7 +6697,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Mentor Organization",
             slug="foreign-mentor-organization",
-            subdomain="foreign-mentor-organization",
         )
         foreign_mentor = Adult.objects.create(
             organization=foreign_organization,
@@ -6805,7 +6776,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Cancel Beta",
             slug="travel-cancel-beta",
-            subdomain="travel-cancel-beta",
         )
         foreign_parent_user = User.objects.create_user(
             username="foreign-parent-cancel", password="password"
@@ -6878,7 +6848,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Lead Action Beta",
             slug="travel-lead-action-beta",
-            subdomain="travel-lead-action-beta",
         )
         foreign_mentor = Adult.objects.create(
             organization=foreign_organization,
@@ -6926,7 +6895,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Mentor Collision Beta",
             slug="travel-mentor-collision-beta",
-            subdomain="travel-mentor-collision-beta",
         )
         foreign_signup = TravelMentorSignup.objects.create(
             organization=foreign_organization,
@@ -6951,7 +6919,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Parent Collision Beta",
             slug="travel-parent-collision-beta",
-            subdomain="travel-parent-collision-beta",
         )
         foreign_signup = TravelParentChaperoneSignup.objects.create(
             organization=foreign_organization,
@@ -6977,7 +6944,6 @@ class TravelOrganizationCreationTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Travel Departure Beta",
             slug="travel-departure-beta",
-            subdomain="travel-departure-beta",
         )
         foreign_departure = TravelDeparture.objects.create(
             organization=foreign_organization,

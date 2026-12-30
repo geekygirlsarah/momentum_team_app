@@ -113,9 +113,7 @@ class StudentHoursViewTests(TestCase):
         Enrollment.objects.create(
             student=self.student, program=other_program, active=True
         )
-        foreign_org = Organization.objects.create(
-            name="Foreign", slug="hours-foreign", subdomain="hours-foreign"
-        )
+        foreign_org = Organization.objects.create(name="Foreign", slug="hours-foreign")
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign"
         )

@@ -21,7 +21,6 @@ class CalendarSourceTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Calendar Sync Other Organization",
             slug="calendar-sync-other",
-            subdomain="calendar-sync-other",
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"

@@ -45,10 +45,10 @@ class FinanceTenantIsolationTests(TestCase):
         self.addCleanup(self.media_dir.cleanup)
 
         self.alpha = Organization.objects.create(
-            name="Finance Alpha", slug="finance-alpha", subdomain="finance-alpha"
+            name="Finance Alpha", slug="finance-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Finance Beta", slug="finance-beta", subdomain="finance-beta"
+            name="Finance Beta", slug="finance-beta"
         )
         self.alpha_host = "finance-alpha.localhost"
         self.beta_host = "finance-beta.localhost"

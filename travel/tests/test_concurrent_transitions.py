@@ -17,7 +17,6 @@ class TravelConcurrentTransitionTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Travel Lock Test",
             slug="travel-lock-test",
-            subdomain="travel-lock-test",
         )
         feature, _ = ProgramFeature.objects.get_or_create(
             organization=self.organization,

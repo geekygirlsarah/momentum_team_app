@@ -138,14 +138,8 @@ class Organization(models.Model):
     slug = models.SlugField(
         max_length=100,
         unique=True,
-        help_text="URL-safe identifier for this organization (e.g. 'robotics-club').",
-    )
-    subdomain = models.SlugField(
-        max_length=100,
-        unique=True,
-        null=True,
-        blank=True,
-        help_text="Optional subdomain this organization is served under (reserved for future routing).",
+        verbose_name="Portal address",
+        help_text="Team address beneath the Momentum root domain (e.g. 'robotics-club').",
     )
     is_active = models.BooleanField(
         default=True,

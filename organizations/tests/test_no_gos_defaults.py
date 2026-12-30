@@ -308,9 +308,7 @@ class NoGoSDefaultsTests(TestCase):
         self.assertNotIn("GoS Admin Portal", body)
 
     def test_tenant_login_page_uses_its_name_without_gos_branding(self):
-        Organization.objects.create(
-            name="Copper Robotics", slug="copper-login", subdomain="copper-login"
-        )
+        Organization.objects.create(name="Copper Robotics", slug="copper-login")
 
         response = Client().get(
             reverse("tenant_login"), HTTP_HOST="copper-login.localhost"

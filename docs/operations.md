@@ -112,9 +112,10 @@ The current workflow is operator-led; it does not enable public self-service
 organization registration.
 
 1. On the root-domain Platform Admin Organizations page, choose **Create team**.
-   Set the name, a short slug, active status, the team's time zone, public support
-   email, and email reply-to address. Leave the alternative subdomain blank to
-   use the slug. Enter the initial Lead Mentor email if known; creation prepares
+   Set the name, one short portal address, active status, the team's time zone,
+   public support email, and email reply-to address. The address is stored as the
+   slug and supplies `<slug>.momentumteam.app`. Enter the initial Lead Mentor
+   email if known; creation prepares
    an invitation but does not send it. Branding is optional.
 2. On the organization detail page, use the **Launch checklist**. Open the
    canonical portal/login link and verify DNS and HTTPS. Check the effective
@@ -137,7 +138,22 @@ The checklist reports configuration and verified identity evidence, not live
 delivery or a current login session. Existing organization-account policies are
 preserved when editing quick-start settings. The removed Allowed Email Domains
 input never implemented routing or access control; historical values are kept.
-No onboarding data migration is required.
+Migration `organizations.0029_single_portal_address` removes the redundant
+`subdomain` column and retains each organization's existing slug. For the sole
+production organization, both values are `gos`, so its address is unchanged.
+Before applying the release elsewhere, check whether any organization has a
+different nonblank alias: that alias will stop routing, not be copied over.
+The migration does not rewrite related data or registered custom domains.
+Deploy the schema and application together; older application versions require
+the removed column, and reversing the schema migration does not restore former
+alias values.
+
+Renaming a team's display name does not change its portal address. Changing the
+portal address changes its slug and hostname without preserving the old address.
+Update slug-based job arguments and `DEFAULT_ORGANIZATION_SLUG` if applicable,
+replace shared/bookmarked links, and have users sign in on the new host. Keep
+the legacy `gos` identifier unless its special legacy-host routing is separately
+reviewed.
 
 ## Multi-Tenant Auth & Cutover
 

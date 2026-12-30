@@ -42,9 +42,7 @@ class CrossHostImpersonationTests(TestCase):
         self.target_user = user_model.objects.create_user(
             username="tenant-user", email="tenant@example.com"
         )
-        self.organization = Organization.objects.create(
-            name="Alpha Team", slug="alpha", subdomain="alpha"
-        )
+        self.organization = Organization.objects.create(name="Alpha Team", slug="alpha")
         AccountOwnership.objects.create(
             user=self.platform_admin,
             organization=None,
@@ -204,9 +202,7 @@ class CrossHostImpersonationTests(TestCase):
         self.assertFalse(SupportImpersonationHandoff.objects.exists())
 
     def test_selected_membership_controls_destination(self):
-        second = Organization.objects.create(
-            name="Beta Team", slug="beta", subdomain="beta"
-        )
+        second = Organization.objects.create(name="Beta Team", slug="beta")
         self.target_owner.organization = second
         self.target_owner.save(update_fields=["organization"])
         UserOrganizationMembership.objects.create(
@@ -304,7 +300,7 @@ class CrossHostImpersonationTests(TestCase):
     def test_wrong_host_does_not_consume_handoff_and_replay_is_rejected(self):
         response = self.start_handoff()
         token_data = self.handoff_data(response)
-        beta = Organization.objects.create(name="Beta", slug="beta", subdomain="beta")
+        beta = Organization.objects.create(name="Beta", slug="beta")
         UserOrganizationMembership.objects.create(
             user=self.target_user, organization=beta, role="Mentor", is_active=True
         )

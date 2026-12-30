@@ -41,7 +41,6 @@ class GuestFormManageViewTests(TestCase):
         cls.beta = Organization.objects.create(
             name="Guest Review Beta",
             slug="guest-review-beta",
-            subdomain="guest-review-beta",
         )
         cls.user = User.objects.create_user(
             username="leadmentor",

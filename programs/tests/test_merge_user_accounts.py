@@ -162,12 +162,10 @@ class MergeUserAccountsTests(TestCase):
         alpha = Organization.objects.create(
             name="Merge Membership Alpha",
             slug="merge-membership-alpha",
-            subdomain="merge-membership-alpha",
         )
         beta = Organization.objects.create(
             name="Merge Membership Beta",
             slug="merge-membership-beta",
-            subdomain="merge-membership-beta",
         )
         source_membership = UserOrganizationMembership.objects.create(
             user=personal,
@@ -207,7 +205,6 @@ class MergeUserAccountsTests(TestCase):
         organization = Organization.objects.create(
             name="Merge Membership Shared",
             slug="merge-membership-shared",
-            subdomain="merge-membership-shared",
         )
         UserOrganizationMembership.objects.create(
             user=personal,
@@ -239,7 +236,6 @@ class MergeUserAccountsTests(TestCase):
         organization = Organization.objects.create(
             name="Merge Membership Active State",
             slug="merge-membership-active-state",
-            subdomain="merge-membership-active-state",
         )
         source_membership = UserOrganizationMembership.objects.create(
             user=personal,
@@ -359,9 +355,7 @@ class MergeUserAccountsTests(TestCase):
 
     def test_merge_refuses_protected_source_or_target(self):
         personal, andrew = self._users()
-        organization = Organization.objects.create(
-            name="Merge Org", slug="merge-org", subdomain="merge-org"
-        )
+        organization = Organization.objects.create(name="Merge Org", slug="merge-org")
         staff = User.objects.create_user(username="staff-source", is_staff=True)
         owned = User.objects.create_user(username="owned-source")
         AccountOwnership.objects.create(user=owned, organization=organization)

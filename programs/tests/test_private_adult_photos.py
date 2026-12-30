@@ -27,12 +27,10 @@ class PrivateAdultPhotoTests(TestCase):
         self.organization = Organization.objects.create(
             name="Adult Photo Alpha",
             slug=f"adult-photo-alpha-{tenant_key}",
-            subdomain=f"adult-photo-alpha-{tenant_key}",
         )
         self.foreign_organization = Organization.objects.create(
             name="Adult Photo Beta",
             slug=f"adult-photo-beta-{tenant_key}",
-            subdomain=f"adult-photo-beta-{tenant_key}",
         )
         self.adult = Adult.objects.create(
             organization=self.organization,
@@ -42,7 +40,7 @@ class PrivateAdultPhotoTests(TestCase):
         self.adult.photo.save(
             "avery-private-photo.jpg", ContentFile(b"adult photo bytes")
         )
-        self.host = f"{self.organization.subdomain}.localhost"
+        self.host = f"{self.organization.slug}.localhost"
 
     def create_member(self, username, organization, role="Parent", is_active=True):
         user = get_user_model().objects.create_user(
@@ -108,7 +106,7 @@ class PrivateAdultPhotoTests(TestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(b"".join(allowed.streaming_content), b"adult photo bytes")
 
-        foreign_host = f"{self.foreign_organization.subdomain}.localhost"
+        foreign_host = f"{self.foreign_organization.slug}.localhost"
         scoped_login(
             self.client,
             foreign_member,

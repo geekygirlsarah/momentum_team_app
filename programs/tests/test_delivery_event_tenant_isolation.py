@@ -44,10 +44,10 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         self.addCleanup(self._restore_default_organization_hook)
 
         self.alpha = Organization.objects.create(
-            name="Delivery Alpha", slug="delivery-alpha", subdomain="delivery-alpha"
+            name="Delivery Alpha", slug="delivery-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Delivery Beta", slug="delivery-beta", subdomain="delivery-beta"
+            name="Delivery Beta", slug="delivery-beta"
         )
         for organization in (self.alpha, self.beta):
             organization.settings = {

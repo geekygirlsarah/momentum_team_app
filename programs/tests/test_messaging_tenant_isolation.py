@@ -34,12 +34,10 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Messaging Alpha",
             slug="messaging-alpha",
-            subdomain="messaging-alpha",
         )
         self.beta = Organization.objects.create(
             name="Messaging Beta",
             slug="messaging-beta",
-            subdomain="messaging-beta",
         )
         self.host = "messaging-alpha.localhost"
         alpha_settings = dict(self.alpha.settings or {})

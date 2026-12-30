@@ -39,12 +39,8 @@ from programs.models import Adult, EmailHistory
 class ScopedLoginDeliveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="delivery-alpha", subdomain="delivery-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="delivery-beta", subdomain="delivery-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", slug="delivery-alpha")
+        self.beta = Organization.objects.create(name="Beta", slug="delivery-beta")
         operator = get_user_model().objects.create_superuser(
             username="delivery-operator", email="operator@example.test"
         )

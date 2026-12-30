@@ -44,12 +44,10 @@ class FindDisassociatedParentsTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Recovery Alpha",
             slug="parent-recovery-alpha",
-            subdomain="parent-recovery-alpha",
         )
         self.beta = Organization.objects.create(
             name="Recovery Beta",
             slug="parent-recovery-beta",
-            subdomain="parent-recovery-beta",
         )
 
     def _restore_default_organization_hook(self):

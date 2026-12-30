@@ -22,10 +22,8 @@ from organizations.models import (
 )
 class EmailDomainRegistryTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="One", slug="one", subdomain="one")
-        self.other = Organization.objects.create(
-            name="Two", slug="two", subdomain="two"
-        )
+        self.org = Organization.objects.create(name="One", slug="one")
+        self.other = Organization.objects.create(name="Two", slug="two")
         self.lead = User.objects.create_user(username="lead")
         self.mentor = User.objects.create_user(username="mentor")
         self.operator = User.objects.create_superuser(
@@ -54,7 +52,7 @@ class EmailDomainRegistryTests(TestCase):
             self.client,
             user,
             organization=organization,
-            host=f"{organization.subdomain}.momentumteam.app",
+            host=f"{organization.slug}.momentumteam.app",
             login_email=user.email or f"{user.username}@example.test",
         )
 

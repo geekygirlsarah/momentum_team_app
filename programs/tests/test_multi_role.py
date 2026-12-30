@@ -231,9 +231,7 @@ class MultiRoleResolutionAndHelpersTests(TestCase):
             mentor_active=True,
         )
         org = adult.organization
-        other = Organization.objects.create(
-            name="Other Team", slug="other-team", subdomain="other-team"
-        )
+        other = Organization.objects.create(name="Other Team", slug="other-team")
 
         self.assertEqual(get_user_role(user, org=org), "Mentor")
         self.assertFalse(user_is_lead_mentor(user, org=org))

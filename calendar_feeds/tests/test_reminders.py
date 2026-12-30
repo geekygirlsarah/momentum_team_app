@@ -187,11 +187,10 @@ class SendCalendarRemindersCommandTests(TestCase):
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class CalendarReminderTenantIsolationTests(TestCase):
-    def make_organization(self, slug, name, *, subdomain=None):
+    def make_organization(self, slug, name):
         return Organization.objects.create(
             slug=slug,
             name=name,
-            subdomain=subdomain or slug,
         )
 
     def make_member(self, username, organization, role="Mentor", *, active=True):
@@ -316,12 +315,8 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertIn("Allowed event", self.html_body(messages[0]))
 
     def test_multi_organization_members_use_only_local_branded_contacts(self):
-        alpha = self.make_organization(
-            "calendar-reminder-alpha", "Alpha Team", subdomain="alpha"
-        )
-        beta = self.make_organization(
-            "calendar-reminder-beta", "Beta Team", subdomain="beta"
-        )
+        alpha = self.make_organization("calendar-reminder-alpha", "Alpha Team")
+        beta = self.make_organization("calendar-reminder-beta", "Beta Team")
         OrganizationSettings.objects.create(
             organization=alpha,
             data={"email_settings": {"organization_name": "Alpha Branding"}},
@@ -381,7 +376,9 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertIn("https://alpha.example.org/calendar/", alpha_html)
         self.assertNotIn("Beta-only event", alpha_html)
         self.assertIn("Beta Branding", beta_html)
-        self.assertIn("https://beta.momentumteam.app/calendar/", beta_html)
+        self.assertIn(
+            "https://calendar-reminder-beta.momentumteam.app/calendar/", beta_html
+        )
         self.assertNotIn("Alpha-only event", beta_html)
 
     def test_profile_contacts_take_precedence_and_work_without_login_email(self):
@@ -567,7 +564,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
     @override_settings(MOMENTUM_ROOT_DOMAIN="")
     def test_reminder_omits_calendar_link_when_no_canonical_host_exists(self):
         organization = self.make_organization(
-            "calendar-reminder-no-host", "No Host Team", subdomain=""
+            "calendar-reminder-no-host", "No Host Team"
         )
         feed = self.make_feed(
             organization,

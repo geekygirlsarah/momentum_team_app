@@ -429,9 +429,7 @@ class BackgroundCheckTypeFormTests(TestCase):
 )
 class PortalBackgroundCheckTypeViewTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Test Org", slug="test-org", subdomain="test-org"
-        )
+        self.org = Organization.objects.create(name="Test Org", slug="test-org")
         self.org.settings = {
             **(self.org.settings or {}),
             "org_account_enabled": True,

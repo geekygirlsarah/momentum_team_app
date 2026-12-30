@@ -76,7 +76,7 @@ class PlatformTenantTransitionTests(TestCase):
         self.User = get_user_model()
         self.actor = self.User.objects.create_superuser(username="platform-operator")
         self.organization = Organization.objects.create(
-            name="Transition Team", slug="transition-team", subdomain="transition-team"
+            name="Transition Team", slug="transition-team"
         )
         self.client = Client()
         self.client.force_login(self.actor)

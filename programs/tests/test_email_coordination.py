@@ -162,7 +162,6 @@ class ClaimProfileEmailsConcurrencyTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Email Claim Concurrency",
             slug="email-claim-concurrency",
-            subdomain="email-claim-concurrency",
         )
 
     def _claim_then_create_if_absent(self, email, barrier=None):

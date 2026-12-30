@@ -11,12 +11,10 @@ class ApplicationProfileLinkTests(TestCase):
         self.organization = Organization.objects.create(
             name="Application Profiles",
             slug="application-profiles",
-            subdomain="application-profiles",
         )
         self.other_organization = Organization.objects.create(
             name="Other Application Profiles",
             slug="other-application-profiles",
-            subdomain="other-application-profiles",
         )
 
     def test_workflow_links_default_to_legacy_and_accept_same_tenant_profiles(self):

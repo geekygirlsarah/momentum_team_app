@@ -78,12 +78,8 @@ def _scoped_lead_login(client, user, organization):
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class EmailSettingsQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.first = Organization.objects.create(
-            name="Alpha", slug="alpha", subdomain="alpha"
-        )
-        self.second = Organization.objects.create(
-            name="Beta", slug="beta", subdomain="beta"
-        )
+        self.first = Organization.objects.create(name="Alpha", slug="alpha")
+        self.second = Organization.objects.create(name="Beta", slug="beta")
         operator = User.objects.create_user(username="domain_operator")
         self.domain = OrganizationDomain.objects.create(
             organization=self.first,

@@ -530,8 +530,6 @@ class ActionItemViewTests(TestCase):
 
     def test_create_form_renders_role_and_team_group_fields(self):
         _scoped_login(self.client, self.lead, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("action_item_create"),
@@ -545,8 +543,6 @@ class ActionItemViewTests(TestCase):
     def test_delete_confirmation_page_renders(self):
         action_item = self.make_action_item()
         _scoped_login(self.client, self.lead, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("action_item_delete", kwargs={"pk": action_item.pk}),
@@ -963,8 +959,6 @@ class ActionItemCompletionViewTests(TestCase):
             due_date=datetime.date.today() - datetime.timedelta(days=1),
         )
         _scoped_login(self.client, self.student_user, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("notification_list"),
@@ -985,10 +979,6 @@ class ActionItemManagementViewTests(TestCase):
         self.other_organization = Organization.objects.create(
             name="Robotics Two", slug="robotics-two"
         )
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
-        self.other_organization.subdomain = self.other_organization.slug
-        self.other_organization.save(update_fields=["subdomain"])
 
         self.lead = User.objects.create_user(
             username="lead-mgmt", email="lead-mgmt@example.com"

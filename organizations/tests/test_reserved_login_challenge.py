@@ -46,7 +46,6 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Alpha",
             slug="reserved-challenge-alpha",
-            subdomain="reserved-challenge-alpha",
             settings={
                 "org_account_enabled": True,
                 "org_email_domain": "school.example",
@@ -56,7 +55,6 @@ class ReservedLoginChallengeIssuanceTests(TransactionTestCase):
         self.other = Organization.objects.create(
             name="Beta",
             slug="reserved-challenge-beta",
-            subdomain="reserved-challenge-beta",
         )
         self.user = get_user_model().objects.create_user(username="reserved-challenge")
         self.owner = AccountOwnership.objects.create(

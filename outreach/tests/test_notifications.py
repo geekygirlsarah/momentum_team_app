@@ -317,9 +317,7 @@ class OutreachNotificationsTest(TestCase):
         ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
     )
     def test_notification_with_custom_organization_domain(self):
-        org = Organization.objects.create(
-            name="Custom Org", slug="custom", subdomain="custom"
-        )
+        org = Organization.objects.create(name="Custom Org", slug="custom")
         OrganizationSettings.objects.create(
             organization=org,
             data={

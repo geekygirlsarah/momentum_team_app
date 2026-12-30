@@ -39,7 +39,6 @@ class MarketingHomePageTests(TestCase):
         self.other_org = Organization.objects.create(
             name="RoboTigers",
             slug="robotigers",
-            subdomain="robotigers",
             is_active=True,
         )
         User = get_user_model()
@@ -98,8 +97,8 @@ class MarketingHomePageTests(TestCase):
         )
 
         self.other_org.settings = {}
-        self.other_org.subdomain = "robotigers-team"
-        self.other_org.save(update_fields=["subdomain"])
+        self.other_org.slug = "robotigers-team"
+        self.other_org.save(update_fields=["slug"])
         OrganizationDomain.objects.filter(organization=self.other_org).update(
             status=OrganizationDomain.STATUS_DISABLED
         )
@@ -108,24 +107,21 @@ class MarketingHomePageTests(TestCase):
             "https://robotigers-team.momentumteam.app",
         )
 
-        self.other_org.subdomain = ""
-        self.other_org.save(update_fields=["subdomain"])
-        self.assertEqual(
-            get_organization_url(self.other_org),
-            "https://robotigers.momentumteam.app",
-        )
+        self.other_org.slug = ""
+        self.other_org.save(update_fields=["slug"])
+        self.assertEqual(get_organization_url(self.other_org), "")
 
     def test_marketing_team_links_use_active_organization_urls(self):
         self.gos.settings = {"custom_domain": "gos.example.org"}
         self.gos.save(update_fields=["settings"])
-        self.other_org.subdomain = "robotigers-team"
+        self.other_org.slug = "robotigers-team"
         self.other_org.settings = {
             "custom_domain": {
                 "enabled": True,
                 "domain": "robotigers.example.org",
             }
         }
-        self.other_org.save(update_fields=["subdomain", "settings"])
+        self.other_org.save(update_fields=["slug", "settings"])
         now = timezone.now()
         for org, hostname in (
             (self.gos, "gos.example.org"),
@@ -142,7 +138,6 @@ class MarketingHomePageTests(TestCase):
         Organization.objects.create(
             name="Inactive Team",
             slug="inactive-team",
-            subdomain="inactive-team",
             is_active=False,
         )
 
@@ -193,7 +188,7 @@ class MarketingHomePageTests(TestCase):
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_reserved_subdomain_label_cannot_resolve_to_an_organization(self):
-        Organization.objects.create(name="Admin Team", slug="admin", subdomain="admin")
+        Organization.objects.create(name="Admin Team", slug="admin")
 
         response = self.client.get(
             reverse("tenant_login"), HTTP_HOST="admin.momentumteam.app"
@@ -209,7 +204,6 @@ class MarketingHomePageTests(TestCase):
         Organization.objects.create(
             name="Inactive Team",
             slug="inactive-team",
-            subdomain="inactive-team",
             is_active=False,
         )
 

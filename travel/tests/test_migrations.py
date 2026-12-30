@@ -16,6 +16,7 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
         migration_targets = [
             self.migrate_from,
             *executor.loader.graph.leaf_nodes("programs"),
+            *executor.loader.graph.leaf_nodes("organizations"),
         ]
         executor.migrate(migration_targets)
         old_apps = executor.loader.project_state(migration_targets).apps
@@ -31,12 +32,10 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
         self.organization = Organization.objects.create(
             name="Migration Test",
             slug="travel-migration-test",
-            subdomain="travel-migration-test",
         )
         self.other_organization = Organization.objects.create(
             name="Other Migration Test",
             slug="other-travel-migration-test",
-            subdomain="other-travel-migration-test",
         )
         school = School.objects.create(
             organization=self.organization,
@@ -110,6 +109,7 @@ class TravelFeeDataMigrationTests(TransactionTestCase):
         migration_targets = [
             self.migrate_to,
             *executor.loader.graph.leaf_nodes("programs"),
+            *executor.loader.graph.leaf_nodes("organizations"),
         ]
         executor.migrate(migration_targets)
         new_apps = executor.loader.project_state(migration_targets).apps

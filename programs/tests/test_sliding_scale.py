@@ -305,7 +305,6 @@ class SlidingScaleApplicationTests(TestCase):
         foreign_org = Organization.objects.create(
             name="Sliding Scale Beta",
             slug="sliding-scale-beta",
-            subdomain="sliding-scale-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,
@@ -604,7 +603,6 @@ class SlidingScaleApplicationTests(TestCase):
         foreign_org = Organization.objects.create(
             name="Review Beta",
             slug="sliding-review-beta",
-            subdomain="sliding-review-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,
@@ -641,7 +639,6 @@ class SlidingScaleApplicationTests(TestCase):
         foreign_org = Organization.objects.create(
             name="Scale Student Beta",
             slug="scale-student-beta",
-            subdomain="scale-student-beta",
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,

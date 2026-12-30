@@ -53,7 +53,6 @@ class GuestFormTenantMediaIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Guest Files Beta",
             slug="guest-files-beta",
-            subdomain="guest-files-beta",
         )
         self.lead = get_user_model().objects.create_user(
             username="guest-files-lead",

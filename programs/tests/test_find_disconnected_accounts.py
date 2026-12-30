@@ -41,10 +41,10 @@ class FindDisconnectedAccountsTests(TestCase):
                 self.disconnected_models.append(model)
         self.addCleanup(self._restore_default_organization_hook)
         self.alpha = Organization.objects.create(
-            name="Recovery Alpha", slug="recovery-alpha", subdomain="recovery-alpha"
+            name="Recovery Alpha", slug="recovery-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Recovery Beta", slug="recovery-beta", subdomain="recovery-beta"
+            name="Recovery Beta", slug="recovery-beta"
         )
 
     def _restore_default_organization_hook(self):

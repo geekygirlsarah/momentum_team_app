@@ -34,12 +34,10 @@ class MergeAlumniTenantIsolationTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Merge Alpha",
             slug="merge-alpha",
-            subdomain="merge-alpha",
         )
         self.beta = Organization.objects.create(
             name="Merge Beta",
             slug="merge-beta",
-            subdomain="merge-beta",
         )
         self.alpha.settings = {
             **(self.alpha.settings or {}),

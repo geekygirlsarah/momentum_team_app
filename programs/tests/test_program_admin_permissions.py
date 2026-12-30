@@ -9,12 +9,8 @@ from programs.models import Enrollment, Program, ProgramDocument, Student
 
 class ProgramAdminLeadPermissionTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
-            name="Admin Alpha", slug="admin-alpha", subdomain="admin-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Admin Beta", slug="admin-beta", subdomain="admin-beta"
-        )
+        self.alpha = Organization.objects.create(name="Admin Alpha", slug="admin-alpha")
+        self.beta = Organization.objects.create(name="Admin Beta", slug="admin-beta")
         self.alpha.settings = {
             **(self.alpha.settings or {}),
             "org_account_enabled": True,

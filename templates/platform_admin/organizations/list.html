@@ -16,7 +16,7 @@
             <div class="col-md-6 col-lg-4">
                 <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name, slug, or subdomain..." value="{{ q }}">
+                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name or portal address..." value="{{ q }}">
                 </div>
             </div>
             <div class="col-md-4 col-lg-3">
@@ -58,11 +58,8 @@
                             <a href="{% url 'platform_admin:organization_detail' item.org.pk %}" class="fw-bold text-decoration-none text-dark fs-6">
                                 {{ item.org.name }}
                             </a>
-                            {% if item.org.subdomain %}
-                            <span class="badge bg-light text-secondary border ms-1">{{ item.org.subdomain }}</span>
-                            {% endif %}
                         </div>
-                        <span class="small text-muted">Slug: <code>{{ item.org.slug }}</code></span>
+                        <span class="small text-muted">Portal address: <code>{{ item.org.slug }}</code></span>
                     </td>
                     <td>
                         {% if item.org.is_active %}

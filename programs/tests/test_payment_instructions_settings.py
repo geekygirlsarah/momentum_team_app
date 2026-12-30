@@ -37,10 +37,10 @@ class PaymentInstructionsTenantTests(TestCase):
 
         User = get_user_model()
         self.alpha = Organization.objects.create(
-            name="Payment Alpha", slug="payment-alpha", subdomain="payment-alpha"
+            name="Payment Alpha", slug="payment-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Payment Beta", slug="payment-beta", subdomain="payment-beta"
+            name="Payment Beta", slug="payment-beta"
         )
         self.alpha_host = "payment-alpha.localhost"
         self.beta_host = "payment-beta.localhost"

@@ -179,7 +179,6 @@ class StudentProfileOverviewTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
             slug="foreign-organization",
-            subdomain="foreign-organization",
         )
         foreign_group = ProgramGroup.objects.create(
             organization=foreign_organization,

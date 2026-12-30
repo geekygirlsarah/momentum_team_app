@@ -30,9 +30,8 @@ class LoginAddressAuditEventTests(TestCase):
         self.organization = Organization.objects.create(
             name="Audit",
             slug="audit-login-address",
-            subdomain="audit-login-address",
         )
-        self.host = f"{self.organization.subdomain}.momentumteam.app"
+        self.host = f"{self.organization.slug}.momentumteam.app"
         self.user = get_user_model().objects.create_user(username="audit-login-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user, organization=self.organization

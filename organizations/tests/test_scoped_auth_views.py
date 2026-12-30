@@ -49,7 +49,7 @@ ROOT_DOMAIN = "momentumteam.app"
 class FirstProfileLoginTests(TransactionTestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Profile Team", slug="profile-login", subdomain="profile-login"
+            name="Profile Team", slug="profile-login"
         )
         self.host = "profile-login.momentumteam.app"
         self.url = reverse("tenant_login")
@@ -467,12 +467,10 @@ class FirstProfileLoginTests(TransactionTestCase):
         )
 
     def test_wrong_code_and_foreign_host_do_not_create_account(self):
-        other = Organization.objects.create(
-            name="Other", slug="profile-other", subdomain="profile-other"
-        )
+        other = Organization.objects.create(name="Other", slug="profile-other")
         _, code = self.request_code()
         self.verify("000000" if code != "000000" else "111111")
-        self.verify(code, host=f"{other.subdomain}.{ROOT_DOMAIN}")
+        self.verify(code, host=f"{other.slug}.{ROOT_DOMAIN}")
         self.profile.refresh_from_db()
         self.assertIsNone(self.profile.user_id)
         self.assertNotIn(SESSION_KEY, self.client.session)
@@ -513,11 +511,9 @@ class FirstProfileLoginTests(TransactionTestCase):
 class InvitedLeadMentorBootstrapTests(TransactionTestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Inviting Team", slug="invite-alpha", subdomain="invite-alpha"
+            name="Inviting Team", slug="invite-alpha"
         )
-        self.other = Organization.objects.create(
-            name="Other Team", slug="invite-beta", subdomain="invite-beta"
-        )
+        self.other = Organization.objects.create(name="Other Team", slug="invite-beta")
         self.inviter = User.objects.create_user(username="inviting-lead")
         UserOrganizationMembership.objects.create(
             user=self.inviter, organization=self.org, role="LeadMentor"
@@ -903,12 +899,8 @@ class InvitedLeadMentorBootstrapTests(TransactionTestCase):
 )
 class ScopedAuthenticationEntryPointTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="auth-alpha", subdomain="auth-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="auth-beta", subdomain="auth-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", slug="auth-alpha")
+        self.beta = Organization.objects.create(name="Beta", slug="auth-beta")
         self.alpha_user, self.alpha_owner = self.make_owner(
             "scoped-alpha", "shared@example.test", self.alpha
         )

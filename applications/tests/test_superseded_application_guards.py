@@ -25,16 +25,14 @@ class SupersededApplicationGuardTests(TestCase):
         self.organization = Organization.objects.create(
             name="Superseded Alpha",
             slug="superseded-alpha",
-            subdomain="superseded-alpha",
             is_active=True,
         )
         self.other_organization = Organization.objects.create(
             name="Superseded Beta",
             slug="superseded-beta",
-            subdomain="superseded-beta",
             is_active=True,
         )
-        self.host = f"{self.organization.subdomain}.localhost"
+        self.host = f"{self.organization.slug}.localhost"
 
     def make_application(self, **kwargs):
         defaults = {

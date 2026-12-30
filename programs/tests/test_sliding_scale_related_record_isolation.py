@@ -72,10 +72,10 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         self.addCleanup(self._restore_default_organization_hook)
 
         self.alpha = Organization.objects.create(
-            name="Sliding Alpha", slug="sliding-alpha", subdomain="sliding-alpha"
+            name="Sliding Alpha", slug="sliding-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Sliding Beta", slug="sliding-beta", subdomain="sliding-beta"
+            name="Sliding Beta", slug="sliding-beta"
         )
         self.alpha.settings = {
             **(self.alpha.settings or {}),

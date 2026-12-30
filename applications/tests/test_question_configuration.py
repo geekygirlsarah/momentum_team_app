@@ -11,11 +11,9 @@ from programs.models import Program
 
 class QuestionConfigurationTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Questions", slug="questions", subdomain="questions"
-        )
+        self.org = Organization.objects.create(name="Questions", slug="questions")
         self.other = Organization.objects.create(
-            name="Other Questions", slug="other-questions", subdomain="other-questions"
+            name="Other Questions", slug="other-questions"
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.other_program = Program.objects.create(

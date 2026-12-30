@@ -25,12 +25,8 @@ from programs.views.mentor_agreement import mentor_agreement_view
 )
 class TenantAgreementEnforcementTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="agreement-alpha", subdomain="agreement-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="agreement-beta", subdomain="agreement-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", slug="agreement-alpha")
+        self.beta = Organization.objects.create(name="Beta", slug="agreement-beta")
         self.alpha.settings = {
             **(self.alpha.settings or {}),
             "org_account_enabled": True,

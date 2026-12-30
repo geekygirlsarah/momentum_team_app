@@ -998,7 +998,6 @@ class ApplicationMessagingTests(TestCase):
         organization = Organization.objects.create(
             name="Applicant Tenant",
             slug="applicant-tenant",
-            subdomain="applicant-tenant",
         )
         operator = User.objects.create_superuser(
             username="application-sender-operator", email="operator@example.test"

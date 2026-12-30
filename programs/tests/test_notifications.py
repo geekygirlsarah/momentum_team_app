@@ -45,10 +45,10 @@ class NotificationTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one", subdomain="robotics-one"
+            name="Robotics One", slug="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two", subdomain="robotics-two"
+            name="Robotics Two", slug="robotics-two"
         )
         self.lead = User.objects.create_user(
             username="lead", password="password"
@@ -97,7 +97,7 @@ class NotificationTests(TestCase):
             self.client,
             user,
             organization=organization,
-            host=f"{organization.subdomain}.localhost",
+            host=f"{organization.slug}.localhost",
         )
 
     def create_platform_notice(self, **kwargs):
@@ -989,8 +989,6 @@ class NotificationTests(TestCase):
                 )
 
     def test_legacy_tenant_announcement_actions_still_accept_posts(self):
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
         read_notice = Notification.objects.create(
             organization=self.organization,
             title="Read announcement",
@@ -1087,8 +1085,6 @@ class NotificationTests(TestCase):
         self.assertContains(response, "bi-bell me-1")
 
     def test_tenant_notification_url_remains_organization_scoped(self):
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
         organization_notice = Notification.objects.create(
             organization=self.organization,
             title="Organization notice",

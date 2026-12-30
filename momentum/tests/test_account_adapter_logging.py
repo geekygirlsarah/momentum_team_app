@@ -110,12 +110,8 @@ class AccountAdapterLoggingTests(TestCase):
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", EMAIL_ASYNC=False)
 class AccountAdapterOrganizationTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Robots", slug="robots", subdomain="robots"
-        )
-        self.other = Organization.objects.create(
-            name="Other", slug="other", subdomain="other"
-        )
+        self.org = Organization.objects.create(name="Robots", slug="robots")
+        self.other = Organization.objects.create(name="Other", slug="other")
         OrganizationSettings.objects.update_or_create(
             organization=self.org,
             defaults={

@@ -40,7 +40,7 @@ class ScopedFallbackTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org", subdomain="other-org"
+            name="Other Robotics", slug="other-org"
         )
 
     def _strip_memberships(self, user):
@@ -413,7 +413,7 @@ class ProfileMembershipSyncTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org", subdomain="other-org"
+            name="Other Robotics", slug="other-org"
         )
 
     def _memberships(self, user):

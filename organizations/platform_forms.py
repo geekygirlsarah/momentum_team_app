@@ -233,11 +233,10 @@ class PlatformOrganizationForm(forms.ModelForm):
 
     class Meta:
         model = Organization
-        fields = ["name", "slug", "subdomain", "is_active"]
+        fields = ["name", "slug", "is_active"]
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "e.g. Steel City Robotics"}),
             "slug": forms.TextInput(attrs={"placeholder": "e.g. steel-city"}),
-            "subdomain": forms.TextInput(attrs={"placeholder": "e.g. steelcity"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -305,36 +304,7 @@ class PlatformOrganizationForm(forms.ModelForm):
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise ValidationError("An organization with this slug already exists.")
-        qs = Organization.objects.filter(subdomain__iexact=slug)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "This slug conflicts with another organization's subdomain."
-            )
         return slug
-
-    def clean_subdomain(self):
-        subdomain = (self.cleaned_data.get("subdomain") or "").strip().lower()
-        if not subdomain:
-            return None
-        if not is_valid_tenant_label(subdomain) and not (
-            self.instance.pk and subdomain == str(self.instance.subdomain or "").lower()
-        ):
-            raise ValidationError("Use an unreserved DNS label for the subdomain.")
-        qs = Organization.objects.filter(subdomain__iexact=subdomain)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError("An organization with this subdomain already exists.")
-        qs = Organization.objects.filter(slug__iexact=subdomain)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "This subdomain conflicts with another organization's slug."
-            )
-        return subdomain
 
     def save(self, commit=True):
         org = super().save(commit=False)

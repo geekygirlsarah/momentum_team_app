@@ -73,9 +73,7 @@ def _tenant_scoped_login(client, user, organization, host):
 class OrganizationDomainRegistryTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(
-            name="RoboTigers", slug="robotigers", subdomain="robotigers"
-        )
+        self.other = Organization.objects.create(name="RoboTigers", slug="robotigers")
 
     def make_domain(self, organization, hostname, status=None):
         now = timezone.now()
@@ -192,11 +190,9 @@ class OrganizationDomainRegistryTests(TestCase):
                 self.assertEqual(response.status_code, 404)
                 self.assertIsNone(response.wsgi_request.organization)
 
-    def test_slug_and_subdomain_collision_fails_closed(self):
-        self.other.subdomain = "robotigers-team"
-        self.other.save(update_fields=["subdomain"])
+    def test_case_insensitive_slug_collision_fails_closed(self):
         collision = Organization.objects.create(
-            name="Collision Team", slug="collision-team", subdomain="robotigers"
+            name="Collision Team", slug="ROBOTIGERS"
         )
 
         self.assert_ambiguous_host_is_rejected(
@@ -228,25 +224,18 @@ class OrganizationDomainRegistryTests(TestCase):
             "gosadmin.com", (self.gos.pk, self.other.pk)
         )
 
-    def test_platform_form_rejects_cross_field_subdomain_collisions(self):
-        self.other.subdomain = "robotigers-team"
-        self.other.save(update_fields=["subdomain"])
+    def test_platform_form_rejects_case_insensitive_duplicate_portal_addresses(self):
         base_data = {
             "name": "New Team",
             "is_active": "on",
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
         }
-        for slug, subdomain, field in (
-            ("robotigers-team", "new-team", "slug"),
-            ("new-team", "robotigers", "subdomain"),
-        ):
-            with self.subTest(field=field):
-                form = PlatformOrganizationForm(
-                    data={**base_data, "slug": slug, "subdomain": subdomain}
-                )
+        for slug in ("robotigers", "ROBOTIGERS"):
+            with self.subTest(slug=slug):
+                form = PlatformOrganizationForm(data={**base_data, "slug": slug})
                 self.assertFalse(form.is_valid())
-                self.assertIn(field, form.errors)
+                self.assertIn("slug", form.errors)
 
     def test_platform_form_rejects_reserved_or_invalid_new_tenant_labels(self):
         base_data = {
@@ -255,17 +244,11 @@ class OrganizationDomainRegistryTests(TestCase):
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
         }
-        for slug, subdomain, field in (
-            ("portal", "new-team", "slug"),
-            ("new-team", "admin", "subdomain"),
-            ("new-team", "bad_name", "subdomain"),
-        ):
-            with self.subTest(field=field, slug=slug, subdomain=subdomain):
-                form = PlatformOrganizationForm(
-                    data={**base_data, "slug": slug, "subdomain": subdomain}
-                )
+        for slug in ("portal", "admin", "bad_name", "-bad", "bad-", "bad.label"):
+            with self.subTest(slug=slug):
+                form = PlatformOrganizationForm(data={**base_data, "slug": slug})
                 self.assertFalse(form.is_valid())
-                self.assertIn(field, form.errors)
+                self.assertIn("slug", form.errors)
 
     def test_marketing_directory_batches_hostname_claim_lookups(self):
         self.make_domain(
@@ -289,35 +272,34 @@ class OrganizationDomainRegistryTests(TestCase):
             get_organization_url(self.other), "https://robotigers.momentumteam.app"
         )
 
-    def test_ambiguous_momentum_subdomain_uses_unambiguous_slug_for_links(self):
-        self.other.subdomain = "robotigers-team"
-        self.other.save(update_fields=["subdomain"])
-        Organization.objects.create(
-            name="Collision Team", slug="robotigers-team", subdomain="collision-team"
-        )
+    def test_renaming_portal_address_changes_links_and_does_not_keep_old_alias(self):
+        response = self.client.get("/login/", HTTP_HOST="robotigers.momentumteam.app")
+        self.assertEqual(response.status_code, 200)
+        self.other.slug = "robotigers-team"
+        self.other.save(update_fields=["slug"])
 
         self.assertEqual(
-            get_organization_url(self.other), "https://robotigers.momentumteam.app"
+            get_organization_url(self.other), "https://robotigers-team.momentumteam.app"
         )
         self.assertEqual(
             get_organization_momentum_url(self.other),
-            "https://robotigers.momentumteam.app",
+            "https://robotigers-team.momentumteam.app",
         )
+        response = self.client.get("/login/", HTTP_HOST="robotigers.momentumteam.app")
+        self.assertEqual(response.status_code, 404)
+        response = self.client.get(
+            "/login/", HTTP_HOST="robotigers-team.momentumteam.app"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.organization, self.other)
 
     def test_no_ambiguous_tenant_address_is_rendered_as_a_link(self):
-        self.other.subdomain = "robotigers-team"
-        self.other.save(update_fields=["subdomain"])
-        Organization.objects.create(
-            name="Collision Team", slug="robotigers-team", subdomain="robotigers"
-        )
+        Organization.objects.create(name="Collision Team", slug="ROBOTIGERS")
 
         self.assertEqual(get_organization_url(self.other), "")
         self.assertEqual(get_organization_momentum_url(self.other), "")
         response = self.client.get("/", HTTP_HOST="momentumteam.app")
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(
-            response, 'href="https://robotigers-team.momentumteam.app"'
-        )
         self.assertNotContains(response, 'href="https://robotigers.momentumteam.app"')
         self.assertContains(response, "Address unavailable")
 
@@ -784,10 +766,10 @@ class OrganizationDomainRecoveryTests(TestCase):
         )
         self.original = Organization.objects.get(slug="gos")
         self.requester = Organization.objects.create(
-            name="Recovery Team", slug="recovery-team", subdomain="recovery-team"
+            name="Recovery Team", slug="recovery-team"
         )
         self.competitor = Organization.objects.create(
-            name="Competing Team", slug="competing-team", subdomain="competing-team"
+            name="Competing Team", slug="competing-team"
         )
         self.lead = User.objects.create_user(username="recovery-lead")
         self.other_lead = User.objects.create_user(username="competing-lead")
@@ -808,12 +790,12 @@ class OrganizationDomainRecoveryTests(TestCase):
             self.client,
             user,
             organization,
-            f"{organization.subdomain}.momentumteam.app",
+            f"{organization.slug}.momentumteam.app",
         )
         return self.client.post(
             reverse("portal_domains"),
             {"action": action, **data},
-            HTTP_HOST=f"{organization.subdomain}.momentumteam.app",
+            HTTP_HOST=f"{organization.slug}.momentumteam.app",
         )
 
     def request_recovery(self, user=None, organization=None):
@@ -1217,15 +1199,9 @@ class OrganizationDomainRecoveryTests(TestCase):
 
 class OrganizationDomainRecoveryConcurrencyTests(TransactionTestCase):
     def test_competing_approvals_never_transfer_the_same_reservation_twice(self):
-        original = Organization.objects.create(
-            name="Original", slug="race-original", subdomain="race-original"
-        )
-        first = Organization.objects.create(
-            name="First", slug="race-first", subdomain="race-first"
-        )
-        second = Organization.objects.create(
-            name="Second", slug="race-second", subdomain="race-second"
-        )
+        original = Organization.objects.create(name="Original", slug="race-original")
+        first = Organization.objects.create(name="First", slug="race-first")
+        second = Organization.objects.create(name="Second", slug="race-second")
         user = User.objects.create_superuser(
             username="race-operator", password=secrets.token_urlsafe()
         )

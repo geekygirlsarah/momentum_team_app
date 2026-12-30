@@ -108,9 +108,6 @@
                                     <a href="{% url 'platform_admin:organization_detail' item.org.pk %}" class="fw-bold text-decoration-none text-dark">
                                         {{ item.org.name }}
                                     </a>
-                                    {% if item.org.subdomain %}
-                                    <span class="badge bg-light text-secondary border ms-1">{{ item.org.subdomain }}.momentum</span>
-                                    {% endif %}
                                 </div>
                                 <span class="small text-muted">{{ item.org.slug }}</span>
                                 {% if not item.org.is_active %}

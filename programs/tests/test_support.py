@@ -24,12 +24,8 @@ from programs.models import Adult, Student, SupportMessage, SupportTicket
 class SupportWorkflowTests(TestCase):
     def setUp(self):
         User = get_user_model()
-        self.org = Organization.objects.create(
-            name="Alpha", slug="alpha", subdomain="alpha"
-        )
-        self.other = Organization.objects.create(
-            name="Beta", slug="beta", subdomain="beta"
-        )
+        self.org = Organization.objects.create(name="Alpha", slug="alpha")
+        self.other = Organization.objects.create(name="Beta", slug="beta")
         self.requester = User.objects.create_user(
             username="requester", email="requester@example.test"
         )

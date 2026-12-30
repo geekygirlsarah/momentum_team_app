@@ -517,9 +517,7 @@ class PlatformOrganizationListView(SuperuserRequiredMixin, ListView):
         status = self.request.GET.get("status", "")
 
         if q:
-            qs = qs.filter(
-                Q(name__icontains=q) | Q(slug__icontains=q) | Q(subdomain__icontains=q)
-            )
+            qs = qs.filter(Q(name__icontains=q) | Q(slug__icontains=q))
         if status == "active":
             qs = qs.filter(is_active=True)
         elif status == "inactive":

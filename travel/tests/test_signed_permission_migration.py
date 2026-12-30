@@ -26,12 +26,10 @@ class SignedPermissionReapprovalMigrationTests(TestCase):
         self.organization = Organization.objects.create(
             name="Travel Migration Organization",
             slug="travel-reapproval-migration",
-            subdomain="travel-reapproval-migration",
         )
         self.other_organization = Organization.objects.create(
             name="Other Travel Migration Organization",
             slug="other-travel-reapproval-migration",
-            subdomain="other-travel-reapproval-migration",
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Travel Migration Program"

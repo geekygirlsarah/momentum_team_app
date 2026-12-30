@@ -583,8 +583,6 @@ class SettingsUIImprovementsTests(TestCase):
         org, _ = Organization.objects.get_or_create(
             slug="gos", defaults={"name": "Girls of Steel Robotics"}
         )
-        org.subdomain = "gos"
-        org.save(update_fields=["subdomain"])
         OrganizationDomain.objects.create(
             organization=org,
             hostname="gos-portal.example.org",

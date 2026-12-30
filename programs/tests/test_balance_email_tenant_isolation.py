@@ -48,10 +48,10 @@ class BalanceEmailTenantIsolationTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.alpha = Organization.objects.create(
-            name="Balance Alpha", slug="balance-alpha", subdomain="balance-alpha"
+            name="Balance Alpha", slug="balance-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Balance Beta", slug="balance-beta", subdomain="balance-beta"
+            name="Balance Beta", slug="balance-beta"
         )
         self.host = "balance-alpha.localhost"
         self.beta_host = "balance-beta.localhost"

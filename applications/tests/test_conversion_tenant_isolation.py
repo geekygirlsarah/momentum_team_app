@@ -59,7 +59,6 @@ class ApplicationConversionTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Conversion Beta",
             slug="conversion-beta",
-            subdomain="conversion-beta",
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"

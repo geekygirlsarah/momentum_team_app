@@ -59,9 +59,7 @@ class ProgramListGroupingTests(TestCase):
 
     def test_other_organization_lead_cannot_access_program_list(self):
         self.membership.delete()
-        other = Organization.objects.create(
-            name="Other Team", slug="other-team", subdomain="other-team"
-        )
+        other = Organization.objects.create(name="Other Team", slug="other-team")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=other, role="LeadMentor", is_active=True
         )

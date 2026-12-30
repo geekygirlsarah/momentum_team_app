@@ -267,10 +267,8 @@ def get_organization_momentum_url(organization: Optional[Organization] = None) -
     root_domain = _configured_root_domain()
     if not root_domain:
         return ""
-    for label in dict.fromkeys((organization.subdomain, organization.slug)):
-        if not is_valid_tenant_label(label):
-            continue
-        hostname = f"{str(label).lower()}.{root_domain}"
+    if is_valid_tenant_label(organization.slug):
+        hostname = f"{organization.slug.lower()}.{root_domain}"
         if _hostname_routes_to_organization(organization, hostname, root_domain):
             return f"https://{hostname}"
     return ""
@@ -347,7 +345,7 @@ def _hostname_claim_candidates(host, root_domain):
     if host in LEGACY_ORGANIZATION_HOSTNAMES:
         query |= models.Q(slug="gos")
     if label:
-        query |= models.Q(slug__iexact=label) | models.Q(subdomain__iexact=label)
+        query |= models.Q(slug__iexact=label)
 
     candidates = {}
     for organization in (
@@ -358,14 +356,7 @@ def _hostname_claim_candidates(host, root_domain):
         if (
             _organization_custom_hostname(organization) == host
             or (host in LEGACY_ORGANIZATION_HOSTNAMES and organization.slug == "gos")
-            or (
-                label
-                and label
-                in {
-                    str(organization.slug or "").lower(),
-                    str(organization.subdomain or "").lower(),
-                }
-            )
+            or (label and label == str(organization.slug or "").lower())
         ):
             candidates[organization.pk] = organization
     return candidates
@@ -443,11 +434,10 @@ def build_organization_routing_snapshot(organizations, registered_domains):
         if organization.slug == "gos":
             for host in LEGACY_ORGANIZATION_HOSTNAMES:
                 add_claim(host, organization)
-        for label in (organization.subdomain, organization.slug):
-            if is_valid_tenant_label(label):
-                for domain in {root_domain, "localhost"}:
-                    if domain:
-                        add_claim(f"{str(label).lower()}.{domain}", organization)
+        if is_valid_tenant_label(organization.slug):
+            for domain in {root_domain, "localhost"}:
+                if domain:
+                    add_claim(f"{organization.slug.lower()}.{domain}", organization)
 
     return (
         root_domain,

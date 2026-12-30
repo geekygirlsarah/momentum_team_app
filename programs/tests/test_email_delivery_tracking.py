@@ -38,10 +38,10 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
     def setUp(self):
         mail.outbox = []
         self.alpha = Organization.objects.create(
-            name="Tracking Alpha", slug="tracking-alpha", subdomain="tracking-alpha"
+            name="Tracking Alpha", slug="tracking-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Tracking Beta", slug="tracking-beta", subdomain="tracking-beta"
+            name="Tracking Beta", slug="tracking-beta"
         )
         self.alpha_student = Student.objects.create(
             organization=self.alpha,

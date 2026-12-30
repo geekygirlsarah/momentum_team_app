@@ -19,7 +19,6 @@ class StructuredWizardAnswersTests(TestCase):
         self.organization = Organization.objects.create(
             name="Structured Answers",
             slug="structured-wizard-answers",
-            subdomain="structured-wizard-answers",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -48,7 +47,7 @@ class StructuredWizardAnswersTests(TestCase):
             profile_workflow_version=1,
             data={"preserved": {"value": "legacy"}},
         )
-        self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
+        self.client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
         verify_application_browser(self.client, self.application)
         self.step6_url = reverse(
             "apply_step6", kwargs={"app_id": self.application.application_id}

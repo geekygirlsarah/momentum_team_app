@@ -27,12 +27,10 @@ class PrivateStudentPhotoTests(TestCase):
         self.organization = Organization.objects.create(
             name="Photo Alpha",
             slug=f"photo-alpha-{tenant_key}",
-            subdomain=f"photo-alpha-{tenant_key}",
         )
         self.foreign_organization = Organization.objects.create(
             name="Photo Beta",
             slug=f"photo-beta-{tenant_key}",
-            subdomain=f"photo-beta-{tenant_key}",
         )
         self.student = Student.objects.create(
             organization=self.organization,
@@ -42,7 +40,7 @@ class PrivateStudentPhotoTests(TestCase):
         self.student.photo.save(
             "avery-private-photo.jpg", ContentFile(b"student photo bytes")
         )
-        self.host = f"{self.organization.subdomain}.localhost"
+        self.host = f"{self.organization.slug}.localhost"
 
     def create_lead_user(self, username, email):
         user = get_user_model().objects.create_user(
@@ -106,7 +104,7 @@ class PrivateStudentPhotoTests(TestCase):
         self.assertEqual(b"".join(allowed.streaming_content), b"student photo bytes")
 
         foreign = self.client.get(
-            url, HTTP_HOST=f"{self.foreign_organization.subdomain}.localhost"
+            url, HTTP_HOST=f"{self.foreign_organization.slug}.localhost"
         )
         self.assertNotEqual(foreign.status_code, 200)
         if foreign.streaming:

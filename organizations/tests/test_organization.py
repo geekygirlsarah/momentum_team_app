@@ -61,7 +61,6 @@ class OrganizationModelTests(TestCase):
     def test_defaults(self):
         org = Organization.objects.create(name="Test Org", slug="test-org")
         self.assertTrue(org.is_active)
-        self.assertIsNone(org.subdomain)
         self.assertEqual(org.settings, {})
         self.assertEqual(str(org), "Test Org")
 

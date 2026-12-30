@@ -66,7 +66,6 @@ class SignedPermissionFormTests(TestCase):
         self.foreign_organization = Organization.objects.create(
             name="Other Travel Organization",
             slug="other-travel-signed",
-            subdomain="other-travel-signed",
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Signed Forms Program"

@@ -33,10 +33,10 @@ class LeadMentorRolePermissionTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", slug="other"
         )
         self.momentum = Organization.objects.get_or_create(
-            slug="momentum", defaults={"name": "Momentum", "subdomain": "momentum"}
+            slug="momentum", defaults={"name": "Momentum"}
         )[0]
 
         # Standard non-superuser, non-staff user
@@ -257,10 +257,10 @@ class CrossOrgIsolationTests(TestCase):
     def setUp(self):
         self.gos = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", slug="other"
         )
         self.momentum = Organization.objects.get_or_create(
-            slug="momentum", defaults={"name": "Momentum", "subdomain": "momentum"}
+            slug="momentum", defaults={"name": "Momentum"}
         )[0]
 
         # GoS user

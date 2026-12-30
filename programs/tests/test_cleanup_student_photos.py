@@ -26,7 +26,6 @@ class StudentPhotoCleanupCommandTests(TestCase):
         self.organization = Organization.objects.create(
             name="Photo Retention Organization",
             slug="photo-retention",
-            subdomain="photo-retention",
         )
 
     @property
@@ -197,7 +196,6 @@ class StudentPhotoCleanupCommandTests(TestCase):
         foreign_organization = Organization.objects.create(
             name="Foreign Photo Organization",
             slug="foreign-photo-org",
-            subdomain="foreign-photo-org",
         )
         adult = self.create_adult(photo=name, organization=foreign_organization)
         student.photo = ""

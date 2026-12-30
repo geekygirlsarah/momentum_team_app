@@ -313,7 +313,6 @@ class FindDuplicateParentsTests(TestCase):
         beta = Organization.objects.create(
             name="Duplicate Parent Beta",
             slug="duplicate-parent-beta",
-            subdomain="duplicate-parent-beta",
         )
         local = _parent(
             "Taylor", "Parent", personal_email="taylor@example.test", organization=gos
@@ -337,7 +336,6 @@ class FindDuplicateParentsTests(TestCase):
         beta = Organization.objects.create(
             name="Relationship Beta",
             slug="relationship-beta",
-            subdomain="relationship-beta",
         )
         keep = _parent(
             "Taylor", "Parent", personal_email="taylor@example.test", organization=gos

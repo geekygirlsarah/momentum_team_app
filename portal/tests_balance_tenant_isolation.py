@@ -57,12 +57,10 @@ class ParentBalanceTenantIsolationTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Balance Alpha",
             slug="parent-balance-alpha",
-            subdomain="parent-balance-alpha",
         )
         self.beta = Organization.objects.create(
             name="Balance Beta",
             slug="parent-balance-beta",
-            subdomain="parent-balance-beta",
         )
         self.alpha.settings = {
             **(self.alpha.settings or {}),

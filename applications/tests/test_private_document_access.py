@@ -36,12 +36,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.organization = Organization.objects.create(
             name="Private Docs Alpha",
             slug=f"private-docs-alpha-{tenant_key}",
-            subdomain=f"private-docs-alpha-{tenant_key}",
         )
         self.foreign_organization = Organization.objects.create(
             name="Private Docs Beta",
             slug=f"private-docs-beta-{tenant_key}",
-            subdomain=f"private-docs-beta-{tenant_key}",
         )
         self.program = Program.objects.create(
             organization=self.organization,
@@ -69,7 +67,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             document=self.document,
             file=SimpleUploadedFile("signed-release.pdf", self.file_content),
         )
-        self.host = f"{self.organization.subdomain}.localhost"
+        self.host = f"{self.organization.slug}.localhost"
 
     @classmethod
     def tearDownClass(cls):
@@ -525,7 +523,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
                     "submission_id": self.submission.pk,
                 },
             ),
-            HTTP_HOST=f"{self.foreign_organization.subdomain}.localhost",
+            HTTP_HOST=f"{self.foreign_organization.slug}.localhost",
         )
         self.assertNotEqual(denied.status_code, 200)
 

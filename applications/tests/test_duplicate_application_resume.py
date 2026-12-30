@@ -429,7 +429,6 @@ class NonDestructiveApplicationRestartTests(TestCase):
         other_organization = Organization.objects.create(
             name="Other Restart Organization",
             slug="other-restart-organization",
-            subdomain="other-restart-organization",
             is_active=True,
         )
         foreign_previous = self.make_application(

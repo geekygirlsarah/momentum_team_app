@@ -23,12 +23,10 @@ class ApplicationExpirationTests(TestCase):
         self.organization = Organization.objects.create(
             name="Expiration Tests",
             slug="expiration-tests",
-            subdomain="expiration-tests",
         )
         self.other_organization = Organization.objects.create(
             name="Other Expiration Tests",
             slug="other-expiration-tests",
-            subdomain="other-expiration-tests",
         )
         self.program = Program.objects.create(
             organization=self.organization,

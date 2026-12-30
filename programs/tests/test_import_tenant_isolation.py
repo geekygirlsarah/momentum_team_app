@@ -58,7 +58,6 @@ class TenantImportIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Import Beta",
             slug="import-beta",
-            subdomain="import-beta",
         )
         self.beta.settings = {
             **(self.beta.settings or {}),

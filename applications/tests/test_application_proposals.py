@@ -31,12 +31,10 @@ class ApplicationProposalModelTests(TestCase):
         self.organization = Organization.objects.create(
             name="Proposal Organization",
             slug="proposal-org",
-            subdomain="proposal-org",
         )
         self.other_organization = Organization.objects.create(
             name="Other Proposal Organization",
             slug="other-proposal-org",
-            subdomain="other-proposal-org",
         )
         self.application = Application.objects.create(
             organization=self.organization,
@@ -561,7 +559,6 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
         self.organization = Organization.objects.create(
             name="Authorization Organization",
             slug="authorization-org",
-            subdomain="authorization-org",
         )
         self.student = Student.objects.create(
             organization=self.organization,
@@ -585,7 +582,7 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
             email_verified_at=timezone.now(),
             status=Application.Status.EMAIL_VERIFIED,
         )
-        client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
+        client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
         response = verify_application_browser(client, application)
         request = response.wsgi_request
         request.organization = self.organization
@@ -646,12 +643,12 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
             organization=self.organization,
             email="someone-else@example.test",
         )
-        client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
+        client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
         scoped_login(
             client,
             user,
             organization=self.organization,
-            host=f"{self.organization.subdomain}.localhost",
+            host=f"{self.organization.slug}.localhost",
         )
         response = client.get(
             reverse("apply_browser_verification", args=[application.application_id])
@@ -666,7 +663,6 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
             organization=Organization.objects.create(
                 name="Foreign Authorization Organization",
                 slug="foreign-authorization-org",
-                subdomain="foreign-authorization-org",
             ),
             legal_first_name="Foreign",
             last_name="Student",
@@ -700,7 +696,7 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
             email_verified_at=timezone.now(),
             status=Application.Status.EMAIL_VERIFIED,
         )
-        client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
+        client = Client(HTTP_HOST=f"{self.organization.slug}.localhost")
         response = client.get(
             reverse("apply_browser_verification", args=[application.application_id])
         )

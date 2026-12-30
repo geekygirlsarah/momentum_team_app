@@ -566,7 +566,7 @@ class WeeklyDigestServiceTests(TestCase):
 
     def test_mentor_digest_excludes_foreign_outreach_travel_and_attendance(self):
         foreign_org = Organization.objects.create(
-            name="Digest Beta", slug="digest-beta", subdomain="digest-beta"
+            name="Digest Beta", slug="digest-beta"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,
@@ -1172,12 +1172,10 @@ class WeeklyDigestCalendarTenantIsolationTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Digest Calendar Alpha",
             slug="digest-calendar-alpha",
-            subdomain="digest-calendar-alpha",
         )
         self.beta = Organization.objects.create(
             name="Digest Calendar Beta",
             slug="digest-calendar-beta",
-            subdomain="digest-calendar-beta",
         )
 
         self.student_user = User.objects.create_user(
@@ -1441,12 +1439,10 @@ class WeeklyDigestRelationshipTenantIsolationTests(TestCase):
         self.alpha = Organization.objects.create(
             name="Digest Data Alpha",
             slug="digest-data-alpha",
-            subdomain="digest-data-alpha",
         )
         self.beta = Organization.objects.create(
             name="Digest Data Beta",
             slug="digest-data-beta",
-            subdomain="digest-data-beta",
         )
         self.student_user = User.objects.create_user(
             username="digest-data-student", email="digest-student@example.test"

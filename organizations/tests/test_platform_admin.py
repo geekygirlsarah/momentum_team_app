@@ -93,9 +93,7 @@ class PlatformAccountReadinessTests(TestCase):
         self.user = User.objects.create_user(
             username="review-subject", email="private@example.test"
         )
-        self.org = Organization.objects.create(
-            name="Review team", slug="review-team", subdomain="review-team"
-        )
+        self.org = Organization.objects.create(name="Review team", slug="review-team")
         _platform_login(self.client, self.admin)
         self.url = reverse("platform_admin:account_readiness")
 
@@ -422,7 +420,7 @@ class PlatformAccountReadinessTests(TestCase):
         self,
     ):
         other_org = Organization.objects.create(
-            name="Other Review", slug="other-review", subdomain="other-review"
+            name="Other Review", slug="other-review"
         )
         conflicting_adult = Adult.objects.create(
             organization=self.org,
@@ -674,9 +672,7 @@ class PlatformAdminAccessControlTests(TestCase):
         self.regular_user = User.objects.create_user(
             username="student_user", email="student@example.com"
         )
-        self.org = Organization.objects.create(
-            name="Steel City", slug="steel-city", subdomain="steel-city"
-        )
+        self.org = Organization.objects.create(name="Steel City", slug="steel-city")
 
     def test_anonymous_redirected_to_login(self):
         """Anonymous requests to platform admin views must redirect to login."""
@@ -1087,7 +1083,6 @@ class PlatformOrganizationManagementTests(TestCase):
         data = {
             "name": "Robo Knights",
             "slug": "robo-knights",
-            "subdomain": "roboknights",
             "is_active": True,
             "portal_title": "Robo Knights Portal",
             "contact_email": "team@roboknights.org",
@@ -1120,7 +1115,6 @@ class PlatformOrganizationManagementTests(TestCase):
             data={
                 "name": "Invalid Time Zone Organization",
                 "slug": "invalid-time-zone",
-                "subdomain": "",
                 "is_active": True,
                 "theme_color": "#0056b3",
                 "time_zone": "Invalid/Zone",
@@ -1290,6 +1284,9 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertNotContains(response, 'name="allowed_domains"')
         self.assertNotContains(response, "assigned immediately")
         self.assertNotContains(response, ".momentum</span>")
+        self.assertContains(response, "Portal address")
+        self.assertNotContains(response, 'name="subdomain"')
+        self.assertNotContains(response, "Different subdomain")
 
     @override_settings(
         SCOPED_AUTH_ROUTES_ENABLED=True,
@@ -1629,7 +1626,6 @@ class PlatformOrganizationManagementTests(TestCase):
         data = {
             "name": "Invited Team",
             "slug": "invited-team",
-            "subdomain": "invited-team",
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
@@ -1665,7 +1661,6 @@ class PlatformOrganizationManagementTests(TestCase):
         data = {
             "name": "Retry Team",
             "slug": "retry-team",
-            "subdomain": "retry-team",
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
@@ -1852,9 +1847,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
         self.target_user = User.objects.create_user(
             username="janedoe", email="jane@example.com"
         )
-        self.org = Organization.objects.create(
-            name="Team Alpha", slug="alpha", subdomain="alpha"
-        )
+        self.org = Organization.objects.create(name="Team Alpha", slug="alpha")
         self.membership = UserOrganizationMembership.objects.create(
             user=self.target_user, organization=self.org, role="Mentor", is_active=True
         )
@@ -2174,9 +2167,7 @@ class FloatingStudentAccountFixture:
 
     def setUp(self):
         self.admin = User.objects.create_superuser(username="investigator")
-        self.org = Organization.objects.create(
-            name="Review team", slug="review-team", subdomain="review-team"
-        )
+        self.org = Organization.objects.create(name="Review team", slug="review-team")
         self.old_account = User.objects.create_user(
             username="old-student-login", email=self.family_address
         )
@@ -2221,7 +2212,7 @@ class FloatingStudentAccountFixture:
             self.client,
             user,
             organization=self.org,
-            host=f"{self.org.subdomain}.momentumteam.app",
+            host=f"{self.org.slug}.momentumteam.app",
             login_email=f"tenant-member-{user.pk}@example.test",
         )
 
@@ -3335,9 +3326,7 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
         parent_user = User.objects.create_user(username="parent-login")
         self.parent.user = parent_user
         self.parent.save()
-        other_org = Organization.objects.create(
-            name="Second team", slug="second-team", subdomain="second-team"
-        )
+        other_org = Organization.objects.create(name="Second team", slug="second-team")
         foreign = Adult.objects.create(
             organization=other_org,
             legal_first_name="Pat",
@@ -3448,9 +3437,7 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
             last_name="Example",
             date_of_birth=birthday,
         )
-        other_org = Organization.objects.create(
-            name="Second team", slug="second-team", subdomain="second-team"
-        )
+        other_org = Organization.objects.create(name="Second team", slug="second-team")
         Student.objects.create(
             organization=other_org, legal_first_name="Sam", last_name="Example"
         )

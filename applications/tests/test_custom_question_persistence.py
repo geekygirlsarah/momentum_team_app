@@ -17,12 +17,11 @@ from programs.models import Program
 class CustomQuestionPersistenceTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Questions", slug="question-persist", subdomain="question-persist"
+            name="Questions", slug="question-persist"
         )
         self.other = Organization.objects.create(
             name="Other",
             slug="question-persist-other",
-            subdomain="question-persist-other",
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.question = ProgramApplicationQuestion.objects.create(

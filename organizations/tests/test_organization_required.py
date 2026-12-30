@@ -105,7 +105,7 @@ class OrganizationRequiredTests(TestCase):
 
         from orders.models import Order
 
-        org = Organization.objects.create(name="Temp", slug="temp", subdomain="temp")
+        org = Organization.objects.create(name="Temp", slug="temp")
         Order.objects.create(status="pending", organization=org)
         with self.assertRaises(ProtectedError):
             org.delete()

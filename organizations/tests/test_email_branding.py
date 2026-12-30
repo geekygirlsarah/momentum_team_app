@@ -549,9 +549,9 @@ class OrganizationEmailBrandingTests(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_email_sending_domain_does_not_determine_portal_url(self):
-        self.org.subdomain = "titanrobotics"
+        self.org.slug = "titanrobotics"
         self.org.settings = {}
-        self.org.save(update_fields=["subdomain"])
+        self.org.save(update_fields=["slug"])
         custom_cfg = {
             "custom_domain": {
                 "enabled": True,
@@ -814,7 +814,6 @@ class CanonicalEmailBrandingTests(TestCase):
         org = Organization.objects.create(
             name="Robots",
             slug="robots",
-            subdomain="robots",
             settings={
                 "portal_url": "https://wrong.example.org",
                 "site_url": "https://other.example.org",

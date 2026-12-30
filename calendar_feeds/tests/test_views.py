@@ -122,9 +122,7 @@ class CalendarViewTests(TestCase):
     def test_lead_membership_in_another_organization_is_denied(self):
         lead = User.objects.create_user(username="other-lead")
         lead.groups.add(Group.objects.get(name="LeadMentor"))
-        other = Organization.objects.create(
-            name="Other", slug="other", subdomain="other"
-        )
+        other = Organization.objects.create(name="Other", slug="other")
         UserOrganizationMembership.objects.create(
             user=lead, organization=other, role="LeadMentor", is_active=True
         )
