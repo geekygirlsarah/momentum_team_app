@@ -4,7 +4,7 @@ Dual-purpose runbook for Momentum: system invariants and boundaries for AI assis
 
 ## Agent vs. Operator Boundaries
 
-- AI role: Inspect code, docs, and tests; check git status/history; draft narrowly scoped edits; flag tenant/security regressions. Do not run test suites, migrations, management commands, or external/production actions unless explicitly instructed.
+- AI role: Inspect code, docs, and tests; check git status/history; draft narrowly scoped edits; flag tenant/security regressions. Do not run migrations, management commands, or external/production actions unless explicitly instructed.
 - Operator role (solo): You own env vars, Render/DB operations, `--dry-run` previews, backups, and cutover decisions. Commands below are reference invocations, not agent directives.
 - Evidence norm: When the AI does not execute checks, mark them as not run (operator-executed) rather than fabricating results or bypassing gates.
 
