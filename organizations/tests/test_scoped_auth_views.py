@@ -1691,6 +1691,146 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         request_scoped_login_code.assert_not_called()
         self.assertFalse(self.tenant_client.session.get(CHALLENGE_SESSION_KEY))
 
+    def test_scoped_login_diagnostics_correlate_delivery_without_secrets(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_login_delivery.send_otp_email", return_value=1
+            ) as send,
+        ):
+            self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+            code = send.call_args.args[1]
+            session_key = self.tenant_client.session.session_key
+            challenge_id = self.tenant_client.session[CHALLENGE_SESSION_KEY]
+            self.verify_code(self.tenant_client, "tenant_login", host, code)
+
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=delivery_started", output)
+        self.assertIn("outcome=backend_accepted", output)
+        self.assertIn("outcome=challenge_issued", output)
+        self.assertIn("outcome=verification_succeeded", output)
+        traces = [
+            re.search(r"trace_id=([0-9a-f]{32})", line).group(1)
+            for line in logs.output
+            if "outcome=backend_accepted" in line or "outcome=challenge_issued" in line
+        ]
+        self.assertEqual(len(traces), 2)
+        self.assertEqual(traces[0], traces[1])
+        for secret in (
+            "shared@example.test",
+            session_key,
+            challenge_id,
+            host,
+            "203.0.113.20",
+        ):
+            self.assertNotIn(secret, output)
+        self.assertNotRegex(
+            output, r"(?<![A-Za-z0-9])" + re.escape(code) + r"(?![A-Za-z0-9])"
+        )
+
+    def test_scoped_login_diagnostics_explain_no_recipient_and_rate_limit(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch("organizations.scoped_login_delivery.send_otp_email", return_value=1),
+        ):
+            for _ in range(6):
+                response = self.request_code(
+                    self.tenant_client, "tenant_login", host, "unknown@example.test"
+                )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=no_eligible_recipient", output)
+        self.assertIn("outcome=rate_limited", output)
+        self.assertIn("limit=email", output)
+        self.assertNotIn("unknown@example.test", output)
+        self.assertNotIn("203.0.113.20", output)
+
+    def test_scoped_login_diagnostics_explain_ip_and_delivery_failures_safely(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with self.assertLogs("organizations", level="INFO") as logs:
+            response = self.tenant_client.post(
+                reverse("tenant_login"),
+                {"action": "request_code", "email": "shared@example.test"},
+                HTTP_HOST=host,
+                REMOTE_ADDR="192.0.2.20",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("outcome=client_ip_unavailable", "\n".join(logs.output))
+
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_login_delivery.send_otp_email",
+                side_effect=RuntimeError("secret code and recipient"),
+            ),
+        ):
+            response = self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=delivery_failed", output)
+        self.assertIn("RuntimeError", output)
+        self.assertNotIn("secret code and recipient", output)
+        self.assertNotIn("shared@example.test", output)
+        traces = [
+            re.search(r"trace_id=([0-9a-f]{32})", line).group(1)
+            for line in logs.output
+            if "Login code delivery failed" in line or "outcome=delivery_failed" in line
+        ]
+        self.assertEqual(len(traces), 2)
+        self.assertEqual(traces[0], traces[1])
+
+    def test_scoped_login_diagnostics_classify_combined_limits_and_bad_codes(self):
+        host = f"auth-alpha.{ROOT_DOMAIN}"
+        with (
+            self.assertLogs("organizations", level="INFO") as logs,
+            patch(
+                "organizations.scoped_auth_views.request_scoped_login_code",
+                side_effect=LoginRateLimitExceeded(
+                    "sensitive exception text", ip_limited=True, email_limited=True
+                ),
+            ),
+        ):
+            response = self.request_code(
+                self.tenant_client, "tenant_login", host, "shared@example.test"
+            )
+            self.verify_code(self.tenant_client, "tenant_login", host, "not-a-code")
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=rate_limited", output)
+        self.assertIn("limit=ip_and_email", output)
+        self.assertIn("outcome=invalid_code_format", output)
+        self.assertNotIn("sensitive exception text", output)
+        self.assertNotIn("shared@example.test", output)
+        self.assertNotIn("not-a-code", output)
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.dummy.EmailBackend",
+                "OPTIONS": {},
+            }
+        }
+    )
+    def test_scoped_login_diagnostics_identify_dummy_backend(self):
+        with self.assertLogs("organizations", level="INFO") as logs:
+            response = self.request_code(
+                self.tenant_client,
+                "tenant_login",
+                f"auth-alpha.{ROOT_DOMAIN}",
+                "shared@example.test",
+            )
+        self.assertContains(response, "If you&#x27;re eligible")
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=backend_accepted", output)
+        self.assertIn("backend=dummy", output)
+        self.assertNotIn("shared@example.test", output)
+
     @override_settings(
         DEBUG=True,
         LOCAL_LOGIN_IP_ENABLED=True,

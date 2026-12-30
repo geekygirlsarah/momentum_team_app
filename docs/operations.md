@@ -42,6 +42,36 @@ Before running state-changing commands, migrations, merges, backfills, or delete
 - Tenant tests must provide an active non-superuser membership and satisfy the organization login-email policy. Use `platform=True` only for superuser tests on the platform host; keep explicit unbound-session tests when testing guard denials.
 - `ScopedAuthTestMixin.login_as(user, ...)` is available for `TestCase` classes and infers `self.organization` or `self.org` when present.
 
+### Scoped-login diagnostics
+
+Application logs at `INFO` include `scoped_login` outcomes for code requests
+and verification. Each POST has a new random `trace_id`; delivery and request
+outcomes for the same POST share it, but a later verification POST does not.
+The view also logs tenant/platform scope and the organization ID where known.
+
+- `client_ip_unavailable` means the trusted client IP could not be resolved.
+- `rate_limited` reports `limit=email`, `ip`, or `ip_and_email`; email limits
+  use a fixed hour across hosts and IP limits use a fixed minute.
+- `no_eligible_recipient` means no eligible account or first-login profile was
+  selected. Use Switch-over Readiness to investigate account setup; this event
+  does not identify which eligibility rule failed.
+- `delivery_started` marks the start of synchronous delivery; `backend_accepted`
+  means the configured backend reported success, not that an email reached an
+  inbox. Their `backend` category distinguishes console, dummy, redirected,
+  and other mailers; the dummy backend discards messages.
+  `delivery_failed` and the correlated error type help distinguish a rejected
+  sender or backend failure. `challenge_issued` alone does not imply a message
+  was sent.
+- Verification is reported as succeeded, rejected, invalid format, or missing
+  pending challenge. Rejected verification does not distinguish an incorrect
+  code from expiry, scope mismatch, or revoked eligibility.
+
+These are operational logs, not audit entries. Restrict access and retention:
+even without addresses or codes, outcomes can disclose account eligibility
+through timing or correlation. Normal traffic and repeated rejected requests
+can generate many log entries. In local console-mail mode, the mail backend
+itself prints complete messages and codes; use only synthetic accounts.
+
 ## Multi-Tenant Auth & Cutover
 
 - Readiness & cleanup: `report_tenant_account_readiness` (ID-only, read-only; add `--summary-only` to skip the per-ID list) and Platform Admin → Switch-over Readiness group findings into **Fix before the switch-over** (e.g. active members with no login address — run `backfill_account_ownership`), **Worth a look**, and **Normal** (unlinked profiles, unconfirmed login addresses, differing profile emails — no action). Each type states how to fix it. Confirm identity before setting a login address; never link accounts by email alone.
