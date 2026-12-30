@@ -94,6 +94,20 @@ class ScopedLoginEmailTests(TransactionTestCase):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 normalize_login_email(value)
 
+    def test_unicode_whitespace_and_casefold_expansions_match_reservations(self):
+        email = "\u2003Straße@example.test\u00a0"
+        normalized = normalize_login_email(email)
+        owner = self.ownership("unicode-whitespace-login", self.alpha, None)
+        address = reserve_login_address(owner, kind="personal", email=email)
+
+        self.assertEqual(normalized, "strasse@example.test")
+        self.assertEqual(address.email_key, normalized)
+        for invalid in ("person\n@example.test", "person\x00@example.test"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                normalize_login_email(invalid)
+            with self.subTest(reservation=invalid), self.assertRaises(ValidationError):
+                reserve_login_address(owner, kind="organization", email=invalid)
+
     def test_lookup_uses_scoped_login_email_not_legacy_user_email(self):
         first = self.ownership("alpha-login", self.alpha, "shared@example.test")
         second = self.ownership("beta-login", self.beta, "shared@example.test")

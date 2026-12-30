@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from applications.models import Application
 from badges.models import Badge, StudentBadge
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem
 from organizations.models import Organization, UserOrganizationMembership
 from portal.views import DashboardView, MyProfileView
@@ -32,10 +33,18 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 class DashboardOrganizationTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.org.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.org.settings = organization_settings
+        self.org.save(update_fields=["settings"])
         self.other_org = Organization.objects.create(name="Other", slug="other")
-        self.user = User.objects.create_user(username="dashboard-user")
+        self.user = User.objects.create_user(
+            username="dashboard-user", email="dashboard@example.com"
+        )
         UserOrganizationMembership.objects.create(
-            user=self.user, organization=self.org, role="Staff"
+            user=self.user, organization=self.org, role="Staff", is_active=True
         )
         today = timezone.localdate()
         self.program = Program.objects.create(
@@ -52,8 +61,22 @@ class DashboardOrganizationTests(TestCase):
         )
 
     def dashboard(self):
-        self.client.force_login(self.user)
+        self._login_as(self.user, self.org)
         return self.client.get(reverse("profile_dashboard"))
+
+    def _login_as(self, user, organization):
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            login_email=user.email,
+        )
 
     def student(self, organization, name, user=None):
         return Student.objects.create(
@@ -178,7 +201,7 @@ class DashboardOrganizationTests(TestCase):
     def test_profile_redirect_prefers_local_student_then_local_adult(self):
         student = self.student(self.org, "LocalStudent", self.user)
         adult = self.adult(self.org, is_parent=True)
-        self.client.force_login(self.user)
+        self._login_as(self.user, self.org)
         response = self.client.get(reverse("my_profile"))
         self.assertEqual(response.url, reverse("student_detail", args=[student.pk]))
         student.organization = self.other_org

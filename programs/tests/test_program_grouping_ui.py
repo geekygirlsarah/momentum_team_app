@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.views.review import ApplicationEmailForm
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.forms import OrderForm
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import ProgramEmailBalancesForm, ProgramEmailForm
@@ -153,6 +154,14 @@ class ProgramGroupingFormAndViewsTests(TestCase):
         self.prog_upcoming.features.add(feat_attendance)
         self.prog_past.features.add(feat_attendance)
 
+    def _login_lead(self):
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.prog_active.organization,
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
+
     def test_program_email_form_grouped_choices(self):
         form_lead = ProgramEmailForm(
             user=self.lead_user, organization=self.prog_active.organization
@@ -175,7 +184,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
         self.assertNotIn("Past / Archived Programs", mentor_labels)
 
     def test_messaging_page_renders_optgroups_and_past_toggle(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(reverse("program_messaging"))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
@@ -186,7 +195,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
         self.assertIn("js-toggle-past-programs", content)
 
     def test_messaging_page_preselected_past_program(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(
             reverse("program_email", kwargs={"pk": self.prog_past.pk})
         )
@@ -216,7 +225,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
 
         perm = Permission.objects.get(codename="review_application")
         self.lead_user.user_permissions.add(perm)
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(reverse("application_review_list"))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
@@ -225,7 +234,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
         self.assertIn('optgroup label="Past / Archived Programs"', content)
 
     def test_all_attendance_renders_optgroups(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(reverse("all_attendance"))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
@@ -234,7 +243,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
         self.assertIn('optgroup label="Past / Archived Programs"', content)
 
     def test_hours_chart_renders_optgroups(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         response = self.client.get(reverse("attendance_hours_chart"))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")

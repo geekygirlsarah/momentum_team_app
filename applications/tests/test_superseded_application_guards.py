@@ -2,6 +2,8 @@ import secrets
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
+from django.contrib.contenttypes.models import ContentType
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -12,7 +14,8 @@ from applications.models import Application
 from applications.reminders import run_application_reminder_batch
 from applications.services import applications_for_user
 from applications.views.utils import _save_step_data
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 
 
@@ -79,12 +82,29 @@ class SupersededApplicationGuardTests(TestCase):
             superseded_at=timezone.now(),
             status=Application.Status.SUBMITTED,
         )
-        reviewer = get_user_model().objects.create_superuser(
+        reviewer = get_user_model().objects.create_user(
             username="superseded-reviewer",
             email="reviewer@example.test",
-            password=secrets.token_urlsafe(32),
         )
-        self.client.force_login(reviewer)
+        content_type = ContentType.objects.get_for_model(Application)
+        permission = Permission.objects.get(
+            content_type=content_type, codename="review_application"
+        )
+        reviewer_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        reviewer_group.permissions.add(permission)
+        reviewer.groups.add(reviewer_group)
+        UserOrganizationMembership.objects.create(
+            user=reviewer,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=self.organization,
+            host=self.host,
+        )
 
         list_response = self.client.get(
             reverse("application_review_list"), HTTP_HOST=self.host

@@ -6,6 +6,8 @@
 {% block nav_mentors_active %} active{% endblock %}
 
 {% block content %}
+  {% user_role user as current_user_role %}
+  {% prime_user_permissions request.user current_user_role True %}
   {% can_write user 'adult_info' as can_add_adult %}
 
   <!-- Page Header & Action Bar -->

@@ -32,6 +32,48 @@ class SendCalendarRemindersCommandTests(TestCase):
     def setUp(self):
         self.out = StringIO()
 
+    def test_zero_backend_result_only_counts_completed_dispatch(self):
+        feed = make_feed(visibility=CalendarFeed.VISIBILITY_ANONYMOUS)
+        user, student = make_student_user()
+        student.personal_email = "student@example.test"
+        student.save(update_fields=["personal_email"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=feed.organization,
+            role="Student",
+            defaults={"is_active": True},
+        )
+        tomorrow = timezone.now() + timedelta(days=1)
+        make_event(
+            feed,
+            title="Build Night",
+            start_datetime=tomorrow,
+            end_datetime=tomorrow + timedelta(hours=2),
+        )
+        with patch(
+            "programs.utils.notifications.send_templated_notification",
+            return_value=0,
+        ) as dispatch:
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command("send_calendar_reminders", stdout=self.out)
+        self.assertGreater(dispatch.call_count, 0)
+        completion = logs.records[-1].getMessage()
+        self.assertIn(f"dispatch_completed={dispatch.call_count}", completion)
+        self.assertIn("failed=0", completion)
+        self.assertNotIn("sent=", completion)
+        self.assertIn(
+            f"Sent {dispatch.call_count} reminder email(s).", self.out.getvalue()
+        )
+
+    def test_empty_run_has_correlated_diagnostics(self):
+        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            call_command("send_calendar_reminders", dry_run=True, stdout=self.out)
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("planned=0", end)
+        self.assertIn("dry_run=True", end)
+
     def test_no_events_no_emails(self):
         call_command("send_calendar_reminders", stdout=self.out)
         self.assertEqual(len(mail.outbox), 0)
@@ -73,8 +115,16 @@ class SendCalendarRemindersCommandTests(TestCase):
         with self.assertLogs(
             "calendar_feeds.management.commands.send_calendar_reminders", level="INFO"
         ) as cm:
-            call_command("send_calendar_reminders", stdout=self.out)
+            with self.assertLogs(
+                "GoSAdminPortal.scheduled_jobs", level="INFO"
+            ) as job_logs:
+                call_command("send_calendar_reminders", stdout=self.out)
         self.assertGreater(len(mail.outbox), 0)
+        messages = [record.getMessage() for record in job_logs.records]
+        self.assertIn(f"dispatch_completed={len(mail.outbox)}", messages[-1])
+        self.assertTrue(
+            any(f"organization_id={feed.organization_id}" in m for m in messages)
+        )
         recipients = {address for message in mail.outbox for address in message.to}
         self.assertIn("lead@example.com", recipients)
         self.assertIn("student@example.com", recipients)

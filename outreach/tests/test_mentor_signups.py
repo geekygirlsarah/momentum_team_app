@@ -5,7 +5,11 @@ from django.test import TestCase
 from django.urls import reverse
 
 from outreach.models import OutreachMentorSignup
-from outreach.tests.factories import add_gos_membership, create_outreach_event
+from outreach.tests.factories import (
+    add_gos_membership,
+    create_outreach_event,
+    scoped_test_login,
+)
 from programs.models import Adult, Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -78,6 +82,7 @@ class MentorSignupViewTest(TestCase):
             is_mentor=True,
             mentor_active=True,
         )
+        add_gos_membership(self.mentor_user, "Mentor")
 
         self.student_user = User.objects.create_user(
             username="student", password="password"
@@ -89,6 +94,7 @@ class MentorSignupViewTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
+        add_gos_membership(self.student_user, "Student")
         Enrollment.objects.create(
             student=self.student_profile, program=self.program, active=True
         )
@@ -102,6 +108,7 @@ class MentorSignupViewTest(TestCase):
             last_name="Parent",
             is_parent=True,
         )
+        add_gos_membership(self.parent_user, "Parent")
 
         self.event = create_outreach_event(
             program=self.program,
@@ -121,7 +128,7 @@ class MentorSignupViewTest(TestCase):
         )
 
     def test_mentor_can_sign_up(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(self.signup_url)
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(
@@ -131,7 +138,7 @@ class MentorSignupViewTest(TestCase):
         )
 
     def test_mentor_signup_is_idempotent(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         self.client.post(self.signup_url)
         self.client.post(self.signup_url)
         self.assertEqual(
@@ -142,13 +149,13 @@ class MentorSignupViewTest(TestCase):
         )
 
     def test_student_cannot_sign_up_as_mentor(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.post(self.signup_url)
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(OutreachMentorSignup.objects.filter(shift=self.shift).exists())
 
     def test_parent_without_mentor_flag_cannot_sign_up(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         resp = self.client.post(self.signup_url)
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(OutreachMentorSignup.objects.filter(shift=self.shift).exists())
@@ -156,7 +163,7 @@ class MentorSignupViewTest(TestCase):
     def test_parent_who_is_also_mentor_can_sign_up(self):
         self.parent_adult.is_mentor = True
         self.parent_adult.save()
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         resp = self.client.post(self.signup_url)
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(
@@ -172,7 +179,7 @@ class MentorSignupViewTest(TestCase):
 
     def test_mentor_can_cancel_signup(self):
         OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(self.cancel_url)
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(
@@ -182,7 +189,7 @@ class MentorSignupViewTest(TestCase):
         )
 
     def test_cancel_without_signup_shows_error(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(self.cancel_url, follow=True)
         messages = [str(m) for m in resp.context["messages"]]
         self.assertTrue(any("not signed up" in m.lower() for m in messages))
@@ -201,7 +208,7 @@ class MentorSignupViewTest(TestCase):
         signup = OutreachMentorSignup.objects.create(
             adult=other_adult, shift=self.shift
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         self.client.post(self.cancel_url)
         self.assertTrue(OutreachMentorSignup.objects.filter(pk=signup.pk).exists())
 
@@ -261,26 +268,26 @@ class MentorSignupVisibilityTest(TestCase):
         )
 
     def test_names_visible_to_students(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Molly Mentor")
 
     def test_mentor_section_always_shown_with_names(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "<strong>Mentors:</strong>")
         self.assertNotContains(resp, "No mentors have signed up yet")
 
     def test_mentor_section_shows_placeholder_when_unsupported(self):
         self.shift.mentor_signups.all().delete()
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "<strong>Mentors:</strong>")
         self.assertContains(resp, "No mentors have signed up yet")
 
     def test_signed_up_mentor_sees_cancel_button(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.cancel_url)
 
@@ -295,12 +302,13 @@ class MentorSignupVisibilityTest(TestCase):
             is_mentor=True,
             mentor_active=True,
         )
-        self.client.login(username="other", password="password")  # nosec B106
+        add_gos_membership(other_user, "Mentor")
+        scoped_test_login(self.client, other_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, self.signup_url)
 
     def test_student_does_not_see_support_button(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, self.signup_url)
 
@@ -362,7 +370,7 @@ class MentorSignupOrderingTest(TestCase):
         self.assertEqual(names, ["Ava Adams", "Bob Brown", "Casey Chen"])
 
     def test_roster_rendered_in_name_order(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(
             reverse("outreach:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -373,7 +381,7 @@ class MentorSignupOrderingTest(TestCase):
         self.assertEqual(ordered_positions, sorted(ordered_positions))
 
     def test_manage_form_available_list_sorted(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "outreach:shift_manage_mentor_signups",
             args=[self.program.id, self.shift.pk],

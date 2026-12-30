@@ -21,7 +21,7 @@ from programs.permission_views import (
     user_is_lead_mentor,
 )
 
-from .base import make_lead_mentor_user, make_program
+from .base import make_lead_mentor_user, make_program, scoped_test_login
 
 
 def _make_program(name="Test Program", active=True):
@@ -40,6 +40,11 @@ class MentorAttendanceReadPermissionTests(TestCase):
 
         self.mentor_user = User.objects.create_user(
             username="mentor_perm", password="password123"  # nosec B106
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=get_default_organization(),
+            defaults={"role": "Mentor", "is_active": True},
         )
         Adult.objects.create(
             user=self.mentor_user,
@@ -155,9 +160,7 @@ class MentorAttendanceDeleteViewTests(TestCase):
         )
 
     def test_mentor_cannot_delete_session_via_view(self):
-        self.client.login(
-            username="mentor_delete", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_attendance", args=[self.student.pk])
         response = self.client.post(
             url,

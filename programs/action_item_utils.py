@@ -281,8 +281,12 @@ def _visible_action_items_for_roles(user, organization, roles):
         .order_by("-created_at")
     )
 
-    own_student = _linked_student(user)
-    parent_students = {s.pk: s for s in _linked_parent_students(user, organization)}
+    own_student = _linked_student(user) if "student" in roles else None
+    parent_students = (
+        {s.pk: s for s in _linked_parent_students(user, organization)}
+        if "parent" in roles
+        else {}
+    )
 
     results = []
     for action_item in action_items:

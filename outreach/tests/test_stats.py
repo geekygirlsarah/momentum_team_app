@@ -11,10 +11,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from organizations.models import Organization
+from organizations.models import Organization, UserOrganizationMembership
 from outreach import utils as outreach_utils
 from outreach.models import OutreachShift, OutreachSignup
-from outreach.tests.factories import create_outreach_event, record_full_attendance
+from outreach.tests.factories import (
+    create_outreach_event,
+    record_full_attendance,
+    scoped_test_login,
+)
 from outreach.utils import get_outreach_stats_by_student, get_student_outreach_stats
 from programs.models import Adult, Enrollment, Program, ProgramFeature, School, Student
 
@@ -167,6 +171,11 @@ class OutreachStatsTest(TestCase):
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.program.organization,
+            defaults={"role": "Mentor", "is_active": True},
+        )
 
         self.student_user = User.objects.create_user(
             username="student1", password="password"
@@ -177,6 +186,11 @@ class OutreachStatsTest(TestCase):
             last_name="Zuberg",
             school=self.school,
             graduation_year=2027,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
         )
         Enrollment.objects.create(
             student=self.student, program=self.program, active=True
@@ -254,7 +268,7 @@ class OutreachStatsTest(TestCase):
         self.assertEqual(self.event2.duration_hours, 3.0)
 
     def test_student_outreach_stats_in_context(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -265,7 +279,7 @@ class OutreachStatsTest(TestCase):
         self.assertContains(resp, "Completed Hours")
 
     def test_mentor_can_see_student_stats_button(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -276,7 +290,7 @@ class OutreachStatsTest(TestCase):
         self.assertContains(resp, "Student Stats")
 
     def test_mentor_student_stats_page_content(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:student_stats", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -340,7 +354,7 @@ class OutreachStatsTest(TestCase):
         )
         record_full_attendance(overlap_signup, overlap_event.shifts.first())
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:student_stats_detail",
             args=[self.program.pk, self.student.pk],
@@ -409,7 +423,7 @@ class OutreachStatsTest(TestCase):
             role=OutreachSignup.HELPER,
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         response = self.client.get(
             reverse(
                 "outreach:student_stats_detail",
@@ -449,7 +463,7 @@ class OutreachStatsTest(TestCase):
             role=OutreachSignup.HELPER,
         )
 
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         event_list = self.client.get(
             reverse("outreach:event_list", args=[self.program.pk])
         )
@@ -524,7 +538,7 @@ class OutreachStatsTest(TestCase):
             check_out=self.at_time(11, 30),
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:student_stats", args=[self.program.id])
         with CaptureQueriesContext(connection) as captured_queries:
             resp = self.client.get(url)
@@ -765,7 +779,7 @@ class OutreachStatsUpcomingAndPendingHoursTests(TestCase):
         self.assertEqual(stats["pending_outreach_hours"], 4.0)  # 2h + 2h
 
         # Also verify rendered view still reflects the split
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)

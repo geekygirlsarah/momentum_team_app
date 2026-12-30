@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -55,6 +56,13 @@ class SignedPermissionFormTests(TestCase):
         self.addCleanup(settings_override.disable)
 
         self.organization = Organization.objects.get(slug="gos")
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
         self.foreign_organization = Organization.objects.create(
             name="Other Travel Organization",
             slug="other-travel-signed",
@@ -76,6 +84,7 @@ class SignedPermissionFormTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+
         self.mentor = User.objects.create_user(username="signed-mentor")
         Adult.objects.create(
             organization=self.organization,
@@ -125,6 +134,17 @@ class SignedPermissionFormTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        for user, role in (
+            (self.mentor, "Mentor"),
+            (self.student_user, "Student"),
+            (self.guardian, "Parent"),
+            (self.other_guardian, "Parent"),
+        ):
+            UserOrganizationMembership.objects.get_or_create(
+                user=user,
+                organization=self.organization,
+                defaults={"role": role, "is_active": True},
+            )
 
         start = timezone.localdate() + timedelta(days=30)
         self.event = TravelEvent.objects.create(
@@ -167,6 +187,17 @@ class SignedPermissionFormTests(TestCase):
             args=[(program or self.program).pk, signed_form.pk],
         )
 
+    def login_as_member(self, user, organization=None, host=None):
+        organization = organization or self.organization
+        host = host or "testserver"
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email or f"{user.username}@example.com",
+        )
+
     def upload(
         self,
         user,
@@ -176,17 +207,25 @@ class SignedPermissionFormTests(TestCase):
         signup=None,
     ):
         target_signup = signup or self.signup
-        self.client.force_login(user)
+        if user == self.foreign_lead:
+            self.login_as_member(
+                user,
+                self.foreign_organization,
+                "other-travel-signed.localhost",
+            )
+        else:
+            self.login_as_member(user)
         return self.client.post(
             self.upload_url(signup=target_signup),
             {
                 "file": SimpleUploadedFile(name, content, content_type=content_type),
                 "form_version": str(target_signup.event.permission_form_version),
             },
+            HTTP_HOST="testserver",
         )
 
     def approve(self):
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         self.signup.refresh_from_db()
         return self.client.post(
             reverse("travel:signup_approve", args=[self.program.pk, self.signup.pk]),
@@ -199,7 +238,7 @@ class SignedPermissionFormTests(TestCase):
     def test_parent_signed_form_and_approval_controls_are_spacious(self):
         self.signup.status = TravelSignup.INTERESTED
         self.signup.save(update_fields=["status"])
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -239,7 +278,7 @@ class SignedPermissionFormTests(TestCase):
         )
 
     def test_student_does_not_see_permission_form_link_at_top_of_trip(self):
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -256,7 +295,7 @@ class SignedPermissionFormTests(TestCase):
             start_date=self.event.start_date + timedelta(days=5),
             end_date=self.event.end_date + timedelta(days=5),
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, foreign_event.pk])
         )
@@ -287,7 +326,7 @@ class SignedPermissionFormTests(TestCase):
         other_signup = TravelSignup.objects.create(
             organization=self.organization, event=self.event, student=other_student
         )
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -320,7 +359,7 @@ class SignedPermissionFormTests(TestCase):
         self.signup.save(update_fields=["departure"])
         self.departure.delete()
         self.cost.delete()
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -343,7 +382,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertFalse(self.event.cost_options.exists())
 
     def test_parent_page_explains_permission_form_and_approval_separately(self):
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
 
         response = self.client.get(url)
@@ -559,7 +598,7 @@ class SignedPermissionFormTests(TestCase):
 
         for user in (self.guardian, self.lead, self.student_user):
             with self.subTest(user=user.username):
-                self.client.force_login(user)
+                self.login_as_member(user)
                 response = self.client.get(self.download_url(signed))
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("attachment", response["Content-Disposition"].lower())
@@ -572,8 +611,18 @@ class SignedPermissionFormTests(TestCase):
             self.foreign_lead,
         ):
             with self.subTest(user=user.username):
-                self.client.force_login(user)
-                response = self.client.get(self.download_url(signed))
+                if user == self.foreign_lead:
+                    self.login_as_member(
+                        user,
+                        self.foreign_organization,
+                        "other-travel-signed.localhost",
+                    )
+                    response = self.client.get(
+                        self.download_url(signed), HTTP_HOST="testserver"
+                    )
+                else:
+                    self.login_as_member(user)
+                    response = self.client.get(self.download_url(signed))
                 self.assertNotEqual(response.status_code, 200)
                 self.assertNotIn(PDF_CONTENT, response.content)
 
@@ -623,7 +672,11 @@ class SignedPermissionFormTests(TestCase):
             school=self.school,
             graduation_year=2027,
         )
-        self.client.force_login(foreign_student_user)
+        self.login_as_member(
+            foreign_student_user,
+            self.foreign_organization,
+            "other-travel-signed.localhost",
+        )
         response = self.client.get(url)
         self.assertNotEqual(response.status_code, 200)
         self.assertNotIn(PDF_CONTENT, response.content)
@@ -640,7 +693,7 @@ class SignedPermissionFormTests(TestCase):
                 try:
                     self.upload(self.lead)
                     self.assertEqual(TravelSignedPermissionForm.objects.count(), 1)
-                    self.client.force_login(self.lead)
+                    self.login_as_member(self.lead)
                     response = self.client.get(url)
                     self.assertNotEqual(response.status_code, 200)
                     self.assertNotIn(PDF_CONTENT, response.content)
@@ -650,7 +703,7 @@ class SignedPermissionFormTests(TestCase):
         TravelSignedPermissionForm.objects.filter(pk=signed.pk).update(
             organization=self.foreign_organization
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(url)
         self.assertNotEqual(response.status_code, 200)
         self.assertNotIn(PDF_CONTENT, response.content)
@@ -674,7 +727,7 @@ class SignedPermissionFormTests(TestCase):
 
         self.event.permission_form = "travel/forms/blank.pdf"
         self.event.save(update_fields=["permission_form"])
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         self.client.get(self.upload_url())
         self.client.post(
             self.upload_url(), {"form_version": str(self.event.permission_form_version)}
@@ -688,7 +741,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertNotEqual(str(self.event.permission_form_version), original_version)
 
         for user in (self.guardian, self.lead):
-            self.client.force_login(user)
+            self.login_as_member(user)
             for version in (None, "", "not-a-uuid", original_version):
                 with self.subTest(user=user.username, version=version):
                     payload = {
@@ -755,7 +808,7 @@ class SignedPermissionFormTests(TestCase):
         self.signup.refresh_from_db()
         self.assertEqual(self.signup.status, TravelSignup.APPROVED)
 
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         self.client.post(
             reverse("travel:signup_edit", args=[self.program.pk, self.signup.pk]),
             {"departure": second_departure.pk, "cost_items": [self.cost.pk]},
@@ -784,7 +837,7 @@ class SignedPermissionFormTests(TestCase):
         payload["permission_form"] = SimpleUploadedFile(
             "replacement.pdf", b"%PDF-1.4\nreplacement form\n%%EOF\n", "application/pdf"
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         self.client.post(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk]), payload
         )
@@ -859,7 +912,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertEqual(self.signup.status, TravelSignup.APPROVED)
 
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         event = next(
@@ -883,7 +936,7 @@ class SignedPermissionFormTests(TestCase):
         )
         self.assertContains(response, f'id="signup-edit-modal-{other_signup.pk}"')
 
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.download_url(signed))
@@ -894,7 +947,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertNotEqual(response.status_code, 200)
         self.assertNotIn(PDF_CONTENT, response.content)
 
-        self.client.force_login(self.mentor)
+        self.login_as_member(self.mentor)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self.download_url(signed))
@@ -903,11 +956,11 @@ class SignedPermissionFormTests(TestCase):
         response = self.client.get(self.download_url(signed))
         self.assertNotEqual(response.status_code, 200)
         self.assertNotIn(PDF_CONTENT, response.content)
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, other_student.display_name)
-        self.client.force_login(self.other_guardian)
+        self.login_as_member(self.other_guardian)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self.student.display_name)
@@ -916,7 +969,7 @@ class SignedPermissionFormTests(TestCase):
         self.event.start_date = timezone.localdate() - timedelta(days=10)
         self.event.end_date = timezone.localdate() - timedelta(days=8)
         self.event.save(update_fields=["start_date", "end_date"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.download_url(signed))
@@ -926,7 +979,7 @@ class SignedPermissionFormTests(TestCase):
         self.event.end_date = timezone.localdate() - timedelta(days=8)
         self.event.save()
         self.signup.cost_items.add(self.cost)
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         list_response = self.client.get(
             reverse("travel:event_list", args=[self.program.pk])
         )
@@ -988,7 +1041,7 @@ class SignedPermissionFormTests(TestCase):
         self.signup.refresh_from_db()
         self.signup.status = TravelSignup.INTERESTED
         self.signup.save()
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         self.client.post(
             reverse("travel:signup_approve", args=[self.program.pk, self.signup.pk]),
             {"approval_token": self.signup.approval_token},
@@ -1007,7 +1060,7 @@ class SignedPermissionFormTests(TestCase):
         self.approve()
         payload = self.event_edit_payload([self.departure])
         payload["costs-0-amount"] = "75.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         self.client.post(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk]), payload
         )
@@ -1015,7 +1068,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertEqual(self.signup.status, TravelSignup.INTERESTED)
         self.assertFalse(self.signup.needs_permission_acknowledgment)
         self.assertEqual(self.signup.current_signed_permission_form.pk, signed.pk)
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -1049,7 +1102,7 @@ class SignedPermissionFormTests(TestCase):
         mail.outbox.clear()
         payload = self.event_edit_payload([self.departure])
         payload["departures-0-leave_time"] = "14:30"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -1105,7 +1158,7 @@ class SignedPermissionFormTests(TestCase):
         signed = self.signup.signed_permission_forms.get()
         name = signed.file.name
         self.assertTrue(default_storage.exists(name))
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
                 reverse("travel:event_delete", args=[self.program.pk, self.event.pk])
@@ -1121,7 +1174,7 @@ class SignedPermissionFormTests(TestCase):
         self.assertFalse(default_storage.exists(name))
 
     def test_parent_decisions_reject_foreign_relationships_and_signups(self):
-        self.client.force_login(self.guardian)
+        self.login_as_member(self.guardian)
         cases = (
             ("signup_approve", TravelSignup.INTERESTED, TravelSignupApproveView),
             ("signup_decline", TravelSignup.INTERESTED, TravelSignupDeclineView),
@@ -1157,7 +1210,7 @@ class SignedPermissionFormTests(TestCase):
                     organization=self.organization
                 )
             with self.subTest(action=action, inconsistency="event"):
-                self.client.force_login(self.guardian)
+                self.login_as_member(self.guardian)
                 TravelEvent.objects.filter(pk=self.event.pk).update(
                     organization=self.foreign_organization
                 )

@@ -219,7 +219,8 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
     if for_messaging and organization is None:
         raise SenderUnavailableError("An organization is required for messaging.")
     org_cfg = get_organization_email_settings(
-        organization, raise_database_errors=organization is not None
+        organization,
+        raise_database_errors=organization is not None,
     )
     if for_messaging:
         accounts = org_cfg.get("sender_accounts")

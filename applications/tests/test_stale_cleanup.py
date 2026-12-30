@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
+from applications.tests.test_review_workflow import _scoped_test_login
 from organizations.models import Organization, UserOrganizationMembership
 
 
@@ -25,7 +26,7 @@ class StaleApplicationCleanupTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="reviewer", password="password")  # nosec B106
+        _scoped_test_login(self.client, self.user)
 
         self.url = reverse("application_cleanup_stale")
 
@@ -66,7 +67,7 @@ class StaleApplicationCleanupTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=user, organization=self.organization, role="Student", is_active=True
         )
-        self.client.login(username="random", password="password")  # nosec B106
+        _scoped_test_login(self.client, user)
 
         response = self.client.post(self.url)
         # Should be forbidden (403) for logged-in user without permission

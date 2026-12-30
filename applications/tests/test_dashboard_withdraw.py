@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from applications.models import Application
 from applications.services import PENDING_STATUSES, applications_for_user
+from GoSAdminPortal.tests.scoped_auth import ScopedAuthTestMixin
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 
@@ -48,6 +49,18 @@ def _parent_user(username="parent_user"):
     )
     _add_membership(user, "Parent")
     return user
+
+
+def _use_example_org_login_domain():
+    organization = Organization.objects.get(slug="gos")
+    settings = dict(organization.settings or {})
+    settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = settings
+    organization.save(update_fields=["settings"])
+    return organization
 
 
 class ApplicationsForUserTests(TestCase):
@@ -138,8 +151,9 @@ class ApplicationsForUserTests(TestCase):
         self.assertEqual(applications_for_user(AnonymousUser()), [])
 
 
-class DashboardPendingApplicationsTests(TestCase):
+class DashboardPendingApplicationsTests(ScopedAuthTestMixin, TestCase):
     def setUp(self):
+        self.organization = _use_example_org_login_domain()
         self.student_user = _student_user()
         self.student = Student.objects.create(
             user=self.student_user,
@@ -155,7 +169,9 @@ class DashboardPendingApplicationsTests(TestCase):
             status=Application.Status.DRAFT,
             current_step=5,
         )
-        self.client.force_login(self.student_user)
+        self.login_as(
+            self.student_user, login_email=f"{self.student_user.username}@example.test"
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Pending Applications")
@@ -170,14 +186,17 @@ class DashboardPendingApplicationsTests(TestCase):
         )
 
     def test_dashboard_hides_box_when_no_pending_applications(self):
-        self.client.force_login(self.student_user)
+        self.login_as(
+            self.student_user, login_email=f"{self.student_user.username}@example.test"
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Pending Applications")
 
 
-class ApplicationWithdrawViewTests(TestCase):
+class ApplicationWithdrawViewTests(ScopedAuthTestMixin, TestCase):
     def setUp(self):
+        self.organization = _use_example_org_login_domain()
         self.student_user = _student_user()
         self.student = Student.objects.create(
             user=self.student_user,
@@ -200,7 +219,9 @@ class ApplicationWithdrawViewTests(TestCase):
         )
 
     def test_get_shows_confirmation_page(self):
-        self.client.force_login(self.student_user)
+        self.login_as(
+            self.student_user, login_email=f"{self.student_user.username}@example.test"
+        )
         response = self.client.get(
             reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
         )
@@ -209,7 +230,9 @@ class ApplicationWithdrawViewTests(TestCase):
         self.assertContains(response, self.app.application_id)
 
     def test_post_deletes_application_and_redirects_to_dashboard(self):
-        self.client.force_login(self.student_user)
+        self.login_as(
+            self.student_user, login_email=f"{self.student_user.username}@example.test"
+        )
         response = self.client.post(
             reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
         )
@@ -217,7 +240,9 @@ class ApplicationWithdrawViewTests(TestCase):
         self.assertFalse(Application.objects.filter(pk=self.app.pk).exists())
 
     def test_unrelated_user_cannot_withdraw(self):
-        self.client.force_login(self.other_user)
+        self.login_as(
+            self.other_user, login_email=f"{self.other_user.username}@example.test"
+        )
         self.assertEqual(self.client.get(reverse("profile_dashboard")).status_code, 200)
         self.assertNotIn(self.app, applications_for_user(self.other_user))
         response = self.client.post(
@@ -229,7 +254,9 @@ class ApplicationWithdrawViewTests(TestCase):
     def test_terminated_application_cannot_be_withdrawn(self):
         self.app.status = Application.Status.CONVERTED
         self.app.save(update_fields=["status", "updated_at"])
-        self.client.force_login(self.student_user)
+        self.login_as(
+            self.student_user, login_email=f"{self.student_user.username}@example.test"
+        )
         self.client.post(
             reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
         )
@@ -242,11 +269,12 @@ class ApplicationWithdrawViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
 
-class HandoffResumeFromDashboardTests(TestCase):
+class HandoffResumeFromDashboardTests(ScopedAuthTestMixin, TestCase):
     """A parent whose email matches the handoff recipient should be able to
     resume an AWAITING_PARENT application straight from the dashboard link."""
 
     def setUp(self):
+        self.organization = _use_example_org_login_domain()
         self.parent_user = _parent_user()
         self.parent = Adult.objects.create(
             user=self.parent_user,
@@ -266,7 +294,9 @@ class HandoffResumeFromDashboardTests(TestCase):
         self.app.issue_handoff_token()
 
     def test_parent_resume_grants_handoff_access(self):
-        self.client.force_login(self.parent_user)
+        self.login_as(
+            self.parent_user, login_email=f"{self.parent_user.username}@example.test"
+        )
         response = self.client.get(
             reverse("apply_continue", kwargs={"app_id": self.app.application_id})
         )
@@ -305,7 +335,7 @@ class HandoffResumeFromDashboardTests(TestCase):
             personal_email="other@example.com",
             is_parent=True,
         )
-        self.client.force_login(other)
+        self.login_as(other, login_email=f"{other.username}@example.test")
         response = self.client.get(
             reverse("apply_continue", kwargs={"app_id": self.app.application_id})
         )

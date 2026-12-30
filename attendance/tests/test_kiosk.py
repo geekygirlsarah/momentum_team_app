@@ -21,7 +21,7 @@ from attendance.models import AttendanceEvent, AttendanceSession, KioskConfig, R
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
-from .base import make_client, make_program
+from .base import make_client, make_program, scoped_test_login
 
 
 def _set_unlocked_cookie(client, kiosk):
@@ -847,14 +847,16 @@ class KioskConfigSettingsTests(TestCase):
             email="leadmentor@example.com",
             password="TestPass123!",  # nosec B106
         )
-        self.user.is_superuser = True
-        self.user.is_staff = True
-        self.user.save()
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
         self.program = make_program()
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.program.organization,
+            defaults={"role": "LeadMentor", "is_active": True},
+        )
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_test_login(self.client, self.user)
 
     def test_kiosk_configs_shown_in_settings(self):
         response = self.client.get("/programs/settings/?tab=kiosk_configs")

@@ -1,10 +1,13 @@
 """Tests for outreach → calendar sync signals."""
 
 from datetime import date, time
+from types import SimpleNamespace
+from unittest import mock
 
 from django.test import TestCase
 from django.utils import timezone
 
+from calendar_feeds import signals
 from calendar_feeds.models import CalendarEvent, CalendarFeed
 from calendar_feeds.tests.factories import make_feed, make_program
 from outreach.models import OutreachEvent, OutreachShift
@@ -82,3 +85,24 @@ class NoFeedForProgramTests(TestCase):
         program = make_program("No Feed Program")
         OutreachEvent.objects.create(program=program, name="Event")
         self.assertFalse(CalendarEvent.objects.filter(title="Event").exists())
+
+    def test_sync_failure_log_does_not_expose_exception_details(self):
+        private_detail = "private event location and attendee details"
+
+        with self.assertLogs("calendar_feeds.signals", level="WARNING") as captured:
+            with mock.patch(
+                "calendar_feeds.signals._do_sync_outreach_shift",
+                side_effect=RuntimeError(private_detail),
+            ):
+                signals.sync_outreach_shift_to_calendar(
+                    sender=None,
+                    instance=SimpleNamespace(organization_id=42),
+                    created=True,
+                )
+
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("organization_id=42", record.getMessage())
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 SESSION_BINDING_KEY = "scoped_account_binding"
 SAFE_UNBOUND_URL_NAMES = {
     "tenant_login",
+    "tenant_login_legacy",
     "tenant_logout",
     "platform_admin:login",
     "platform_admin:logout",
@@ -71,6 +72,62 @@ def _eligible_ownership(user, organization_id, platform):
         )
         .first()
     )
+
+
+def _eligible_tenant_session(user, organization_id):
+    from organizations.models import UserOrganizationMembership
+
+    memberships = UserOrganizationMembership.objects.filter(
+        user_id=user.pk,
+        organization_id=organization_id,
+        is_active=True,
+        user__is_active=True,
+        user__is_superuser=False,
+        user__account_ownership__organization_id=organization_id,
+        user__account_ownership__organization__is_active=True,
+        user__account_ownership__login_email_verified_at__isnull=False,
+    ).filter(
+        ~Exists(
+            reserved_identity_collisions(
+                organization_id=organization_id,
+                email_key=OuterRef("user__account_ownership__login_email_key"),
+            )
+        )
+    )
+    rows = list(
+        memberships.values_list(
+            "role",
+            "user__account_ownership__pk",
+            "user__account_ownership__login_email",
+            "user__account_ownership__login_email_key",
+            "user__adult_profile__pk",
+            "user__adult_profile__organization_id",
+            "user__adult_profile__is_incomplete_application_profile",
+            "user__adult_profile__preferred_first_name",
+            "user__adult_profile__legal_first_name",
+            "user__adult_profile__photo",
+        )
+    )
+    if not rows:
+        return None
+    owner = tuple(rows[0][1:4])
+    roles = tuple({row[0] for row in rows})
+    adult_profile = next(
+        (
+            {
+                "pk": row[4],
+                "organization_id": row[5],
+                "is_incomplete_application_profile": row[6],
+                "preferred_first_name": row[7],
+                "legal_first_name": row[8],
+                "photo": row[9],
+            }
+            for row in rows
+            if row[4] is not None and row[5] == organization_id and not row[6]
+        ),
+        None,
+    )
+    return owner, roles, adult_profile
 
 
 def _identity_digest(owner):
@@ -144,7 +201,15 @@ class ScopedSessionGuardMiddleware:
                 and binding.get("organization_id") == organization_id
                 and binding.get("user_id") == str(request.user.pk)
             ):
-                owner = _eligible_ownership(request.user, organization_id, platform)
+                if platform:
+                    owner = _eligible_ownership(request.user, organization_id, platform)
+                    roles = ()
+                    adult_profile = None
+                else:
+                    eligible = _eligible_tenant_session(request.user, organization_id)
+                    owner, roles, adult_profile = (
+                        eligible if eligible is not None else (None, (), None)
+                    )
                 digest = binding.get("identity_digest")
                 if (
                     owner is not None
@@ -152,6 +217,16 @@ class ScopedSessionGuardMiddleware:
                     and isinstance(digest, str)
                     and constant_time_compare(digest, _identity_digest(owner))
                 ):
+                    if not platform:
+                        request.user._request_permission_cache = {
+                            "membership_rows": tuple(
+                                (organization_id, role, True) for role in roles
+                            ),
+                            "role_permissions": {},
+                            "navbar_adult_profile": adult_profile,
+                            "navbar_adult_profile_loaded": True,
+                            "navbar_adult_profile_organization_id": organization_id,
+                        }
                     return self.get_response(request)
         logger.warning("Denied an unbound or ineligible authenticated session.")
         if scope is not None and request.method in {"GET", "HEAD"}:

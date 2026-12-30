@@ -1,10 +1,13 @@
-from django.contrib.auth.models import User
+from unittest.mock import patch
+
+from django.contrib.auth.models import Group, Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
 from attendance.models import AttendanceEvent, AttendanceSession
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -18,13 +21,49 @@ from programs.models.email_claims import ProfileEmailClaim
 
 class ImportSyncTests(TestCase):
     def setUp(self):
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
+        self._scope_lead()
+
+    def _scope_lead(self):
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _upload_csv(self, url_name, csv_text, extra_data=None, filename="import.csv"):
         payload = {
@@ -35,6 +74,120 @@ class ImportSyncTests(TestCase):
         if extra_data:
             payload.update(extra_data)
         return self.client.post(reverse(url_name), payload, follow=True)
+
+    def test_imports_log_aggregate_counts_without_upload_data(self):
+        cases = [
+            (
+                "student",
+                "First Name,Last Name,Date of Birth\n"
+                "PrivateStudent,Secret,2008-01-01\n,,\n",
+            ),
+            ("parent", "First Name,Last Name\nPrivateParent,Secret\n,\n"),
+            ("mentor", "First Name,Last Name\nPrivateMentor,Secret\n,\n"),
+            ("school", 'Name\nPrivateSchool\n""\n'),
+        ]
+        for kind, content in cases:
+            with self.subTest(kind=kind):
+                with self.assertLogs("programs.imports", level="INFO") as captured:
+                    response = self._upload_csv(
+                        f"{kind}_import", content, filename="PrivateFilename.csv"
+                    )
+                self.assertEqual(response.status_code, 200)
+                log = "\n".join(captured.output)
+                self.assertIn(f"import_type={kind}", log)
+                self.assertIn(f"organization_id={self.org.pk}", log)
+                self.assertIn("created=1", log)
+                self.assertIn("updated=0", log)
+                self.assertIn("skipped=1", log)
+                self.assertNotIn("Private", log)
+                self.assertNotIn("Secret", log)
+
+    def test_relationship_dry_run_counts_are_distinguished(self):
+        Student.objects.create(
+            organization=self.org, legal_first_name="Ada", last_name="Example"
+        )
+        content = (
+            "Legal First Name,Last Name,Primary Parent First Name,"
+            "Primary Parent Last Name\n"
+            "Ada,Example,PrivateParent,Example\n"
+            "Missing,Student,PrivateParent,Example\n"
+        )
+        with self.assertLogs("programs.imports", level="INFO") as captured:
+            response = self._upload_csv(
+                "relationship_import", content, extra_data={"dry_run": "1"}
+            )
+        self.assertEqual(response.status_code, 200)
+        log = "\n".join(captured.output)
+        self.assertIn("import_type=relationship", log)
+        self.assertIn(f"organization_id={self.org.pk}", log)
+        self.assertIn("dry_run=True", log)
+        self.assertIn("would_create_parents=1", log)
+        self.assertIn("missing_or_ambiguous_students=1", log)
+        self.assertNotIn("PrivateParent", log)
+
+    def test_import_failure_logs_only_sanitized_error_and_keeps_message(self):
+        for kind in ("student", "parent", "mentor", "school", "relationship"):
+            with self.subTest(kind=kind):
+                with (
+                    patch(
+                        "csv.DictReader",
+                        side_effect=ValueError("private row and filename"),
+                    ),
+                    self.assertLogs("programs.imports", level="INFO") as captured,
+                ):
+                    response = self._upload_csv(
+                        f"{kind}_import", "name\nprivate row", filename="private.csv"
+                    )
+                log = "\n".join(captured.output)
+                self.assertIn(f"import_type={kind}", log)
+                self.assertIn(f"organization_id={self.org.pk}", log)
+                self.assertIn("error_type=ValueError", log)
+                self.assertIn("status=failed", log)
+                self.assertNotIn("private", log)
+                self.assertIsNone(captured.records[0].exc_info)
+                self.assertContains(response, "Import failed: private row and filename")
+
+    def test_student_race_matching_failure_never_logs_exception_text(self):
+        content = (
+            "First Name,Last Name,Date of Birth\n" "PrivateStudent,Secret,2008-01-01\n"
+        )
+        with (
+            patch(
+                "programs.views.imports.RaceEthnicity.match_from_text",
+                side_effect=RuntimeError("private race data"),
+            ),
+            self.assertLogs("programs.imports", level="INFO") as captured,
+        ):
+            response = self._upload_csv("student_import", content)
+        self.assertEqual(response.status_code, 200)
+        log = "\n".join(captured.output)
+        self.assertIn("status=race_matching_failed error_type=OtherError", log)
+        self.assertIn("status=completed", log)
+        self.assertNotIn("private", log.lower())
+        self.assertTrue(all(record.exc_info is None for record in captured.records))
+
+    def test_updated_count_reflects_existing_record_changes(self):
+        Adult.objects.create(
+            organization=self.org,
+            legal_first_name="Ada",
+            last_name="Example",
+            is_parent=False,
+        )
+        with self.assertLogs("programs.imports", level="INFO") as captured:
+            response = self._upload_csv(
+                "parent_import", "First Name,Last Name\nAda,Example\n"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("created=0 updated=1 skipped=0", "\n".join(captured.output))
+
+    def test_rejected_imports_are_logged_without_filename(self):
+        with self.assertLogs("programs.imports", level="INFO") as captured:
+            self.client.post(reverse("student_import"), {}, follow=True)
+            self._upload_csv("parent_import", "private", filename="private.pdf")
+        log = "\n".join(captured.output)
+        self.assertIn("error_type=NoFile", log)
+        self.assertIn("error_type=UnsupportedFileType", log)
+        self.assertNotIn("private", log)
 
     def test_student_import_accepts_current_template_headers(self):
         csv_text = "\n".join(
@@ -110,7 +263,7 @@ class ImportSyncTests(TestCase):
         attendance_feature, _ = ProgramFeature.objects.get_or_create(
             key="attendance", defaults={"name": "Attendance"}
         )
-        program = Program.objects.create(name="Offseason Event")
+        program = Program.objects.create(name="Offseason Event", organization=self.org)
         program.features.add(attendance_feature)
 
         csv_text = "\n".join(
@@ -141,14 +294,49 @@ class ImportEmailCoordinationTests(TestCase):
     application wizard) can't race it for the same organization/email."""
 
     def setUp(self):
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
-        self.org = Organization.objects.get(slug="gos")
+        self._scope_lead()
+
+    def _scope_lead(self):
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _upload_csv(self, url_name, csv_text, extra_data=None, filename="import.csv"):
         payload = {
@@ -224,12 +412,45 @@ class ImportEmailCoordinationTests(TestCase):
 class ImportSampleCsvIntegrationTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.user = User.objects.create_superuser(
+        self.org = Organization.objects.get(slug="gos")
+        self.org.settings = {
+            **(self.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.org.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
             password=self.password,
         )
-        self.client.login(username="admin", password=self.password)
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.org,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+        self.user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_student",
+                    "add_adult",
+                    "change_student",
+                    "add_school",
+                    "view_student",
+                    "view_adult",
+                ),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
     def _download_csv(self, sample_url_name):
         response = self.client.get(reverse(sample_url_name))

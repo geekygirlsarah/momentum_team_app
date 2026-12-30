@@ -13,6 +13,7 @@ from orders.tests.base import (
     make_parent_user,
     make_program,
     make_student_user,
+    scoped_test_login,
 )
 from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
@@ -31,7 +32,7 @@ class OrderAccessTests(TestCase):
         )
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_user_fixtures_have_active_memberships_for_their_roles(self):
         users = (
@@ -100,7 +101,7 @@ class ItemCreateEditTests(TestCase):
         self.create_url = reverse("orders:item_create", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_student_creates_item(self):
         self.login(self.student)
@@ -288,7 +289,7 @@ class OrderGroupingTests(TestCase):
         self.list_url = reverse("orders:order_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def _item_data(self, items, **overrides):
         data = {
@@ -524,7 +525,7 @@ class OrderDeleteTests(TestCase):
         self.list_url = reverse("orders:order_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_delete_requires_login(self):
         order = make_order(self.program, created_by=self.student)
@@ -574,7 +575,7 @@ class OrderStatusTests(TestCase):
         self.archive_url = reverse("orders:order_archive", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_marks_ordered_and_reopens(self):
         order = make_order(self.program, created_by=self.mentor)
@@ -679,7 +680,7 @@ class OrderStatusAndShippingTests(TestCase):
         self.student = make_student_user(program=self.program)
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_item_status_is_derived_from_membership(self):
         pool_item = make_item(self.program, requested_by=self.student)
@@ -919,7 +920,7 @@ class OrderExportTests(TestCase):
         self.list_url = reverse("orders:order_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_can_export_csv(self):
         make_item(self.program, item_name="Helix Gear", requested_by=self.student)

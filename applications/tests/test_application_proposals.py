@@ -21,7 +21,8 @@ from applications.services import (
     resolve_application_person_identity,
 )
 from applications.tests.access_helpers import verify_application_browser
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Student
 
 
@@ -646,7 +647,12 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
             email="someone-else@example.test",
         )
         client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
-        client.force_login(user)
+        scoped_login(
+            client,
+            user,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         response = client.get(
             reverse("apply_browser_verification", args=[application.application_id])
         )

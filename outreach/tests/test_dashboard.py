@@ -3,8 +3,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Adult, Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -31,6 +32,11 @@ class OutreachDashboardTest(TestCase):
         self.enrollment = Enrollment.objects.create(
             student=self.student_profile, program=self.program, active=True
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
 
         # Parent
         self.parent_user = User.objects.create_user(
@@ -38,6 +44,11 @@ class OutreachDashboardTest(TestCase):
         )  # nosec B106
         self.parent_adult = Adult.objects.create(user=self.parent_user, is_parent=True)
         self.parent_adult.students.add(self.student_profile)
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.parent_user,
+            organization=self.program.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
 
         self.event = create_outreach_event(
             program=self.program,
@@ -54,7 +65,7 @@ class OutreachDashboardTest(TestCase):
         self.shift.save()
 
     def test_student_dashboard_shows_outreach_stats(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -70,14 +81,14 @@ class OutreachDashboardTest(TestCase):
             shift=self.shift,
             role=OutreachSignup.CHAMPION,
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "<strong>1</strong> events championed", html=True)
 
     def test_parent_dashboard_shows_outreach(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -88,7 +99,7 @@ class OutreachDashboardTest(TestCase):
         OutreachSignup.objects.create(
             student=self.student_profile, shift=self.shift, role=OutreachSignup.HELPER
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -124,7 +135,7 @@ class OutreachDashboardTest(TestCase):
                 role=OutreachSignup.HELPER,
             )
 
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -164,7 +175,7 @@ class OutreachDashboardTest(TestCase):
             end_time="12:00:00",
         )
 
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -175,7 +186,7 @@ class OutreachDashboardTest(TestCase):
         self.assertNotContains(resp, "Event D")
 
     def test_parent_nav_bar_shows_outreach(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         # Parents can already read a program's outreach events (and the
@@ -184,7 +195,7 @@ class OutreachDashboardTest(TestCase):
         self.assertContains(resp, "Outreach</a>")
 
     def test_student_nav_bar_shows_outreach_when_program_selected(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         # On dashboard, if student has 1 program, context processor sets it
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
@@ -194,7 +205,7 @@ class OutreachDashboardTest(TestCase):
 
     def test_dashboard_respects_outreach_feature_toggle(self):
         self.program.features.remove(self.outreach_feature)
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
         self.assertNotContains(resp, "Dashboard Event")

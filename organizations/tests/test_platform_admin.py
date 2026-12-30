@@ -29,6 +29,7 @@ from audit.events import AuditEvent
 from audit.models import AuditLog
 from calendar_feeds.models import UserCalendarToken
 from GoSAdminPortal.adapter import link_unclaimed_profiles
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.account_investigation import (
     investigate_user,
     predict_code_login_links,
@@ -36,6 +37,7 @@ from organizations.account_investigation import (
 from organizations.account_repair import (
     RepairRefused,
     account_fingerprint,
+    apply_legacy_group_removal,
     apply_retirement,
     plan_legacy_group_removal,
     plan_retirement,
@@ -54,6 +56,12 @@ from organizations.platform_views import (
     PlatformMetricsView,
     PlatformOrganizationListView,
 )
+from organizations.profile_repair import (
+    apply_membership_backfill,
+    apply_membership_deactivation,
+    membership_gaps,
+    membership_gaps_fingerprint,
+)
 from organizations.scoped_auth_session import bind_authenticated_session
 from programs.models import (
     Adult,
@@ -69,6 +77,10 @@ from programs.models import (
 from programs.utils.email_coordination import claim_profile_emails
 
 
+def _platform_login(client, user):
+    return scoped_login(client, user, platform=True)
+
+
 @override_settings(
     MOMENTUM_ROOT_DOMAIN="momentumteam.app",
     ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
@@ -82,7 +94,7 @@ class PlatformAccountReadinessTests(TestCase):
         self.org = Organization.objects.create(
             name="Review team", slug="review-team", subdomain="review-team"
         )
-        self.client.force_login(self.admin)
+        _platform_login(self.client, self.admin)
         self.url = reverse("platform_admin:account_readiness")
 
     def test_findings_are_filterable_private_and_link_to_user_support(self):
@@ -258,7 +270,16 @@ class PlatformAccountReadinessTests(TestCase):
         self.assertNotEqual(
             self.client.get(invalid_url, HTTP_HOST="momentumteam.app").status_code, 200
         )
-        self.client.force_login(self.user)
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="Student", is_active=True
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="review-team.momentumteam.app",
+            login_email="review-subject@example.test",
+        )
         self.assertNotEqual(
             self.client.get(url, HTTP_HOST="momentumteam.app").status_code, 200
         )
@@ -536,9 +557,21 @@ class PlatformAccountReadinessTests(TestCase):
         data["organization"] = self.org.pk
         self.client.post(url, data, HTTP_HOST="review-team.momentumteam.app")
         self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
-        self.client.force_login(self.user)
-        self.assertNotEqual(
-            self.client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 302
+        tenant_actor = User.objects.create_user(username="ownership-tenant-actor")
+        UserOrganizationMembership.objects.create(
+            user=tenant_actor,
+            organization=self.org,
+            role="Mentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            tenant_actor,
+            organization=self.org,
+            host="review-team.momentumteam.app",
+        )
+        self.assertEqual(
+            self.client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 403
         )
         self.assertFalse(AccountOwnership.objects.filter(user=self.user).exists())
 
@@ -575,7 +608,7 @@ class PlatformAccountReadinessTests(TestCase):
             "confirmed_quiescent": "on",
         }
         client = Client(enforce_csrf_checks=True)
-        client.force_login(self.admin)
+        _platform_login(client, self.admin)
         url = reverse("platform_admin:account_ownership", args=[self.user.pk])
         self.assertEqual(
             client.post(url, data, HTTP_HOST="momentumteam.app").status_code, 403
@@ -639,7 +672,9 @@ class PlatformAdminAccessControlTests(TestCase):
         self.regular_user = User.objects.create_user(
             username="student_user", email="student@example.com"
         )
-        self.org = Organization.objects.create(name="Steel City", slug="steel-city")
+        self.org = Organization.objects.create(
+            name="Steel City", slug="steel-city", subdomain="steel-city"
+        )
 
     def test_anonymous_redirected_to_login(self):
         """Anonymous requests to platform admin views must redirect to login."""
@@ -657,11 +692,22 @@ class PlatformAdminAccessControlTests(TestCase):
         for url in urls:
             response = self.client.get(url)
             self.assertEqual(response.status_code, 302, f"Failed for {url}")
-            self.assertIn("/accounts/login/", response.url)
+            self.assertIn("/platform-admin/login/", response.url)
 
     def test_non_superuser_denied_access(self):
         """Authenticated non-superusers (including Lead Mentors) must receive 403 Forbidden."""
-        self.client.force_login(self.lead_mentor)
+        UserOrganizationMembership.objects.create(
+            user=self.lead_mentor,
+            organization=self.org,
+            role="LeadMentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            self.lead_mentor,
+            organization=self.org,
+            host="steel-city.momentumteam.app",
+        )
         urls = [
             reverse("platform_admin:dashboard"),
             reverse("platform_admin:organization_list"),
@@ -674,12 +720,12 @@ class PlatformAdminAccessControlTests(TestCase):
             reverse("platform_admin:audit_logs"),
         ]
         for url in urls:
-            response = self.client.get(url)
+            response = self.client.get(url, HTTP_HOST="momentumteam.app")
             self.assertEqual(response.status_code, 403, f"Non-superuser accessed {url}")
 
     def test_superuser_allowed_access(self):
         """Active superusers can access all platform admin views."""
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
         urls = [
             reverse("platform_admin:dashboard"),
             reverse("platform_admin:organization_list"),
@@ -696,7 +742,7 @@ class PlatformAdminAccessControlTests(TestCase):
             self.assertEqual(response.status_code, 200, f"Superuser denied for {url}")
 
     def test_platform_admin_navbar_excludes_public_marketing_links(self):
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
         response = self.client.get(
             reverse("platform_admin:dashboard"), HTTP_HOST="momentumteam.app"
         )
@@ -781,7 +827,7 @@ class PlatformAdminAccessControlTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
         # On platform admin dashboard
         response = self.client.get(reverse("platform_admin:dashboard"))
@@ -803,14 +849,30 @@ class PlatformAdminAccessControlTests(TestCase):
         self.assertNotContains(response, 'id="peopleDropdown"')
         self.assertNotContains(response, 'id="adminDropdown"')
 
-    def test_team_portal_navbar_links_to_platform_admin_root_domain(self):
-        """Team portal page renders Platform Admin link pointing to the primary root domain."""
-        self.client.force_login(self.superuser)
+    def test_lead_mentor_navbar_does_not_link_to_platform_admin(self):
+        """Tenant Lead Mentors do not receive a platform-admin navigation link."""
+        team_lead = User.objects.create_user(username="team-navbar-lead")
+        UserOrganizationMembership.objects.create(
+            user=team_lead,
+            organization=self.org,
+            role="LeadMentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            team_lead,
+            organization=self.org,
+            host="steel-city.momentumteam.app",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, reverse("platform_admin:dashboard"))
+        self.assertNotContains(response, reverse("platform_admin:dashboard"))
 
 
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
 class PlatformDashboardAndHealthTests(TestCase):
     """Test dashboard metrics calculation and isolation health checks."""
 
@@ -818,7 +880,7 @@ class PlatformDashboardAndHealthTests(TestCase):
         self.superuser = User.objects.create_superuser(
             username="admin", email="admin@example.com"
         )
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
         self.org1 = Organization.objects.create(
             name="Alpha Org", slug="alpha", is_active=True
@@ -937,6 +999,10 @@ class PlatformDashboardAndHealthTests(TestCase):
         self.assertFalse(response.context["has_isolation_issues"])
 
 
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
 class PlatformOrganizationManagementTests(TestCase):
     """Test creating, editing, and managing organizations and members."""
 
@@ -944,7 +1010,7 @@ class PlatformOrganizationManagementTests(TestCase):
         self.superuser = User.objects.create_superuser(
             username="admin", email="admin@example.com"
         )
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
     def test_create_organization_with_settings(self):
         """Creating an organization automatically creates its OrganizationSettings and logs audit event."""
@@ -1009,27 +1075,38 @@ class PlatformOrganizationManagementTests(TestCase):
 
         self.assertEqual(form.fields["time_zone"].initial, "Europe/London")
 
+    @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_create_organization_with_initial_lead_mentor(self):
-        """Creating an organization with existing user email assigns Lead Mentor role immediately."""
+        """Scoped creation invites an existing global-email user without linking them."""
         mentor_user = User.objects.create_user(
-            username="lead_dev", email="leaddev@example.com"
+            username="lead_dev", email="leaddev@example.test"
         )
         data = {
             "name": "Cyber Hawks",
             "slug": "cyber-hawks",
             "is_active": True,
-            "initial_lead_mentor_email": "leaddev@example.com",
+            "initial_lead_mentor_email": "leaddev@example.test",
             "time_zone": "America/New_York",
             "theme_color": "#0056b3",
         }
-        self.client.post(reverse("platform_admin:organization_create"), data)
+        with patch(
+            "organizations.services.send_invitation_email", return_value=True
+        ) as send:
+            response = self.client.post(
+                reverse("platform_admin:organization_create"), data
+            )
         org = Organization.objects.get(slug="cyber-hawks")
-
-        membership = UserOrganizationMembership.objects.filter(
-            organization=org, user=mentor_user
-        ).first()
-        self.assertIsNotNone(membership)
-        self.assertEqual(membership.role, "LeadMentor")
+        invitation = OrganizationInvitation.objects.get(
+            organization=org, email="leaddev@example.test"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(invitation.role, "LeadMentor")
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                organization=org, user=mentor_user
+            ).exists()
+        )
+        send.assert_called_once()
 
     @override_settings(
         SCOPED_AUTH_ROUTES_ENABLED=True,
@@ -1037,20 +1114,8 @@ class PlatformOrganizationManagementTests(TestCase):
         ALLOWED_HOSTS=[".momentumteam.app"],
     )
     def test_scoped_organization_creation_invites_without_matching_global_email(self):
-        AccountOwnership.objects.create(
-            user=self.superuser,
-            login_email="platform@example.test",
-            login_email_key="platform@example.test",
-            login_email_verified_at=timezone.now(),
-        )
+        _platform_login(self.client, self.superuser)
         existing = User.objects.create_user(username="other", email="lead@example.test")
-        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
-        request.organization = None
-        request._is_platform_domain = True
-        request.user = self.superuser
-        request.session = self.client.session
-        bind_authenticated_session(request)
-        request.session.save()
         data = {
             "name": "Invited Team",
             "slug": "invited-team",
@@ -1086,19 +1151,7 @@ class PlatformOrganizationManagementTests(TestCase):
         ALLOWED_HOSTS=[".momentumteam.app"],
     )
     def test_failed_initial_invitation_can_be_resent_by_platform_admin(self):
-        AccountOwnership.objects.create(
-            user=self.superuser,
-            login_email="platform@example.test",
-            login_email_key="platform@example.test",
-            login_email_verified_at=timezone.now(),
-        )
-        request = RequestFactory().get("/", HTTP_HOST="momentumteam.app")
-        request.organization = None
-        request._is_platform_domain = True
-        request.user = self.superuser
-        request.session = self.client.session
-        bind_authenticated_session(request)
-        request.session.save()
+        _platform_login(self.client, self.superuser)
         data = {
             "name": "Retry Team",
             "slug": "retry-team",
@@ -1270,6 +1323,10 @@ class PlatformOrganizationManagementTests(TestCase):
         )
 
 
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
 class PlatformUserSupportAndImpersonationTests(TestCase):
     """Test user directory, search, support status toggling, and impersonation workflows."""
 
@@ -1286,10 +1343,17 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
         self.membership = UserOrganizationMembership.objects.create(
             user=self.target_user, organization=self.org, role="Mentor", is_active=True
         )
+        AccountOwnership.objects.create(
+            user=self.target_user,
+            organization=self.org,
+            login_email="jane@example.test",
+            login_email_key="jane@example.test",
+            login_email_verified_at=timezone.now(),
+        )
 
     def test_user_search_and_filtering(self):
         """User directory allows searching by username, email, and filters."""
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
         url = reverse("platform_admin:user_support")
 
         # Search by username
@@ -1302,7 +1366,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
 
     def test_user_toggle_status(self):
         """Support tool toggles regular user active status."""
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
         url = reverse(
             "platform_admin:user_toggle_status", kwargs={"pk": self.target_user.pk}
         )
@@ -1322,8 +1386,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
     )
     def test_impersonation_lifecycle(self):
         """Support access uses a separate tenant session and never elevates there."""
-        self.client.defaults["HTTP_HOST"] = "momentumteam.app"
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
         # 1. Start impersonation
         start_url = reverse(
@@ -1450,7 +1513,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
         other_admin = User.objects.create_superuser(
             username="admin2", email="admin2@example.com"
         )
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
         url = reverse("platform_admin:impersonate_user", kwargs={"pk": other_admin.pk})
         response = self.client.post(url)
@@ -1461,7 +1524,7 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
 
     def test_switch_organization_context(self):
         """Superuser can switch their active tenant organization context."""
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
         url = reverse(
             "platform_admin:organization_switch_context", kwargs={"pk": self.org.pk}
         )
@@ -1470,6 +1533,10 @@ class PlatformUserSupportAndImpersonationTests(TestCase):
         self.assertEqual(self.client.session.get("active_organization_id"), self.org.pk)
 
 
+@override_settings(
+    MOMENTUM_ROOT_DOMAIN="momentumteam.app",
+    ALLOWED_HOSTS=[".momentumteam.app", "testserver"],
+)
 class PlatformAuditLogExplorerTests(TestCase):
     """Test viewing and filtering audit logs."""
 
@@ -1477,7 +1544,7 @@ class PlatformAuditLogExplorerTests(TestCase):
         self.superuser = User.objects.create_superuser(
             username="admin", email="admin@example.com"
         )
-        self.client.force_login(self.superuser)
+        _platform_login(self.client, self.superuser)
 
         AuditLog.objects.create(
             actor=self.superuser,
@@ -1525,6 +1592,7 @@ class PlatformProfileContactConcurrencyTests(TransactionTestCase):
         claimed = Event()
         second_waiting = Event()
         release = Event()
+        _platform_login(self.client, admin)
 
         def claim_with_pause(org, emails):
             if "first-old@example.test" in emails:
@@ -1540,7 +1608,7 @@ class PlatformProfileContactConcurrencyTests(TransactionTestCase):
             close_old_connections()
             try:
                 client = Client()
-                client.force_login(admin)
+                _platform_login(client, admin)
                 response = client.post(
                     reverse(
                         "platform_admin:readiness_profile",
@@ -1626,7 +1694,21 @@ class FloatingStudentAccountFixture:
             personal_email=self.family_address,
             is_parent=True,
         )
-        self.client.force_login(self.admin)
+        _platform_login(self.client, self.admin)
+
+    def login_tenant_member(self, user):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.org,
+            defaults={"role": "Student", "is_active": True},
+        )
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host=f"{self.org.subdomain}.momentumteam.app",
+            login_email=f"tenant-member-{user.pk}@example.test",
+        )
 
     @staticmethod
     def record_link(profile, user):
@@ -1798,7 +1880,7 @@ class PlatformAccountInvestigationTests(FloatingStudentAccountFixture, TestCase)
         member = User.objects.create_user(username="tenant-member")
         for url in urls:
             with self.subTest(url=url):
-                self.client.force_login(self.admin)
+                _platform_login(self.client, self.admin)
                 self.assertNotEqual(
                     self.client.get(
                         url, HTTP_HOST="review-team.momentumteam.app"
@@ -1808,7 +1890,7 @@ class PlatformAccountInvestigationTests(FloatingStudentAccountFixture, TestCase)
                 self.assertEqual(
                     self.client.post(url, HTTP_HOST=self.host).status_code, 405
                 )
-                self.client.force_login(member)
+                self.login_tenant_member(member)
                 self.assertEqual(
                     self.client.get(url, HTTP_HOST=self.host).status_code, 403
                 )
@@ -1816,7 +1898,7 @@ class PlatformAccountInvestigationTests(FloatingStudentAccountFixture, TestCase)
                 self.assertEqual(
                     self.client.get(url, HTTP_HOST=self.host).status_code, 302
                 )
-        self.client.force_login(self.admin)
+        _platform_login(self.client, self.admin)
         # The project's handler404 redirects unknown profile types to home.
         self.assertRedirects(
             self.get("investigate_profile", "invalid", self.parent.pk),
@@ -1960,6 +2042,45 @@ class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
                     )
                 user.refresh_from_db()
                 self.assertTrue(user.is_active)
+
+    def test_retirement_and_legacy_group_removal_roll_back_on_audit_failure(self):
+        with patch("organizations.account_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_retirement(
+                    self.old_account.pk,
+                    reason=self.reason,
+                    expected_fingerprint=account_fingerprint(self.old_account),
+                    actor=self.admin,
+                )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.is_active)
+        self.assertTrue(EmailAddress.objects.filter(user=self.old_account).exists())
+
+        plan = plan_legacy_group_removal(self.old_account)
+        with self.assertRaises(RepairRefused):
+            apply_legacy_group_removal(
+                self.old_account.pk,
+                reason="",
+                expected_fingerprint=plan.fingerprint,
+                actor=self.admin,
+            )
+        with self.assertRaises(RepairRefused):
+            apply_legacy_group_removal(
+                self.old_account.pk,
+                reason=self.reason,
+                expected_fingerprint="0" * 64,
+                actor=self.admin,
+            )
+        with patch("organizations.account_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_legacy_group_removal(
+                    self.old_account.pk,
+                    reason=self.reason,
+                    expected_fingerprint=plan.fingerprint,
+                    actor=self.admin,
+                )
+        self.old_account.refresh_from_db()
+        self.assertTrue(self.old_account.groups.filter(name="Student").exists())
 
     def test_clear_legacy_groups_ends_fallback_roles(self):
         preview = self.get("clear_legacy_groups", self.old_account.pk)
@@ -2109,7 +2230,7 @@ class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
         data = self.repair_data(self.old_account)
         for url in urls:
             with self.subTest(url=url):
-                self.client.force_login(self.admin)
+                _platform_login(self.client, self.admin)
                 for method in (self.client.get, self.client.post):
                     self.assertNotEqual(
                         method(
@@ -2117,7 +2238,7 @@ class PlatformAccountRepairTests(FloatingStudentAccountFixture, TestCase):
                         ).status_code,
                         200,
                     )
-                self.client.force_login(member)
+                self.login_tenant_member(member)
                 self.assertEqual(
                     self.client.get(url, HTTP_HOST=self.host).status_code, 403
                 )
@@ -2153,6 +2274,54 @@ class PlatformProfileCleanupTests(FloatingStudentAccountFixture, TestCase):
         data = {"reason": self.reason, "confirmed": "on"}
         data.update(extra)
         return data
+
+    def test_membership_repairs_validate_preview_and_roll_back_audit_failure(self):
+        UserOrganizationMembership.objects.filter(
+            user=self.current_account, organization=self.org, role="Student"
+        ).delete()
+        profile_filter = ("student", self.student.pk)
+        gaps = membership_gaps(profile_filter)
+        fingerprint = membership_gaps_fingerprint(gaps)
+
+        for reason, expected_fingerprint in (
+            ("", fingerprint),
+            (self.reason, "0" * 64),
+        ):
+            with self.subTest(reason=reason, fingerprint=expected_fingerprint):
+                with self.assertRaises(RepairRefused):
+                    apply_membership_backfill(
+                        expected_fingerprint=expected_fingerprint,
+                        reason=reason,
+                        actor=self.admin,
+                        profile=profile_filter,
+                    )
+
+        with patch("organizations.profile_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_membership_backfill(
+                    expected_fingerprint=fingerprint,
+                    reason=self.reason,
+                    actor=self.admin,
+                    profile=profile_filter,
+                )
+        self.assertFalse(
+            UserOrganizationMembership.objects.filter(
+                user=self.current_account, organization=self.org, role="Student"
+            ).exists()
+        )
+
+        stray = UserOrganizationMembership.objects.create(
+            user=self.old_account, organization=self.org, role="Parent"
+        )
+        with self.assertRaises(RepairRefused):
+            apply_membership_deactivation(stray.pk, reason="", actor=self.admin)
+        with patch("organizations.profile_repair.log_event", return_value=None):
+            with self.assertRaises(RepairRefused):
+                apply_membership_deactivation(
+                    stray.pk, reason=self.reason, actor=self.admin
+                )
+        stray.refresh_from_db()
+        self.assertTrue(stray.is_active)
 
     # --- account merge -----------------------------------------------------
     def spare_account(self):
@@ -2596,14 +2765,14 @@ class PlatformProfileCleanupTests(FloatingStudentAccountFixture, TestCase):
         for url in urls:
             with self.subTest(url=url):
                 for method in (self.client.get, self.client.post):
-                    self.client.force_login(self.admin)
+                    _platform_login(self.client, self.admin)
                     self.assertNotEqual(
                         method(
                             url, data, HTTP_HOST="review-team.momentumteam.app"
                         ).status_code,
                         200,
                     )
-                    self.client.force_login(member)
+                    self.login_tenant_member(member)
                     self.assertEqual(
                         method(url, data, HTTP_HOST=self.host).status_code, 403
                     )
@@ -2870,7 +3039,7 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
         for url in urls:
             with self.subTest(url=url):
                 for method in (self.client.get, self.client.post):
-                    self.client.force_login(self.admin)
+                    _platform_login(self.client, self.admin)
                     self.assertNotEqual(
                         method(
                             url,
@@ -2879,7 +3048,7 @@ class PlatformAccountHealthTests(FloatingStudentAccountFixture, TestCase):
                         ).status_code,
                         200,
                     )
-                    self.client.force_login(member)
+                    self.login_tenant_member(member)
                     self.assertEqual(
                         method(url, self.confirm(), HTTP_HOST=self.host).status_code,
                         403,

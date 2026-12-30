@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationEmailView
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -98,6 +99,24 @@ def _reviewer_user(username="lead"):
     return user
 
 
+def _scoped_test_login(client, user):
+    organization = Organization.objects.get(slug="gos")
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.test",
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=f"{user.username}@example.test",
+    )
+
+
 class LeadMentorsGroupTests(TestCase):
     """After bootstrap, the LeadMentor group exists with the review perm."""
 
@@ -129,18 +148,18 @@ class ReviewPermissionGatingTests(TestCase):
     def test_user_without_permission_forbidden(self):
         plain = User.objects.create_user(username="plain")
         _add_membership(plain, "Student")
-        self.client.force_login(plain)
+        _scoped_test_login(self.client, plain)
         response = self.client.get(self.list_url)
         self.assertIn(response.status_code, (302, 403))
 
     def test_lead_mentor_can_access_list(self):
-        self.client.force_login(_reviewer_user())
+        _scoped_test_login(self.client, _reviewer_user())
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.app.application_id)
 
     def test_lead_mentor_can_access_detail(self):
-        self.client.force_login(_reviewer_user())
+        _scoped_test_login(self.client, _reviewer_user())
         response = self.client.get(self.detail_url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.app.application_id)
@@ -157,7 +176,7 @@ class ReviewListFilterTests(TestCase):
         self.declined = _make_application(
             email="dec@example.com", status=Application.Status.DECLINED
         )
-        self.client.force_login(_reviewer_user())
+        _scoped_test_login(self.client, _reviewer_user())
 
     def test_filter_by_status(self):
         url = reverse("application_review_list") + "?status=approved"
@@ -180,7 +199,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
     def setUp(self):
         self.app = _make_application()
         self.user = _reviewer_user()
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         mail.outbox = []
 
     def test_decisions_preserve_newer_application_data(self):
@@ -506,7 +525,7 @@ class ConvertToStudentTests(TestCase):
             active=True,
         )
         self.user = _reviewer_user()
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
 
     def _approved_signed_app(self, **overrides):
         defaults = dict(
@@ -632,7 +651,7 @@ class ConvertToStudentTests(TestCase):
         self.client.logout()
         plain = User.objects.create_user(username="plain")
         _add_membership(plain, "Student")
-        self.client.force_login(plain)
+        _scoped_test_login(self.client, plain)
         url = reverse(
             "application_review_convert", kwargs={"app_id": app.application_id}
         )
@@ -670,7 +689,7 @@ class LeadMentorGroupMergeTests(TestCase):
         user = User.objects.create_user(username="lm_user", email="lm@x.test")
         user.groups.add(self.lead_mentor_group)
         _add_membership(user, "LeadMentor")
-        self.client.force_login(user)
+        _scoped_test_login(self.client, user)
         response = self.client.get(self.list_url)
         self.assertEqual(
             response.status_code,
@@ -683,7 +702,7 @@ class LeadMentorGroupMergeTests(TestCase):
         user = User.objects.create_user(username="lm_user2", email="lm2@x.test")
         user.groups.add(self.lead_mentor_group)
         _add_membership(user, "LeadMentor")
-        self.client.force_login(user)
+        _scoped_test_login(self.client, user)
         response = self.client.get(self.detail_url)
         self.assertEqual(
             response.status_code,
@@ -702,7 +721,7 @@ class LeadMentorGroupMergeTests(TestCase):
     def test_user_without_group_cannot_access_review(self):
         plain = User.objects.create_user(username="plain_user", email="plain@x.test")
         _add_membership(plain, "Student")
-        self.client.force_login(plain)
+        _scoped_test_login(self.client, plain)
         response = self.client.get(self.list_url)
         self.assertIn(
             response.status_code,
@@ -715,7 +734,7 @@ class ResendEmailTests(TestCase):
     def setUp(self):
         self.app = _make_application()
         self.user = _reviewer_user()
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         mail.outbox = []
 
     def test_resend_otp_email(self):
@@ -787,7 +806,7 @@ class ApplicationMessagingTests(TestCase):
     def setUp(self):
         self.app = _make_application()
         self.user = _reviewer_user()
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         mail.outbox = []
         self.url = reverse("application_review_messaging")
 
@@ -991,8 +1010,13 @@ class ApplicationMessagingTests(TestCase):
             approved_by=operator,
             approved_at=timezone.now(),
         )
+        reviewer = User.objects.create_user(
+            username="applicant-tenant-reviewer",
+            email="reviewer@example.test",
+        )
+        reviewer.groups.add(Group.objects.get(name="LeadMentor"))
         UserOrganizationMembership.objects.create(
-            user=self.user,
+            user=reviewer,
             organization=organization,
             role="LeadMentor",
             is_active=True,
@@ -1008,6 +1032,12 @@ class ApplicationMessagingTests(TestCase):
             },
         )
         host = "applicant-tenant.localhost"
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=organization,
+            host=host,
+        )
 
         get_response = self.client.get(self.url, HTTP_HOST=host)
         choices = dict(get_response.context["form"].fields["from_account"].choices)
@@ -1050,7 +1080,7 @@ class StaffDocumentUploadTests(TestCase):
             active=True,
         )
         self.user = _reviewer_user()
-        self.client.force_login(self.user)
+        _scoped_test_login(self.client, self.user)
         self.app = _make_application(
             program=self.program,
             status=Application.Status.APPROVED,
@@ -1186,7 +1216,7 @@ class StaffDocumentUploadTests(TestCase):
         self.client.logout()
         plain = User.objects.create_user(username="plain_upload")
         _add_membership(plain, "Student")
-        self.client.force_login(plain)
+        _scoped_test_login(self.client, plain)
         upload = SimpleUploadedFile(
             "signed_release.pdf",
             b"%PDF-1.4 signed-content",

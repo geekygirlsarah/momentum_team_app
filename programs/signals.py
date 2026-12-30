@@ -103,11 +103,12 @@ def create_roles_and_permissions(sender, app_config=None, **kwargs):
         for name in ROLE_GROUPS:
             ensure_group(name)
         assign_default_permissions()
-    except Exception:
+    except Exception as exc:
         # Avoid breaking migrate due to permissions wiring
         logger.debug(
-            "Failed to assign default roles and permissions on post_migrate",
-            exc_info=True,
+            "Failed to assign default roles and permissions on post_migrate "
+            "(error_type=%s)",
+            type(exc).__name__,
         )
 
 
@@ -121,8 +122,11 @@ def ensure_user_in_adult_group(sender, instance, created, **kwargs):
             if instance.is_parent:
                 group = ensure_group("Parent")
                 instance.user.groups.add(group)
-    except Exception:
-        logger.debug("Failed to add user to Adult groups", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to add user to Adult groups (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 PROFILE_STATE_FIELDS = {
@@ -296,16 +300,24 @@ def _role_changes(instance, created):
 def sync_adult_org_memberships(sender, instance, created, **kwargs):
     try:
         sync_adult_memberships(instance, *_role_changes(instance, created))
-    except Exception:
-        logger.debug("Failed to sync Adult organization memberships", exc_info=True)
+    except Exception as exc:
+        logger.error(
+            "Failed to sync Adult organization memberships organization_id=%s error_type=%s",
+            instance.organization_id,
+            type(exc).__name__,
+        )
 
 
 @receiver(post_save, sender="programs.Student")
 def sync_student_org_memberships(sender, instance, created, **kwargs):
     try:
         sync_student_memberships(instance, *_role_changes(instance, created))
-    except Exception:
-        logger.debug("Failed to sync Student organization memberships", exc_info=True)
+    except Exception as exc:
+        logger.error(
+            "Failed to sync Student organization memberships organization_id=%s error_type=%s",
+            instance.organization_id,
+            type(exc).__name__,
+        )
 
 
 @receiver(post_delete, sender="programs.AdultStudentRelationship")
@@ -327,8 +339,11 @@ def audit_guardian_removed(sender, instance, **kwargs):
                 f"Relationship was: {instance.get_relationship_to_student_display()}."
             ),
         )
-    except Exception:
-        logger.debug("Failed to audit GUARDIAN_REMOVED", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to audit GUARDIAN_REMOVED (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 @receiver(post_save, sender="programs.AdultStudentRelationship")
@@ -357,8 +372,11 @@ def mark_adult_as_parent_on_relationship(sender, instance, created, **kwargs):
             # bypasses the Adult post_save receivers; sync the Parent
             # membership here so link-time parents are recognized org-scoped.
             sync_adult_memberships(adult, granted_roles={"Parent"})
-    except Exception:
-        logger.debug("Failed to mark Adult as parent", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to mark Adult as parent (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 @receiver(post_save, sender="programs.Student")
@@ -367,8 +385,11 @@ def ensure_user_in_student_group(sender, instance, created, **kwargs):
         if instance.user_id and not instance.is_incomplete_application_profile:
             group = ensure_group("Student")
             instance.user.groups.add(group)
-    except Exception:
-        logger.debug("Failed to add user to Student group", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to add user to Student group (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 def _remember_profile_state(instance):
@@ -387,8 +408,11 @@ def _remember_profile_state(instance):
             .values(*PROFILE_STATE_FIELDS[instance._meta.model_name])
             .first()
         )
-    except Exception:
-        logger.debug("Failed to load previous profile state", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to load previous profile state (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 def _audit_profile_user_link_change(instance):
@@ -419,8 +443,11 @@ def _audit_profile_user_link_change(instance):
             before={"user_id": old_user_id},
             after={"user_id": instance.user_id},
         )
-    except Exception:
-        logger.debug("Failed to audit profile user link change", exc_info=True)
+    except Exception as exc:
+        logger.debug(
+            "Failed to audit profile user link change (error_type=%s)",
+            type(exc).__name__,
+        )
 
 
 @receiver(pre_save, sender="programs.Student")

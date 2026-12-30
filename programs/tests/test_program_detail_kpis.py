@@ -7,8 +7,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import StudentPresence
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import OrderItem
-from organizations.models import UserOrganizationMembership
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -26,19 +27,27 @@ from programs.models import (
 @override_settings(FILE_ENCRYPTION_KEY="ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 class ProgramDetailKPITests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         password = "password123"  # nosec B105
         # Lead Mentor
         self.lead_user = User.objects.create_user(
-            username="lead_user", password=password
+            username="lead_user", password=password, email="lead@example.com"
         )
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user.groups.add(lm_group)
 
         # Regular Mentor
         self.mentor_user = User.objects.create_user(
-            username="mentor_user", password=password
+            username="mentor_user", password=password, email="mentor@example.com"
         )
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="Person",
@@ -47,20 +56,23 @@ class ProgramDetailKPITests(TestCase):
 
         # Parent & Student
         self.parent_user = User.objects.create_user(
-            username="parent_user", password=password
+            username="parent_user", password=password, email="parent@example.com"
         )
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="Guardian",
             is_parent=True,
         )
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Jane",
             last_name="Doe",
             date_of_birth=datetime.date(2008, 5, 10),
         )
         AdultStudentRelationship.objects.create(
+            organization=self.organization,
             adult=self.parent_adult,
             student=self.student,
             relationship_to_student="parent",
@@ -72,6 +84,7 @@ class ProgramDetailKPITests(TestCase):
         # get read access to Active/Upcoming programs.
         today = timezone.localdate()
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Robotics Flagship",
             active=True,
             start_date=today - datetime.timedelta(days=180),
@@ -101,12 +114,30 @@ class ProgramDetailKPITests(TestCase):
             color="#e91e63",
         )
         self.enrollment = Enrollment.objects.create(
+            organization=self.organization,
             student=self.student,
             program=self.program,
             active=True,
             team=self.team,
         )
         self.url = reverse("program_detail", args=[self.program.pk])
+
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        if role in ("LeadMentor", "Mentor"):
+            group, _ = Group.objects.get_or_create(name=role)
+            user.groups.add(group)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
 
     def test_health_warning_callout_rendered_when_medical_info_exists(self):
         # Set allergies on student
@@ -115,7 +146,8 @@ class ProgramDetailKPITests(TestCase):
 
         # Both Lead Mentor and Regular Mentor should see the health callout
         for username in ("lead_user", "mentor_user"):
-            self.client.login(username=username, password="password123")  # nosec B106
+            user = getattr(self, username)
+            self._login_as(user, "LeadMentor" if user is self.lead_user else "Mentor")
             resp = self.client.get(self.url)
             self.assertEqual(resp.status_code, 200)
             self.assertContains(resp, "Health &amp; Dietary Notes on File")
@@ -130,7 +162,7 @@ class ProgramDetailKPITests(TestCase):
         self.student.medical_notes = ""
         self.student.save()
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "Health &amp; Dietary Notes on File")
@@ -144,7 +176,7 @@ class ProgramDetailKPITests(TestCase):
             unit_price=Decimal("15.50"),
             requested_by=self.lead_user,
         )
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -156,7 +188,7 @@ class ProgramDetailKPITests(TestCase):
 
     def test_priority_2_team_assignments_card_when_no_pending_orders(self):
         # No pending orders exist, but a team exists.
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -179,7 +211,7 @@ class ProgramDetailKPITests(TestCase):
             status=StudentPresence.PRESENT,
         )
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -195,7 +227,7 @@ class ProgramDetailKPITests(TestCase):
         Team.objects.all().delete()
         self.program.features.clear()
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -204,7 +236,7 @@ class ProgramDetailKPITests(TestCase):
 
     def test_lead_mentor_sees_clearance_card_and_dynamic_card(self):
         # Lead mentor should see Clearances / Safety card
-        self.client.login(username="lead_user", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -213,7 +245,7 @@ class ProgramDetailKPITests(TestCase):
         self.assertContains(resp, "Roster Assignments")
 
     def test_mentor_does_not_see_clearance_card(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -255,7 +287,7 @@ class ProgramDetailKPITests(TestCase):
         )
         second_enrollment.groups.add(mechanical)
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -276,7 +308,7 @@ class ProgramDetailKPITests(TestCase):
         self.enrollment.team = None
         self.enrollment.save()
 
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 
@@ -284,7 +316,7 @@ class ProgramDetailKPITests(TestCase):
         self.assertContains(resp, "0 teams &middot; 0 groups")
 
     def test_lead_mentor_sees_export_options_modal(self):
-        self.client.login(username="lead_user", password="password123")  # nosec B106
+        self._login_as(self.lead_user, "LeadMentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="exportStudentsModal"')
@@ -309,7 +341,7 @@ class ProgramDetailKPITests(TestCase):
         self.assertNotContains(resp, 'name="groups"')
 
     def test_mentor_gets_plain_export_link(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, 'id="exportStudentsModal"')

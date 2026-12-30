@@ -1,11 +1,13 @@
 import datetime
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.crypto import get_random_string
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Enrollment,
     Fee,
@@ -20,14 +22,33 @@ from programs.models import (
 class ProgramDuesOwedViewTests(TestCase):
     def setUp(self):
         password = get_random_string(32)
-        self.user = User.objects.create_superuser(
-            username="admin", password=password, email="admin@example.com"
-        )
-        self.client.login(username="admin", password=password)
         self.program = Program.objects.create(
             name="Test Robotics Program",
             start_date=datetime.date(2026, 1, 1),
             end_date=datetime.date(2026, 12, 31),
+        )
+        self.user = User.objects.create_user(
+            username="admin", password=password, email="admin@example.com"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.program.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.program.organization,
+            login_email=self.user.email,
         )
 
         # Active Student 1: Fee 100, Payment 40 -> Dues 100, Balance 60
@@ -190,3 +211,28 @@ class ProgramDuesOwedViewTests(TestCase):
         for row in response.context["active_rows"] + response.context["inactive_rows"]:
             with self.subTest(student=row["student"].pk):
                 self.assertIs(row["balance_unavailable"], False)
+
+    def test_foreign_program_dues_are_not_returned(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Dues Org", slug="foreign-dues-org"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org,
+            name="Foreign Private Program",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2026, 12, 31),
+        )
+        Student.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="DuesStudent",
+        )
+
+        response = self.client.get(
+            reverse("program_dues_owed", args=[foreign_program.pk])
+        )
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private DuesStudent", status_code=response.status_code
+        )

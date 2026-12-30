@@ -7,9 +7,25 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 from programs.validators import validate_andrew_id
+
+
+def _scoped_login(client, user, organization):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="andrew.cmu.edu"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 class AndrewIdValidatorTests(TestCase):
@@ -47,36 +63,41 @@ class AndrewIdValidatorTests(TestCase):
 class AndrewIdManagementPermissionTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_user = User.objects.create_user(
-            username="lead", password=self.password
+            username="lead",
+            password=self.password,
+            email="lead@andrew.cmu.edu",
+        )
+        self.regular_user = User.objects.create_user(
+            username="regular",
+            password=self.password,
+            email="regular@andrew.cmu.edu",
         )
         Group.objects.get_or_create(name="LeadMentor")
         self.lead_user.groups.add(Group.objects.get(name="LeadMentor"))
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
 
-        self.regular_user = User.objects.create_user(
-            username="regular", password=self.password
-        )
         UserOrganizationMembership.objects.create(
             user=self.regular_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="Mentor",
             is_active=True,
         )
 
     def test_lead_mentor_can_access(self):
-        self.client.login(username="lead", password=self.password)
+        _scoped_login(self.client, self.lead_user, self.organization)
         response = self.client.get(reverse("andrew_id_management"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Andrew ID Management")
 
     def test_regular_user_redirected(self):
-        self.client.login(username="regular", password=self.password)
+        _scoped_login(self.client, self.regular_user, self.organization)
         response = self.client.get(reverse("andrew_id_management"))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
@@ -89,30 +110,36 @@ class AndrewIdManagementPermissionTests(TestCase):
 class AndrewIdManagementViewTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_user = User.objects.create_user(
-            username="lead", password=self.password
+            username="lead",
+            password=self.password,
+            email="lead@andrew.cmu.edu",
         )
         Group.objects.get_or_create(name="LeadMentor")
         self.lead_user.groups.add(Group.objects.get(name="LeadMentor"))
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="lead", password=self.password)
+        _scoped_login(self.client, self.lead_user, self.organization)
 
         self.student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Robert",
             last_name="Student",
             legal_first_name="Robert",
         )
         self.mentor = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Sarah",
             last_name="Mentor",
             is_mentor=True,
         )
         self.parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Alex",
             last_name="Parent",
             is_parent=True,

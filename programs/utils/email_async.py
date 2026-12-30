@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Callable, Sequence
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.mail import get_connection
@@ -49,6 +50,19 @@ def _dispatch_worker(
     sent_count = 0
     err: Exception | None = None
     backend_called = False
+    run_id = uuid4().hex
+    organization_ids = set()
+    for message in email_messages:
+        organization_id = getattr(message, "_momentum_organization_id", None)
+        if isinstance(organization_id, int):
+            organization_ids.add(organization_id)
+    organizations = ",".join(str(pk) for pk in sorted(organization_ids)) or "none"
+    logger.info(
+        "email_dispatch outcome=started run_id=%s organization_ids=%s message_count=%d",
+        run_id,
+        organizations,
+        len(email_messages),
+    )
     try:
         if manage_connections:
             close_old_connections()
@@ -61,8 +75,16 @@ def _dispatch_worker(
         backend_called = True
         sent_count = backend.send_messages(email_messages)
         complete_email_history(email_messages, sent_count)
-        logger.info(
-            "Background email dispatch succeeded | message_count=%d | sent_count=%d",
+        logger.log(
+            logging.INFO if sent_count == len(email_messages) else logging.WARNING,
+            "email_dispatch outcome=%s run_id=%s organization_ids=%s message_count=%d accepted_count=%d",
+            (
+                "backend_accepted"
+                if sent_count == len(email_messages)
+                else "partial_or_unknown"
+            ),
+            run_id,
+            organizations,
             len(email_messages),
             sent_count,
         )
@@ -73,7 +95,10 @@ def _dispatch_worker(
         else:
             mark_email_history_failed(email_messages)
         logger.error(
-            "Background email dispatch failed | message_count=%d | error=%s",
+            "email_dispatch outcome=%s run_id=%s organization_ids=%s message_count=%d error=%s",
+            "delivery_unknown" if backend_called else "pre_send_failed",
+            run_id,
+            organizations,
             len(email_messages),
             type(exc).__name__,
         )
@@ -85,7 +110,8 @@ def _dispatch_worker(
                 on_complete(sent_count, err)
             except Exception as cb_err:
                 logger.error(
-                    "Background email dispatch on_complete callback failed (%s).",
+                    "email_dispatch outcome=callback_failed run_id=%s error=%s",
+                    run_id,
                     type(cb_err).__name__,
                 )
 

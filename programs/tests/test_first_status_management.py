@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student, Team
 
@@ -17,15 +18,23 @@ class FirstStatusManagementTests(TestCase):
         self.beta = Organization.objects.create(
             name="FIRST Beta", slug="first-beta", subdomain="first-beta"
         )
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
         user_model = get_user_model()
-        self.lead = user_model.objects.create_user(username="first-alpha-lead")
+        self.lead = user_model.objects.create_user(
+            username="first-alpha-lead", email="lead@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=self.lead,
             organization=self.alpha,
             role="LeadMentor",
             is_active=True,
         )
-        self.mentor = user_model.objects.create_user(username="first-alpha-mentor")
+        self.mentor = user_model.objects.create_user(
+            username="first-alpha-mentor", email="mentor@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=self.mentor,
             organization=self.alpha,
@@ -119,7 +128,16 @@ class FirstStatusManagementTests(TestCase):
         )
         self.url = reverse("first_status_management")
         self.host = "first-alpha.localhost"
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
+
+    def _login_as(self, user):
+        scoped_login(
+            self.client,
+            user,
+            organization=self.alpha,
+            host=self.host,
+            login_email=user.email,
+        )
 
     def tenant_get(self, data=None):
         return self.client.get(self.url, data=data or {}, HTTP_HOST=self.host)
@@ -347,7 +365,7 @@ class FirstStatusManagementTests(TestCase):
         self.assertEqual(self.enrollment.first_registered_teams, "")
 
     def test_non_lead_mentor_cannot_view_or_change_statuses(self):
-        self.client.force_login(self.mentor)
+        self._login_as(self.mentor)
 
         get_response = self.tenant_get({"program": self.program.pk})
         self.assertEqual(get_response.status_code, 302)
@@ -391,7 +409,7 @@ class FirstStatusManagementTests(TestCase):
         self.enrollment.first_signed_cr = True
         self.enrollment.first_registered_teams = "1234"
         self.enrollment.save()
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
 
         response = self.client.get(
             reverse("student_detail", args=[self.student.pk]),

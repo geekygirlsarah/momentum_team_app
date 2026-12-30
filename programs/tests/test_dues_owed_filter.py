@@ -1,22 +1,43 @@
 import datetime
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.crypto import get_random_string
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
 from programs.models import Enrollment, Fee, FeeAssignment, Payment, Program, Student
 
 
 class DuesOwedFilterTest(TestCase):
     def setUp(self):
         password = get_random_string(32)
-        self.user = User.objects.create_superuser(
+        self.program = Program.objects.create(name="Test Program")
+        self.user = User.objects.create_user(
             username="admin", password=password, email="admin@example.com"
         )
-        self.client.login(username="admin", password=password)
-        self.program = Program.objects.create(name="Test Program")
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.program.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.program.organization,
+            login_email=self.user.email,
+        )
 
     def test_filter_owed(self):
         # Student 1: Owes money

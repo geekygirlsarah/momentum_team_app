@@ -3,6 +3,7 @@ from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import School, SchoolDistrict
 
@@ -36,10 +37,9 @@ class DistrictCrudTest(TestCase):
             username="admin",
             password="password",
         )  # nosec B106
+        organization = Organization.objects.get(slug="gos")
         UserOrganizationMembership.objects.create(
-            user=self.user,
-            organization=Organization.objects.get(slug="gos"),
-            role="Mentor",
+            user=self.user, organization=organization, role="Mentor"
         )
         for codename in (
             "add_schooldistrict",
@@ -49,7 +49,12 @@ class DistrictCrudTest(TestCase):
             perm = Permission.objects.get(codename=codename)
             self.user.user_permissions.add(perm)
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
+        )
 
     def test_list_districts(self):
         SchoolDistrict.objects.create(name="PPS")

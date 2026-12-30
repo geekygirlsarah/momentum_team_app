@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import AdultForm, BackgroundChecksForm, StudentForm
 from programs.models import (
@@ -46,8 +47,13 @@ class StudentAdultTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.user)
         self.host = "profile-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.host,
+        )
         self.local_student = Student.objects.create(
             organization=self.alpha,
             legal_first_name="Local",
@@ -174,7 +180,12 @@ class StudentAdultTenantIsolationTests(TestCase):
             )
         )
 
-        self.client.force_login(parent_user)
+        scoped_login(
+            self.client,
+            parent_user,
+            organization=self.alpha,
+            host=self.host,
+        )
         for route in ("student_detail", "student_edit"):
             with self.subTest(route=route):
                 response = self.get_tenant(route, self.local_student.pk)
@@ -435,7 +446,7 @@ class StudentAdultTenantIsolationTests(TestCase):
 
     def test_mentor_edit_hides_foreign_student_relationship(self):
         mentor_user, mentor, _ = self._create_mentor_with_foreign_student_relationship()
-        self.client.force_login(mentor_user)
+        scoped_login(self.client, mentor_user, organization=self.alpha, host=self.host)
 
         response = self.client.get(
             reverse("mentor_edit", args=[mentor.pk]), HTTP_HOST=self.host
@@ -448,7 +459,7 @@ class StudentAdultTenantIsolationTests(TestCase):
         mentor_user, mentor, relationship = (
             self._create_mentor_with_foreign_student_relationship()
         )
-        self.client.force_login(mentor_user)
+        scoped_login(self.client, mentor_user, organization=self.alpha, host=self.host)
 
         response = self.client.post(
             reverse("mentor_edit", args=[mentor.pk]),
@@ -523,7 +534,7 @@ class StudentAdultTenantIsolationTests(TestCase):
 
     def test_mentor_edit_hides_foreign_student_relationship(self):
         mentor_user, mentor, _ = self.create_mentor_with_foreign_student_relationship()
-        self.client.force_login(mentor_user)
+        scoped_login(self.client, mentor_user, organization=self.alpha, host=self.host)
 
         response = self.client.get(
             reverse("mentor_edit", args=[mentor.pk]), HTTP_HOST=self.host
@@ -536,7 +547,7 @@ class StudentAdultTenantIsolationTests(TestCase):
         mentor_user, mentor, relationship = (
             self.create_mentor_with_foreign_student_relationship()
         )
-        self.client.force_login(mentor_user)
+        scoped_login(self.client, mentor_user, organization=self.alpha, host=self.host)
 
         response = self.client.post(
             reverse("mentor_edit", args=[mentor.pk]),

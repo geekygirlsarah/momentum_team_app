@@ -7,6 +7,7 @@ from programs.utils.files import (
     sanitize_upload_filename,
     scoped_upload_path_builder,
 )
+from programs.utils.images import normalize_image_field
 
 
 class DummyInstance:
@@ -61,3 +62,25 @@ class FileUtilsTests(SimpleTestCase):
         instance = DummyInstance(doc_id="xyz123")
         path = builder(instance, "w9 form.pdf")
         self.assertEqual(path, "documents/xyz123/w9_form.pdf")
+
+
+class ImageNormalizationLogPrivacyTests(SimpleTestCase):
+    def test_unexpected_error_does_not_log_file_path_or_exception_details(self):
+        class BrokenImageField:
+            name = "private/student_photos/person-private.jpg"
+
+            @property
+            def _committed(self):
+                raise RuntimeError("private/student_photos/person-private.jpg")
+
+        with self.assertLogs("programs.utils.images", level="DEBUG") as captured:
+            result = normalize_image_field(
+                BrokenImageField(), log_prefix="Student photo"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn("person-private", record.getMessage())
+        self.assertIsNone(record.exc_info)

@@ -1,25 +1,51 @@
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, Student
 
 
 class InactiveAdultTest(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Create a Lead Mentor to access lists
-        self.lead_mentor_user = User.objects.create_superuser(
+        self.lead_mentor_user = User.objects.create_user(
             username="leadmentor", email="lead@example.com", password="password"
         )  # nosec B106
         self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_mentor_user.groups.add(self.lead_mentor_group)
 
         self.client = Client()
-        self.client.login(username="leadmentor", password="password")  # nosec B106
+        UserOrganizationMembership.objects.create(
+            user=self.lead_mentor_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.lead_mentor_user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="view_adult"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.lead_mentor_user,
+            organization=self.organization,
+            login_email=self.lead_mentor_user.email,
+        )
 
         # Create active mentors (mentor_active controls mentor behavior)
         self.active_mentor = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Active",
             last_name="Mentor",
             is_mentor=True,
@@ -28,6 +54,7 @@ class InactiveAdultTest(TestCase):
             personal_email="active_mentor@example.com",
         )
         self.inactive_mentor = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Inactive",
             last_name="Mentor",
             is_mentor=True,
@@ -38,6 +65,7 @@ class InactiveAdultTest(TestCase):
 
         # Create active parents (login_enabled controls login)
         self.active_parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Active",
             last_name="Parent",
             is_parent=True,
@@ -46,6 +74,7 @@ class InactiveAdultTest(TestCase):
             email_updates=True,
         )
         self.inactive_parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Inactive",
             last_name="Parent",
             is_parent=True,
@@ -55,7 +84,9 @@ class InactiveAdultTest(TestCase):
         )
 
         self.student = Student.objects.create(
-            preferred_first_name="Test", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Test",
+            last_name="Student",
         )
         self.active_parent.students.add(self.student)
         self.inactive_parent.students.add(self.student)
@@ -193,7 +224,9 @@ class InactiveAdultTest(TestCase):
         from programs.signals import _send_fee_notification
 
         # Create a fee to trigger notification
-        program = Program.objects.create(name="Test Program", active=True)
+        program = Program.objects.create(
+            name="Test Program", active=True, organization=self.organization
+        )
         fee = Fee.objects.create(program=program, name="Test Fee", amount=100)
         Enrollment.objects.create(
             organization=program.organization,

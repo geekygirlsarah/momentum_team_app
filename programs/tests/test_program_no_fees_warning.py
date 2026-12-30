@@ -7,7 +7,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Fee, Program
 
 WARNING_TEXT = "No fees have been added to this program yet"
@@ -15,6 +16,7 @@ WARNING_TEXT = "No fees have been added to this program yet"
 
 class ProgramNoFeesWarningTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_user = User.objects.create_user(
             username="lead", password="password123"
         )  # nosec B106
@@ -25,6 +27,7 @@ class ProgramNoFeesWarningTests(TestCase):
             username="mentor", password="password123"
         )  # nosec B106
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
@@ -33,6 +36,7 @@ class ProgramNoFeesWarningTests(TestCase):
 
         today = timezone.now().date()
         self.program = Program.objects.create(
+            organization=self.organization,
             name="No Fees Program",
             active=True,
             start_date=today - timedelta(days=10),
@@ -40,13 +44,19 @@ class ProgramNoFeesWarningTests(TestCase):
         )
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=self.program.organization,
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
 
     def _get_program_detail(self, username):
-        self.client.login(username=username, password="password123")  # nosec B106
+        user = self.lead_user if username == "lead" else self.mentor_user
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
+        )
         url = reverse("program_detail", args=[self.program.pk])
         return self.client.get(url)
 
@@ -71,6 +81,7 @@ class ProgramNoFeesWarningRenderingTests(TestCase):
     """Verify the banner is a Bootstrap warning alert (not inline styled)."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_user = User.objects.create_user(
             username="render_lead", password="password123"
         )  # nosec B106
@@ -78,6 +89,7 @@ class ProgramNoFeesWarningRenderingTests(TestCase):
         self.lead_user.groups.add(lm_group)
         today = timezone.now().date()
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Render Program",
             active=True,
             start_date=today - timedelta(days=10),
@@ -85,13 +97,18 @@ class ProgramNoFeesWarningRenderingTests(TestCase):
         )
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=self.program.organization,
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
 
     def test_warning_uses_bootstrap_alert_classes(self):
-        self.client.login(username="render_lead", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
         url = reverse("program_detail", args=[self.program.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)

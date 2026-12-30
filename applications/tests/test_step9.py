@@ -9,6 +9,7 @@ import shutil
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -24,6 +25,7 @@ from applications.tests.access_helpers import (
     grant_applicant_document_access,
     verify_application_browser,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -309,7 +311,7 @@ class Step9DocumentsTests(TestCase):
         )
         self.assertEqual(mail.outbox, [])
 
-        reviewer = get_user_model().objects.create_superuser(
+        reviewer = get_user_model().objects.create_user(
             username="document-reviewer",
             email="reviewer@example.test",
             password=secrets.token_urlsafe(32),
@@ -320,7 +322,20 @@ class Step9DocumentsTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(reviewer)
+        reviewer_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        reviewer_group.permissions.add(
+            Permission.objects.get(
+                codename="review_application",
+                content_type__app_label="applications",
+            )
+        )
+        reviewer.groups.add(reviewer_group)
+        scoped_login(
+            self.client,
+            reviewer,
+            organization=self.organization,
+            host="document-tests.localhost",
+        )
         approval_response = self.client.post(
             reverse(
                 "application_review_approve",

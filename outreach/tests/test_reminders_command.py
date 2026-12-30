@@ -17,6 +17,39 @@ from programs.models import Adult, Enrollment, Program, ProgramFeature, School, 
 
 
 class SendOutreachRemindersCommandTest(TestCase):
+    def test_diagnostics_exclude_email_filter(self):
+        with self.assertLogs(
+            "outreach.management.commands.send_outreach_reminders", level="INFO"
+        ) as command_logs:
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command(
+                    "send_outreach_reminders",
+                    dry_run=True,
+                    email="private@example.test",
+                    stdout=StringIO(),
+                )
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("planned=0", end)
+        self.assertIn("dry_run=True", end)
+        self.assertNotIn("private@example.test", start + end)
+        self.assertNotIn("private@example.test", "\n".join(command_logs.output))
+
+    def test_diagnostics_count_planned_outreach_by_organization(self):
+        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            call_command("send_outreach_reminders", dry_run=True, stdout=StringIO())
+        messages = [record.getMessage() for record in logs.records]
+        self.assertIn("planned=3", messages[-1])
+        self.assertIn("dispatch_completed=0", messages[-1])
+        self.assertTrue(
+            any(
+                f"organization_id={self.tomorrow_shift.organization_id}" in message
+                and "planned=3" in message
+                for message in messages
+            )
+        )
+
     def setUp(self):
         self.school = School.objects.create(name="Test School")
         self.feature, _ = ProgramFeature.objects.get_or_create(

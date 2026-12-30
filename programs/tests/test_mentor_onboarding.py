@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from applications.models import Application
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -27,17 +28,28 @@ class MentorOnboardingTests(TestCase):
         self.other_organization = Organization.objects.create(
             name="Other Organization", slug="other"
         )
+        for organization in (self.organization, self.other_organization):
+            organization_settings = dict(organization.settings or {})
+            organization_settings.update(
+                org_account_enabled=True, org_email_domain="example.test"
+            )
+            organization.settings = organization_settings
+            organization.save(update_fields=["settings"])
         BackgroundCheckType.objects.filter(organization=self.organization).update(
             is_active=False
         )
-        self.lead = User.objects.create_user(username="onboarding-lead")
+        self.lead = User.objects.create_user(
+            username="onboarding-lead", email="lead@example.test"
+        )
         UserOrganizationMembership.objects.get_or_create(
             user=self.lead, organization=self.organization, role="LeadMentor"
         )
         UserOrganizationMembership.objects.get_or_create(
             user=self.lead, organization=self.other_organization, role="LeadMentor"
         )
-        self.mentor_user = User.objects.create_user(username="onboarding-mentor")
+        self.mentor_user = User.objects.create_user(
+            username="onboarding-mentor", email="mentor@example.test"
+        )
         UserOrganizationMembership.objects.get_or_create(
             user=self.mentor_user, organization=self.organization, role="Mentor"
         )
@@ -49,7 +61,7 @@ class MentorOnboardingTests(TestCase):
             user=self.mentor_user,
         )
         self.other_mentor_user = User.objects.create_user(
-            username="other-onboarding-mentor"
+            username="other-onboarding-mentor", email="other-mentor@example.test"
         )
         UserOrganizationMembership.objects.get_or_create(
             user=self.other_mentor_user,
@@ -63,7 +75,24 @@ class MentorOnboardingTests(TestCase):
             is_mentor=True,
             user=self.other_mentor_user,
         )
-        self.client.force_login(self.lead)
+        self.other_lead = User.objects.create_user(
+            username="other-onboarding-lead", email="other-lead@example.test"
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.other_lead,
+            organization=self.other_organization,
+            role="LeadMentor",
+        )
+        self._login_as(self.lead, self.organization, "gos.localhost")
+
+    def _login_as(self, user, organization, host):
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def test_lead_can_open_mentor_onboarding_overview(self):
         response = self.client.get(
@@ -132,11 +161,11 @@ class MentorOnboardingTests(TestCase):
         self.assertEqual(profile.context["adult"].onboarding_completed, 2)
 
     def test_only_leads_can_view_overview_and_data_is_organization_scoped(self):
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, self.organization, "gos.localhost")
         response = self.client.get(reverse("mentor_onboarding_overview"))
         self.assert_denied(response)
 
-        self.client.force_login(self.lead)
+        self._login_as(self.other_lead, self.other_organization, "other.localhost")
         response = self.client.get(
             reverse("mentor_onboarding_overview"), HTTP_HOST="other.localhost"
         )
@@ -303,7 +332,7 @@ class MentorOnboardingTests(TestCase):
             mentor_active=False,
         )
 
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, self.organization, "gos.localhost")
         roster = self.client.get(reverse("mentor_list"))
 
         self.assertEqual(roster.status_code, 200)
@@ -330,7 +359,7 @@ class MentorOnboardingTests(TestCase):
     def test_lead_role_in_another_organization_does_not_show_roster_progress(self):
         self.create_step()
         outside_lead = get_user_model().objects.create_user(
-            username="outside-onboarding-lead"
+            username="outside-onboarding-lead", email="outside-lead@example.test"
         )
         UserOrganizationMembership.objects.create(
             user=outside_lead,
@@ -343,7 +372,7 @@ class MentorOnboardingTests(TestCase):
             role="LeadMentor",
         )
 
-        self.client.force_login(outside_lead)
+        self._login_as(outside_lead, self.organization, "gos.localhost")
         roster = self.client.get(reverse("mentor_list"), HTTP_HOST="gos.localhost")
 
         self.assertEqual(roster.status_code, 200)
@@ -475,7 +504,7 @@ class MentorOnboardingTests(TestCase):
 
     def test_mentor_can_complete_only_an_allowed_step_for_their_profile(self):
         step = self.create_step()
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, self.organization, "gos.localhost")
         url = reverse(
             "mentor_onboarding_step",
             kwargs={"pk": self.mentor.pk, "step_pk": step.pk},
@@ -521,7 +550,7 @@ class MentorOnboardingTests(TestCase):
         )
         self.assertEqual(completion.completed_by, self.lead)
 
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, self.organization, "gos.localhost")
         response = self.client.post(
             reverse(
                 "mentor_onboarding_step",
@@ -589,6 +618,7 @@ class MentorOnboardingTests(TestCase):
         self.assertEqual(step.display_order, 0)
         self.assertEqual(optional_step.display_order, 1)
 
+        self._login_as(self.other_lead, self.other_organization, "other.localhost")
         other_settings = self.client.get(
             reverse("portal_settings"),
             {"tab": "onboarding"},
@@ -689,7 +719,7 @@ class MentorOnboardingTests(TestCase):
         step = self.create_step()
         payload = self.step_update_payload([step])
         payload[f"step-{step.pk}-title"] = "Should not be saved"
-        self.client.force_login(self.mentor_user)
+        self._login_as(self.mentor_user, self.organization, "gos.localhost")
 
         response = self.client.post(reverse("portal_onboarding_steps"), payload)
 

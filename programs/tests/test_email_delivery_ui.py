@@ -7,6 +7,8 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     EmailDeliveryEvent,
@@ -21,24 +23,47 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=_FILE_ENCRYPTION_KEY)
 class EmailDeliveryUITests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.lead_user = User.objects.create_superuser(
+        self.lead_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
             password="password123",  # nosec B106
         )
         self.lead_user.groups.add(self.lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
 
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Alice",
             last_name="Smith",
             personal_email="alice.delivery@example.com",
         )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Bob",
             last_name="Smith",
             personal_email="bob.delivery@example.com",
             is_parent=True,
+        )
+
+    def _login_as_lead(self):
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=self.lead_user.email,
         )
 
     def _create_verified_event(self, recipient_email, **kwargs):
@@ -111,7 +136,7 @@ class EmailDeliveryUITests(TestCase):
             adult=self.adult,
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as_lead()
 
         # Check student detail page
         resp_student = self.client.get(
@@ -140,7 +165,7 @@ class EmailDeliveryUITests(TestCase):
             .filter(pk=event.pk)
             .exists()
         )
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as_lead()
 
         profile_response = self.client.get(
             reverse("student_detail", args=[self.student.pk])
@@ -184,7 +209,7 @@ class EmailDeliveryUITests(TestCase):
             resolved=True,
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as_lead()
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["lead_stats"]["pending_email_issues_count"], 2)
@@ -199,7 +224,7 @@ class EmailDeliveryUITests(TestCase):
             student=self.student,
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as_lead()
 
         list_url = reverse("email_delivery_issues_list")
         resp = self.client.get(list_url)
@@ -218,7 +243,7 @@ class EmailDeliveryUITests(TestCase):
         self.assertIsNotNone(event.resolved_at)
 
     def test_email_delivery_issue_resolve_redirect_safety(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as_lead()
 
         # Test safe relative next URL
         event1 = self._create_verified_event(

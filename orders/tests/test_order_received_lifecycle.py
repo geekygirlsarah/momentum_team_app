@@ -9,6 +9,7 @@ from orders.tests.base import (
     make_order,
     make_program,
     make_student_user,
+    scoped_test_login,
 )
 
 
@@ -28,7 +29,7 @@ class OrderReceivedLifecycleTests(TestCase):
         self.archive_url = reverse("orders:order_archive", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_ordered_order_stays_on_active_list_not_archived(self):
         """After 'mark as placed', the order remains on the active list (so

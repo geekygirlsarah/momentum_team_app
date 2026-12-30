@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}{{ scope_label|title }} Login | Momentum{% endblock %}
+{% block title %}{{ organization_name }} Login | Momentum{% endblock %}
+
+{% block messages %}{% endblock %}
 
 {% block content %}
 <div class="container py-5">
@@ -8,7 +10,13 @@
         <div class="col-md-7 col-lg-5">
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-primary text-white text-center py-4">
-                    <h1 class="h3 mb-0">{{ scope_label|title }} Login</h1>
+                    {% if organization_wordmark_url %}
+                    <img src="{{ organization_wordmark_url }}" alt="{{ organization_name }} logo" class="img-fluid mb-2" style="max-width: 80%; max-height: 120px;">
+                    {% endif %}
+                    <h1 class="h3 mb-0">{{ organization_name }} Portal</h1>
+                    {% if org_account_name %}
+                    <p class="mb-0 mt-2">{{ org_account_name }}</p>
+                    {% endif %}
                 </div>
                 <div class="card-body p-4">
                     {% if messages %}
@@ -25,24 +33,9 @@
                         <button type="submit" class="btn btn-outline-warning">Sign out</button>
                     </form>
                     {% else %}
-                    <p class="text-muted">Enter your email address for this {{ scope_label }}. We will email a one-time code if you are eligible to sign in.</p>
-                    <form method="post" class="mb-4">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="request_code">
-                        <input type="hidden" name="next" value="{{ next_url }}">
-                        <div class="mb-3">
-                            <label for="id_email" class="form-label">Email address</label>
-                            {{ request_form.email }}
-                            {% for error in request_form.email.errors %}
-                            <div class="invalid-feedback d-block">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                        <button type="submit" class="btn btn-primary w-100">Send login code</button>
-                    </form>
-
                     {% if has_pending_code %}
-                    <hr>
-                    <form method="post">
+                    <p class="text-muted">If you are eligible to sign in, a one-time code will be sent to your email. Enter it below.</p>
+                    <form method="post" class="mb-4">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="verify_code">
                         <div class="mb-3">
@@ -54,6 +47,48 @@
                         </div>
                         <button type="submit" class="btn btn-success w-100">Verify and sign in</button>
                     </form>
+                    <details class="mb-4">
+                        <summary>Request another code or change email</summary>
+                    {% else %}
+                    <p class="text-muted">Enter your email address for {{ organization_name }}. We will email a one-time code if you are eligible to sign in.</p>
+                    {% endif %}
+                    <form method="post" class="mb-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="request_code">
+                        <input type="hidden" name="next" value="{{ next_url }}">
+                        <div class="mb-3">
+                            <label for="id_email" class="form-label">Email address</label>
+                            {{ request_form.email }}
+                            {% if org_account_enabled and org_email_domain %}
+                                {% if force_mentor_org_email and force_student_org_email %}
+                            <div class="form-text">Mentors and Students: use your {{ org_account_name|default:"organization" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif force_mentor_org_email %}
+                            <div class="form-text">Mentors: use your {{ org_account_name|default:"organization account" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif force_student_org_email %}
+                            <div class="form-text">Students: use your {{ org_account_name|default:"school/organization" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif force_parent_org_email and force_alumni_org_email %}
+                            <div class="form-text">Parents and Alumni: use your {{ org_account_name|default:"organization" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif force_parent_org_email %}
+                            <div class="form-text">Parents: use your {{ org_account_name|default:"organization" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif force_alumni_org_email %}
+                            <div class="form-text">Alumni: use your {{ org_account_name|default:"organization" }} (<em>@{{ org_email_domain }}</em>) email address.</div>
+                                {% elif org_account_name %}
+                            <div class="form-text">You may use your {{ org_account_name }} (<em>@{{ org_email_domain }}</em>) or personal email address.</div>
+                                {% endif %}
+                            {% endif %}
+                            {% for error in request_form.email.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">Send login code</button>
+                    </form>
+                    {% if has_pending_code %}</details>{% endif %}
+                    {% if organization %}
+                    {% if organization.settings.contact_email %}
+                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ organization.settings.contact_email }}">{{ organization.settings.contact_email }}</a>.</p>
+                    {% endif %}
+                    {% elif org_contact_email %}
+                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ org_contact_email }}">{{ org_contact_email }}</a>.</p>
                     {% endif %}
                     {% endif %}
                 </div>

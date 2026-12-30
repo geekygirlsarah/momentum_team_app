@@ -13,6 +13,7 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, CalendarFeedACL
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.models import UserOrganizationMembership
 from programs.utils.contact_email import (
     profile_contact_email,
@@ -131,6 +132,14 @@ class Command(BaseCommand):
             return False
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_calendar_reminders",
+            dry_run=options["dry_run"],
+            count_keys=("planned", "dispatch_completed", "failed", "skipped"),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         days_ahead = options["days_ahead"]
         dry_run = options["dry_run"]
 
@@ -186,15 +195,22 @@ class Command(BaseCommand):
 
             profile, address = _local_contact(user, organization)
             if profile is None:
+                diagnostics.record("skipped", organization_id=organization.pk)
                 continue
             feed_events = [(feed, events_by_feed[feed]) for feed in user_feeds]
             body = self._build_body(feed_events, days_ahead)
+            diagnostics.record("planned", organization_id=organization.pk)
 
             if dry_run:
                 self.stdout.write("  [DRY RUN] Would send a calendar reminder.\n")
                 logger.info("[DRY RUN] Would send a calendar reminder.")
             elif self._send(profile, address, organization, feed_events, days_ahead):
                 total_sent += 1
+                diagnostics.record(
+                    "dispatch_completed", organization_id=organization.pk
+                )
+            else:
+                diagnostics.record("failed", organization_id=organization.pk)
 
         if dry_run:
             self.stdout.write(self.style.WARNING("Dry run complete. No emails sent."))

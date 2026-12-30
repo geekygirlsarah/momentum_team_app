@@ -21,6 +21,7 @@ from attendance.models import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from badges.models import Badge, StudentBadge
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from programs.models import (
@@ -52,22 +53,36 @@ from programs.tests.merge_confirmation import confirmed_merge
 class StudentMergeTest(TestCase):
     def setUp(self):
         self.group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.org = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.org.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.org.settings = organization_settings
+        self.org.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin",
-            password="password",  # nosec B106
+            email="merge-lead@example.com",
         )
         self.user.groups.add(self.group)
-        self.org = Organization.objects.get(slug="gos")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="LeadMentor", is_active=True
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            login_email=self.user.email,
+        )
 
-        self.school = School.objects.create(name="Test High School")
+        self.school = School.objects.create(
+            name="Test High School", organization=self.org
+        )
         self.program = Program.objects.create(
             name="Test Program",
             start_date=timezone.localdate(),
+            organization=self.org,
         )
 
         RolePermission.objects.update_or_create(
@@ -83,6 +98,7 @@ class StudentMergeTest(TestCase):
 
     def _student(self, first="Jane", last="Doe", **kwargs):
         defaults = {
+            "organization": self.org,
             "legal_first_name": first,
             "last_name": last,
             "school": self.school,
@@ -93,6 +109,7 @@ class StudentMergeTest(TestCase):
 
     def _parent(self, first="Parent", last="Doe", **kwargs):
         defaults = {
+            "organization": self.org,
             "legal_first_name": first,
             "last_name": last,
             "is_parent": True,
@@ -109,16 +126,22 @@ class StudentMergeTest(TestCase):
 
     def test_non_lead_mentor_denied(self):
         user = User.objects.create_user(
-            username="mentor_only", password="password"  # nosec B106
+            username="mentor_only",
+            email="mentor-only@example.com",
         )
-        Adult.objects.create(user=user, is_mentor=True)
+        Adult.objects.create(organization=self.org, user=user, is_mentor=True)
         UserOrganizationMembership.objects.update_or_create(
             user=user,
             organization=self.org,
             role="Mentor",
             defaults={"is_active": True},
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            login_email=user.email,
+        )
         response = self.client.get(reverse("student_merge"))
         self.assertEqual(response.status_code, 302)
 
@@ -941,9 +964,7 @@ class StudentMergeTest(TestCase):
         self.assertEqual(alumni_adult.student_record, keep)
 
     def test_merge_transfers_user_account(self):
-        source_user = User.objects.create_user(
-            username="janet_student", password="password"  # nosec B106
-        )
+        source_user = User.objects.create_user(username="janet_student")
         keep = self._student("Jane", "Doe")
         source = self._student("Janet", "Doe", user=source_user)
 
@@ -1045,16 +1066,22 @@ class StudentMergeTest(TestCase):
 
     def test_merge_button_hidden_from_non_lead_mentor_on_students_list(self):
         user = User.objects.create_user(
-            username="regular_mentor", password="password"  # nosec B106
+            username="regular_mentor",
+            email="regular-mentor@example.com",
         )
-        Adult.objects.create(user=user, is_mentor=True)
+        Adult.objects.create(organization=self.org, user=user, is_mentor=True)
         UserOrganizationMembership.objects.update_or_create(
             user=user,
             organization=self.org,
             role="Mentor",
             defaults={"is_active": True},
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            login_email=user.email,
+        )
         response = self.client.get(reverse("student_list"))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, reverse("student_merge"))

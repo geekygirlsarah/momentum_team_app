@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
 from programs.models import (
@@ -46,8 +47,18 @@ def make_lead_mentor_user(username="lead_mentor", password="password123"):  # no
 
 def make_mentor_user(username="mentor", password="password123"):  # nosec B107
     user = User.objects.create_user(username=username, password=password)
+    organization = get_default_organization()
     Adult.objects.create(
-        user=user, legal_first_name="Mentor", last_name="User", is_mentor=True
+        user=user,
+        organization=organization,
+        legal_first_name="Mentor",
+        last_name="User",
+        is_mentor=True,
+    )
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        defaults={"role": "Mentor", "is_active": True},
     )
     RolePermission.objects.update_or_create(
         role="Mentor",
@@ -59,8 +70,18 @@ def make_mentor_user(username="mentor", password="password123"):  # nosec B107
 
 def make_parent_user(username="parent", password="password123"):  # nosec B107
     user = User.objects.create_user(username=username, password=password)
+    organization = get_default_organization()
     Adult.objects.create(
-        user=user, legal_first_name="Parent", last_name="User", is_parent=True
+        user=user,
+        organization=organization,
+        legal_first_name="Parent",
+        last_name="User",
+        is_parent=True,
+    )
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        defaults={"role": "Parent", "is_active": True},
     )
     return user
 
@@ -79,3 +100,33 @@ def make_adult(legal_first_name="Adult", last_name="User", **kwargs):
 
 def make_client():
     return Client()
+
+
+def scoped_test_login(client, user, *, organization=None, host=None, platform=False):
+    if platform:
+        return scoped_login(client, user, platform=True, host=host)
+    if organization is None:
+        memberships = list(
+            UserOrganizationMembership.objects.filter(user=user, is_active=True)
+            .select_related("organization")
+            .order_by("pk")[:2]
+        )
+        if len(memberships) == 1:
+            organization = memberships[0].organization
+
+    if organization is not None:
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host,
+        login_email=f"test-user-{user.pk}@example.test",
+    )

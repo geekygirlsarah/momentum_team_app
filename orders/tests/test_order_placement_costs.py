@@ -14,6 +14,7 @@ from orders.tests.base import (
     make_program,
     make_student_user,
     make_vendor,
+    scoped_test_login,
 )
 
 
@@ -26,7 +27,7 @@ class OrderPlacementCostsTests(TestCase):
         self.vendor = make_vendor("McMaster-Carr")
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_order_form_shipping_and_tax_are_optional(self):
         """When mentors bundle an order, shipping cost and tax are optional."""

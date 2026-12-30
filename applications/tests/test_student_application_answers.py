@@ -17,6 +17,7 @@ from applications.services import (
     ApplicationConversionError,
     convert_application_to_student,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 from programs.utils.merges import perform_student_merge
@@ -383,7 +384,12 @@ class StudentApplicationAnswerTests(TestCase):
         membership = UserOrganizationMembership.objects.create(
             user=user, organization=self.org, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url, HTTP_HOST="answer-org.localhost")
         self.assertContains(response, "No linked application answers on file")
@@ -400,7 +406,12 @@ class StudentApplicationAnswerTests(TestCase):
         membership = UserOrganizationMembership.objects.create(
             user=user, organization=self.org, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url, HTTP_HOST="answer-org.localhost")
         self.assertContains(response, "Existing student profile responses")
@@ -452,7 +463,12 @@ class StudentApplicationAnswerTests(TestCase):
         membership = UserOrganizationMembership.objects.create(
             user=user, organization=self.org, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url, HTTP_HOST="answer-org.localhost")
         self.assertContains(response, "A friend")
@@ -477,7 +493,12 @@ class StudentApplicationAnswerTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=user, organization=self.org, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         response = self.client.get(
             reverse("student_detail", args=[self.student.pk]),
             HTTP_HOST="answer-org.localhost",
@@ -485,10 +506,18 @@ class StudentApplicationAnswerTests(TestCase):
         self.assertNotContains(response, "Foreign answer")
 
     def test_profile_answer_query_count_does_not_grow_per_application(self):
-        user = get_user_model().objects.create_superuser(
+        user = get_user_model().objects.create_user(
             username="answer-admin", email="answer-admin@example.test", password="test"
         )  # nosec B106
-        self.client.force_login(user)
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.org, role="LeadMentor", is_active=True
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         url = reverse("student_detail", args=[self.student.pk])
         self.application()
         self.run_backfill()
@@ -511,7 +540,12 @@ class StudentApplicationAnswerTests(TestCase):
         self.student.user = user
         self.student.interest_reason = "Private profile response"
         self.student.save()
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         url = reverse("student_detail", args=[self.student.pk])
         response = self.client.get(url, HTTP_HOST="answer-org.localhost")
         self.assertNotContains(response, "A friend")
@@ -524,7 +558,12 @@ class StudentApplicationAnswerTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(foreign_lead)
+        scoped_login(
+            self.client,
+            foreign_lead,
+            organization=self.other,
+            host="answer-other.localhost",
+        )
         response = self.client.get(url, HTTP_HOST="answer-other.localhost")
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
@@ -547,7 +586,12 @@ class StudentApplicationAnswerTests(TestCase):
             adult=parent,
             relationship_to_student="parent",
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.org,
+            host="answer-org.localhost",
+        )
         response = self.client.get(
             reverse("student_detail", args=[self.student.pk]),
             HTTP_HOST="answer-org.localhost",

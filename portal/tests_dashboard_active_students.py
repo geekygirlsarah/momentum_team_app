@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -16,14 +17,23 @@ class DashboardActiveStudentsMetricTests(TestCase):
     """
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
-            username="metrics_lead", password="password123"  # nosec B106
-        )
+            username="metrics_lead",
+            password="password123",
+            email="metrics-lead@example.com",
+        )  # nosec B106
         self.lead_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
@@ -31,18 +41,21 @@ class DashboardActiveStudentsMetricTests(TestCase):
         today = timezone.localdate()
 
         self.running = Program.objects.create(
+            organization=self.organization,
             name="Running Program",
             active=True,
             start_date=today - datetime.timedelta(days=30),
             end_date=today + datetime.timedelta(days=90),
         )
         self.ended = Program.objects.create(
+            organization=self.organization,
             name="Ended Program",
             active=True,
             start_date=today - datetime.timedelta(days=120),
             end_date=today - datetime.timedelta(days=30),
         )
         self.upcoming = Program.objects.create(
+            organization=self.organization,
             name="Upcoming Program",
             active=True,
             start_date=today + datetime.timedelta(days=30),
@@ -50,7 +63,12 @@ class DashboardActiveStudentsMetricTests(TestCase):
         )
 
     def _login_and_get_metric(self):
-        self.client.login(username="metrics_lead", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=self.lead_user.email,
+        )
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         return resp.context["lead_stats"]["active_students_count"]
@@ -58,6 +76,7 @@ class DashboardActiveStudentsMetricTests(TestCase):
     @staticmethod
     def _make_student(graduated=False):
         return Student.objects.create(
+            organization=Organization.objects.get(slug="gos"),
             legal_first_name="Metric",
             last_name=f"Student{Student.objects.count()}",
             graduation_year=2027,

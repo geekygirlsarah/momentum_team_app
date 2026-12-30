@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 
 
 class Command(BaseCommand):
@@ -55,6 +56,12 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "audit_digest", dry_run=False, count_keys=("flagged",)
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         days = options["days"]
         threshold = options["threshold"]
         csv_path = options.get("csv", "")
@@ -233,11 +240,13 @@ class Command(BaseCommand):
             else:
                 self.stdout.write("  No email delivery issues detected in window.\n")
         except Exception as exc:
+            diagnostics.status = "partial"
             self.stdout.write(f"  Could not load email delivery events: {exc}\n")
 
         # --- Summary ---
         self.stdout.write("\n" + "=" * 60)
         total = len(all_flagged)
+        diagnostics.record("flagged", amount=total)
         if total:
             self.stdout.write(self.style.WARNING(f"Total flagged items: {total}"))
         else:

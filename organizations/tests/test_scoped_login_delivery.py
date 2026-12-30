@@ -1,4 +1,5 @@
 import re
+from io import StringIO
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
@@ -162,6 +163,49 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
         self.assertTrue(ScopedLoginChallenge.objects.filter(pk=challenge_id).exists())
         self.assertTrue(
             complete_scoped_login(self.request(), challenge_id, self.delivered_code())
+        )
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "django.core.mail.backends.console.EmailBackend",
+                "OPTIONS": {},
+            }
+        }
+    )
+    def test_console_backend_outputs_a_usable_login_code(self):
+        output = StringIO()
+        with patch("sys.stdout", output):
+            challenge_id = request_scoped_login_code(
+                self.request(), "same@example.test", client_ip="192.0.2.1"
+            )
+        match = re.search(r"Your login code is:\s+([0-9]{6})\b", output.getvalue())
+        self.assertIsNotNone(match)
+        self.assertTrue(
+            complete_scoped_login(self.request(), challenge_id, match.group(1))
+        )
+
+    @override_settings(
+        MAILERS={
+            "default": {
+                "BACKEND": "GoSAdminPortal.mail_backends.ToSendEmailBackend",
+                "OPTIONS": {"api_key": "test-key"},
+            }
+        }
+    )
+    @patch("GoSAdminPortal.mail_backends.requests.post")
+    def test_tosend_backend_submits_a_usable_login_code(self, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"message_id": "test-message"}
+        challenge_id = request_scoped_login_code(
+            self.request(), "same@example.test", client_ip="192.0.2.1"
+        )
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["to"], [{"email": "Same@example.test"}])
+        match = re.search(r"Your login code is:\s+([0-9]{6})\b", payload["text"])
+        self.assertIsNotNone(match)
+        self.assertTrue(
+            complete_scoped_login(self.request(), challenge_id, match.group(1))
         )
 
     def test_delivery_is_scoped_to_other_organization(self):

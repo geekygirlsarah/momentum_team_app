@@ -9,6 +9,7 @@ from django.db.backends.base.base import BaseDatabaseWrapper
 from django.test import RequestFactory, TestCase, override_settings
 
 from GoSAdminPortal.middleware import MaintenanceModeMiddleware
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from GoSAdminPortal.views import health
 
 
@@ -50,9 +51,9 @@ class MaintenanceModeTests(TestCase):
             email="admin@example.test",
             password="test-pass",
         )
-        self.client.force_login(user)
+        scoped_login(self.client, user, platform=True)
 
-        response = self.client.get("/platform-admin/", HTTP_HOST="testserver")
+        response = self.client.get("/platform-admin/")
 
         self.assertEqual(response.status_code, 503)
         self.assertContains(
@@ -125,7 +126,7 @@ class MaintenanceModeTests(TestCase):
 
     @override_settings(MAINTENANCE_MODE=False)
     def test_disabled_mode_restores_normal_application_and_health_endpoints(self):
-        login_response = self.client.get("/accounts/login/", HTTP_HOST="testserver")
+        login_response = self.client.get("/login/", HTTP_HOST="testserver")
         health_response = self.client.get("/health/", HTTP_HOST="testserver")
 
         self.assertEqual(login_response.status_code, 200)

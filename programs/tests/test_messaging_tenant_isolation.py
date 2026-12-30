@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from django.contrib.auth.models import Group as AuthGroup
 from django.contrib.auth.models import User
 from django.core import mail
 from django.http import Http404
@@ -7,6 +8,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -40,6 +42,10 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             subdomain="messaging-beta",
         )
         self.host = "messaging-alpha.localhost"
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
         self.alpha_program = Program.objects.create(
             organization=self.alpha,
             name="Alpha Program",
@@ -53,6 +59,8 @@ class ProgramMessagingTenantIsolationTests(TestCase):
             email="alpha-lead@example.test",
             is_active=True,
         )
+        lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
         operator = User.objects.create_superuser(
             username="messaging-operator", email="operator@example.test"
         )
@@ -70,7 +78,13 @@ class ProgramMessagingTenantIsolationTests(TestCase):
                 role="LeadMentor",
                 is_active=True,
             )
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.host,
+            login_email=self.user.email,
+        )
         self.configure_sender(self.gos, "gos-sender")
         self.configure_sender(self.alpha, "alpha-sender")
         self.configure_sender(self.beta, "beta-sender")
@@ -290,6 +304,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
                         HTTP_HOST=self.host,
                     )
 
+                self.assertEqual(response.status_code, 200)
                 self.assertIn("from_account", response.context["form"].errors)
                 self.assertEqual(mail.outbox, [])
 

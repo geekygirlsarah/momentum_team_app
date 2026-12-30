@@ -3,7 +3,8 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, Student
 
 TEST_FILE_KEY = Fernet.generate_key().decode()
@@ -12,6 +13,7 @@ TEST_FILE_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=TEST_FILE_KEY)
 class ProgramMedicalInfoTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_mentor = User.objects.create_user(
             username="lead_mentor", password="password123"
         )  # nosec B106
@@ -22,21 +24,24 @@ class ProgramMedicalInfoTests(TestCase):
             username="mentor_user", password="password123"
         )  # nosec B106
         Adult.objects.create(
+            organization=self.organization,
             user=self.mentor,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
         )
 
-        self.program = Program.objects.create(name="Test Program", active=True)
+        self.program = Program.objects.create(
+            organization=self.organization, name="Test Program", active=True
+        )
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
             organization=self.program.organization,
             role="LeadMentor",
             is_active=True,
         )
-
         self.student_with_allergies = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Allergy",
             last_name="Student",
             allergies="Peanuts",
@@ -46,6 +51,7 @@ class ProgramMedicalInfoTests(TestCase):
         )
 
         self.student_with_dietary = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Dietary",
             last_name="Student",
             dietary_restrictions="Vegetarian",
@@ -55,6 +61,7 @@ class ProgramMedicalInfoTests(TestCase):
         )
 
         self.student_with_notes = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Notes",
             last_name="Student",
             medical_notes="Asthma",
@@ -64,6 +71,7 @@ class ProgramMedicalInfoTests(TestCase):
         )
 
         self.student_no_info = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="No",
             last_name="Info",
         )
@@ -72,6 +80,7 @@ class ProgramMedicalInfoTests(TestCase):
         )
 
         self.inactive_student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Inactive",
             last_name="Student",
             allergies="Shellfish",
@@ -81,6 +90,7 @@ class ProgramMedicalInfoTests(TestCase):
         )
 
         self.graduated_student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Graduated",
             last_name="Student",
             allergies="Lactose",
@@ -95,6 +105,7 @@ class ProgramMedicalInfoTests(TestCase):
             username="parent_user", password="password123"
         )  # nosec B106
         Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Parent",
             last_name="User",
@@ -111,7 +122,18 @@ class ProgramMedicalInfoTests(TestCase):
         return reverse("program_medical_info", args=[self.program.pk])
 
     def _login(self, username):
-        self.client.login(username=username, password="password123")  # nosec B106
+        user = {
+            "lead_mentor": self.lead_mentor,
+            "mentor_user": self.mentor,
+            "parent_user": self.parent_user,
+            "student_user": self.student_user,
+        }[username]
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
+        )
 
     def test_lead_mentor_can_view_page(self):
         self._login("lead_mentor")

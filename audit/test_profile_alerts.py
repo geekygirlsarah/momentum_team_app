@@ -10,6 +10,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.profile_alerts import check_profile_access_anomaly
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization
 from programs.models import Adult, Student
@@ -33,6 +34,13 @@ class ProfileAccessAlertTests(TestCase):
         if organization is None:
             raise AssertionError("The configured default organization is required")
         self.organization = organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
         self.mentor = self._create_member("alert_mentor", "Mentor")
         self.lead = self._create_member("alert_lead", "LeadMentor")
         self.students = [
@@ -50,6 +58,15 @@ class ProfileAccessAlertTests(TestCase):
             user=user, organization=self.organization, role=role, is_active=True
         )
         return user
+
+    def _login_mentor(self):
+        scoped_login(
+            self.client,
+            self.mentor,
+            organization=self.organization,
+            host="testserver",
+            login_email="alert_mentor@example.test",
+        )
 
     @staticmethod
     def _audit_student_view(actor, student):
@@ -74,7 +91,7 @@ class ProfileAccessAlertTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.mentor)
+        self._login_mentor()
         with patch("audit.profile_alerts.send_templated_notification") as send_email:
             with self.captureOnCommitCallbacks(execute=True):
                 for student in (
@@ -174,7 +191,7 @@ class ProfileAccessAlertTests(TestCase):
         self.assertTrue(check_profile_access_anomaly(self.mentor, self.organization))
 
     def test_cache_failure_does_not_break_successful_profile_views(self):
-        self.client.force_login(self.mentor)
+        self._login_mentor()
         with patch.object(caches["security"], "add", side_effect=RuntimeError):
             for student in self.students[:3]:
                 response = self.client.get(
@@ -186,7 +203,7 @@ class ProfileAccessAlertTests(TestCase):
         )
 
     def test_email_failure_does_not_disrupt_profile_or_lose_the_audit_alert(self):
-        self.client.force_login(self.mentor)
+        self._login_mentor()
         with patch(
             "audit.profile_alerts.send_templated_notification",
             side_effect=RuntimeError("mail backend unavailable"),
@@ -205,7 +222,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_authorized_429_emits_debounced_alert(self):
         caches["security"].clear()
-        self.client.force_login(self.mentor)
+        self._login_mentor()
         with override_settings(
             PROFILE_RATE_LIMIT_ENABLED=True,
             PROFILE_RATE_LIMIT_COUNT=1,

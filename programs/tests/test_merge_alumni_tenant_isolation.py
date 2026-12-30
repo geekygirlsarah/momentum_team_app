@@ -1,8 +1,9 @@
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import ParentMergeForm, StudentMergeForm
 from programs.models import (
@@ -24,6 +25,10 @@ from travel.models import (
 )
 
 
+@override_settings(
+    ALLOWED_HOSTS=[".localhost", "testserver", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
+)
 class MergeAlumniTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
@@ -36,6 +41,12 @@ class MergeAlumniTenantIsolationTests(TestCase):
             slug="merge-beta",
             subdomain="merge-beta",
         )
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
         self.alpha_host = "merge-alpha.localhost"
         self.lead = User.objects.create_user(
             username="merge-alpha-lead",
@@ -50,7 +61,13 @@ class MergeAlumniTenantIsolationTests(TestCase):
             is_active=True,
         )
         self.client = Client()
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.lead.email,
+        )
 
         self.superuser = User.objects.create_superuser(
             username="merge-platform-admin",
@@ -58,7 +75,12 @@ class MergeAlumniTenantIsolationTests(TestCase):
             password=None,
         )
         self.admin_client = Client()
-        self.admin_client.force_login(self.superuser)
+        scoped_login(
+            self.admin_client,
+            self.superuser,
+            platform=True,
+            host="localhost",
+        )
 
     def make_student(self, organization, first="Alex", last="Taylor", **kwargs):
         return Student.objects.create(

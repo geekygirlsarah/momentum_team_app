@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -47,8 +48,28 @@ class MarketingHomePageTests(TestCase):
             email="student@example.com",
             password="password123",  # nosec B106
         )
+        self.platform_admin = User.objects.create_superuser(
+            username="marketing-platform-admin", email="platform-admin@example.test"
+        )
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.gos, role="Student", is_active=True
+        )
+
+    def login_on_host(self, host, organization):
+        if organization is None:
+            return scoped_login(
+                self.client, self.platform_admin, platform=True, host=host
+            )
+        settings = dict(organization.settings or {})
+        settings.update(org_account_enabled=True, org_email_domain="example.com")
+        organization.settings = settings
+        organization.save(update_fields=["settings"])
+        return scoped_login(
+            self.client,
+            self.user,
+            organization=organization,
+            host=host,
+            login_email="student@example.com",
         )
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
@@ -150,12 +171,12 @@ class MarketingHomePageTests(TestCase):
         response = self.client.get("/", HTTP_HOST="robotigers.example.org")
 
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        self.assertTrue(response.url.startswith(reverse("tenant_login")))
         self.assertEqual(response.wsgi_request.organization, self.other_org)
 
     def test_organization_header_cannot_override_the_request_host(self):
         response = self.client.get(
-            "/accounts/login/",
+            reverse("tenant_login"),
             HTTP_HOST="gos.momentumteam.app",
             HTTP_X_ORG_SLUG="robotigers",
         )
@@ -165,7 +186,7 @@ class MarketingHomePageTests(TestCase):
 
     def test_unrelated_host_cannot_resolve_by_its_first_label(self):
         response = self.client.get(
-            "/accounts/login/", HTTP_HOST="robotigers.attacker.example"
+            reverse("tenant_login"), HTTP_HOST="robotigers.attacker.example"
         )
 
         self.assertEqual(response.status_code, 404)
@@ -175,7 +196,7 @@ class MarketingHomePageTests(TestCase):
         Organization.objects.create(name="Admin Team", slug="admin", subdomain="admin")
 
         response = self.client.get(
-            "/accounts/login/", HTTP_HOST="admin.momentumteam.app"
+            reverse("tenant_login"), HTTP_HOST="admin.momentumteam.app"
         )
 
         self.assertEqual(response.status_code, 404)
@@ -199,7 +220,7 @@ class MarketingHomePageTests(TestCase):
         ):
             with self.subTest(host=host):
                 cache.delete(f"org_resolve:host:{host}")
-                response = self.client.get("/accounts/login/", HTTP_HOST=host)
+                response = self.client.get(reverse("tenant_login"), HTTP_HOST=host)
                 self.assertEqual(response.status_code, 404)
                 self.assertIsNone(response.wsgi_request.organization)
 
@@ -209,7 +230,9 @@ class MarketingHomePageTests(TestCase):
         session.save()
         cache.set("org_resolve:host:unknown.example.org", False, timeout=300)
 
-        response = self.client.get("/accounts/login/", HTTP_HOST="unknown.example.org")
+        response = self.client.get(
+            reverse("tenant_login"), HTTP_HOST="unknown.example.org"
+        )
 
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(response.wsgi_request.organization)
@@ -228,7 +251,7 @@ class MarketingHomePageTests(TestCase):
         Organization.objects.filter(pk=self.other_org.pk).update(settings={})
 
         response = self.client.get(
-            "/accounts/login/", HTTP_HOST="robotigers.example.org"
+            reverse("tenant_login"), HTTP_HOST="robotigers.example.org"
         )
 
         self.assertEqual(response.status_code, 404)
@@ -293,7 +316,7 @@ class MarketingHomePageTests(TestCase):
         """Anonymous request to gos.localhost:8000 redirects to login."""
         response = self.client.get("/", HTTP_HOST="gos.localhost:8000")
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        self.assertTrue(response.url.startswith(reverse("tenant_login")))
 
     def test_explicit_landing_url_renders_marketing_landing_page(self):
         response = self.client.get(reverse("landing"), HTTP_HOST="momentumteam.app")
@@ -341,11 +364,11 @@ class MarketingHomePageTests(TestCase):
         """Anonymous request to gos.momentumteam.app redirects to login."""
         response = self.client.get("/", HTTP_HOST="gos.momentumteam.app")
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        self.assertTrue(response.url.startswith(reverse("tenant_login")))
 
     def test_gos_subdomain_authenticated_redirects_to_dashboard(self):
         """Authenticated request to gos.momentumteam.app root redirects to profile dashboard."""
-        self.client.force_login(self.user)
+        self.login_on_host("gos.momentumteam.app", self.gos)
         response = self.client.get("/", HTTP_HOST="gos.momentumteam.app")
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("profile_dashboard"))
@@ -354,7 +377,7 @@ class MarketingHomePageTests(TestCase):
         """Anonymous request to portal.girlsofsteelrobotics.org acts as GoS tenant site."""
         response = self.client.get("/", HTTP_HOST="portal.girlsofsteelrobotics.org")
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        self.assertTrue(response.url.startswith(reverse("tenant_login")))
 
     def test_navbar_and_footer_branding_on_root_platform(self):
         """On root platform without organization, branding uses Momentum titles."""
@@ -369,7 +392,7 @@ class MarketingHomePageTests(TestCase):
 
     def test_navbar_and_footer_branding_on_tenant_subdomain(self):
         """On tenant subdomain, branding uses organization name."""
-        self.client.force_login(self.user)
+        self.login_on_host("gos.momentumteam.app", self.gos)
         response = self.client.get(
             reverse("profile_dashboard"), HTTP_HOST="gos.momentumteam.app"
         )
@@ -378,15 +401,14 @@ class MarketingHomePageTests(TestCase):
 
     def test_marketing_pages_are_public_on_root_and_tenant_hosts(self):
         for authenticated in (False, True):
-            if authenticated:
-                self.client.force_login(self.user)
-            else:
-                self.client.logout()
-
             for host, organization in (
                 ("momentumteam.app", None),
                 ("gos.momentumteam.app", self.gos),
             ):
+                if authenticated:
+                    self.login_on_host(host, organization)
+                else:
+                    self.client.logout()
                 for url_name in (
                     "marketing_features",
                     "marketing_pricing",
@@ -411,12 +433,12 @@ class MarketingHomePageTests(TestCase):
 
     def test_platform_policies_and_footer_are_team_independent(self):
         for authenticated in (False, True):
-            if authenticated:
-                self.client.force_login(self.user)
-            else:
-                self.client.logout()
-
             for host in ("momentumteam.app", "gos.momentumteam.app"):
+                if authenticated:
+                    organization = self.gos if host.startswith("gos.") else None
+                    self.login_on_host(host, organization)
+                else:
+                    self.client.logout()
                 with self.subTest(authenticated=authenticated, host=host):
                     privacy = self.client.get("/privacy/", HTTP_HOST=host)
                     terms = self.client.get("/terms/", HTTP_HOST=host)
@@ -464,16 +486,15 @@ class MarketingHomePageTests(TestCase):
         )
 
         for authenticated in (False, True):
-            if authenticated:
-                self.client.force_login(self.user)
-            else:
-                self.client.logout()
-
             for host, organization in (
                 ("momentumteam.app", None),
                 ("gos.momentumteam.app", self.gos),
                 ("gos.example.org", self.gos),
             ):
+                if authenticated:
+                    self.login_on_host(host, organization)
+                else:
+                    self.client.logout()
                 with self.subTest(authenticated=authenticated, host=host):
                     response = self.client.get("/features/", HTTP_HOST=host)
                     self.assertEqual(response.status_code, 200)
@@ -611,12 +632,16 @@ class MarketingHomePageTests(TestCase):
         )
 
         for authenticated in (False, True):
-            if authenticated:
-                self.client.force_login(self.user)
-            else:
-                self.client.logout()
-
             for host, url_name, show_marketing_links in routes:
+                organization = (
+                    None
+                    if host in ("momentumteam.app", "www.momentumteam.app")
+                    else self.gos
+                )
+                if authenticated:
+                    self.login_on_host(host, organization)
+                else:
+                    self.client.logout()
                 with self.subTest(authenticated=authenticated, host=host, url=url_name):
                     response = self.client.get(reverse(url_name), HTTP_HOST=host)
                     navbar = (
@@ -626,11 +651,6 @@ class MarketingHomePageTests(TestCase):
                     )
 
                     self.assertEqual(response.status_code, 200)
-                    organization = (
-                        None
-                        if host in ("momentumteam.app", "www.momentumteam.app")
-                        else self.gos
-                    )
                     self.assertEqual(response.wsgi_request.organization, organization)
                     self.assertIn(
                         'data-bs-target="#mainNavbar" aria-controls="mainNavbar"',
@@ -655,21 +675,28 @@ class MarketingHomePageTests(TestCase):
                             self.assertNotIn(f">{label}</a>", navbar)
 
                     if authenticated:
-                        self.assertIn('href="/accounts/logout/"', navbar)
+                        logout_url = (
+                            reverse("platform_admin:logout")
+                            if organization is None
+                            else reverse("tenant_logout")
+                        )
+                        self.assertIn(f'action="{logout_url}"', navbar)
                         self.assertIn(">My Profile</a>", navbar)
-                        self.assertNotIn('href="/accounts/login/"', navbar)
+                        self.assertNotIn('href="/login/"', navbar)
+                        self.assertNotIn('href="/platform-admin/login/"', navbar)
                         self.assertNotIn("Apply to the Program", navbar)
                     elif host == "momentumteam.app":
-                        self.assertIn('href="/accounts/login/"', navbar)
+                        self.assertIn('href="/platform-admin/login/"', navbar)
                         self.assertIn("Team Log In", navbar)
                         self.assertNotIn("Apply to the Program", navbar)
                     elif organization:
-                        self.assertIn('href="/accounts/login/"', navbar)
+                        self.assertIn('href="/login/"', navbar)
                         self.assertIn("Apply to the Program", navbar)
                         self.assertIn(">Log In</a>", navbar)
 
             if authenticated:
                 for host in ("gos.momentumteam.app", "gos.example.org"):
+                    self.login_on_host(host, self.gos)
                     with self.subTest(authenticated=True, host=host, url="dashboard"):
                         response = self.client.get(
                             reverse("profile_dashboard"), HTTP_HOST=host
