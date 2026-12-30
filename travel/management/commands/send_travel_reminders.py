@@ -2,6 +2,7 @@
 
 from django.core.management.base import BaseCommand, CommandError
 
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.models import Organization
 from travel.reminders import MAX_BATCH_SIZE, run_travel_reminder_batch
 
@@ -27,6 +28,21 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_travel_reminders",
+            dry_run=options["dry_run"],
+            count_keys=(
+                "planned",
+                "sent",
+                "failed",
+                "unknown",
+                "no_recipients",
+                "skipped",
+            ),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         organizations = Organization.objects.filter(is_active=True)
         if options["organization"] is not None:
             slug = options["organization"].strip()
@@ -43,13 +59,18 @@ class Command(BaseCommand):
             ("planned", "sent", "failed", "unknown", "no_recipients", "skipped"), 0
         )
         for organization in organizations.order_by("pk").iterator():
+            diagnostics.organization_id = organization.pk
             result = run_travel_reminder_batch(
                 organization,
                 dry_run=options["dry_run"],
                 limit=limit,
             )
+            diagnostics.add_counts(result)
+            diagnostics.organization_complete(organization.pk, result)
             for key, count in result.items():
                 summary[key] += count
+            if options["organization"] is None:
+                diagnostics.organization_id = None
         if options["dry_run"]:
             self.stdout.write(
                 self.style.WARNING(

@@ -174,9 +174,10 @@ class LoginRequiredMiddleware:
                 # 404, which would otherwise leak information about which paths
                 # exist.
                 continue
-            except Exception:
+            except Exception as exc:
                 logger.debug(
-                    "Unexpected error resolving path %s", candidate, exc_info=True
+                    "Unexpected error resolving path (error_type=%s)",
+                    type(exc).__name__,
                 )
                 continue
         return False

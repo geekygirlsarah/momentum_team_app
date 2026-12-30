@@ -94,8 +94,16 @@ def normalize_image_field(file_field, *, quality=85, log_prefix="image"):
                     except (AttributeError, IOError):
                         pass
                     return True
-            except Exception:
-                logger.debug("%s normalization failed", log_prefix, exc_info=True)
-    except Exception:
-        logger.debug("Unexpected error in %s processing", log_prefix, exc_info=True)
+            except Exception as exc:
+                logger.debug(
+                    "%s normalization failed (error_type=%s)",
+                    log_prefix,
+                    type(exc).__name__,
+                )
+    except Exception as exc:
+        logger.debug(
+            "Unexpected error in %s processing (error_type=%s)",
+            log_prefix,
+            type(exc).__name__,
+        )
     return False

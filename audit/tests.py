@@ -520,6 +520,19 @@ class AuditDigestCommandTest(TestCase):
             username="digestuser", email="digest@example.com"
         )
 
+    def test_diagnostics_only_report_aggregate(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            call_command("audit_digest", stdout=StringIO())
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("flagged=0", end)
+        self.assertNotIn(self.user.username, start + end)
+
     def test_command_runs_without_error(self):
         from io import StringIO
 

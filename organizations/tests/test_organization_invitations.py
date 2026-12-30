@@ -1138,6 +1138,24 @@ class InvitationEmailServiceTests(TestCase):
         self.assertTrue(send_invitation_email(self.invitation))
         self.assertEqual(len(mail.outbox), 1)
 
+    @patch(
+        "organizations.services.send_templated_notification",
+        side_effect=RuntimeError("private@example.test delivery details"),
+    )
+    def test_delivery_exception_log_omits_recipient_and_exception_details(
+        self, send_notification
+    ):
+        with self.assertLogs("organizations.services", level="ERROR") as captured:
+            self.assertFalse(send_invitation_email(self.invitation))
+
+        self.assertEqual(send_notification.call_count, 1)
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(self.invitation.email, record.getMessage())
+        self.assertNotIn("private@example.test", record.getMessage())
+        self.assertIsNone(record.exc_info)
+
     @patch("organizations.services.send_templated_notification")
     def test_missing_safe_tenant_url_never_sends(self, send_notification):
         Organization.objects.create(

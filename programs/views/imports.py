@@ -1,10 +1,12 @@
+import logging
+
 from django.contrib import messages
 from django.contrib.auth.mixins import (
     LoginRequiredMixin,
     PermissionRequiredMixin,
     UserPassesTestMixin,
 )
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.generic import View
@@ -23,7 +25,36 @@ from ..models import (
 )
 from ..utils import redirect_back
 from ..utils.email_coordination import claim_profile_emails
-from .mixins import TenantLeadMentorPermissionRequiredMixin, logger
+from .mixins import TenantLeadMentorPermissionRequiredMixin
+
+logger = logging.getLogger("programs.imports")
+
+
+def _error_type(error):
+    for error_class in (
+        UnicodeDecodeError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        DatabaseError,
+    ):
+        if isinstance(error, error_class):
+            return error_class.__name__
+    return "OtherError"
+
+
+def _log_import(import_type, request, status, error_type="none", **counts):
+    organization = getattr(request, "organization", None)
+    logger.log(
+        logging.ERROR if status == "failed" else logging.INFO,
+        "import_type=%s organization_id=%s status=%s error_type=%s %s",
+        import_type,
+        getattr(organization, "pk", None),
+        status,
+        error_type,
+        " ".join(f"{key}={value}" for key, value in counts.items()),
+    )
 
 
 def _request_organization(request):
@@ -68,6 +99,7 @@ class StudentImportView(
         organization = _request_organization(request)
         file = request.FILES.get("file")
         if not file:
+            _log_import("student", request, "rejected", "NoFile")
             messages.error(request, "No file uploaded.")
             return redirect_back(request, "import_dashboard")
         name = file.name.lower()
@@ -75,6 +107,8 @@ class StudentImportView(
         created = 0
         updated = 0
         errors = 0
+        status = "completed"
+        error_type = "none"
         try:
             if name.endswith(".csv"):
                 import csv
@@ -99,6 +133,7 @@ class StudentImportView(
                         }
                     )
             else:
+                status, error_type = "rejected", "UnsupportedFileType"
                 messages.error(
                     request, "Unsupported file type. Please upload CSV or XLSX."
                 )
@@ -354,9 +389,12 @@ class StudentImportView(
                     opts = RaceEthnicity.match_from_text(race_ethnicity)
                     if opts.exists():
                         obj.race_ethnicities.set(list(opts))
-                except Exception:
-                    logger.debug(
-                        "Race/Ethnicity matching failed during import", exc_info=True
+                except Exception as e:
+                    logger.warning(
+                        "import_type=student organization_id=%s "
+                        "status=race_matching_failed error_type=%s",
+                        organization.pk,
+                        _error_type(e),
                     )
 
                 # Parent linkage (primary and secondary)
@@ -450,7 +488,18 @@ class StudentImportView(
             else:
                 messages.info(request, "No rows imported.")
         except Exception as e:
+            status, error_type = "failed", _error_type(e)
             messages.error(request, f"Import failed: {e}")
+        finally:
+            _log_import(
+                "student",
+                request,
+                status,
+                error_type,
+                created=created,
+                updated=updated,
+                skipped=errors,
+            )
         return redirect_back(request, "import_dashboard")
 
 
@@ -463,6 +512,7 @@ class ParentImportView(
         organization = _request_organization(request)
         file = request.FILES.get("file")
         if not file:
+            _log_import("parent", request, "rejected", "NoFile")
             messages.error(request, "No file uploaded.")
             return redirect_back(request, "import_dashboard")
         name = file.name.lower()
@@ -470,6 +520,8 @@ class ParentImportView(
         created = 0
         updated = 0
         errors = 0
+        status = "completed"
+        error_type = "none"
         try:
             if name.endswith(".csv"):
                 import csv
@@ -494,6 +546,7 @@ class ParentImportView(
                         }
                     )
             else:
+                status, error_type = "rejected", "UnsupportedFileType"
                 messages.error(
                     request, "Unsupported file type. Please upload CSV or XLSX."
                 )
@@ -570,7 +623,18 @@ class ParentImportView(
                 request, f"Imported {created} new, updated {updated}. Skipped {errors}."
             )
         except Exception as e:
+            status, error_type = "failed", _error_type(e)
             messages.error(request, f"Import failed: {e}")
+        finally:
+            _log_import(
+                "parent",
+                request,
+                status,
+                error_type,
+                created=created,
+                updated=updated,
+                skipped=errors,
+            )
         return redirect_back(request, "import_dashboard")
 
 
@@ -588,6 +652,7 @@ class RelationshipImportView(
         organization = _request_organization(request)
         file = request.FILES.get("file")
         if not file:
+            _log_import("relationship", request, "rejected", "NoFile")
             messages.error(request, "No file uploaded.")
             return redirect_back(request, "import_dashboard")
         name = file.name.lower()
@@ -603,6 +668,8 @@ class RelationshipImportView(
         would_create_parents = 0
         missing_or_ambiguous_students = 0
         skipped = 0
+        status = "completed"
+        error_type = "none"
 
         try:
             # Parse CSV/XLSX similar to other imports
@@ -629,6 +696,7 @@ class RelationshipImportView(
                         }
                     )
             else:
+                status, error_type = "rejected", "UnsupportedFileType"
                 messages.error(
                     request, "Unsupported file type. Please upload CSV or XLSX."
                 )
@@ -925,7 +993,22 @@ class RelationshipImportView(
                 f"missing/ambiguous students {missing_or_ambiguous_students}; skipped {skipped}.{extras}",
             )
         except Exception as e:
+            status, error_type = "failed", _error_type(e)
             messages.error(request, f"Import failed: {e}")
+        finally:
+            _log_import(
+                "relationship",
+                request,
+                status,
+                error_type,
+                dry_run=dry_run,
+                created_relationships=linked,
+                updated_relationship_types=rel_updated,
+                created_parents=created_parents,
+                would_create_parents=would_create_parents,
+                missing_or_ambiguous_students=missing_or_ambiguous_students,
+                skipped=skipped,
+            )
         return redirect_back(request, "import_dashboard")
 
 
@@ -938,6 +1021,7 @@ class MentorImportView(
         organization = _request_organization(request)
         file = request.FILES.get("file")
         if not file:
+            _log_import("mentor", request, "rejected", "NoFile")
             messages.error(request, "No file uploaded.")
             return redirect_back(request, "import_dashboard")
         name = file.name.lower()
@@ -945,6 +1029,8 @@ class MentorImportView(
         created = 0
         updated = 0
         errors = 0
+        status = "completed"
+        error_type = "none"
         try:
             if name.endswith(".csv"):
                 import csv
@@ -969,6 +1055,7 @@ class MentorImportView(
                         }
                     )
             else:
+                status, error_type = "rejected", "UnsupportedFileType"
                 messages.error(
                     request, "Unsupported file type. Please upload CSV or XLSX."
                 )
@@ -1042,7 +1129,18 @@ class MentorImportView(
                 request, f"Imported {created} new, updated {updated}. Skipped {errors}."
             )
         except Exception as e:
+            status, error_type = "failed", _error_type(e)
             messages.error(request, f"Import failed: {e}")
+        finally:
+            _log_import(
+                "mentor",
+                request,
+                status,
+                error_type,
+                created=created,
+                updated=updated,
+                skipped=errors,
+            )
         return redirect_back(request, "import_dashboard")
 
 
@@ -1052,6 +1150,7 @@ class SchoolImportView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def post(self, request):
         file = request.FILES.get("file")
         if not file:
+            _log_import("school", request, "rejected", "NoFile")
             messages.error(request, "No file uploaded.")
             return redirect_back(request, "import_dashboard")
         name = file.name.lower()
@@ -1059,6 +1158,8 @@ class SchoolImportView(LoginRequiredMixin, PermissionRequiredMixin, View):
         created = 0
         updated = 0
         errors = 0
+        status = "completed"
+        error_type = "none"
         try:
             if name.endswith(".csv"):
                 import csv
@@ -1083,6 +1184,7 @@ class SchoolImportView(LoginRequiredMixin, PermissionRequiredMixin, View):
                         }
                     )
             else:
+                status, error_type = "rejected", "UnsupportedFileType"
                 messages.error(
                     request, "Unsupported file type. Please upload CSV or XLSX."
                 )
@@ -1150,5 +1252,16 @@ class SchoolImportView(LoginRequiredMixin, PermissionRequiredMixin, View):
                 request, f"Imported {created} new, updated {updated}. Skipped {errors}."
             )
         except Exception as e:
+            status, error_type = "failed", _error_type(e)
             messages.error(request, f"Import failed: {e}")
+        finally:
+            _log_import(
+                "school",
+                request,
+                status,
+                error_type,
+                created=created,
+                updated=updated,
+                skipped=errors,
+            )
         return redirect_back(request, "import_dashboard")

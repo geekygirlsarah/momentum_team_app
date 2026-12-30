@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.utils import get_organization_payment_settings
 from programs.services.balances_digest import get_monthly_balance_recipients
 from programs.utils.balance_email import (
@@ -69,6 +70,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_monthly_balances",
+            dry_run=options["dry_run"],
+            count_keys=("planned", "dispatch_completed", "failed"),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         dry_run = options["dry_run"]
         all_balances = options["all_balances"]
         days_back = options["days_back"]
@@ -80,6 +89,7 @@ class Command(BaseCommand):
         if date_str:
             target_date = parse_date(date_str)
             if not target_date:
+                diagnostics.status = "invalid"
                 self.stderr.write(
                     self.style.ERROR(
                         f"Invalid date format: {date_str}. Use YYYY-MM-DD."
@@ -133,6 +143,7 @@ class Command(BaseCommand):
             recip_email = r["email"]
             data = r["data"]
             organization = student.organization
+            diagnostics.record("planned", organization_id=organization.pk)
 
             subject = (
                 f"Monthly Balance Statement for {student.display_name} - "
@@ -183,8 +194,12 @@ class Command(BaseCommand):
                         retain_history_body=True,
                     )
                     total_sent += 1
+                    diagnostics.record(
+                        "dispatch_completed", organization_id=organization.pk
+                    )
                     logger.info("Sent monthly balance statement.")
                 except Exception as exc:
+                    diagnostics.record("failed", organization_id=organization.pk)
                     logger.error(
                         "Failed to send monthly balance statement (error=%s).",
                         type(exc).__name__,

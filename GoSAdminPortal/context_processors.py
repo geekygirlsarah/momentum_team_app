@@ -486,9 +486,10 @@ def impersonation_context(request):
         impersonator = None
         try:
             impersonator = User.objects.filter(pk=impersonator_id).first()
-        except Exception as e:
+        except Exception as exc:
             logger.debug(
-                "Failed to resolve impersonator user %s: %s", impersonator_id, e
+                "Failed to resolve impersonator user (error_type=%s)",
+                type(exc).__name__,
             )
         return {"is_impersonating": True, "impersonator": impersonator}
     return {"is_impersonating": False, "impersonator": None}
@@ -510,8 +511,11 @@ def organization_context(request):
     if org:
         try:
             email_cfg = get_organization_email_settings(org, refresh=False)
-        except Exception as e:
-            logger.debug("Failed to resolve organization email settings: %s", e)
+        except Exception as exc:
+            logger.debug(
+                "Failed to resolve organization email settings (error_type=%s)",
+                type(exc).__name__,
+            )
 
     org_account_enabled = (
         get_organization_setting(org, "org_account_enabled", False) if org else False

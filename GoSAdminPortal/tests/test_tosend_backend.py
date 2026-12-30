@@ -15,6 +15,28 @@ class ToSendEmailBackendTests(TestCase):
             fail_silently=False,
         )
 
+    def test_mapping_setup_failure_logs_safe_organization_context(self):
+        msg = EmailMessage("Subject", "Body", "from@example.test", ["to@example.test"])
+        msg._momentum_delivery_tracking = True
+        msg._momentum_organization_id = 42
+        with (
+            self.assertLogs("GoSAdminPortal.mail_backends", level="WARNING") as logs,
+            mock.patch(
+                "programs.utils.tosend_webhooks.record_trusted_outgoing_message",
+                side_effect=RuntimeError("private recipient detail"),
+            ),
+        ):
+            self.backend._record_successful_message(msg, "private-provider-id")
+        output = "\n".join(logs.output)
+        self.assertIn("organization_id=42", output)
+        self.assertIn("error=RuntimeError", output)
+        for secret in (
+            "private recipient detail",
+            "private-provider-id",
+            "to@example.test",
+        ):
+            self.assertNotIn(secret, output)
+
     @mock.patch("requests.post")
     def test_single_email_payload_serialization(self, mock_post):
         mock_post.return_value.status_code = 200

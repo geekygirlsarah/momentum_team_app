@@ -1,4 +1,5 @@
 from io import BytesIO
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
@@ -388,6 +389,29 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(
             context["organization_host_logo_url"], "https://example.com/other.png"
         )
+
+    def test_organization_email_settings_failure_log_omits_exception_details(self):
+        from GoSAdminPortal.context_processors import organization_context
+
+        request = RequestFactory().get("/")
+        request.organization = self.org
+        private_detail = "private@example.test tenant configuration"
+
+        with self.assertLogs(
+            "GoSAdminPortal.context_processors", level="DEBUG"
+        ) as captured:
+            with patch(
+                "organizations.utils.get_organization_email_settings",
+                side_effect=RuntimeError(private_detail),
+            ):
+                context = organization_context(request)
+
+        self.assertEqual(context["organization"], self.org)
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)
 
     def test_account_and_receipt_render_their_respective_logos(self):
         from GoSAdminPortal.context_processors import organization_context

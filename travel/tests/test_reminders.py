@@ -86,6 +86,70 @@ class TravelReminderTests(TestCase):
             status=status,
         )
 
+    def test_command_diagnostics_report_per_organization_and_total(self):
+        result = {
+            "planned": 2,
+            "sent": 0,
+            "failed": 0,
+            "unknown": 0,
+            "no_recipients": 1,
+            "skipped": 0,
+        }
+        with patch(
+            "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
+            return_value=result,
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command("send_travel_reminders", dry_run=True, stdout=StringIO())
+        messages = [record.getMessage() for record in logs.records]
+        run_id = messages[0].split("run_id=")[1].split()[0]
+        self.assertTrue(all(f"run_id={run_id}" in message for message in messages))
+        org_messages = [
+            message for message in messages if "event=organization" in message
+        ]
+        self.assertTrue(
+            any(f"organization_id={self.organization.pk}" in m for m in org_messages)
+        )
+        self.assertTrue(
+            any(
+                f"organization_id={self.foreign_organization.pk}" in m
+                for m in org_messages
+            )
+        )
+        self.assertIn(f"planned={2 * len(org_messages)}", messages[-1])
+        self.assertIn("dry_run=True", messages[-1])
+        self.assertNotIn(self.organization.slug, " ".join(messages))
+
+    def test_command_failure_identifies_selected_organization(self):
+        with patch(
+            "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
+            side_effect=ValueError("private@example.test"),
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                with self.assertRaises(ValueError):
+                    call_command(
+                        "send_travel_reminders",
+                        organization=self.organization.slug,
+                        stdout=StringIO(),
+                    )
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn(f"organization_id={self.organization.pk}", end)
+        self.assertIn("status=error", end)
+        self.assertNotIn("private@example.test", end)
+
+    def test_command_failure_identifies_organization_when_processing_all(self):
+        first = Organization.objects.filter(is_active=True).order_by("pk").first()
+        with patch(
+            "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
+            side_effect=ValueError("private@example.test"),
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                with self.assertRaises(ValueError):
+                    call_command("send_travel_reminders", stdout=StringIO())
+        self.assertIn(f"organization_id={first.pk}", logs.records[-1].getMessage())
+
     def test_three_day_after_signup_reminder_claims_once_for_family(self):
         now = timezone.now()
         self.student.preferred_first_name = "Preferred"

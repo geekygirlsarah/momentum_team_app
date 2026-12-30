@@ -72,6 +72,40 @@ through timing or correlation. Normal traffic and repeated rejected requests
 can generate many log entries. In local console-mail mode, the mail backend
 itself prints complete messages and codes; use only synthetic accounts.
 
+### Email and cleanup diagnostics
+
+Background email dispatch logs a random `run_id`, internal organization IDs
+where known, and message counts. `backend_accepted` means the backend reported
+acceptance, not inbox delivery; `partial_or_unknown` and `delivery_unknown`
+require checking email history and provider records before retrying. A
+`pre_send_failed` outcome means the backend was not called. Delivery mapping
+warnings include the organization ID but omit the provider ID and recipient.
+The platform Email Delivery Quarantine page can help identify unmatched events.
+
+Signed travel file cleanup warnings include the organization and pending
+deletion IDs, not file paths. To inspect one organization's backlog without
+deleting anything, run
+`python manage.py retry_signed_permission_cleanup --organization-id <id> --dry-run`.
+After investigation, the same command without `--dry-run` retries deletion:
+that is a write operation, so follow the operational safety rules above.
+
+Job start/completion logs cannot detect a job that never starts or a stopped
+service. Detecting missed runs requires an independently configured scheduler
+or external heartbeat alert; these application logs do not configure one.
+
+Membership synchronization failures log at `ERROR`; calendar synchronization
+failures log at `WARNING`. Import summaries include organization ID and aggregate
+counts, not filenames or rows; a failed import may have already written some
+records, so inspect its counts and data before retrying.
+
+The documented reminder, digest, and expiration jobs emit `scheduled_job`
+start, per-organization where available, and completion records sharing a
+`run_id`. `status=success` means the command returned normally, not that every
+item succeeded; inspect the counts, including failed, unknown, and skipped.
+For weekly, monthly, calendar, and outreach jobs, `dispatch_completed` counts
+calls that returned without an exception, not provider acceptance or delivery.
+Counts may be incomplete after an error or interruption.
+
 ## Multi-Tenant Auth & Cutover
 
 - Readiness & cleanup: `report_tenant_account_readiness` (ID-only, read-only; add `--summary-only` to skip the per-ID list) and Platform Admin → Switch-over Readiness group findings into **Fix before the switch-over** (e.g. active members with no login address — run `backfill_account_ownership`), **Worth a look**, and **Normal** (unlinked profiles, unconfirmed login addresses, differing profile emails — no action). Each type states how to fix it. Confirm identity before setting a login address; never link accounts by email alone.

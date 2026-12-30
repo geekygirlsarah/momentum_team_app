@@ -573,6 +573,57 @@ class ProfileMembershipSyncTests(TestCase):
         )
         return user, adult
 
+    def test_membership_sync_failure_log_does_not_expose_exception_details(self):
+        user = User.objects.create_user(username="private-sync-failure")
+        private_detail = "private-address-and-account-detail"
+
+        with self.assertLogs("programs.signals", level="ERROR") as captured:
+            with patch(
+                "programs.signals.sync_adult_memberships",
+                side_effect=RuntimeError(private_detail),
+            ):
+                adult = Adult.objects.create(
+                    user=user,
+                    legal_first_name="Private",
+                    last_name="Profile",
+                    organization=self.gos,
+                    is_mentor=True,
+                )
+
+        self.assertTrue(Adult.objects.filter(pk=adult.pk).exists())
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn(f"organization_id={self.gos.pk}", record.getMessage())
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)
+
+    def test_student_membership_sync_failure_log_does_not_expose_exception_details(
+        self,
+    ):
+        user = User.objects.create_user(username="private-student-sync-failure")
+        private_detail = "private-address-and-account-detail"
+
+        with self.assertLogs("programs.signals", level="ERROR") as captured:
+            with patch(
+                "programs.signals.sync_student_memberships",
+                side_effect=RuntimeError(private_detail),
+            ):
+                student = Student.objects.create(
+                    user=user,
+                    legal_first_name="Private",
+                    last_name="Student",
+                    organization=self.gos,
+                )
+
+        self.assertTrue(Student.objects.filter(pk=student.pk).exists())
+        self.assertEqual(len(captured.records), 1)
+        record = captured.records[0]
+        self.assertIn(f"organization_id={self.gos.pk}", record.getMessage())
+        self.assertIn("error_type=RuntimeError", record.getMessage())
+        self.assertNotIn(private_detail, record.getMessage())
+        self.assertIsNone(record.exc_info)
+
     def test_turning_mentor_active_on_reactivates_membership(self):
         """Turning a role back on in a save is a deliberate grant by a Lead
         Mentor, so it restores the membership (and is audited)."""

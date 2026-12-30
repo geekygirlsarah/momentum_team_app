@@ -888,8 +888,11 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
             total_attendance_hours = (
                 Attendance.objects.aggregate(total=Sum("hours"))["total"] or 0
             )
-        except Exception as e:
-            logger.debug("Failed to calculate attendance metrics: %s", e)
+        except Exception as exc:
+            logger.debug(
+                "Failed to calculate attendance metrics (error_type=%s)",
+                type(exc).__name__,
+            )
 
         total_applications = 0
         app_status_breakdown = []
@@ -902,24 +905,33 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
                 .annotate(count=Count("id"))
                 .order_by("-count")
             )
-        except Exception as e:
-            logger.debug("Failed to calculate application metrics: %s", e)
+        except Exception as exc:
+            logger.debug(
+                "Failed to calculate application metrics (error_type=%s)",
+                type(exc).__name__,
+            )
 
         total_orders = 0
         try:
             from orders.models import Order
 
             total_orders = Order.objects.count()
-        except Exception as e:
-            logger.debug("Failed to calculate order metrics: %s", e)
+        except Exception as exc:
+            logger.debug(
+                "Failed to calculate order metrics (error_type=%s)",
+                type(exc).__name__,
+            )
 
         total_outreach = 0
         try:
             from outreach.models import OutreachEvent
 
             total_outreach = OutreachEvent.objects.count()
-        except Exception as e:
-            logger.debug("Failed to calculate outreach metrics: %s", e)
+        except Exception as exc:
+            logger.debug(
+                "Failed to calculate outreach metrics (error_type=%s)",
+                type(exc).__name__,
+            )
 
         context.update(
             {
