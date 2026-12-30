@@ -140,3 +140,47 @@ class LoginConcurrencyTests(TransactionTestCase):
             ).hexdigest()
             bucket = LoginIssueRateLimit.objects.get(key_digest=digest)
             self.assertEqual(bucket.count, results.count("accepted"))
+
+    def test_competing_issuances_do_not_exceed_ip_limit(self):
+        now = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        client_ip = "192.0.2.99"
+        start = Barrier(2)
+
+        def issue(index):
+            close_old_connections()
+            try:
+                start.wait(timeout=10)
+                consume_login_issue_limits(f"ip-race-{index}@example.test", client_ip)
+                return "accepted"
+            except LoginRateLimitExceeded:
+                return "limited"
+            except OperationalError as exc:
+                if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+                    raise
+                return "locked"
+            finally:
+                close_old_connections()
+
+        with patch("organizations.login_rate_limit.timezone.now", return_value=now):
+            for index in range(19):
+                consume_login_issue_limits(
+                    f"ip-race-seed-{index}@example.test", client_ip
+                )
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(issue, range(2)))
+            self.assertLessEqual(results.count("accepted"), 1, results)
+            ip_digest = salted_hmac(
+                "organizations.login_issue_limit.ip", client_ip, algorithm="sha256"
+            ).hexdigest()
+            bucket = LoginIssueRateLimit.objects.get(key_digest=ip_digest)
+            self.assertLessEqual(bucket.count, 20)
+            if bucket.count < 20:
+                consume_login_issue_limits("ip-race-final-slot@example.test", client_ip)
+            with self.assertRaises(LoginRateLimitExceeded):
+                consume_login_issue_limits("ip-race-over-limit@example.test", client_ip)
+        if connection.vendor == "postgresql":
+            self.assertEqual(results.count("accepted"), 1, results)
+            self.assertEqual(results.count("limited"), 1, results)
+        self.assertEqual(
+            LoginIssueRateLimit.objects.get(key_digest=ip_digest).count, 20
+        )

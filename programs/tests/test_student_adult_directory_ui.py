@@ -2,6 +2,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -16,6 +17,7 @@ from programs.models import (
 @override_settings(FILE_ENCRYPTION_KEY="ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 class StudentAdultDirectoryUITests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
 
         self.lead_user = User.objects.create_user(
@@ -26,6 +28,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.lead_user.groups.add(self.lead_group)
 
         self.lead_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.lead_user,
             legal_first_name="Lead",
             last_name="Mentor",
@@ -34,6 +37,7 @@ class StudentAdultDirectoryUITests(TestCase):
         )
 
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC",
             active=True,
         )
@@ -44,9 +48,12 @@ class StudentAdultDirectoryUITests(TestCase):
             is_active=True,
         )
 
-        self.school = School.objects.create(name="Carnegie Mellon High")
+        self.school = School.objects.create(
+            organization=self.organization, name="Carnegie Mellon High"
+        )
 
         self.student1 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Jane",
             preferred_first_name="Janey",
             last_name="Doe",
@@ -59,6 +66,7 @@ class StudentAdultDirectoryUITests(TestCase):
         )
 
         self.student2 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Alex",
             last_name="Smith",
             personal_email="alex@example.com",
@@ -67,12 +75,14 @@ class StudentAdultDirectoryUITests(TestCase):
         )
 
         Enrollment.objects.create(
+            organization=self.organization,
             program=self.program,
             student=self.student1,
             active=True,
         )
 
         self.parent1 = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Mary",
             last_name="Doe",
             personal_email="mary.doe@example.com",
@@ -81,6 +91,7 @@ class StudentAdultDirectoryUITests(TestCase):
             email_updates=True,
         )
         AdultStudentRelationship.objects.create(
+            organization=self.organization,
             adult=self.parent1,
             student=self.student1,
             relationship_to_student="mother",
@@ -89,6 +100,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.student1.save()
 
         self.alumni1 = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Sarah",
             last_name="Alum",
             personal_email="sarah.alum@example.com",
@@ -98,8 +110,16 @@ class StudentAdultDirectoryUITests(TestCase):
             employer="Robotics Corp",
         )
 
+    def _login_lead(self):
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
+        )
+
     def test_student_list_kpi_and_navigation(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         resp = self.client.get(reverse("student_list"))
         self.assertEqual(resp.status_code, 200)
 
@@ -121,7 +141,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.assertIn("Janey Doe", content)
 
     def test_student_detail_hero_and_sections(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         resp = self.client.get(reverse("student_detail", args=[self.student1.pk]))
         self.assertEqual(resp.status_code, 200)
 
@@ -143,7 +163,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.assertIn("Girls of Steel FRC", content)
 
     def test_adults_list_kpis_and_tabs(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         resp = self.client.get(reverse("adult_list"))
         self.assertEqual(resp.status_code, 200)
 
@@ -161,7 +181,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.assertIn("Sarah Alum", content)
 
     def test_adult_detail_view(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
         resp = self.client.get(reverse("adult_detail", args=[self.parent1.pk]))
         self.assertEqual(resp.status_code, 200)
 
@@ -173,7 +193,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.assertIn("Janey Doe", content)
 
     def test_parent_mentor_alumni_specialized_lists(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
 
         # Parent List
         p_resp = self.client.get(reverse("parent_list"))
@@ -210,7 +230,7 @@ class StudentAdultDirectoryUITests(TestCase):
             name="Beta Confidential Alumni Program",
             active=True,
         )
-        self.client.force_login(self.lead_user)
+        self._login_lead()
 
         local_response = self.client.get(
             reverse("program_alumni_list", args=[self.program.pk])
@@ -225,7 +245,7 @@ class StudentAdultDirectoryUITests(TestCase):
         self.assertNotIn(b"Beta Confidential Alumni Program", foreign_response.content)
 
     def test_student_sub_views(self):
-        self.client.force_login(self.lead_user)
+        self._login_lead()
 
         # Emergency contacts
         em_resp = self.client.get(reverse("student_emergency_contacts"))

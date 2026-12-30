@@ -75,6 +75,7 @@ def get_organization_localdate(organization):
 
 
 def _get_locked_organization_settings(organization):
+    organization._state.fields_cache.pop("organization_settings", None)
     locked_org = Organization.objects.select_for_update().get(pk=organization.pk)
     org_settings, _ = OrganizationSettings.objects.select_for_update().get_or_create(
         organization=locked_org
@@ -227,7 +228,11 @@ def get_default_organization(slug: Optional[str] = None) -> Optional[Organizatio
     )
     if not target_slug:
         return None
-    return Organization.objects.filter(slug__iexact=target_slug, is_active=True).first()
+    return (
+        Organization.objects.filter(slug__iexact=target_slug, is_active=True)
+        .select_related("organization_settings")
+        .first()
+    )
 
 
 def get_organization_url(organization: Optional[Organization] = None) -> str:
@@ -345,7 +350,11 @@ def _hostname_claim_candidates(host, root_domain):
         query |= models.Q(slug__iexact=label) | models.Q(subdomain__iexact=label)
 
     candidates = {}
-    for organization in Organization.objects.filter(is_active=True).filter(query):
+    for organization in (
+        Organization.objects.filter(is_active=True)
+        .filter(query)
+        .select_related("organization_settings")
+    ):
         if (
             _organization_custom_hostname(organization) == host
             or (host in LEGACY_ORGANIZATION_HOSTNAMES and organization.slug == "gos")
@@ -537,6 +546,7 @@ def get_organization_email_settings(
     organization: Optional[Organization] = None,
     *,
     raise_database_errors: bool = False,
+    refresh: bool = True,
 ) -> Dict[str, Any]:
     """Retrieve structured email settings for an organization with platform fallbacks."""
     org = organization
@@ -544,7 +554,11 @@ def get_organization_email_settings(
     org_settings = None
     if org:
         try:
-            org_settings = OrganizationSettings.objects.filter(organization=org).first()
+            org_settings = (
+                OrganizationSettings.objects.filter(organization=org).first()
+                if refresh
+                else getattr(org, "organization_settings", None)
+            )
         except Exception:
             if raise_database_errors:
                 raise

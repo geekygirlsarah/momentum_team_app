@@ -1,5 +1,6 @@
 from django.contrib.auth.models import Group, User
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, ShippingCarrier, Vendor
 from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
@@ -19,6 +20,21 @@ def _add_membership(user, role):
         organization=get_default_organization(),
         role=role,
         defaults={"is_active": True},
+    )
+
+
+def scoped_test_login(client, user):
+    organization = get_default_organization()
+    settings = dict(organization.settings or {})
+    settings.update(org_account_enabled=True, org_email_domain="example.com")
+    organization.settings = settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=user.email or f"{user.username}@example.com",
     )
 
 

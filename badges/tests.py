@@ -4,6 +4,7 @@ from django.urls import reverse
 
 from badges.forms import BadgeForm
 from badges.models import Badge
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization
 
@@ -29,7 +30,12 @@ class BadgeTenantIsolationTests(TestCase):
             user=self.lead, organization=self.alpha, role="LeadMentor", is_active=True
         )
         self.alpha_host = "badge-alpha.localhost"
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
 
     def tenant_get(self, path):
         return self.client.get(path, HTTP_HOST=self.alpha_host)

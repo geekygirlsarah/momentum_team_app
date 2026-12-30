@@ -21,9 +21,9 @@ from programs.models import (
 from .base import (
     make_lead_mentor_user,
     make_mentor_user,
-    make_parent_user,
     make_program,
     make_student,
+    scoped_test_login,
 )
 
 
@@ -61,7 +61,7 @@ class AttendanceHoursChartViewTests(TestCase):
                 )
 
         self.lead_user = make_lead_mentor_user()
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         self.program_url = f"{self.url}?program_id={self.program.pk}"
 
     def test_lead_mentor_can_access(self):
@@ -82,8 +82,8 @@ class AttendanceHoursChartViewTests(TestCase):
         self.assertContains(response, r"\u003C/script\u003E")
 
     def test_mentor_can_access(self):
-        make_mentor_user()
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        mentor = make_mentor_user()
+        scoped_test_login(self.client, mentor)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
 
@@ -720,13 +720,13 @@ class AttendanceHoursChartViewTests(TestCase):
         self.assertContains(filtered_response, "Outreach Overlap")
         self.assertContains(filtered_response, "career-to-date")
 
-        make_mentor_user()
+        mentor = make_mentor_user()
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="outreach",
             defaults={"can_read": False, "can_write": False},
         )
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, mentor)
         denied_response = self.client.get(self.program_url)
         self.assertEqual(denied_response.status_code, 200)
         self.assertFalse(denied_response.context["show_outreach_overlap"])

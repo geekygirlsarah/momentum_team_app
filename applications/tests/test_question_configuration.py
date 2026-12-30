@@ -4,6 +4,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import ProgramApplicationQuestion
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -24,7 +25,12 @@ class QuestionConfigurationTests(TestCase):
         self.membership = UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.org, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.org,
+            host="questions.localhost",
+        )
         self.host = {"HTTP_HOST": "questions.localhost"}
 
     def create_url(self, program=None):

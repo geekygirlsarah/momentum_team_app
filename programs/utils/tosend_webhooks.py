@@ -101,7 +101,8 @@ def record_trusted_outgoing_message(organization_id, message_id, recipients):
                 reconcile_quarantined_message(message_id)
         except Exception as exc:
             logger.warning(
-                "Trusted delivery mapping persistence failed (%s).",
+                "Trusted delivery mapping persistence failed organization_id=%s error=%s.",
+                organization_id,
                 type(exc).__name__,
             )
 

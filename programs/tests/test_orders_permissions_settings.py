@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from orders.models import OrderItem
-from orders.tests.base import make_program, make_student_user
+from orders.tests.base import make_program, make_student_user, scoped_test_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import RolePermission
 
@@ -33,7 +33,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.item_create_url = reverse("orders:item_create", args=[self.program.id])
 
     def test_settings_page_renders_orders_view_read_checked(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         response = self.client.get(self.settings_url)
         self.assertEqual(response.status_code, 200)
 
@@ -58,7 +58,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self,
     ):
         # 1. Lead mentor loads settings page to initialize permissions
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         get_resp = self.client.get(self.settings_url)
         self.assertEqual(get_resp.status_code, 200)
 
@@ -86,7 +86,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         )
 
         # 3. Student logs in and can view the orders page
-        self.client.force_login(self.student_user)
+        scoped_test_login(self.client, self.student_user)
         list_resp = self.client.get(self.order_list_url)
         self.assertEqual(
             list_resp.status_code,
@@ -110,7 +110,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.assertTrue(OrderItem.objects.filter(item_name="Bearing 1/2 in").exists())
 
     def test_lead_mentor_can_set_none_on_orders_view_to_revoke_access(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         student_view_perm = RolePermission.objects.get_or_create(
             role="Student", section="orders-view"
         )[0]
@@ -125,13 +125,13 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.assertFalse(student_view_perm.can_read)
 
         # Student is blocked from viewing orders
-        self.client.force_login(self.student_user)
+        scoped_test_login(self.client, self.student_user)
         list_resp = self.client.get(self.order_list_url)
         self.assertEqual(list_resp.status_code, 302)
         self.assertEqual(list_resp.url, reverse("home"))
 
     def test_student_with_view_permission_but_no_request_permission(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         student_view_perm = RolePermission.objects.get_or_create(
             role="Student", section="orders-view"
         )[0]
@@ -152,7 +152,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.assertFalse(student_req_perm.can_write)
 
         # Student can view orders page, but cannot request items
-        self.client.force_login(self.student_user)
+        scoped_test_login(self.client, self.student_user)
         list_resp = self.client.get(self.order_list_url)
         self.assertEqual(list_resp.status_code, 200)
         self.assertFalse(list_resp.context["can_request_item"])
@@ -169,7 +169,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         self.assertFalse(OrderItem.objects.filter(item_name="Screws M4").exists())
 
     def test_mentor_and_parent_orders_permissions_rendering(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         response = self.client.get(self.settings_url)
         self.assertEqual(response.status_code, 200)
 
@@ -196,7 +196,7 @@ class OrdersPermissionsSettingsTests(TestCase):
         )
 
     def test_travel_details_permission_defaults_to_mentor_read_only_and_persists(self):
-        self.client.force_login(self.lead_mentor)
+        scoped_test_login(self.client, self.lead_mentor)
         response = self.client.get(self.settings_url)
         self.assertEqual(response.status_code, 200)
 

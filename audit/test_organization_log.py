@@ -14,6 +14,7 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.service import log_event
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Student
 
@@ -21,7 +22,16 @@ from programs.models import Adult, AdultStudentRelationship, Student
 class OrganizationAuditLogTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Other", slug="audit-other")
+        self.other = Organization.objects.create(
+            name="Other", slug="audit-other", subdomain="audit-other"
+        )
+        org_settings = dict(self.org.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        self.org.settings = org_settings
+        self.org.save(update_fields=["settings"])
         self.lead = get_user_model().objects.create_user("audit-lead", is_staff=True)
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.org, role="LeadMentor", is_active=True
@@ -48,7 +58,13 @@ class OrganizationAuditLogTests(TestCase):
             resource_id="3",
             resource_repr="Unattributed record",
         )
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.org,
+            host="testserver",
+            login_email="audit-lead@example.test",
+        )
         self.url = reverse("audit:organization_log")
 
     def test_only_local_records_are_visible_and_search_cannot_bypass_scope(self):
@@ -95,7 +111,13 @@ class OrganizationAuditLogTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=mentor, organization=self.org, role="Mentor", is_active=True
         )
-        self.client.force_login(mentor)
+        scoped_login(
+            self.client,
+            mentor,
+            organization=self.org,
+            host="testserver",
+            login_email="audit-mentor@example.test",
+        )
         self.assertEqual(self.client.get(self.url).status_code, 302)
         foreign_lead = get_user_model().objects.create_user("audit-foreign")
         UserOrganizationMembership.objects.create(
@@ -104,12 +126,25 @@ class OrganizationAuditLogTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(foreign_lead)
-        self.assertEqual(self.client.get(self.url).status_code, 403)
+        scoped_login(
+            self.client,
+            foreign_lead,
+            organization=self.other,
+            host="audit-other.localhost",
+            login_email="audit-foreign@example.test",
+        )
+        self.assertEqual(
+            self.client.get(self.url, HTTP_HOST="testserver").status_code, 403
+        )
 
-    def test_platform_superuser_sees_only_current_organization(self):
-        admin = get_user_model().objects.create_superuser("audit-platform")
-        self.client.force_login(admin)
+    def test_lead_mentor_sees_only_current_organization(self):
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.org,
+            host="testserver",
+            login_email="audit-lead@example.test",
+        )
         response = self.client.get(self.url)
         self.assertContains(response, "Local record")
         self.assertNotContains(response, "Foreign record")
@@ -125,7 +160,13 @@ class OrganizationAuditLogTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(foreign_lead)
+        scoped_login(
+            self.client,
+            foreign_lead,
+            organization=self.other,
+            host="audit-other.momentumteam.app",
+            login_email="other-lead@example.test",
+        )
         response = self.client.get(self.url, HTTP_HOST="audit-other.momentumteam.app")
         self.assertContains(response, "Foreign record")
         self.assertNotContains(response, "Local record")

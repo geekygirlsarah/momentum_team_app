@@ -7,6 +7,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -25,7 +27,16 @@ from programs.models import (
 
 class CondensedProgramCardsTests(TestCase):
     def setUp(self):
-        self.school = School.objects.create(name="Central High")
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.school = School.objects.create(
+            name="Central High", organization=self.organization
+        )
         self.lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
         self.mentor_group, _ = AuthGroup.objects.get_or_create(name="Mentor")
 
@@ -34,6 +45,7 @@ class CondensedProgramCardsTests(TestCase):
         # Mentors can only read programs that are Active or Upcoming.
         today = timezone.localdate()
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC 2026-2027",
             active=True,
             description="A very long program description that should not clutter the condensed dashboard program card view.",
@@ -41,6 +53,7 @@ class CondensedProgramCardsTests(TestCase):
             end_date=today + datetime.timedelta(days=240),
         )
         self.upcoming_program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FTC 2026-2027",
             active=True,
             description="Another detailed description for the upcoming FTC robotics competition program.",
@@ -60,12 +73,31 @@ class CondensedProgramCardsTests(TestCase):
 
         self.program.features.add(self.feat_att, self.feat_outreach, self.feat_orders)
 
+    def _login_as(self, user, role):
+        if not user.email:
+            user.email = f"{user.username}@example.com"
+            user.save(update_fields=["email"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
     def test_mentor_dashboard_program_cards_no_descriptions(self):
         mentor_user = User.objects.create_user(
-            username="mentor_condensed", password="password123"  # nosec B106
+            username="mentor_condensed",
+            email="mentor@example.com",
         )
         mentor_user.groups.add(self.mentor_group)
         Adult.objects.create(
+            organization=self.organization,
             user=mentor_user,
             legal_first_name="Mentor",
             last_name="Test",
@@ -73,9 +105,7 @@ class CondensedProgramCardsTests(TestCase):
             mentor_active=True,
         )
 
-        self.client.login(
-            username="mentor_condensed", password="password123"
-        )  # nosec B106
+        self._login_as(mentor_user, "Mentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -96,10 +126,9 @@ class CondensedProgramCardsTests(TestCase):
         )
 
     def test_student_dashboard_program_card_condensed_and_modern(self):
-        student_user = User.objects.create_user(
-            username="student_condensed", password="password123"  # nosec B106
-        )
+        student_user = User.objects.create_user(username="student_condensed")
         student = Student.objects.create(
+            organization=self.organization,
             user=student_user,
             legal_first_name="Sasha",
             last_name="Student",
@@ -130,9 +159,7 @@ class CondensedProgramCardsTests(TestCase):
         )
         enrollment.groups.add(software_group, beta_crew_group)
 
-        self.client.login(
-            username="student_condensed", password="password123"
-        )  # nosec B106
+        self._login_as(student_user, "Student")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 
@@ -152,15 +179,18 @@ class CondensedProgramCardsTests(TestCase):
 
     def test_parent_dashboard_program_card_condensed(self):
         parent_user = User.objects.create_user(
-            username="parent_condensed", password="password123"  # nosec B106
+            username="parent_condensed",
+            email="parent@example.com",
         )
         adult = Adult.objects.create(
+            organization=self.organization,
             user=parent_user,
             legal_first_name="Morgan",
             last_name="Parent",
             is_parent=True,
         )
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Taylor",
             last_name="Parent",
             school=self.school,
@@ -177,9 +207,7 @@ class CondensedProgramCardsTests(TestCase):
             amount=Decimal("100.00"),
         )
 
-        self.client.login(
-            username="parent_condensed", password="password123"
-        )  # nosec B106
+        self._login_as(parent_user, "Parent")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
 

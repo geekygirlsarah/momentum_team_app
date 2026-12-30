@@ -17,6 +17,7 @@ from orders.tests.base import (
     make_order,
     make_program,
     make_student_user,
+    scoped_test_login,
 )
 
 
@@ -100,7 +101,7 @@ class ShippingCarrierAccessTests(TestCase):
         self.list_url = reverse("orders:carrier_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_can_list_carriers(self):
         make_carrier("UPS")
@@ -132,7 +133,7 @@ class ShippingCarrierManageTests(TestCase):
         self.create_url = reverse("orders:carrier_create", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_creates_carrier(self):
         self.login(self.lead)
@@ -224,7 +225,7 @@ class TrackingLinkViewTests(TestCase):
         self.student = make_student_user(program=self.program)
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_detail_renders_tracking_link_from_carrier_template(self):
         carrier = make_carrier(

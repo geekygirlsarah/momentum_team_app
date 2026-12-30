@@ -176,7 +176,9 @@ class ToSendEmailBackend(BaseEmailBackend):
             )
         except Exception as exc:
             logger.warning(
-                "ToSend accepted an email but its tenant mapping was not recorded (%s).",
+                "ToSend accepted an email but its tenant mapping was not recorded "
+                "organization_id=%s error=%s.",
+                organization_id,
                 type(exc).__name__,
             )
 

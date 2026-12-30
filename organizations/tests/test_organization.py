@@ -15,10 +15,12 @@ from django.urls import reverse
 
 from applications.models import Application
 from attendance.models import AttendanceSession, KioskConfig
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationManager,
     OrganizationQuerySet,
+    UserOrganizationMembership,
 )
 from outreach.models import OutreachEvent, OutreachLocation
 from portal.views import DashboardView
@@ -39,6 +41,20 @@ from programs.views.adults import (
 )
 from programs.views.programs import ProgramListView
 from programs.views.students import StudentListView
+
+
+def _login_lead(client, user, organization):
+    settings = dict(organization.settings or {})
+    settings.update(org_account_enabled=True, org_email_domain="example.com")
+    organization.settings = settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=user.email,
+    )
 
 
 class OrganizationModelTests(TestCase):
@@ -76,10 +92,17 @@ class OrganizationMiddlewareTests(TestCase):
 
     def test_dashboard_request_gets_organization(self):
         # Full-stack: the middleware runs on real requests too.
-        user = get_user_model().objects.create_superuser(
+        user = get_user_model().objects.create_user(
             username="boss", email="boss@example.com", password="pw"  # nosec B106
         )
-        self.client.force_login(user)
+        organization = Organization.objects.get(slug="gos")
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        _login_lead(self.client, user, organization)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
 
@@ -111,8 +134,11 @@ class ProgramForOrganizationTests(TestCase):
             name="Rival Program", organization=self.other, active=True
         )
 
-        user = get_user_model().objects.create_superuser(
+        user = get_user_model().objects.create_user(
             username="lead", email="lead@example.com", password="pw"  # nosec B106
+        )
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.gos, role="LeadMentor", is_active=True
         )
         request = RequestFactory().get("/profile/")
         request.user = user
@@ -128,10 +154,13 @@ class ProgramForOrganizationTests(TestCase):
             name="Rival Program", organization=self.other, active=True
         )
 
-        user = get_user_model().objects.create_superuser(
+        user = get_user_model().objects.create_user(
             username="lead2", email="lead2@example.com", password="pw"  # nosec B106
         )
-        self.client.force_login(user)
+        UserOrganizationMembership.objects.create(
+            user=user, organization=self.gos, role="LeadMentor", is_active=True
+        )
+        _login_lead(self.client, user, self.gos)
         response = self.client.get(reverse("profile_dashboard"))
         self.assertContains(response, "GoS Program")
         self.assertNotContains(response, "Rival Program")

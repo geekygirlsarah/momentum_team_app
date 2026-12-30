@@ -3,6 +3,7 @@ import datetime
 from django.test import TestCase
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import BackgroundChecksForm
 from programs.models import Adult, BackgroundCheck, BackgroundCheckType, Student
@@ -93,13 +94,23 @@ class BackgroundChecksViewTests(TestCase):
     def setUp(self):
         from django.contrib.auth.models import Group, User
 
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+
         self.bct_fbi = BackgroundCheckType.objects.create(
+            organization=self.organization,
             name="FBI Fingerprint (Act 114)",
             validity_years=5,
             applies_to_students=True,
             student_min_age=17,
         )
         self.bct_sp = BackgroundCheckType.objects.create(
+            organization=self.organization,
             name="PA State Police Criminal History (PATCH)",
             validity_years=5,
             applies_to_students=True,
@@ -107,22 +118,29 @@ class BackgroundChecksViewTests(TestCase):
         )
 
         self.user = User.objects.create_user(
-            username="lead", password="pass12345"  # nosec B106
+            username="lead",
+            email="lead@example.com",
         )
         self.group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(self.group)
         UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="lead", password="pass12345")  # nosec B106
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def test_student_edit_saves_background_checks_for_lead_mentor(self):
         from django.urls import reverse
 
         student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="A",
             last_name="B",
             date_of_birth=datetime.date(2008, 1, 1),
@@ -148,7 +166,9 @@ class BackgroundChecksViewTests(TestCase):
     def test_adult_edit_saves_background_checks_for_lead_mentor(self):
         from django.urls import reverse
 
-        adult = Adult.objects.create(legal_first_name="C", last_name="D")
+        adult = Adult.objects.create(
+            organization=self.organization, legal_first_name="C", last_name="D"
+        )
         url = reverse("adult_edit", args=[adult.pk])
         resp = self.client.post(
             url,
@@ -181,9 +201,7 @@ class BackgroundCheckStatusTagTests(TestCase):
             student_min_age=17,
         )
 
-        self.student_user = User.objects.create_user(
-            username="student", password="pass12345"  # nosec B106
-        )
+        self.student_user = User.objects.create_user(username="student")
         self.student = Student.objects.create(
             user=self.student_user,
             legal_first_name="A",
@@ -228,19 +246,29 @@ class StudentDetailBackgroundCheckViewTests(TestCase):
 
         from programs.models import Enrollment, Program, ProgramFeature
 
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.bct_fbi = BackgroundCheckType.objects.create(
+            organization=self.organization,
             name="FBI Fingerprint (Act 114)",
             validity_years=5,
             applies_to_students=True,
             student_min_age=17,
         )
         self.bct_sp = BackgroundCheckType.objects.create(
+            organization=self.organization,
             name="PA State Police Criminal History (PATCH)",
             validity_years=5,
             applies_to_students=True,
             student_min_age=17,
         )
         self.bct_ca = BackgroundCheckType.objects.create(
+            organization=self.organization,
             name="PA Child Abuse History (Act 151)",
             validity_years=5,
             applies_to_students=True,
@@ -248,9 +276,11 @@ class StudentDetailBackgroundCheckViewTests(TestCase):
         )
 
         self.student_user = User.objects.create_user(
-            username="student", password="pass12345"  # nosec B106
+            username="student",
+            email="student@example.com",
         )
         self.student = Student.objects.create(
+            organization=self.organization,
             user=self.student_user,
             legal_first_name="A",
             last_name="B",
@@ -259,7 +289,9 @@ class StudentDetailBackgroundCheckViewTests(TestCase):
         feature, _ = ProgramFeature.objects.get_or_create(
             key="background-checks", defaults={"name": "Background Checks"}
         )
-        self.program = Program.objects.create(name="Test Program")
+        self.program = Program.objects.create(
+            name="Test Program", organization=self.organization
+        )
         self.program.features.add(feature)
         Enrollment.objects.create(student=self.student, program=self.program)
         UserOrganizationMembership.objects.update_or_create(
@@ -268,7 +300,12 @@ class StudentDetailBackgroundCheckViewTests(TestCase):
             role="Student",
             defaults={"is_active": True},
         )
-        self.client.login(username="student", password="pass12345")  # nosec B106
+        scoped_login(
+            self.client,
+            self.student_user,
+            organization=self.organization,
+            login_email=self.student_user.email,
+        )
 
     def test_not_required_shows_not_needed_message(self):
         from django.urls import reverse

@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-29
+
+### Added
+- Signed travel file cleanup can be previewed with `retry_signed_permission_cleanup --dry-run` without deleting files.
+
+### Changed
+- Local development can opt into loopback-only login IP resolution without changing the configured email backend.
+- The team login page prioritizes code entry after a request, displays notices once, and shows the configured portal support contact.
+- Enabled scoped authentication for tenant and platform accounts. Tenant sign-in is available at `/login/` (`/tenant-login/` remains a compatibility alias), while platform sign-in remains at `/platform-admin/login/`; each sign-in is restricted to its appropriate host and scope.
+- Tenant sign-in now uses `/login/`; `/tenant-login/` remains available as a compatibility alias, while platform sign-in stays at `/platform-admin/login/`.
+
 ## 2026-12-25
 
 ### Changed

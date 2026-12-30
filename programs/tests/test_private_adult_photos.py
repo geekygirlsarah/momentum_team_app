@@ -10,6 +10,7 @@ from django.core.files.base import ContentFile
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 
@@ -17,7 +18,7 @@ _TMP_MEDIA = tempfile.mkdtemp(prefix="private-adult-photos-")
 
 
 @override_settings(
-    ALLOWED_HOSTS=[".localhost", "testserver"],
+    ALLOWED_HOSTS=[".localhost", "testserver", "momentumteam.app", ".momentumteam.app"],
     MEDIA_ROOT=_TMP_MEDIA,
 )
 class PrivateAdultPhotoTests(TestCase):
@@ -97,12 +98,23 @@ class PrivateAdultPhotoTests(TestCase):
         anonymous = self.client.get(url, HTTP_HOST=self.host)
         self.assertEqual(anonymous.status_code, 302)
 
-        self.client.force_login(member)
+        scoped_login(
+            self.client,
+            member,
+            organization=self.organization,
+            host=self.host,
+        )
         allowed = self.client.get(url, HTTP_HOST=self.host)
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(b"".join(allowed.streaming_content), b"adult photo bytes")
 
-        self.client.force_login(foreign_member)
+        foreign_host = f"{self.foreign_organization.subdomain}.localhost"
+        scoped_login(
+            self.client,
+            foreign_member,
+            organization=self.foreign_organization,
+            host=foreign_host,
+        )
         foreign = self.client.get(url, HTTP_HOST=self.host)
         self.assertNotEqual(foreign.status_code, 200)
         self.assertNotIn(b"adult photo bytes", foreign.content)
@@ -112,20 +124,22 @@ class PrivateAdultPhotoTests(TestCase):
         self.assertNotEqual(inactive.status_code, 200)
         self.assertNotIn(b"adult photo bytes", inactive.content)
 
-    def test_platform_superuser_can_view_local_adult_photo(self):
+    def test_platform_session_cannot_view_tenant_adult_photo_without_tenant_context(
+        self,
+    ):
         admin = get_user_model().objects.create_superuser(
             username="adult-photo-platform-admin",
             email="admin@example.test",
         )
-        self.client.force_login(admin)
+        scoped_login(self.client, admin, platform=True)
 
         response = self.client.get(
             reverse("adult_photo", kwargs={"pk": self.adult.pk}),
             HTTP_HOST=self.host,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"adult photo bytes")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(b"adult photo bytes", response.content)
 
     def test_adult_photo_endpoint_requires_organization_context(self):
         from programs.views.adults import AdultPhotoView
@@ -149,7 +163,12 @@ class PrivateAdultPhotoTests(TestCase):
         member = self.create_member(
             "adult-photo-page-member", self.organization, role="LeadMentor"
         )
-        self.client.force_login(member)
+        scoped_login(
+            self.client,
+            member,
+            organization=self.organization,
+            host=self.host,
+        )
 
         response = self.client.get(
             reverse("adult_detail", kwargs={"pk": self.adult.pk}),

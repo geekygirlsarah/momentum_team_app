@@ -4,6 +4,10 @@ from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory, TestCase
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
+from organizations.utils import get_default_organization
+
 TARGET_APP_LABELS = {
     "applications",
     "attendance",
@@ -29,6 +33,7 @@ class AdminSuperuserOnlyTests(TestCase):
             username="platform-admin",
             email="platform-admin@example.test",
         )
+        self.organization = get_default_organization()
         self.request = RequestFactory().get("/admin/")
         self.admin_models = [
             (model, model_admin)
@@ -77,14 +82,22 @@ class AdminSuperuserOnlyTests(TestCase):
         self.staff.user_permissions.add(
             *Permission.objects.filter(content_type=user_content_type)
         )
-        self.client.force_login(self.staff)
+        UserOrganizationMembership.objects.create(
+            user=self.staff, organization=self.organization, role="Staff"
+        )
+        scoped_login(
+            self.client,
+            self.staff,
+            organization=self.organization,
+            host="testserver",
+        )
 
         response = self.client.get("/admin/auth/user/")
 
         self.assertEqual(response.status_code, 404)
 
     def test_superusers_keep_builtin_user_admin_access(self):
-        self.client.force_login(self.superuser)
+        scoped_login(self.client, self.superuser, platform=True)
 
         response = self.client.get("/admin/auth/user/")
 

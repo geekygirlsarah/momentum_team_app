@@ -35,7 +35,11 @@ from outreach.services import (
     notify_outreach_signup,
     notify_student_event_deleted,
 )
-from outreach.tests.factories import add_gos_membership, create_outreach_event
+from outreach.tests.factories import (
+    add_gos_membership,
+    create_outreach_event,
+    scoped_test_login,
+)
 from programs.models import Adult, Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -106,6 +110,9 @@ class OutreachNotificationsTest(TestCase):
         )
         self.lead_user.groups.add(self.lead_mentor_group)
         add_gos_membership(self.lead_user, "LeadMentor")
+        add_gos_membership(self.student1_user, "Student")
+        add_gos_membership(self.student2_user, "Student")
+        add_gos_membership(self.mentor_user, "Mentor")
         self.lead_adult = Adult.objects.create(
             user=self.lead_user,
             legal_first_name="Lead",
@@ -150,7 +157,7 @@ class OutreachNotificationsTest(TestCase):
         )
         OutreachMentorSignup.objects.create(adult=self.mentor_adult, shift=self.shift)
 
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         url = reverse("outreach:shift_signup", args=[self.program.id, self.shift.pk])
         resp = self.client.post(url, {"role": OutreachSignup.CHAMPION})
         self.assertEqual(resp.status_code, 302)
@@ -189,7 +196,7 @@ class OutreachNotificationsTest(TestCase):
         self.assertIn("Robotics Workshop", content)
 
     def test_student_helper_signup_sends_email_with_ics(self):
-        self.client.login(username="student2", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student2_user)
         url = reverse("outreach:shift_signup", args=[self.program.id, self.shift.pk])
         resp = self.client.post(url, {"role": OutreachSignup.HELPER})
         self.assertEqual(resp.status_code, 302)
@@ -200,7 +207,7 @@ class OutreachNotificationsTest(TestCase):
         self.assertIn("Helper", email.subject)
 
     def test_student_creates_event_auto_champion_sends_email(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         url = reverse("outreach:event_create", args=[self.program.id])
         post_data = {
             "name": "STEM Demo Day",
@@ -234,7 +241,7 @@ class OutreachNotificationsTest(TestCase):
         mail.outbox.clear()
 
         # Mentor adds student2 as helper, keeping student1 as champion
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -257,7 +264,7 @@ class OutreachNotificationsTest(TestCase):
             student=self.student1, shift=self.shift, role=OutreachSignup.CHAMPION
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_mentor_signup", args=[self.program.id, self.shift.pk]
         )
@@ -288,7 +295,7 @@ class OutreachNotificationsTest(TestCase):
         self.assertEqual(mimetype, "text/calendar")
 
     def test_lead_mentor_manage_mentor_signups_sends_email_to_new_mentors(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "outreach:shift_manage_mentor_signups",
             args=[self.program.id, self.shift.pk],
@@ -337,7 +344,12 @@ class OutreachNotificationsTest(TestCase):
             defaults={"is_active": True},
         )
 
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(
+            self.client,
+            self.student1_user,
+            organization=org,
+            host="custom.momentumteam.app",
+        )
         url = reverse("outreach:shift_signup", args=[self.program.id, self.shift.pk])
         resp = self.client.post(
             url,
@@ -630,7 +642,7 @@ class OutreachNotificationsTest(TestCase):
 
         mail.outbox.clear()
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         url = reverse("outreach:event_delete", args=[self.program.id, self.event.pk])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -687,7 +699,7 @@ class OutreachNotificationsTest(TestCase):
     def test_event_deletion_with_no_signups_sends_no_emails(self):
         mail.outbox.clear()
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         url = reverse("outreach:event_delete", args=[self.program.id, self.event.pk])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -717,7 +729,7 @@ class OutreachNotificationsTest(TestCase):
 
         mail.outbox.clear()
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
         url = reverse("outreach:event_delete", args=[self.program.id, self.event.pk])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)

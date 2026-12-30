@@ -12,6 +12,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils.crypto import get_random_string
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.forms import (
     AddExistingStudentToProgramForm,
@@ -29,6 +30,12 @@ class ActiveStudentDropdownTests(TestCase):
 
     def setUp(self):
         self.program = Program.objects.create(name="Season")
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
         self.other_program = Program.objects.create(name="Past Season")
         self.active = Student.objects.create(legal_first_name="Active", last_name="A")
         Enrollment.objects.create(
@@ -71,9 +78,7 @@ class ActiveStudentDropdownTests(TestCase):
 
     def test_adult_form_students_field_excludes_graduated(self):
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        user = User.objects.create_user(
-            username="admin", password="password"
-        )  # nosec B106
+        user = User.objects.create_user(username="admin")
         user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
             user=user,
@@ -137,7 +142,8 @@ class ActiveStudentDropdownTests(TestCase):
         parent.students.add(self.active)
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         user = User.objects.create_user(
-            username="lead_bal", password="password123"  # nosec B106
+            username="lead_bal",
+            email="lead_bal@example.com",
         )
         user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
@@ -146,7 +152,12 @@ class ActiveStudentDropdownTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="lead_bal", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            user,
+            organization=self.program.organization,
+            login_email=user.email,
+        )
 
         response = self.client.post(
             reverse("program_dues_email", args=[self.program.pk]),
@@ -187,7 +198,8 @@ class ActiveStudentDropdownTests(TestCase):
         parent.students.add(self.active)
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         user = User.objects.create_user(
-            username="lead_bal_img", password="password123"  # nosec B106
+            username="lead_bal_img",
+            email="lead_bal_img@example.com",
         )
         user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
@@ -196,7 +208,12 @@ class ActiveStudentDropdownTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="lead_bal_img", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            user,
+            organization=self.program.organization,
+            login_email=user.email,
+        )
 
         png_data_url = (
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
@@ -268,7 +285,8 @@ class ActiveStudentDropdownTests(TestCase):
 
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         user = User.objects.create_user(
-            username="lead_bal_filter", password="password123"  # nosec B106
+            username="lead_bal_filter",
+            email="lead_bal_filter@example.com",
         )
         user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
@@ -277,9 +295,12 @@ class ActiveStudentDropdownTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(
-            username="lead_bal_filter", password="password123"
-        )  # nosec B106
+        scoped_login(
+            self.client,
+            user,
+            organization=self.program.organization,
+            login_email=user.email,
+        )
 
         # 1. recipient_filter = "all"
         mail.outbox = []
@@ -381,19 +402,30 @@ class ProgramStudentListSeparationTests(TestCase):
     """Program-scoped list pages must separate inactive students."""
 
     def setUp(self):
-        self.password = "test_pass_123"  # nosec B105
         self.user = User.objects.create_user(
-            username="leadmentor", password=self.password
+            username="leadmentor",
+            email="leadmentor@example.com",
         )
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(self.lead_group)
-        self.client.login(username="leadmentor", password=self.password)
         self.program = Program.objects.create(name="FLL 2025")
         UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.program.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.program.organization,
+            login_email=self.user.email,
         )
         self.active = Student.objects.create(legal_first_name="Active", last_name="A")
         self.active_enrollment = Enrollment.objects.create(
@@ -433,17 +465,35 @@ class ProgramStudentListSeparationTests(TestCase):
 
 class InactiveStudentTest(TestCase):
     def setUp(self):
-        self.admin_user = User.objects.create_superuser(
-            username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
-        )
-        self.client.login(username="admin", password="password")  # nosec B106
         self.program = Program.objects.create(
             name="Test Program",
             active=True,
             start_date="2026-01-01",
             end_date="2026-12-31",
+        )
+        self.admin_user = User.objects.create_user(
+            username="admin",
+            email="admin@example.com",
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.admin_user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.admin_user,
+            organization=self.program.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.admin_user,
+            organization=self.program.organization,
+            login_email=self.admin_user.email,
         )
         self.student = Student.objects.create(
             preferred_first_name="Active",
@@ -476,8 +526,7 @@ class InactiveStudentTest(TestCase):
     def test_program_detail_hides_inactive_students_from_mentor(self):
         mentor_user = User.objects.create_user(
             username="mentor_tester",
-            password="password",
-            email="mentor_tester@andrew.cmu.edu",  # nosec B106
+            email="mentor_tester@example.com",
         )
         Adult.objects.create(
             legal_first_name="Mentor",
@@ -496,7 +545,12 @@ class InactiveStudentTest(TestCase):
             defaults={"is_active": True},
         )
 
-        self.client.force_login(mentor_user)
+        scoped_login(
+            self.client,
+            mentor_user,
+            organization=self.program.organization,
+            login_email=mentor_user.email,
+        )
         response = self.client.get(reverse("program_detail", args=[self.program.pk]))
         self.assertEqual(response.status_code, 200)
         active_enrollments = list(response.context["active_enrollments"])
@@ -541,11 +595,30 @@ class InactiveStudentTest(TestCase):
 class InactiveStudentsDuesTest(TestCase):
     def setUp(self):
         password = get_random_string(32)
-        self.user = User.objects.create_superuser(
+        self.program = Program.objects.create(name="Test Program")
+        self.user = User.objects.create_user(
             username="admin", password=password, email="admin@example.com"
         )
-        self.client.login(username="admin", password=password)
-        self.program = Program.objects.create(name="Test Program")
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.program.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        organization_settings = dict(self.program.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.program.organization.settings = organization_settings
+        self.program.organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.program.organization,
+            login_email=self.user.email,
+        )
 
     def test_inactive_students_separated(self):
         student_active = Student.objects.create(

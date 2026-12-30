@@ -20,6 +20,7 @@ from orders.tests.base import (
     make_program,
     make_student_user,
     make_vendor,
+    scoped_test_login,
 )
 
 
@@ -44,7 +45,7 @@ class VendorAccessTests(TestCase):
         self.list_url = reverse("orders:vendor_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_can_list_vendors(self):
         make_vendor()
@@ -76,7 +77,7 @@ class VendorManageTests(TestCase):
         self.create_url = reverse("orders:vendor_create", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def test_lead_creates_vendor(self):
         self.login(self.lead)
@@ -241,7 +242,7 @@ class VendorOrderFlowTests(TestCase):
         self.list_url = reverse("orders:order_list", args=[self.program.id])
 
     def login(self, user):
-        self.client.force_login(user)
+        scoped_test_login(self.client, user)
 
     def _item_data(self, item, **overrides):
         data = {

@@ -1,7 +1,9 @@
-from django.contrib.auth.models import Group, User
-from django.test import Client, TestCase
+from django.contrib.auth import get_user_model
+from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 
 
@@ -9,18 +11,22 @@ class PreferredNameDisplayTest(TestCase):
     """Preferred names should be shown instead of legal names on list/detail pages."""
 
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.user = get_user_model().objects.create_user(
             username="leadmentor",
-            email="lead@example.com",
-            password="password",  # nosec B106
         )
-        group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.user.groups.add(group)
-
-        self.client = Client()
-        self.client.login(username="leadmentor", password="password")  # nosec B106
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.organization, role="LeadMentor"
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=f"scoped-test-{self.user.pk}@andrew.cmu.edu",
+        )
 
         self.mentor = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Robert",
             preferred_first_name="Bobby",
             last_name="Smith",
@@ -29,6 +35,7 @@ class PreferredNameDisplayTest(TestCase):
             personal_email="bobby@example.com",
         )
         self.parent = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="James",
             preferred_first_name="Jim",
             last_name="Jones",
@@ -38,6 +45,7 @@ class PreferredNameDisplayTest(TestCase):
             email_updates=True,
         )
         self.alumni = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Patricia",
             preferred_first_name="Pat",
             last_name="Lee",
@@ -46,6 +54,7 @@ class PreferredNameDisplayTest(TestCase):
             personal_email="pat@example.com",
         )
         self.legal_only = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Michael",
             last_name="Brown",
             is_mentor=True,
@@ -56,7 +65,9 @@ class PreferredNameDisplayTest(TestCase):
         )
 
         self.student = Student.objects.create(
-            preferred_first_name="Test", last_name="Student"
+            organization=self.organization,
+            preferred_first_name="Test",
+            last_name="Student",
         )
         self.parent.students.add(self.student)
         self.legal_only.students.add(self.student)

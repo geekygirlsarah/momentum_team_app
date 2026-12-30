@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -48,8 +49,14 @@ class StudentActivationTenantPermissionTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.alpha, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead)
         self.alpha_host = "activation-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email="activation-alpha-lead@example.test",
+        )
 
     def tenant_post(self, path):
         return self.client.post(path, HTTP_HOST=self.alpha_host)

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -17,6 +18,7 @@ from applications.models import (
     ApplicationDocumentSubmission,
     OtpVerifyResult,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -458,18 +460,31 @@ class PrivateApplicationDocumentAccessTests(TestCase):
     def test_staff_download_requires_tenant_reviewer_access_and_uses_protected_route(
         self,
     ):
-        user = get_user_model().objects.create_superuser(
+        user = get_user_model().objects.create_user(
             username="private-doc-reviewer",
             email="reviewer@example.test",
             password=secrets.token_urlsafe(32),
         )
+        group, _ = Group.objects.get_or_create(name="LeadMentor")
+        permission = Permission.objects.get(
+            codename="review_application",
+            content_type__app_label="applications",
+        )
+        group.permissions.add(permission)
+        user.groups.add(group)
         UserOrganizationMembership.objects.create(
             user=user,
             organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host=self.host,
+            login_email="reviewer@example.test",
+        )
         detail = self.client.get(
             reverse(
                 "application_review_detail",

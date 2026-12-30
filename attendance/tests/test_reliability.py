@@ -24,7 +24,7 @@ from attendance.services import (
 )
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
-from .base import make_program, make_student
+from .base import make_lead_mentor_user, make_program, make_student, scoped_test_login
 
 
 class AttendanceServiceReliabilityTests(TestCase):
@@ -197,10 +197,8 @@ class KioskApiReliabilityTests(TestCase):
 class RFIDManagementReliabilityTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.user = User.objects.create_superuser(
-            username="admin", email="admin@example.com", password="password"
-        )  # nosec B106
-        self.client.login(username="admin", password="password")  # nosec B106
+        self.user = make_lead_mentor_user(username="admin")
+        scoped_test_login(self.client, self.user)
 
         self.student_a = make_student(
             preferred_first_name="Student", last_name="A", graduation_year=2027

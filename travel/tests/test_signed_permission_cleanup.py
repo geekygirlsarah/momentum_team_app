@@ -163,7 +163,12 @@ class SignedPermissionCleanupTests(TestCase):
             with self.assertLogs("travel.cleanup", level="WARNING") as logs:
                 with self.captureOnCommitCallbacks(execute=True):
                     self.event.delete()
-            self.assertNotIn("sensitive path", " ".join(logs.output))
+            output = " ".join(logs.output)
+            pending = TravelSignedFileDeletion.objects.get(file_name=self.name)
+            self.assertIn(f"organization_id={self.organization.pk}", output)
+            self.assertIn(f"deletion_id={pending.pk}", output)
+            self.assertNotIn("sensitive path", output)
+            self.assertNotIn(self.name, output)
         self.assertTrue(
             TravelSignedFileDeletion.objects.filter(file_name=self.name).exists()
         )
@@ -190,6 +195,22 @@ class SignedPermissionCleanupTests(TestCase):
                 organization_id=999999,
                 stdout=StringIO(),
             )
+
+    def test_retry_dry_run_reports_backlog_without_deleting(self):
+        pending = TravelSignedFileDeletion.objects.create(
+            organization=self.organization, file_name=self.name
+        )
+        output = StringIO()
+        with patch.object(self.storage, "delete") as delete:
+            call_command(
+                "retry_signed_permission_cleanup",
+                organization_id=self.organization.pk,
+                dry_run=True,
+                stdout=output,
+            )
+        self.assertIn("1 pending", output.getvalue())
+        delete.assert_not_called()
+        self.assertTrue(TravelSignedFileDeletion.objects.filter(pk=pending.pk).exists())
 
     def test_duplicate_queued_key_is_deleted_only_once(self):
         self.make_signed(self.signup, self.organization, self.name)

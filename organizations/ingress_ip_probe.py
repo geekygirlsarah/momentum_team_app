@@ -49,7 +49,9 @@ class IngressIPProbeView(SuperuserRequiredMixin, View):
                 status=400,
             )
         try:
-            received_ip = normalize_ip_address(resolve_login_client_ip(request))
+            received_ip = normalize_ip_address(
+                resolve_login_client_ip(request, allow_local=False)
+            )
         except ClientIPError:
             result = "missing_or_invalid"
         else:

@@ -90,6 +90,23 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             )
         self.backend = ToSendEmailBackend(api_key="test-api-key")
 
+    def test_failed_mapping_logs_organization_without_provider_or_recipient(self):
+        with (
+            self.assertLogs("programs.utils.tosend_webhooks", level="WARNING") as logs,
+            mock.patch(
+                "programs.utils.tosend_webhooks.TrustedOutgoingEmailRecipient.objects.filter",
+                side_effect=RuntimeError("private failure"),
+            ),
+        ):
+            record_trusted_outgoing_message(
+                self.alpha.pk, "private-provider-id", ["secret@example.test"]
+            )
+        output = "\n".join(logs.output)
+        self.assertIn(f"organization_id={self.alpha.pk}", output)
+        self.assertIn("RuntimeError", output)
+        for secret in ("private failure", "private-provider-id", "secret@example.test"):
+            self.assertNotIn(secret, output)
+
     def _message(self, organization, recipient, *, track=True, cc=None, bcc=None):
         from django.core.mail import EmailMultiAlternatives
 

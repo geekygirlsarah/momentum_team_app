@@ -166,8 +166,11 @@ def _geocode_and_store(key: str, query: str) -> Optional[LatLng]:
     """Geocode an address and persist the result (or the miss) in the cache."""
     try:
         point = _geocode_remote(query)
-    except Exception:
-        logger.warning("Address geocoding lookup failed for %r", query, exc_info=True)
+    except Exception as exc:
+        logger.warning(
+            "Address geocoding lookup failed (error_type=%s)",
+            type(exc).__name__,
+        )
         point = None
     else:
         # Be polite to the service: Nominatim asks for at most 1 req/s.

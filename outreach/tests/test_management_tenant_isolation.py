@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.forms import (
     OutreachEventForm,
@@ -30,6 +31,13 @@ class OutreachManagementTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Outreach Beta", slug="outreach-beta", subdomain="outreach-beta"
         )
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="outreach", defaults={"name": "Outreach"}
         )
@@ -47,8 +55,8 @@ class OutreachManagementTenantIsolationTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.alpha, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.user)
         self.alpha_host = "outreach-alpha.localhost"
+        self.login_as_alpha(self.user)
         self.beta_student = Student.objects.create(
             organization=self.beta,
             legal_first_name="BetaPrivate",
@@ -83,6 +91,15 @@ class OutreachManagementTenantIsolationTests(TestCase):
             end_time=time(12),
         )
         return event, shift
+
+    def login_as_alpha(self, user):
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=user.email or f"{user.username}@example.com",
+        )
 
     def make_alpha_student(self, username):
         student_user = get_user_model().objects.create_user(username=username)
@@ -296,7 +313,7 @@ class OutreachManagementTenantIsolationTests(TestCase):
             student=student,
             role=OutreachSignup.HELPER,
         )
-        self.client.force_login(student_user)
+        self.login_as_alpha(student_user)
 
         with patch("outreach.services.notify_outreach_signup"):
             response = self.client.post(
@@ -332,7 +349,7 @@ class OutreachManagementTenantIsolationTests(TestCase):
             student=student,
             role=OutreachSignup.HELPER,
         )
-        self.client.force_login(student_user)
+        self.login_as_alpha(student_user)
 
         signup_url = reverse(
             "outreach:shift_signup",

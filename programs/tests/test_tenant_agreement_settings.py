@@ -6,6 +6,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -21,14 +22,32 @@ class TenantAgreementSettingsTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.get(slug="gos")
         self.other_org = Organization.objects.create(name="Other", slug="other")
-        self.lead = get_user_model().objects.create_user(username="tenant-lead")
-        UserOrganizationMembership.objects.create(
-            user=self.lead, organization=self.org, role="LeadMentor"
+        for organization in (self.org, self.other_org):
+            organization_settings = dict(organization.settings or {})
+            organization_settings.update(
+                org_account_enabled=True, org_email_domain="example.test"
+            )
+            organization.settings = organization_settings
+            organization.save(update_fields=["settings"])
+        self.lead = get_user_model().objects.create_user(
+            username="tenant-lead", email="tenant-lead@example.test"
         )
         UserOrganizationMembership.objects.create(
-            user=self.lead, organization=self.other_org, role="LeadMentor"
+            user=self.lead,
+            organization=self.org,
+            role="LeadMentor",
+            is_active=True,
         )
-        self.client.force_login(self.lead)
+        self.other_lead = get_user_model().objects.create_user(
+            username="other-tenant-lead", email="other-lead@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            user=self.other_lead,
+            organization=self.other_org,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self._login_as(self.lead, self.org, "testserver")
         self.local = self.make_agreement(self.org, "shared", 1, "Local agreement")
         self.foreign = self.make_agreement(
             self.other_org, "shared", 5, "Foreign agreement"
@@ -46,6 +65,15 @@ class TenantAgreementSettingsTests(TestCase):
             content="Original content",
             effective_date="2025-01-01",
             is_active=active,
+        )
+
+    def _login_as(self, user, organization, host):
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
         )
 
     def agreement_data(self, action, agreement=None, **changes):
@@ -77,6 +105,7 @@ class TenantAgreementSettingsTests(TestCase):
         self.assertNotIn("foreign-only", response.context["mentor_agreement_slugs"])
         self.assertNotContains(response, "Foreign only agreement")
 
+        self._login_as(self.other_lead, self.other_org, "other.localhost")
         response = self.client.get(
             reverse("portal_settings"),
             {"tab": "agreements"},
@@ -118,6 +147,7 @@ class TenantAgreementSettingsTests(TestCase):
         self.assertTrue(self.local.is_active)
 
     def test_add_on_other_tenant_does_not_default_to_gos(self):
+        self._login_as(self.other_lead, self.other_org, "other.localhost")
         response = self.client.post(
             reverse("portal_agreements"),
             self.agreement_data("add_agreement"),
@@ -148,6 +178,7 @@ class TenantAgreementSettingsTests(TestCase):
         self.assertTrue(self.foreign.is_active)
 
     def test_other_tenant_update_creates_version_in_other_tenant(self):
+        self._login_as(self.other_lead, self.other_org, "other.localhost")
         response = self.client.post(
             reverse("portal_agreements"),
             self.agreement_data("update_agreement", self.foreign),
@@ -292,11 +323,13 @@ class TenantAgreementSettingsTests(TestCase):
                     transaction.set_rollback(True)
 
     def test_non_lead_cannot_read_or_mutate_agreements(self):
-        mentor = get_user_model().objects.create_user(username="tenant-mentor")
-        UserOrganizationMembership.objects.create(
-            user=mentor, organization=self.org, role="Mentor"
+        mentor = get_user_model().objects.create_user(
+            username="tenant-mentor", email="tenant-mentor@example.test"
         )
-        self.client.force_login(mentor)
+        UserOrganizationMembership.objects.create(
+            user=mentor, organization=self.org, role="Mentor", is_active=True
+        )
+        self._login_as(mentor, self.org, "testserver")
         response = self.client.get(reverse("portal_settings"), {"tab": "agreements"})
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
         for action in (
@@ -324,9 +357,22 @@ class TenantAgreementSettingsTests(TestCase):
                 )
 
     def test_lead_role_in_another_tenant_does_not_grant_access(self):
-        UserOrganizationMembership.objects.filter(
-            user=self.lead, organization=self.other_org, role="LeadMentor"
-        ).update(role="Mentor")
+        outside_lead = get_user_model().objects.create_user(
+            username="outside-tenant-lead", email="outside-lead@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            user=outside_lead,
+            organization=self.org,
+            role="LeadMentor",
+            is_active=True,
+        )
+        UserOrganizationMembership.objects.create(
+            user=outside_lead,
+            organization=self.other_org,
+            role="Mentor",
+            is_active=True,
+        )
+        self._login_as(outside_lead, self.other_org, "other.localhost")
         response = self.client.get(
             reverse("portal_settings"), HTTP_HOST="other.localhost"
         )

@@ -9,7 +9,8 @@ row.
 
 from datetime import date
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group as AuthGroup
+from django.contrib.auth.models import Permission, User
 from django.db import connection
 from django.template.loader import render_to_string
 from django.test import Client, TestCase, override_settings
@@ -17,7 +18,12 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from organizations.models import Organization, OrganizationDomain
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import (
+    Organization,
+    OrganizationDomain,
+    UserOrganizationMembership,
+)
 from organizations.utils import get_organization_email_settings
 from programs.models import (
     Adult,
@@ -38,6 +44,35 @@ def _count_queries(func):
     with CaptureQueriesContext(connection) as ctx:
         func()
     return len(ctx.captured_queries)
+
+
+def _scoped_lead_login(client, user, organization):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
+    user.groups.add(lead_group)
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role="LeadMentor",
+        defaults={"is_active": True},
+    )
+    user.user_permissions.add(
+        *Permission.objects.filter(
+            content_type__app_label="programs",
+            codename__in=("view_student", "view_adult"),
+        )
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
@@ -119,20 +154,27 @@ class ListViewQueryOptimizationTest(TestCase):
     NUM = 10
 
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.user = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        _scoped_lead_login(self.client, self.user, self.organization)
 
-        self.programs = [Program.objects.create(name=f"Program {i}") for i in range(3)]
-        schools = [School.objects.create(name=f"School {i}") for i in range(self.NUM)]
+        self.programs = [
+            Program.objects.create(name=f"Program {i}", organization=self.organization)
+            for i in range(3)
+        ]
+        schools = [
+            School.objects.create(name=f"School {i}", organization=self.organization)
+            for i in range(self.NUM)
+        ]
 
         self.students = []
         for i in range(self.NUM):
             student = Student.objects.create(
+                organization=self.organization,
                 legal_first_name=f"Student{i}",
                 last_name="Zebra",
                 school=schools[i],
@@ -145,6 +187,7 @@ class ListViewQueryOptimizationTest(TestCase):
         # Link the same two adults to every student as primary/secondary.
         self.adults = [
             Adult.objects.create(
+                organization=self.organization,
                 legal_first_name=f"Parent{i}",
                 last_name="Doe",
                 is_parent=True,
@@ -167,7 +210,10 @@ class ListViewQueryOptimizationTest(TestCase):
         # Mentors/alumni: each linked to two students.
         self.mentors = [
             Adult.objects.create(
-                legal_first_name=f"Mentor{i}", last_name="Doe", is_mentor=True
+                organization=self.organization,
+                legal_first_name=f"Mentor{i}",
+                last_name="Doe",
+                is_mentor=True,
             )
             for i in range(self.NUM)
         ]
@@ -232,8 +278,15 @@ class ListViewQueryOptimizationTest(TestCase):
 
     def test_badge_count_resolves_memberships_once(self):
         organization = self.students[0].organization
-        with self.assertNumQueries(1):
+        with CaptureQueriesContext(connection) as queries:
             self.assertEqual(unread_notification_count(self.user, organization), 0)
+        membership_queries = [
+            query
+            for query in queries.captured_queries
+            if "organizations_userorganizationmembership" in query["sql"]
+        ]
+        self.assertEqual(len(queries.captured_queries), 3)
+        self.assertEqual(len(membership_queries), 1)
 
     def test_parent_list_query_count_is_bounded(self):
         def fetch():
@@ -298,15 +351,17 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
     NUM = 10
 
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.user = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        _scoped_lead_login(self.client, self.user, self.organization)
 
-        self.program = Program.objects.create(name="Photo Program")
+        self.program = Program.objects.create(
+            name="Photo Program", organization=self.organization
+        )
         self.group = Group.objects.create(
             organization=self.program.organization,
             program=self.program,
@@ -314,7 +369,9 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
         )
         for i in range(self.NUM):
             student = Student.objects.create(
-                legal_first_name=f"Student{i}", last_name="Zebra"
+                organization=self.organization,
+                legal_first_name=f"Student{i}",
+                last_name="Zebra",
             )
             enrollment = Enrollment.objects.create(
                 student=student, program=self.program
@@ -339,7 +396,9 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
         )
         for i in range(3):
             student = Student.objects.create(
-                legal_first_name=f"Additional Student {i}", last_name="Zebra"
+                organization=self.organization,
+                legal_first_name=f"Additional Student {i}",
+                last_name="Zebra",
             )
             enrollment = Enrollment.objects.create(
                 student=student, program=self.program
@@ -351,23 +410,34 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
 
 class StudentDetailQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.user = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        _scoped_lead_login(self.client, self.user, self.organization)
 
-        school = School.objects.create(name="High School")
+        school = School.objects.create(
+            name="High School", organization=self.organization
+        )
         parent1 = Adult.objects.create(
-            legal_first_name="Mom", last_name="Doe", is_parent=True
+            organization=self.organization,
+            legal_first_name="Mom",
+            last_name="Doe",
+            is_parent=True,
         )
         parent2 = Adult.objects.create(
-            legal_first_name="Dad", last_name="Doe", is_parent=True
+            organization=self.organization,
+            legal_first_name="Dad",
+            last_name="Doe",
+            is_parent=True,
         )
         self.student = Student.objects.create(
-            preferred_first_name="Jane", last_name="Doe", school=school
+            organization=self.organization,
+            preferred_first_name="Jane",
+            last_name="Doe",
+            school=school,
         )
         AdultStudentRelationship.objects.create(adult=parent1, student=self.student)
         AdultStudentRelationship.objects.create(adult=parent2, student=self.student)
@@ -388,7 +458,9 @@ class StudentDetailQueryOptimizationTest(TestCase):
             )
         ethnicity = RaceEthnicity.objects.create(key="test", name="Test")
         self.student.race_ethnicities.add(ethnicity)
-        program = Program.objects.create(name="Program A")
+        program = Program.objects.create(
+            name="Program A", organization=self.organization
+        )
         Enrollment.objects.create(student=self.student, program=program)
 
     def test_student_detail_query_count_is_bounded(self):
@@ -404,9 +476,12 @@ class StudentDetailQueryOptimizationTest(TestCase):
             "student_detail is performing an N+1 query pattern",
         )
         for i in range(3):
-            program = Program.objects.create(name=f"Additional Program {i}")
+            program = Program.objects.create(
+                name=f"Additional Program {i}", organization=self.organization
+            )
             Enrollment.objects.create(student=self.student, program=program)
             adult = Adult.objects.create(
+                organization=self.organization,
                 legal_first_name=f"Additional Parent {i}",
                 last_name="Doe",
                 is_parent=True,
@@ -421,20 +496,25 @@ class StudentDetailQueryOptimizationTest(TestCase):
 
 class AdultDetailQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        self.user = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
         )
         self.client = Client()
-        self.client.force_login(self.user)
+        _scoped_lead_login(self.client, self.user, self.organization)
 
         self.adult = Adult.objects.create(
-            legal_first_name="Mom", last_name="Doe", is_parent=True
+            organization=self.organization,
+            legal_first_name="Mom",
+            last_name="Doe",
+            is_parent=True,
         )
         for i in range(3):
             student = Student.objects.create(
-                legal_first_name=f"Student{i}", last_name="Zebra"
+                organization=self.organization,
+                legal_first_name=f"Student{i}",
+                last_name="Zebra",
             )
             AdultStudentRelationship.objects.create(adult=self.adult, student=student)
         for check_type in BackgroundCheckType.objects.filter(is_active=True):
@@ -459,7 +539,9 @@ class AdultDetailQueryOptimizationTest(TestCase):
         )
         for i in range(3):
             student = Student.objects.create(
-                legal_first_name=f"Additional Student {i}", last_name="Zebra"
+                organization=self.organization,
+                legal_first_name=f"Additional Student {i}",
+                last_name="Zebra",
             )
             AdultStudentRelationship.objects.create(adult=self.adult, student=student)
         response = fetch()

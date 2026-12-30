@@ -8,14 +8,16 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from organizations.models import Organization
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Payment, Program, Student
 
 
 class PaymentEditDeleteTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         # Create Lead Mentor
-        self.lead_mentor_user = User.objects.create_superuser(
+        self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
             password="password123",  # nosec B106
@@ -23,10 +25,17 @@ class PaymentEditDeleteTests(TestCase):
         lm_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_mentor_user.groups.add(lm_group)
         self.lead_mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.lead_mentor_user,
             legal_first_name="Lead",
             last_name="Mentor",
             is_mentor=True,
+        )
+        UserOrganizationMembership.objects.create(
+            user=self.lead_mentor_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
         )
 
         # Create Mentor
@@ -36,6 +45,7 @@ class PaymentEditDeleteTests(TestCase):
             password="password123",  # nosec B106
         )
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Regular",
             last_name="Mentor",
@@ -49,6 +59,7 @@ class PaymentEditDeleteTests(TestCase):
             password="password123",  # nosec B106
         )
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Jane",
             last_name="Doe",
@@ -62,6 +73,7 @@ class PaymentEditDeleteTests(TestCase):
             password="password123",  # nosec B106
         )
         self.student = Student.objects.create(
+            organization=self.organization,
             user=self.student_user,
             legal_first_name="Alice",
             last_name="Doe",
@@ -71,12 +83,14 @@ class PaymentEditDeleteTests(TestCase):
 
         # Programs
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Robotics 2026",
             start_date=date(2026, 1, 1),
             end_date=date(2026, 12, 31),
             active=True,
         )
         self.other_program = Program.objects.create(
+            organization=self.organization,
             name="Art 2026",
             start_date=date(2026, 1, 1),
             end_date=date(2026, 12, 31),
@@ -98,8 +112,16 @@ class PaymentEditDeleteTests(TestCase):
             notes="Initial deposit",
         )
 
+    def _login(self, user):
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
+        )
+
     def test_lead_mentor_can_access_edit_payment_view(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_edit", args=[self.program.pk, self.payment.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -109,7 +131,7 @@ class PaymentEditDeleteTests(TestCase):
         self.assertContains(response, "1001")
 
     def test_lead_mentor_can_edit_payment(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_edit", args=[self.program.pk, self.payment.pk])
         data = {
             "student": self.student.pk,
@@ -133,7 +155,7 @@ class PaymentEditDeleteTests(TestCase):
 
     def test_edit_payment_does_not_send_duplicate_notification_email(self):
         mail.outbox.clear()
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_edit", args=[self.program.pk, self.payment.pk])
         data = {
             "student": self.student.pk,
@@ -147,7 +169,7 @@ class PaymentEditDeleteTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_lead_mentor_can_access_delete_payment_view(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_delete", args=[self.program.pk, self.payment.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -157,7 +179,7 @@ class PaymentEditDeleteTests(TestCase):
         self.assertContains(response, self.student.display_name)
 
     def test_lead_mentor_can_delete_payment(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_delete", args=[self.program.pk, self.payment.pk])
         response = self.client.post(url, follow=True)
         self.assertEqual(response.status_code, 200)
@@ -179,9 +201,7 @@ class PaymentEditDeleteTests(TestCase):
             (self.student_user, "student"),
         ]:
             with self.subTest(user=username):
-                self.client.login(
-                    username=username, password="password123"
-                )  # nosec B106
+                self._login(user)
                 url = reverse(
                     "program_payment_edit", args=[self.program.pk, self.payment.pk]
                 )
@@ -206,9 +226,7 @@ class PaymentEditDeleteTests(TestCase):
             (self.student_user, "student"),
         ]:
             with self.subTest(user=username):
-                self.client.login(
-                    username=username, password="password123"
-                )  # nosec B106
+                self._login(user)
                 url = reverse(
                     "program_payment_delete", args=[self.program.pk, self.payment.pk]
                 )
@@ -220,7 +238,7 @@ class PaymentEditDeleteTests(TestCase):
                 self.assertTrue(Payment.objects.filter(pk=self.payment.pk).exists())
 
     def test_edit_payment_wrong_program_redirects_or_denies(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse(
             "program_payment_edit", args=[self.other_program.pk, self.payment.pk]
         )
@@ -228,7 +246,7 @@ class PaymentEditDeleteTests(TestCase):
         self.assertIn(response.status_code, (302, 404))
 
     def test_delete_payment_wrong_program_redirects_or_denies(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse(
             "program_payment_delete", args=[self.other_program.pk, self.payment.pk]
         )
@@ -239,7 +257,7 @@ class PaymentEditDeleteTests(TestCase):
         url = reverse("program_payment_detail", args=[self.program.pk, self.payment.pk])
 
         # Lead mentor sees Edit and Delete buttons
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(
@@ -252,7 +270,7 @@ class PaymentEditDeleteTests(TestCase):
         )
 
         # Parent sees details and print, but not Edit or Delete
-        self.client.login(username="parent", password="password123")  # nosec B106
+        self._login(self.parent_user)
         parent_resp = self.client.get(url)
         self.assertEqual(parent_resp.status_code, 200)
         self.assertNotContains(
@@ -269,7 +287,7 @@ class PaymentEditDeleteTests(TestCase):
         self.enrollment.active = False
         self.enrollment.save()
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login(self.lead_mentor_user)
         url = reverse("program_payment_edit", args=[self.program.pk, self.payment.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -310,7 +328,7 @@ class PaymentEditDeleteTests(TestCase):
             paid_via="check",
             check_number="9001",
         )
-        self.client.force_login(self.lead_mentor_user)
+        self._login(self.lead_mentor_user)
 
         for route_name in ("program_payment_detail", "program_payment_print"):
             with self.subTest(route_name=route_name):

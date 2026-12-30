@@ -3,13 +3,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from cryptography.fernet import Fernet
-from django.contrib.auth.models import Permission, User
+from django.contrib.auth.models import Group, Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import FeeAssignmentEditForm, FeeForm
 from programs.models import (
@@ -51,8 +52,16 @@ class FinanceTenantIsolationTests(TestCase):
         )
         self.alpha_host = "finance-alpha.localhost"
         self.beta_host = "finance-beta.localhost"
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
 
-        self.user = User.objects.create_user(username="finance-lead")
+        self.user = User.objects.create_user(
+            username="finance-lead", email="finance-lead@example.test"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
             organization=self.alpha,
             user=self.user,
@@ -64,7 +73,13 @@ class FinanceTenantIsolationTests(TestCase):
             codename__in=("add_fee", "change_fee"),
         )
         self.user.user_permissions.add(*fee_permissions)
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.user.email,
+        )
 
         self.program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"

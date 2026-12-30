@@ -4,7 +4,8 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
 
@@ -12,6 +13,7 @@ class ProgramListViewUITests(TestCase):
     """Test suite for the updated `/programs` list view UI, metrics, and permissions."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor", password="password123"  # nosec B106
         )
@@ -22,6 +24,7 @@ class ProgramListViewUITests(TestCase):
             username="mentor_user", password="password123"  # nosec B106
         )
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Mentor",
             last_name="User",
@@ -31,6 +34,7 @@ class ProgramListViewUITests(TestCase):
         today = date.today()
         # Active program
         self.active_prog = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC",
             active=True,
             start_date=today - timedelta(days=30),
@@ -46,6 +50,7 @@ class ProgramListViewUITests(TestCase):
         )
         # Upcoming program
         self.upcoming_prog = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FTC",
             active=True,
             start_date=today + timedelta(days=15),
@@ -55,6 +60,7 @@ class ProgramListViewUITests(TestCase):
         )
         # Past program
         self.past_prog = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FLL 2025",
             active=True,
             start_date=today - timedelta(days=400),
@@ -64,6 +70,7 @@ class ProgramListViewUITests(TestCase):
         )
         # Inactive program
         self.inactive_prog = Program.objects.create(
+            organization=self.organization,
             name="Archived Legacy Program",
             active=False,
             start_date=today - timedelta(days=800),
@@ -72,27 +79,59 @@ class ProgramListViewUITests(TestCase):
 
         # Create students and enrollments
         self.student1 = Student.objects.create(
-            legal_first_name="Alice", last_name="Smith", graduated=False
+            organization=self.organization,
+            legal_first_name="Alice",
+            last_name="Smith",
+            graduated=False,
         )
         self.student2 = Student.objects.create(
-            legal_first_name="Bob", last_name="Jones", graduated=False
+            organization=self.organization,
+            legal_first_name="Bob",
+            last_name="Jones",
+            graduated=False,
         )
         self.student_grad = Student.objects.create(
-            legal_first_name="Grace", last_name="Hopper", graduated=True
+            organization=self.organization,
+            legal_first_name="Grace",
+            last_name="Hopper",
+            graduated=True,
         )
 
         Enrollment.objects.create(
-            student=self.student1, program=self.active_prog, active=True
+            organization=self.organization,
+            student=self.student1,
+            program=self.active_prog,
+            active=True,
         )
         Enrollment.objects.create(
-            student=self.student2, program=self.active_prog, active=True
+            organization=self.organization,
+            student=self.student2,
+            program=self.active_prog,
+            active=True,
         )
         Enrollment.objects.create(
-            student=self.student_grad, program=self.active_prog, active=True
+            organization=self.organization,
+            student=self.student_grad,
+            program=self.active_prog,
+            active=True,
+        )
+        UserOrganizationMembership.objects.update_or_create(
+            user=self.lead_mentor_user,
+            organization=self.organization,
+            role="LeadMentor",
+            defaults={"is_active": True},
+        )
+
+    def _login_as(self, user):
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
         )
 
     def test_lead_mentor_sees_all_programs_and_metrics(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 200)
 
@@ -115,7 +154,7 @@ class ProgramListViewUITests(TestCase):
         self.assertContains(response, "Active Students")
 
     def test_mentor_sees_active_and_upcoming_clickable_and_past_unlinked(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user)
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 200)
 
@@ -136,7 +175,7 @@ class ProgramListViewUITests(TestCase):
         )
         self.active_prog.features.add(feat)
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as(self.lead_mentor_user)
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Outreach")
@@ -144,7 +183,7 @@ class ProgramListViewUITests(TestCase):
 
     def test_upcoming_program_card_actions(self):
         """Upcoming programs should show 'Open Program' without Roster or Message buttons."""
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as(self.mentor_user)
         response = self.client.get(reverse("program_list"))
         self.assertEqual(response.status_code, 200)
 

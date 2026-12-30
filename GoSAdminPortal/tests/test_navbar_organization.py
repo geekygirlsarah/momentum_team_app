@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from badges.models import Badge, StudentBadge
 from GoSAdminPortal.context_processors import navbar_context
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -159,7 +160,12 @@ class NavbarOrganizationTests(TestCase):
             )
             for key in ("outreach", "orders", "travel"):
                 self.feature(program.organization, program, key)
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         nav = response.content.decode().split("</nav>", 1)[0]
         activities = nav.split('aria-labelledby="activitiesDropdown">', 1)[1].split(
@@ -352,6 +358,66 @@ class NavbarOrganizationTests(TestCase):
             reverse("adult_photo", kwargs={"pk": adult.pk}),
         )
 
+    def test_lead_mentor_without_adult_membership_role_keeps_local_adult_profile(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="LeadMentor"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Lead",
+            preferred_first_name="Lead Preferred",
+            last_name="Mentor",
+            photo="private/lead-avatar.jpg",
+        )
+
+        context = self.context()
+
+        self.assertEqual(context["navbar_role"], "LeadMentor")
+        self.assertEqual(context["navbar_user_first_name"], "Lead Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
+    def test_scoped_profile_cache_keeps_lead_mentor_name_and_photo(self):
+        UserOrganizationMembership.objects.create(
+            user=self.user, organization=self.org, role="LeadMentor"
+        )
+        adult = Adult.objects.create(
+            organization=self.org,
+            user=self.user,
+            legal_first_name="Lead",
+            preferred_first_name="Lead Preferred",
+            last_name="Mentor",
+            photo="private/lead-avatar.jpg",
+        )
+        self.user._request_permission_cache = {
+            "membership_rows": ((self.org.pk, "LeadMentor", True),),
+            "role_permissions": {},
+            "navbar_adult_profile": {
+                "pk": adult.pk,
+                "organization_id": self.org.pk,
+                "is_incomplete_application_profile": False,
+                "preferred_first_name": "Lead Preferred",
+                "legal_first_name": "Lead",
+                "photo": "private/lead-avatar.jpg",
+            },
+            "navbar_adult_profile_loaded": True,
+            "navbar_adult_profile_organization_id": self.org.pk,
+        }
+        request = RequestFactory().get("/")
+        request.user = self.user
+        request.organization = self.org
+
+        context = navbar_context(request)
+
+        self.assertEqual(context["navbar_user_first_name"], "Lead Preferred")
+        self.assertEqual(
+            context["navbar_user_photo_url"],
+            reverse("adult_photo", kwargs={"pk": adult.pk}),
+        )
+
     def test_navbar_uses_student_photo_for_student_role(self):
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Student"
@@ -500,7 +566,19 @@ class NavbarOrganizationTests(TestCase):
             is_alumni=True,
             photo="private/navbar-avatar.jpg",
         )
-        self.client.force_login(self.user)
+        self.org.settings = {
+            "org_account_enabled": True,
+            "org_email_domain": "school.example.test",
+            "force_parent_org_email": True,
+        }
+        self.org.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.org,
+            host="testserver",
+            login_email="parent@school.example.test",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertContains(response, f'href="{reverse("parent_payments")}"')
         self.assertContains(response, 'id="attendanceDropdown"')

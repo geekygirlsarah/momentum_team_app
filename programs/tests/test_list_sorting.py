@@ -1,26 +1,46 @@
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import Client, TestCase
 from django.urls import reverse
 
 from applications.models import Application
-from programs.models import Adult, Program, School, Student
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
+from organizations.utils import get_default_organization
+from programs.models import Adult, School, Student
 
 
 class ListSortingTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(
+        self.organization = get_default_organization()
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
         )
         self.client = Client()
-        self.client.force_login(self.user)
-
-        # Give user application review permission
-        from django.contrib.auth.models import Permission
-
-        perm = Permission.objects.get(codename="review_application")
+        perm = Permission.objects.get(
+            content_type__app_label="applications", codename="review_application"
+        )
         self.user.user_permissions.add(perm)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
         # Create students for sorting test
         school_a = School.objects.create(name="High School A")

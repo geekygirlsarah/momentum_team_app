@@ -15,7 +15,11 @@ from django.utils import timezone
 
 from outreach.forms import OutreachEventForm
 from outreach.models import OutreachEvent, OutreachLocation, OutreachShift
-from outreach.tests.factories import add_gos_membership, create_outreach_event
+from outreach.tests.factories import (
+    add_gos_membership,
+    create_outreach_event,
+    scoped_test_login,
+)
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 
@@ -57,6 +61,7 @@ class OutreachLocationViewTest(TestCase):
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
         )
+        add_gos_membership(self.mentor_user, "Mentor")
 
         self.lead_user = User.objects.create_user(
             username="outreach_lead", password="password"  # nosec B106
@@ -77,11 +82,13 @@ class OutreachLocationViewTest(TestCase):
             school=self.school,
             graduation_year=2028,
         )
+        add_gos_membership(self.student_user, "Student")
 
         self.parent_user = User.objects.create_user(
             username="outreach_parent", password="password"  # nosec B106
         )
         self.parent_adult = Adult.objects.create(user=self.parent_user, is_parent=True)
+        add_gos_membership(self.parent_user, "Parent")
 
         self.program = _create_outreach_program()
 
@@ -96,29 +103,29 @@ class OutreachLocationViewTest(TestCase):
         self.create_url = reverse("outreach:location_create", args=[self.program.id])
 
     def test_list_view_allowed_for_mentor_and_lead(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.list_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Carnegie Science Center")
 
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         resp = self.client.get(self.list_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Carnegie Science Center")
 
     def test_list_view_denied_for_student_and_parent(self):
-        self.client.force_login(self.student_user)
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.list_url)
         self.assertEqual(resp.status_code, 302)
 
-        self.client.force_login(self.parent_user)
+        scoped_test_login(self.client, self.parent_user)
         resp = self.client.get(self.list_url)
         self.assertEqual(resp.status_code, 302)
 
     def test_list_view_denied_when_program_lacks_outreach(self):
         plain_program = Program.objects.create(name="No Outreach Program")
         url = reverse("outreach:location_list", args=[plain_program.id])
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         # OutreachProgramMixin raises Http404 for programs without the
         # outreach feature; the project's handler404 redirects to home.
         resp = self.client.get(url)
@@ -126,7 +133,7 @@ class OutreachLocationViewTest(TestCase):
         self.assertIn(resp.url, ("/", "/profile/"))
 
     def test_create_page_and_post(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.create_url)
         self.assertEqual(resp.status_code, 200)
 
@@ -143,7 +150,7 @@ class OutreachLocationViewTest(TestCase):
         )
 
     def test_ajax_create_returns_json(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(
             self.create_url,
             {"name": "City Library", "address": "10 Reading Way"},
@@ -156,7 +163,7 @@ class OutreachLocationViewTest(TestCase):
         self.assertEqual(data["address"], "10 Reading Way")
 
     def test_ajax_create_invalid_returns_errors(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.post(
             self.create_url,
             {"name": "", "address": ""},
@@ -168,7 +175,7 @@ class OutreachLocationViewTest(TestCase):
         self.assertIn("name", data["errors"])
 
     def test_edit_view_updates_location(self):
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "outreach:location_edit", args=[self.program.id, self.location.id]
         )
@@ -188,7 +195,7 @@ class OutreachLocationViewTest(TestCase):
         self.assertEqual(self.location.name, "Carnegie Science Center (North Shore)")
 
     def test_delete_view_removes_location(self):
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "outreach:location_delete", args=[self.program.id, self.location.id]
         )
@@ -197,7 +204,7 @@ class OutreachLocationViewTest(TestCase):
         self.assertFalse(OutreachLocation.objects.filter(pk=self.location.id).exists())
 
     def test_delete_confirm_page_renders(self):
-        self.client.force_login(self.lead_user)
+        scoped_test_login(self.client, self.lead_user)
         url = reverse(
             "outreach:location_delete", args=[self.program.id, self.location.id]
         )
@@ -284,7 +291,7 @@ class OutreachEventCreateContextTest(TestCase):
         self.url = reverse("outreach:event_create", args=[self.program.id])
 
     def test_mentor_create_context_has_picker_data(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         context = resp.context
@@ -293,7 +300,7 @@ class OutreachEventCreateContextTest(TestCase):
         self.assertContains(resp, "id_saved_location")
 
     def test_student_create_context_has_no_add_permission(self):
-        self.client.force_login(self.student_user)
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         context = resp.context
@@ -303,7 +310,7 @@ class OutreachEventCreateContextTest(TestCase):
         self.assertNotContains(resp, 'id="addLocationModal"')
 
     def test_event_create_with_saved_location_picker(self):
-        self.client.force_login(self.mentor_user)
+        scoped_test_login(self.client, self.mentor_user)
         location = OutreachLocation.objects.get(name="Carnegie Science Center")
         data = {
             "saved_location": str(location.pk),

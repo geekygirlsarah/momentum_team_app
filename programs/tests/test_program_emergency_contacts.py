@@ -2,7 +2,8 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -14,6 +15,7 @@ from programs.models import (
 
 class ProgramEmergencyContactsTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_mentor = User.objects.create_user(
             username="lead_mentor", password="password123"
         )  # nosec B106
@@ -24,13 +26,16 @@ class ProgramEmergencyContactsTests(TestCase):
             username="mentor_user", password="password123"
         )  # nosec B106
         Adult.objects.create(
+            organization=self.organization,
             user=self.mentor,
             legal_first_name="Mentor",
             last_name="User",
             is_mentor=True,
         )
 
-        self.program = Program.objects.create(name="Test Program", active=True)
+        self.program = Program.objects.create(
+            organization=self.organization, name="Test Program", active=True
+        )
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
             organization=self.program.organization,
@@ -39,6 +44,7 @@ class ProgramEmergencyContactsTests(TestCase):
         )
 
         self.active_student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Active",
             last_name="Student",
             personal_email="student@example.com",
@@ -50,6 +56,7 @@ class ProgramEmergencyContactsTests(TestCase):
         )
 
         self.inactive_student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Inactive",
             last_name="Student",
             personal_email="inactive@example.com",
@@ -59,6 +66,7 @@ class ProgramEmergencyContactsTests(TestCase):
         )
 
         self.graduated_student = Student.objects.create(
+            organization=self.organization,
             preferred_first_name="Graduated",
             last_name="Student",
             personal_email="graduated@example.com",
@@ -69,6 +77,7 @@ class ProgramEmergencyContactsTests(TestCase):
         )
 
         self.parent_one = Adult.objects.create(
+            organization=self.organization,
             preferred_first_name="Parent",
             last_name="One",
             is_parent=True,
@@ -76,6 +85,7 @@ class ProgramEmergencyContactsTests(TestCase):
             phone_number="412-555-0101",
         )
         self.parent_two = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Parent",
             last_name="Two",
             is_parent=True,
@@ -83,6 +93,7 @@ class ProgramEmergencyContactsTests(TestCase):
             phone_number="412-555-0102",
         )
         self.parent_three = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Parent",
             last_name="Three",
             is_parent=True,
@@ -125,7 +136,18 @@ class ProgramEmergencyContactsTests(TestCase):
         return reverse("program_emergency_contacts", args=[self.program.pk])
 
     def _login(self, username):
-        self.client.login(username=username, password="password123")  # nosec B106
+        user = {
+            "lead_mentor": self.lead_mentor,
+            "mentor_user": self.mentor,
+            "parent_user": self.parent_user,
+            "student_user": self.student_user,
+        }[username]
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
+        )
 
     def test_lead_mentor_can_view_page(self):
         self._login("lead_mentor")

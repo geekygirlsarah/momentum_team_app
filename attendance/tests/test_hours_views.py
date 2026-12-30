@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from organizations.models import Organization
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, RolePermission, Student
 
 from .base import (
@@ -20,6 +20,7 @@ from .base import (
     make_parent_user,
     make_program,
     make_student,
+    scoped_test_login,
 )
 
 
@@ -53,7 +54,7 @@ class StudentHoursViewTests(TestCase):
 
         # Lead mentor user (can see all)
         self.lead_user = make_lead_mentor_user()
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_user)
 
     def test_lead_mentor_can_access(self):
         response = self.client.get(self.url)
@@ -147,7 +148,12 @@ class StudentHoursViewTests(TestCase):
         self.student.user = user
         self.student.save(update_fields=["user"])
         self.student.refresh_from_db()
-        self.client.login(username="alice", password="password123")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        scoped_test_login(self.client, user, organization=self.program.organization)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
 
@@ -159,7 +165,12 @@ class StudentHoursViewTests(TestCase):
         )
         self.student.user = user
         self.student.save(update_fields=["user"])
-        self.client.login(username="alice2", password="password123")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        scoped_test_login(self.client, user, organization=self.program.organization)
         response = self.client.get(other_url)
         self.assertEqual(response.status_code, 302)
 
@@ -167,7 +178,7 @@ class StudentHoursViewTests(TestCase):
         parent_user = make_parent_user(username="parent1")
         adult = Adult.objects.get(user=parent_user)
         adult.students.add(self.student)
-        self.client.login(username="parent1", password="password123")  # nosec B106
+        scoped_test_login(self.client, parent_user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Alice Smith")
@@ -178,7 +189,7 @@ class StudentHoursViewTests(TestCase):
         parent_user = make_parent_user(username="parent2")
         adult = Adult.objects.get(user=parent_user)
         adult.students.add(self.student)
-        self.client.login(username="parent2", password="password123")  # nosec B106
+        scoped_test_login(self.client, parent_user)
         response = self.client.get(other_url)
         self.assertEqual(response.status_code, 302)
 
@@ -360,7 +371,7 @@ class ProgramHoursViewTests(TestCase):
 
         # Mentor user
         self.mentor_user = make_mentor_user()
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
 
     def test_redirects_to_hours_chart(self):
         """program_hours/<pk>/ redirects to hours-chart/?program_id=<pk>."""
@@ -375,8 +386,8 @@ class ProgramHoursViewTests(TestCase):
         self.assertContains(response, "Fall Bot")
 
     def test_lead_mentor_can_access_via_redirect(self):
-        make_lead_mentor_user()
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        lead_mentor = make_lead_mentor_user()
+        scoped_test_login(self.client, lead_mentor)
         response = self.client.get(self.url, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Fall Bot")

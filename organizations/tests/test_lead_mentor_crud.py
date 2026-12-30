@@ -11,7 +11,9 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
+    AccountOwnership,
     Organization,
     OrganizationInvitation,
     OrganizationSettings,
@@ -28,12 +30,38 @@ from programs.permission_views import (
 User = get_user_model()
 
 
+def _login_gos_member(client, user, organization):
+    settings = dict(organization.settings or {})
+    settings.update(org_account_enabled=True, org_email_domain="example.com")
+    organization.settings = settings
+    organization.save(update_fields=["settings"])
+    try:
+        login_email = user.account_ownership.login_email or None
+    except AccountOwnership.DoesNotExist:
+        login_email = None
+    login_email = login_email or user.email or f"{user.username}@example.com"
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host="testserver",
+        login_email=login_email,
+    )
+
+
 class PortalSettingsLeadMentorCRUDTests(TestCase):
     """Tests for Lead Mentor add/remove/CRUD operations via portal settings."""
 
     def setUp(self):
         self.password = "password123"  # nosec B105 B106
         self.gos = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.gos.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.gos.settings = organization_settings
+        self.gos.save(update_fields=["settings"])
 
         self.lead_user = User.objects.create_user(
             username="lead_coach",
@@ -49,6 +77,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
+        create_verified_ownership(self.lead_user, self.gos, self.lead_user.email)
 
         self.candidate_user = User.objects.create_user(
             username="candidate_mentor",
@@ -73,13 +102,19 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             role="Mentor",
             defaults={"is_active": True},
         )
+        create_verified_ownership(
+            self.candidate_user, self.gos, self.candidate_user.email
+        )
 
         self.client = Client()
+
+    def login_as_member(self, user):
+        return _login_gos_member(self.client, user, self.gos)
 
     def test_add_lead_mentor_action_sends_invitation_email(self):
         """Assigning an existing user sends a Lead Mentor invitation email."""
         mail.outbox.clear()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -127,7 +162,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def test_add_lead_mentor_acceptance_activates_role(self):
         """When the assigned existing user accepts the invitation, their role is activated."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         self.client.post(
             url,
@@ -141,12 +176,8 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             status="pending",
         )
 
-        create_verified_ownership(
-            self.candidate_user, self.gos, self.candidate_user.email
-        )
-
         # Candidate logs in and accepts the invitation
-        self.client.force_login(self.candidate_user)
+        self.login_as_member(self.candidate_user)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
         )
@@ -177,8 +208,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=pending_user, organization=self.gos, role="Staff"
         )
+        create_verified_ownership(pending_user, self.gos, pending_user.email)
         mail.outbox.clear()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -207,7 +239,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -228,7 +260,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=no_email_user, organization=self.gos, role="Staff"
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -236,7 +268,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             follow=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "does not have a valid email address")
+        self.assertContains(
+            response, "does not have a valid verified login address configured"
+        )
 
     def test_remove_lead_mentor_action(self):
         """Lead mentor can demote another Lead Mentor."""
@@ -248,7 +282,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             is_active=True,
         )
 
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -268,7 +302,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def test_prevent_sole_lead_mentor_lockout(self):
         """A sole lead mentor cannot remove themselves and leave the organization with no admins."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -290,7 +324,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def test_invalid_actions_and_missing_user(self):
         """View gracefully handles empty inputs and unknown actions."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
 
         # Missing user_id for add
@@ -322,7 +356,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
     def test_invite_lead_mentor_by_email(self):
         """Lead mentor can invite a new user by email with 14-day expiry."""
         mail.outbox.clear()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -356,7 +390,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def test_invite_lead_mentor_already_active_lead_mentor(self):
         """Inviting someone who is already an active Lead Mentor returns an error."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -384,8 +418,9 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=pending_user, organization=self.gos, role="Staff"
         )
+        create_verified_ownership(pending_user, self.gos, pending_user.email)
         mail.outbox.clear()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -415,7 +450,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             invited_by=self.lead_user,
         )
         mail.outbox.clear()
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -438,7 +473,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             role="LeadMentor",
             invited_by=self.lead_user,
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         url = reverse("portal_lead_mentors")
         response = self.client.post(
             url,
@@ -462,7 +497,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             role="LeadMentor",
             invited_by=self.lead_user,
         )
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.get(reverse("portal_settings") + "?tab=lead_mentors")
         self.assertEqual(response.status_code, 200)
 
@@ -492,7 +527,10 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             password="password123",  # nosec B106
         )
         create_verified_ownership(new_coach, self.gos, "invitedcoach@example.com")
-        self.client.force_login(new_coach)
+        UserOrganizationMembership.objects.create(
+            user=new_coach, organization=self.gos, role="Student", is_active=True
+        )
+        self.login_as_member(new_coach)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
         )
@@ -519,7 +557,10 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
             password="password123",  # nosec B106
         )
         create_verified_ownership(wrong_user, self.gos, "wrong@example.com")
-        self.client.force_login(wrong_user)
+        UserOrganizationMembership.objects.create(
+            user=wrong_user, organization=self.gos, role="Student", is_active=True
+        )
+        self.login_as_member(wrong_user)
         accept_url = reverse(
             "organizations:accept_invitation", kwargs={"token": invite.token}
         )
@@ -547,9 +588,19 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
         # Verify wrong user was NOT granted LeadMentor role
         self.assertFalse(user_is_lead_mentor(wrong_user, org=self.gos))
+        self.assertTrue(
+            UserOrganizationMembership.objects.filter(
+                user=wrong_user,
+                organization=self.gos,
+                role="Student",
+                is_active=True,
+            ).exists()
+        )
         self.assertFalse(
             UserOrganizationMembership.objects.filter(
-                user=wrong_user, organization=self.gos
+                user=wrong_user,
+                organization=self.gos,
+                role="LeadMentor",
             ).exists()
         )
 
@@ -607,7 +658,7 @@ class PortalSettingsLeadMentorCRUDTests(TestCase):
 
     def test_org_lead_mentor_has_full_feature_access(self):
         """Org Lead Mentor can access admin/lead-mentor views without superuser or staff flag."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
 
         views_to_test = [
             reverse("all_attendance"),
@@ -680,9 +731,12 @@ class PortalSettingsAccessControlTests(TestCase):
 
         self.client = Client()
 
+    def login_as_member(self, user):
+        return _login_gos_member(self.client, user, self.gos)
+
     def test_non_lead_mentor_denied_portal_settings(self):
         """A regular mentor is denied access to Portal Settings."""
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
         resp = self.client.post(
             reverse("portal_settings"),
             {"action": "update_email_settings", "sender_display_name": "Hacked"},
@@ -692,13 +746,13 @@ class PortalSettingsAccessControlTests(TestCase):
 
     def test_lead_mentor_can_access_portal_settings(self):
         """An org Lead Mentor can access Portal Settings without being superuser or staff."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         response = self.client.get(reverse("portal_settings"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Lead Mentors")
 
     def test_lead_mentor_updates_general_email_settings(self):
         """Lead Mentor can update general email settings."""
-        self.client.force_login(self.lead_user)
+        self.login_as_member(self.lead_user)
         # This test would need the proper URL and setup
         pass

@@ -6,13 +6,22 @@ from django.dispatch import receiver
 logger = logging.getLogger(__name__)
 
 
+def _log_sync_failure(message, instance, exc):
+    logger.warning(
+        "%s organization_id=%s error_type=%s",
+        message,
+        instance.organization_id,
+        type(exc).__name__,
+    )
+
+
 @receiver(post_save, sender="outreach.OutreachShift")
 def sync_outreach_shift_to_calendar(sender, instance, created, **kwargs):
     """Sync an OutreachShift to a CalendarEvent when the shift is saved."""
     try:
         _do_sync_outreach_shift(instance)
-    except Exception:
-        logger.debug("Failed to sync outreach shift to calendar", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure("Failed to sync outreach shift to calendar", instance, exc)
 
 
 @receiver(post_delete, sender="outreach.OutreachShift")
@@ -35,8 +44,10 @@ def remove_outreach_shift_from_calendar(sender, instance, **kwargs):
         )
         for feed in feeds:
             remove_outreach_shift(instance, feed)
-    except Exception:
-        logger.debug("Failed to remove outreach shift calendar event", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure(
+            "Failed to remove outreach shift calendar event", instance, exc
+        )
 
 
 @receiver(post_save, sender="travel.TravelEvent")
@@ -49,8 +60,8 @@ def sync_travel_event_to_calendar(sender, instance, created, **kwargs):
 
         if feed:
             sync_travel_event(instance, feed)
-    except Exception:
-        logger.debug("Failed to sync travel event to calendar", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure("Failed to sync travel event to calendar", instance, exc)
 
 
 @receiver(post_delete, sender="travel.TravelEvent")
@@ -60,8 +71,8 @@ def remove_travel_event_from_calendar(sender, instance, **kwargs):
         from .sources.travel import remove_travel_event
 
         remove_travel_event(instance)
-    except Exception:
-        logger.debug("Failed to remove travel event from calendar", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure("Failed to remove travel event from calendar", instance, exc)
 
 
 @receiver(post_save, sender="travel.TravelDeparture")
@@ -77,8 +88,8 @@ def sync_travel_departure_to_calendar(sender, instance, created, **kwargs):
 
         if feed:
             sync_travel_event(event, feed)
-    except Exception:
-        logger.debug("Failed to sync travel departure to calendar", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure("Failed to sync travel departure to calendar", instance, exc)
 
 
 @receiver(post_delete, sender="travel.TravelDeparture")
@@ -94,8 +105,10 @@ def remove_travel_departure_from_calendar(sender, instance, **kwargs):
 
         if feed:
             sync_travel_event(event, feed)
-    except Exception:
-        logger.debug("Failed to update travel event on departure delete", exc_info=True)
+    except Exception as exc:
+        _log_sync_failure(
+            "Failed to update travel event on departure delete", instance, exc
+        )
 
 
 def _do_sync_outreach_shift(shift):

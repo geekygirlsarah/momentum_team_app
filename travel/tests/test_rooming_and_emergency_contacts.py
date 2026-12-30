@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -34,6 +35,13 @@ from travel.views import _event_travelers
 class TravelRoomingAndEmergencyContactsTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(slug="gos")
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="travel", defaults={"name": "Travel"}
         )
@@ -108,6 +116,16 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
             section="travel_details",
             defaults={"can_read": True, "can_write": False},
         )
+        for user, role in (
+            (self.student_user, "Student"),
+            (self.parent_user, "Parent"),
+            (self.mentor_user, "Mentor"),
+        ):
+            UserOrganizationMembership.objects.get_or_create(
+                user=user,
+                organization=self.organization,
+                defaults={"role": role, "is_active": True},
+            )
 
         self.other_user = User.objects.create_user(
             username="rooming-nontraveler", password="password"
@@ -148,6 +166,15 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
             organization=self.organization,
             adult=self.parent,
             event=self.event,
+        )
+
+    def login_as(self, user):
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host="testserver",
+            login_email=user.email or f"{user.username}@example.com",
         )
 
     def test_event_settings_separate_organized_travel_from_hotel_needs(self):
@@ -219,7 +246,13 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
         )
 
     def login_as(self, user):
-        self.client.force_login(user)
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host="testserver",
+            login_email=user.email or f"{user.username}@example.com",
+        )
 
     def test_lead_can_set_room_count_and_assign_students_mentors_and_chaperones(self):
         self.login_as(self.lead_user)

@@ -21,6 +21,11 @@ IP_WINDOW_SECONDS = 60
 class LoginRateLimitExceeded(Exception):
     """A challenge cannot currently be issued."""
 
+    def __init__(self, *args, ip_limited=False, email_limited=False):
+        super().__init__(*args)
+        self.ip_limited = ip_limited
+        self.email_limited = email_limited
+
 
 def _consume(scope, value, limit, window_seconds, now):
     start = int(now.timestamp()) // window_seconds * window_seconds
@@ -57,9 +62,15 @@ def consume_login_issue_limits(email, client_ip):
         email = normalize_login_email(email)
     except ValidationError:
         if not ip_allowed:
-            raise LoginRateLimitExceeded("Login-code request limit exceeded.") from None
+            raise LoginRateLimitExceeded(
+                "Login-code request limit exceeded.", ip_limited=True
+            ) from None
         raise
     email_allowed = _consume("email", email, EMAIL_LIMIT, EMAIL_WINDOW_SECONDS, now)
     if not ip_allowed or not email_allowed:
-        raise LoginRateLimitExceeded("Login-code request limit exceeded.")
+        raise LoginRateLimitExceeded(
+            "Login-code request limit exceeded.",
+            ip_limited=not ip_allowed,
+            email_limited=not email_allowed,
+        )
     return email

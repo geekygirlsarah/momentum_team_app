@@ -1,7 +1,10 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 
 User = get_user_model()
@@ -9,11 +12,37 @@ User = get_user_model()
 
 class AdultAccordionTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_superuser(
-            username="admin", password="password", email="admin@example.com"
-        )  # nosec B106
-        self.client.login(username="admin", password="password")  # nosec B106
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.user = User.objects.create_user(
+            username="admin", email="admin@example.com"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="change_adult"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Test",
             last_name="Adult",
             is_mentor=True,

@@ -21,6 +21,7 @@ from calendar_feeds.models import (
     UserCalendarToken,
 )
 from calendar_feeds.views import CalendarEventsAPIView, CalendarView, FeedACLUpdateView
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -79,6 +80,23 @@ class CalendarFeedTenantIsolationTests(TestCase):
 
     def make_token(self, user):
         return UserCalendarToken.objects.create(user=user).token
+
+    def login_as_member(self, user, organization, host=None):
+        org_settings = dict(organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        organization.settings = org_settings
+        organization.save(update_fields=["settings"])
+        host = host or (self.other_host if organization == self.other else "testserver")
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email or f"{user.username}@example.test",
+        )
 
     def test_public_aggregate_feed_contains_only_request_organization_events(self):
         gos_feed = self.make_feed(
@@ -417,7 +435,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
             change_type=EventException.CHANGE_DELETED,
         )
         user = self.make_member("exception-list-lead", self.other, "LeadMentor")
-        self.client.force_login(user)
+        self.login_as_member(user, self.other)
 
         response = self.client.get(
             f"/calendar/events/{event.pk}/exceptions/", HTTP_HOST=self.other_host
@@ -444,7 +462,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
             change_type=EventException.CHANGE_DELETED,
         )
         user = self.make_member("event-delete-lead", self.other, "LeadMentor")
-        self.client.force_login(user)
+        self.login_as_member(user, self.other)
 
         response = self.client.post(
             f"/calendar/events/{event.pk}/delete/", HTTP_HOST=self.other_host
@@ -483,7 +501,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(user)
+        self.login_as_member(user, self.other)
 
         response = self.client.get(
             f"/calendar/events/{event.pk}/edit/", HTTP_HOST=self.other_host
@@ -512,7 +530,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=user, organization=self.gos, role="LeadMentor", is_active=True
         )
-        self.client.force_login(user)
+        self.login_as_member(user, self.gos, host="gos.localhost")
 
         for index, (feed_owner, event_owner) in enumerate(
             ((self.other, self.gos), (self.gos, self.other))
@@ -571,11 +589,12 @@ class CalendarFeedTenantIsolationTests(TestCase):
             change_type=EventException.CHANGE_DELETED,
         )
         user = self.make_member("exception-audit-lead", self.other, "LeadMentor")
-        self.client.force_login(user)
+        self.login_as_member(user, self.other)
 
-        self.client.post(
+        response = self.client.post(
             f"/calendar/exceptions/{exception.pk}/delete/", HTTP_HOST=self.other_host
         )
+        self.assertEqual(response.status_code, 302)
 
         self.assertFalse(EventException.objects.filter(pk=exception.pk).exists())
         self.assertTrue(
@@ -750,7 +769,7 @@ class CalendarFeedTenantIsolationTests(TestCase):
             program=gos_program,
         )
         user = self.make_member("calendar-feed-lead", self.gos, "LeadMentor")
-        self.client.force_login(user)
+        self.login_as_member(user, self.gos, host="gos.localhost")
 
         response = self.client.get(
             reverse("calendar_feeds:feed_list"), HTTP_HOST="gos.localhost"

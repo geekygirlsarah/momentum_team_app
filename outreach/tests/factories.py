@@ -4,7 +4,9 @@ from datetime import datetime
 
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import get_default_organization
 from outreach.models import OutreachEvent, OutreachShift
 
 
@@ -18,6 +20,24 @@ def add_gos_membership(user, role):
     if not membership.is_active:
         raise AssertionError("Expected an active GoS membership")
     return membership
+
+
+def scoped_test_login(client, user, organization=None, host=None):
+    organization = organization or get_default_organization()
+    org_settings = dict(organization.settings or {})
+    org_settings.update(
+        org_account_enabled=True,
+        org_email_domain="example.com",
+    )
+    organization.settings = org_settings
+    organization.save(update_fields=["settings"])
+    return scoped_login(
+        client,
+        user,
+        organization=organization,
+        host=host or "testserver",
+        login_email=user.email or f"{user.username}@example.com",
+    )
 
 
 def create_outreach_event(*, start_date, start_time, end_time, end_date=None, **kwargs):

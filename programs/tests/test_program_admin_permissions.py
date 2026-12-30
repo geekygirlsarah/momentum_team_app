@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, ProgramDocument, Student
 
@@ -14,6 +15,12 @@ class ProgramAdminLeadPermissionTests(TestCase):
         self.beta = Organization.objects.create(
             name="Admin Beta", slug="admin-beta", subdomain="admin-beta"
         )
+        self.alpha.settings = {
+            **(self.alpha.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        self.alpha.save(update_fields=["settings"])
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"
         )
@@ -26,13 +33,21 @@ class ProgramAdminLeadPermissionTests(TestCase):
             file="blank-beta-document.pdf",
         )
         self.lead = get_user_model().objects.create_user(
-            username="admin-alpha-lead", password="password123"
+            username="admin-alpha-lead",
+            password="password123",
+            email="admin-alpha-lead@example.test",
         )  # nosec B106
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.alpha, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.lead)
         self.alpha_host = "admin-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email=self.lead.email,
+        )
 
     def tenant_get(self, path):
         return self.client.get(path, HTTP_HOST=self.alpha_host)

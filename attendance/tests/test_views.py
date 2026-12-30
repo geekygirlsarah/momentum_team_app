@@ -10,7 +10,15 @@ from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
 from programs.models import Adult, Program, ProgramFeature, RolePermission, Student
 
-from .base import make_client, make_lead_mentor_user, make_program, make_student
+from .base import (
+    make_client,
+    make_lead_mentor_user,
+    make_mentor_user,
+    make_parent_user,
+    make_program,
+    make_student,
+    scoped_test_login,
+)
 
 
 class AllAttendanceEntriesTests(TestCase):
@@ -39,7 +47,7 @@ class AllAttendanceEntriesTests(TestCase):
         )
 
     def test_lead_mentor_can_access_all_attendance(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -47,14 +55,14 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertContains(response, self.student.full_name)
 
     def test_mentor_cannot_access_all_attendance(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("all_attendance")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("home"), response.url)
 
     def test_update_attendance_session(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         new_check_in = timezone.now().replace(microsecond=0) - timezone.timedelta(
             hours=1
@@ -75,7 +83,7 @@ class AllAttendanceEntriesTests(TestCase):
         )
 
     def test_delete_attendance_session(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         response = self.client.post(
             url,
@@ -97,7 +105,7 @@ class AllAttendanceEntriesTests(TestCase):
             check_in=timezone.now(),
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
 
         response = self.client.post(
@@ -139,7 +147,7 @@ class AllAttendanceEntriesTests(TestCase):
             check_in=timezone.now() - timezone.timedelta(days=1),
         )
 
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
 
         response = self.client.get(url)
@@ -153,7 +161,7 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertEqual(sessions[1].student.last_name, "Student")
 
     def test_all_attendance_page_shows_12_hour_format(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         response = self.client.get(url)
         content = response.content.decode()
@@ -163,14 +171,14 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertTrue(re.search(r"\d{1,2}:\d{2}\s+(AM|PM)", content, re.IGNORECASE))
 
     def test_add_button_shown_on_page(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         response = self.client.get(url)
         self.assertContains(response, "addEntryModal")
         self.assertContains(response, "Add Entry")
 
     def test_add_student_session(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         check_in = timezone.now().replace(microsecond=0) - timezone.timedelta(hours=2)
         check_out = timezone.now().replace(microsecond=0) - timezone.timedelta(hours=1)
@@ -197,7 +205,7 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertGreater(new_session.duration_minutes, 0)
 
     def test_add_visitor_session(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         check_in = timezone.now().replace(microsecond=0) - timezone.timedelta(hours=3)
 
@@ -221,7 +229,7 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertIsNone(new_session.check_out)
 
     def test_add_session_missing_required_fields(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         response = self.client.post(
             url,
@@ -234,7 +242,7 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertEqual(AttendanceSession.objects.count(), 1)
 
     def test_mentor_cannot_add_session(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("all_attendance")
         response = self.client.post(
             url,
@@ -252,7 +260,7 @@ class AllAttendanceEntriesTests(TestCase):
         self.assertEqual(AttendanceSession.objects.count(), 1)
 
     def test_add_session_open_session_no_checkout(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         url = reverse("all_attendance")
         check_in = timezone.now().replace(microsecond=0) - timezone.timedelta(hours=1)
 
@@ -283,10 +291,7 @@ class AllAttendanceFiltersTests(TestCase):
         )
 
     def _login(self):
-        self.client.login(
-            username=self.lead_mentor_user.username,
-            password="password123",  # nosec B106
-        )
+        scoped_test_login(self.client, self.lead_mentor_user)
 
     def _create(self, **kwargs):
         defaults = {
@@ -458,12 +463,7 @@ class AllAttendanceFiltersTests(TestCase):
 class AttendanceNewViewsTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.user = User.objects.create_user(
-            username="mentor", password="password"
-        )  # nosec B106
-        self.user.is_staff = True
-        self.user.is_superuser = True
-        self.user.save()
+        self.user = make_lead_mentor_user(username="mentor")
 
         self.program = make_program()
         self.student = make_student(
@@ -474,7 +474,7 @@ class AttendanceNewViewsTests(TestCase):
             program=self.program, student=self.student, check_in=timezone.now()
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.user)
 
     def test_who_is_here_view(self):
         response = self.client.get(reverse("attendance_active"))
@@ -512,7 +512,12 @@ class AttendanceNewViewsTests(TestCase):
             defaults={"can_read": True, "can_write": True},
         )
 
-        self.client.login(username="regular_mentor", password="password")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=mentor_user,
+            organization=get_default_organization(),
+            defaults={"role": "Mentor", "is_active": True},
+        )
+        scoped_test_login(self.client, mentor_user)
 
         response = self.client.get(reverse("rfid_management"))
         self.assertEqual(response.status_code, 200)
@@ -628,36 +633,23 @@ class AttendanceImportPermissionTests(TestCase):
 
     def setUp(self):
         self.lead_mentor_user = make_lead_mentor_user()
-        self.mentor_user = User.objects.create_user(
-            username="mentor_user", password="password123"  # nosec B106
-        )
-        Adult.objects.create(
-            user=self.mentor_user,
-            legal_first_name="Mentor",
-            last_name="User",
-            is_mentor=True,
-        )
+        self.mentor_user = make_mentor_user(username="mentor_user")
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="attendance",
             defaults={"can_read": True, "can_write": True},
         )
 
-        self.parent_user = User.objects.create_user(
-            username="parent_user", password="password123"  # nosec B106
-        )
-        Adult.objects.create(
-            user=self.parent_user,
-            legal_first_name="Parent",
-            last_name="User",
-            is_parent=True,
-        )
+        self.parent_user = make_parent_user(username="parent_user")
 
-        self.student_user = User.objects.create_user(
-            username="student_user", password="password123"  # nosec B106
-        )
-        Student.objects.create(
+        self.student_user = User.objects.create_user(username="student_user")
+        student = Student.objects.create(
             user=self.student_user, preferred_first_name="Student", last_name="User"
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=student.organization,
+            defaults={"role": "Student", "is_active": True},
         )
 
         self.url = reverse("attendance_import")
@@ -669,39 +661,32 @@ class AttendanceImportPermissionTests(TestCase):
         return [str(m) for m in response.context["messages"]]
 
     def test_lead_mentor_can_post(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead_mentor_user)
         response = self._post()
         self.assertEqual(response.redirect_chain[-1][0], reverse("import_dashboard"))
         self.assertNotIn(self.DENIED_MESSAGE, self._messages(response))
 
     def test_mentor_can_post(self):
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         response = self._post()
         self.assertEqual(response.redirect_chain[-1][0], reverse("import_dashboard"))
         self.assertNotIn(self.DENIED_MESSAGE, self._messages(response))
 
     def test_parent_cannot_post(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         response = self._post()
         self.assertIn(self.DENIED_MESSAGE, self._messages(response))
 
     def test_student_cannot_post(self):
-        self.client.login(username="student_user", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         response = self._post()
         self.assertIn(self.DENIED_MESSAGE, self._messages(response))
 
 
 class StudentAttendanceObjectPermissionTests(TestCase):
     def setUp(self):
-        self.parent_user = User.objects.create_user(
-            username="parent_user2", password="password123"  # nosec B106
-        )
-        self.parent = Adult.objects.create(
-            user=self.parent_user,
-            legal_first_name="Parent",
-            last_name="Two",
-            is_parent=True,
-        )
+        self.parent_user = make_parent_user(username="parent_user2")
+        self.parent = Adult.objects.get(user=self.parent_user)
 
         self.child = make_student(preferred_first_name="My", last_name="Child")
         self.parent.students.add(self.child)
@@ -711,13 +696,13 @@ class StudentAttendanceObjectPermissionTests(TestCase):
         )
 
     def test_parent_can_view_own_child_attendance(self):
-        self.client.login(username="parent_user2", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("student_attendance", args=[self.child.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_parent_cannot_view_other_student_attendance(self):
-        self.client.login(username="parent_user2", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.parent_user)
         url = reverse("student_attendance", args=[self.other_student.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -726,15 +711,7 @@ class StudentAttendanceObjectPermissionTests(TestCase):
 
 class StudentAttendanceRoleTests(TestCase):
     def setUp(self):
-        self.mentor_user = User.objects.create_user(
-            username="mentor_user3", password="password123"  # nosec B106
-        )
-        Adult.objects.create(
-            user=self.mentor_user,
-            legal_first_name="Mentor",
-            last_name="User",
-            is_mentor=True,
-        )
+        self.mentor_user = make_mentor_user(username="mentor_user3")
 
         self.role_perm = RolePermission.objects.update_or_create(
             role="Mentor",
@@ -742,22 +719,28 @@ class StudentAttendanceRoleTests(TestCase):
             defaults={"can_read": True, "can_write": True},
         )[0]
 
-        self.student_user1 = User.objects.create_user(
-            username="student_user1", password="password123"  # nosec B106
-        )
+        self.student_user1 = User.objects.create_user(username="student_user1")
         self.student1 = make_student(
             user=self.student_user1, preferred_first_name="Student", last_name="One"
         )
-
-        self.student_user2 = User.objects.create_user(
-            username="student_user2", password="password123"  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user1,
+            organization=self.student1.organization,
+            defaults={"role": "Student", "is_active": True},
         )
+
+        self.student_user2 = User.objects.create_user(username="student_user2")
         self.student2 = make_student(
             user=self.student_user2, preferred_first_name="Student", last_name="Two"
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user2,
+            organization=self.student2.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
 
     def test_mentor_can_view_attendance_by_default(self):
-        self.client.login(username="mentor_user3", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_attendance", args=[self.student1.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -768,24 +751,20 @@ class StudentAttendanceRoleTests(TestCase):
             section="attendance",
             defaults={"can_read": False, "can_write": False},
         )
-        self.client.login(username="mentor_user3", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_attendance", args=[self.student1.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("home"))
 
     def test_student_can_view_own_attendance(self):
-        self.client.login(
-            username="student_user1", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.student_user1)
         url = reverse("student_attendance", args=[self.student1.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_student_cannot_view_other_attendance(self):
-        self.client.login(
-            username="student_user1", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.student_user1)
         url = reverse("student_attendance", args=[self.student2.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -795,15 +774,7 @@ class StudentAttendanceRoleTests(TestCase):
 class MentorAttendanceDeleteViewTests(TestCase):
     def setUp(self):
         self.program = make_program()
-        self.mentor_user = User.objects.create_user(
-            username="mentor_delete", password="password123"  # nosec B106
-        )
-        Adult.objects.create(
-            user=self.mentor_user,
-            legal_first_name="Mentor",
-            last_name="Deleter",
-            is_mentor=True,
-        )
+        self.mentor_user = make_mentor_user(username="mentor_delete")
 
         self.student = make_student(preferred_first_name="Del", last_name="Student")
 
@@ -820,9 +791,7 @@ class MentorAttendanceDeleteViewTests(TestCase):
         )
 
     def test_mentor_cannot_delete_session_via_view(self):
-        self.client.login(
-            username="mentor_delete", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("student_attendance", args=[self.student.pk])
         response = self.client.post(
             url,
@@ -839,23 +808,13 @@ class MentorWhoIsHereClosePermissionTests(TestCase):
     """Mentors with attendance write access can close stale sessions."""
 
     def setUp(self):
-        self.mentor_user = User.objects.create_user(
-            username="mentor_who_is_here", password="password123"
-        )  # nosec B106
-        Adult.objects.create(
-            user=self.mentor_user,
-            legal_first_name="Mentor",
-            last_name="WhoIsHere",
-            is_mentor=True,
-        )
+        self.mentor_user = make_mentor_user(username="mentor_who_is_here")
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="attendance",
             defaults={"can_read": True, "can_write": True},
         )
-        self.client.login(
-            username="mentor_who_is_here", password="password123"
-        )  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
 
         self.program = make_program()
         self.student = make_student(preferred_first_name="Stale", last_name="Student")
@@ -884,21 +843,13 @@ class MentorRFIDDeletePermissionTests(TestCase):
     """Mentors can view/assign/replace RFID cards but never deactivate them."""
 
     def setUp(self):
-        self.mentor_user = User.objects.create_user(
-            username="mentor_rfid", password="password123"
-        )  # nosec B106
-        Adult.objects.create(
-            user=self.mentor_user,
-            legal_first_name="Mentor",
-            last_name="RFID",
-            is_mentor=True,
-        )
+        self.mentor_user = make_mentor_user(username="mentor_rfid")
         RolePermission.objects.update_or_create(
             role="Mentor",
             section="attendance",
             defaults={"can_read": True, "can_write": True},
         )
-        self.client.login(username="mentor_rfid", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
 
         self.student = make_student(preferred_first_name="RFID", last_name="Student")
         from attendance.models import RFIDCard
@@ -946,8 +897,8 @@ class MentorRFIDDeletePermissionTests(TestCase):
         self.assertNotIn("Deactivate", content)
 
     def test_lead_mentor_can_deactivate_rfid(self):
-        make_lead_mentor_user(username="lead_rfid")
-        self.client.login(username="lead_rfid", password="password123")  # nosec B106
+        lead = make_lead_mentor_user(username="lead_rfid")
+        scoped_test_login(self.client, lead)
         url = reverse("rfid_management") + "?q=RFID"
         response = self.client.post(
             url, {"action": "deactivate", "card_id": self.card.id}

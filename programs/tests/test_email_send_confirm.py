@@ -12,6 +12,7 @@ from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -36,6 +37,36 @@ MODAL_MARKERS = [
 
 
 class EmailSendConfirmModalTests(TestCase):
+    def _organization(self):
+        organization = Organization.objects.get(slug="gos")
+        organization.settings = {
+            **(organization.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        organization.save(update_fields=["settings"])
+        return organization
+
+    def _login_as(self, username, role, email):
+        organization = self._organization()
+        user = User.objects.create_user(username=username, email=email)
+        if role in ("Mentor", "LeadMentor"):
+            group, _ = Group.objects.get_or_create(name=role)
+            user.groups.add(group)
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=organization,
+            role=role,
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            login_email=user.email,
+        )
+        return user
+
     def _assert_modal_present(self, response):
         self.assertEqual(response.status_code, 200)
         for marker in MODAL_MARKERS:
@@ -50,6 +81,7 @@ class EmailSendConfirmModalTests(TestCase):
 
     def _login_reviewer(self):
         """Create a tenant Lead Mentor who can review applications."""
+        organization = self._organization()
         ct, _ = ContentType.objects.get_or_create(
             app_label="applications", model="application"
         )
@@ -59,53 +91,46 @@ class EmailSendConfirmModalTests(TestCase):
             defaults={"name": "Can review applications"},
         )
         user = User.objects.create_user(
-            username="reviewer", password="password123"  # nosec B106
+            username="reviewer",
+            email="reviewer@example.com",
         )
         user.user_permissions.add(perm)
         UserOrganizationMembership.objects.create(
             user=user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=organization,
             role="LeadMentor",
             is_active=True,
         )
-        self.client.login(username="reviewer", password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            login_email=user.email,
+        )
 
     def test_program_email_page_shows_confirm_modal(self):
         organization = Organization.objects.get(slug="gos")
-        program = Program.objects.create(name="Test Program", active=True)
-        mentor = User.objects.create_user(
-            username="mentor_user", password="password123"  # nosec B106
+        program = Program.objects.create(
+            name="Test Program", active=True, organization=organization
         )
-        group, _ = Group.objects.get_or_create(name="Mentor")
-        mentor.groups.add(group)
-        UserOrganizationMembership.objects.create(
-            user=mentor,
-            organization=Organization.objects.get(slug="gos"),
-            role="Mentor",
-            is_active=True,
-        )
-        self.client.login(username="mentor_user", password="password123")  # nosec B106
+        self._login_as("mentor_user", "Mentor", "mentor@example.com")
         response = self.client.get(reverse("program_email", args=[program.pk]))
         self._assert_modal_present(response)
         self._assert_on_behalf_organization(response, organization)
 
     def test_program_messaging_page_shows_confirm_modal(self):
         organization = Organization.objects.get(slug="gos")
-        User.objects.create_superuser(
-            username="lead_mentor", password="password123"  # nosec B106
-        )
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as("lead_mentor", "LeadMentor", "lead@example.com")
         response = self.client.get(reverse("program_messaging"))
         self._assert_modal_present(response)
         self._assert_on_behalf_organization(response, organization)
 
     def test_program_email_balances_page_shows_confirm_modal(self):
         organization = Organization.objects.get(slug="gos")
-        program = Program.objects.create(name="Test Program", active=True)
-        User.objects.create_superuser(
-            username="lead_mentor", password="password123"  # nosec B106
+        program = Program.objects.create(
+            name="Test Program", active=True, organization=organization
         )
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        self._login_as("lead_mentor", "LeadMentor", "lead@example.com")
         response = self.client.get(reverse("program_dues_email", args=[program.pk]))
         self._assert_modal_present(response)
         self._assert_on_behalf_organization(response, organization)
@@ -137,34 +162,31 @@ class EmailSendConfirmModalTests(TestCase):
         )
 
     def test_compose_pages_use_tiptap_editor_not_quill(self):
-        program = Program.objects.create(name="Test Program", active=True)
-        superuser = User.objects.create_superuser(
-            username="lead_mentor", password="password123"  # nosec B106
+        organization = self._organization()
+        program = Program.objects.create(
+            name="Test Program", active=True, organization=organization
         )
-        self._login_reviewer()
         cases = [
-            (reverse("application_review_messaging"), None),
+            (reverse("application_review_messaging"), "reviewer"),
             (
                 reverse("program_email", args=[program.pk]),
-                superuser,
+                "Mentor",
             ),
-            (reverse("program_messaging"), superuser),
+            (reverse("program_messaging"), "LeadMentor"),
             (
                 reverse("program_dues_email", args=[program.pk]),
-                superuser,
+                "LeadMentor",
             ),
         ]
-        for url, account in cases:
+        for url, role in cases:
             with self.subTest(url=url):
-                if account is superuser:
-                    self.client.login(
-                        username="lead_mentor",
-                        password="password123",  # nosec B106
-                    )
+                if role == "reviewer":
+                    self._login_reviewer()
                 else:
-                    self.client.login(
-                        username="reviewer",
-                        password="password123",  # nosec B106
+                    self._login_as(
+                        f"{role.lower()}_user_{User.objects.count()}",
+                        role,
+                        f"{role.lower()}-{User.objects.count()}@example.com",
                     )
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)

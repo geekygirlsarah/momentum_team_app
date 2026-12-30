@@ -41,6 +41,40 @@ class ApplicationExpirationTests(TestCase):
             is_required=True,
         )
 
+    def test_command_diagnostics_report_mode_and_expiration_counts(self):
+        from io import StringIO
+
+        summary = {
+            "processed": 3,
+            "eligible": 2,
+            "deleted": 1,
+            "skipped": 1,
+            "failed": 1,
+        }
+        with patch(
+            "applications.management.commands.expire_applications."
+            "run_application_expiration_batch",
+            return_value=summary,
+        ):
+            for execute in (False, True):
+                with self.subTest(execute=execute):
+                    with self.assertLogs(
+                        "GoSAdminPortal.scheduled_jobs", level="INFO"
+                    ) as logs:
+                        call_command(
+                            "expire_applications",
+                            organization=self.organization.slug,
+                            execute=execute,
+                            stdout=StringIO(),
+                        )
+                    start, end = [record.getMessage() for record in logs.records]
+                    run_id = start.split("run_id=")[1].split()[0]
+                    self.assertIn(f"run_id={run_id}", end)
+                    self.assertIn(f"organization_id={self.organization.pk}", end)
+                    self.assertIn(f"dry_run={not execute}", end)
+                    self.assertIn("deleted=1", end)
+                    self.assertIn("failed=1", end)
+
     def make_application(
         self,
         *,
