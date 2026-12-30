@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     UserOrganizationMembership,

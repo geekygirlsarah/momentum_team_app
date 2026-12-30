@@ -9,7 +9,7 @@ from django.contrib.auth.signals import (
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 from .events import AuditEvent
 from .models import AuditLog

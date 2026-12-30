@@ -15,7 +15,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from organizations.utils import get_organization_payment_settings
 from programs.services.balances_digest import get_monthly_balance_recipients
 from programs.utils.balance_email import (

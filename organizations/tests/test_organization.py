@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from applications.models import Application
 from attendance.models import AttendanceSession, KioskConfig
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationManager,
@@ -81,7 +81,7 @@ class GosOrganizationSeededByMigrationTests(TestCase):
 
 class OrganizationMiddlewareTests(TestCase):
     def test_request_organization_is_gos(self):
-        from GoSAdminPortal.middleware import OrganizationMiddleware
+        from momentum.middleware import OrganizationMiddleware
 
         request = RequestFactory().get("/health/")
         middleware = OrganizationMiddleware(lambda req: None)

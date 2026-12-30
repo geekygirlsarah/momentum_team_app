@@ -14,7 +14,7 @@ from audit.events import AuditEvent
 from audit.logging_handlers import AuditStderrHandler, AuditStdoutHandler
 from audit.models import AuditLog
 from audit.service import log_deletion, log_event
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, Vendor
 from organizations.models import UserOrganizationMembership
 from organizations.utils import get_default_organization
@@ -525,7 +525,7 @@ class AuditDigestCommandTest(TestCase):
 
         from django.core.management import call_command
 
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("audit_digest", stdout=StringIO())
         start, end = [record.getMessage() for record in logs.records]
         run_id = start.split("run_id=")[1].split()[0]

@@ -13,7 +13,7 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, CalendarFeedACL
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from organizations.models import UserOrganizationMembership
 from programs.utils.contact_email import (
     profile_contact_email,

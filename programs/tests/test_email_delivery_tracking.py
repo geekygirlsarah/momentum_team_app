@@ -12,7 +12,7 @@ from django.template.loader import render_to_string
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.mail_backends import RedirectEmailBackend, ToSendEmailBackend
+from momentum.mail_backends import RedirectEmailBackend, ToSendEmailBackend
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -182,7 +182,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             HTTP_X_TOSEND_TIMESTAMP="2026-04-18T10:30:00.000Z",
         )
 
-    @mock.patch("GoSAdminPortal.mail_backends.requests.post")
+    @mock.patch("momentum.mail_backends.requests.post")
     def test_single_success_maps_all_actual_recipients_encrypted(self, mock_post):
         mock_post.return_value = self._provider_response(
             200, {"message_id": "single-message-1"}
@@ -211,7 +211,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
         )
         self.assertNotIn("avery@example.test", stored_value)
 
-    @mock.patch("GoSAdminPortal.mail_backends.requests.post")
+    @mock.patch("momentum.mail_backends.requests.post")
     def test_multi_recipient_single_message_remains_unattributed(self, mock_post):
         mock_post.return_value = self._provider_response(
             200, {"message_id": "multi-recipient-message"}
@@ -231,7 +231,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             ).exists()
         )
 
-    @mock.patch("GoSAdminPortal.mail_backends.requests.post")
+    @mock.patch("momentum.mail_backends.requests.post")
     def test_partial_batch_maps_only_successful_ordered_results(self, mock_post):
         mock_post.return_value = self._provider_response(
             207,
@@ -301,7 +301,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             "complete100@example.test",
         )
 
-    @mock.patch("GoSAdminPortal.mail_backends.requests.post")
+    @mock.patch("momentum.mail_backends.requests.post")
     def test_duplicate_or_missing_provider_ids_remain_unattributed(self, mock_post):
         mock_post.return_value = self._provider_response(
             200,
@@ -332,7 +332,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
             ).exists()
         )
 
-    @mock.patch("GoSAdminPortal.mail_backends.requests.post")
+    @mock.patch("momentum.mail_backends.requests.post")
     def test_headers_and_redirected_recipients_never_create_mapping(self, mock_post):
         mock_post.return_value = self._provider_response(
             200, {"message_id": "untrusted-header-id"}
@@ -344,7 +344,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
         redirected = self._message(self.alpha, "private@example.test")
         redirect_backend = RedirectEmailBackend(
             redirect_to="sink@example.test",
-            backend="GoSAdminPortal.mail_backends.ToSendEmailBackend",
+            backend="momentum.mail_backends.ToSendEmailBackend",
             backend_options={"api_key": "test-api-key"},
         )
         mock_post.return_value = self._provider_response(
@@ -513,7 +513,7 @@ class EmailDeliveryTrackingTests(TransactionTestCase):
 
         message = self._message(self.alpha, "rolled-back@example.test")
         backend = ToSendEmailBackend(api_key="test-api-key")
-        with mock.patch("GoSAdminPortal.mail_backends.requests.post") as mock_post:
+        with mock.patch("momentum.mail_backends.requests.post") as mock_post:
             mock_post.return_value = self._provider_response(
                 200, {"message_id": "rolled-back-message"}
             )

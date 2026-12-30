@@ -17,7 +17,7 @@ from applications.services import (
     ApplicationConversionError,
     convert_application_to_student,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 from programs.utils.merges import perform_student_merge

@@ -6,7 +6,7 @@ from django.core import mail
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.adapter import AccountAdapter
+from momentum.adapter import AccountAdapter
 from organizations.models import Organization, OrganizationDomain, OrganizationSettings
 
 
@@ -39,10 +39,10 @@ class AccountAdapterLoggingTests(TestCase):
         email = "unknown@example.com"
         context = {}
 
-        with mock.patch("GoSAdminPortal.adapter.logger") as logger:
+        with mock.patch("momentum.adapter.logger") as logger:
             with (
-                mock.patch("GoSAdminPortal.adapter.logging.info") as root_info,
-                mock.patch("GoSAdminPortal.adapter.logging.debug") as root_debug,
+                mock.patch("momentum.adapter.logging.info") as root_info,
+                mock.patch("momentum.adapter.logging.debug") as root_debug,
             ):
                 adapter.send_mail(template, email, context)
 
@@ -72,9 +72,9 @@ class AccountAdapterLoggingTests(TestCase):
                 },
                 clear=False,
             ),
-            mock.patch("GoSAdminPortal.adapter.logger") as logger,
-            mock.patch("GoSAdminPortal.adapter.logging.info") as root_info,
-            mock.patch("GoSAdminPortal.adapter.logging.debug") as root_debug,
+            mock.patch("momentum.adapter.logger") as logger,
+            mock.patch("momentum.adapter.logging.info") as root_info,
+            mock.patch("momentum.adapter.logging.debug") as root_debug,
         ):
             adapter.send_mail(template, email, context)
 
@@ -96,7 +96,7 @@ class AccountAdapterLoggingTests(TestCase):
                 "allauth.account.adapter.DefaultAccountAdapter.send_mail",
                 side_effect=failure,
             ),
-            mock.patch("GoSAdminPortal.adapter.logger") as logger,
+            mock.patch("momentum.adapter.logger") as logger,
         ):
             adapter.send_mail("account/email/login_code", email, {"code": code})
 
@@ -218,7 +218,7 @@ class AccountAdapterOrganizationTests(TestCase):
     )
     def test_background_delivery_captures_tenant_before_thread_starts(self):
         adapter = AccountAdapter()
-        with mock.patch("GoSAdminPortal.adapter.threading.Thread") as thread:
+        with mock.patch("momentum.adapter.threading.Thread") as thread:
             with request_context(self.request):
                 adapter.send_mail(
                     "account/email/login_code", "user@example.com", {"code": "123456"}

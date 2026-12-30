@@ -15,8 +15,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
 
-from GoSAdminPortal.test_runner import install_default_test_org_hook
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import install_default_test_org_hook
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Notification, Student, UserNotificationStatus
 from programs.notification_forms import NotificationForm

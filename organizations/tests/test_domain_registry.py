@@ -22,8 +22,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
-from GoSAdminPortal.views import _active_organizations_with_portal_urls
+from momentum.tests.scoped_auth import scoped_login
+from momentum.views import _active_organizations_with_portal_urls
 from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
 from organizations.domain_verification import verify_domain_txt

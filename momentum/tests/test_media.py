@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.test import RequestFactory, SimpleTestCase
 
-from GoSAdminPortal.media import serve_public_media
+from momentum.media import serve_public_media
 
 
 class PublicMediaProtectionTests(SimpleTestCase):
@@ -22,7 +22,7 @@ class PublicMediaProtectionTests(SimpleTestCase):
 
     def test_sensitive_upload_prefixes_and_path_variants_are_not_served(self):
         request = RequestFactory().get("/media/")
-        with patch("GoSAdminPortal.media.serve") as serve:
+        with patch("momentum.media.serve") as serve:
             for prefix in self.sensitive_prefixes:
                 encoded_prefix = f"%{ord(prefix[0]):02x}{prefix[1:]}"
                 paths = (

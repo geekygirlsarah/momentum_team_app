@@ -255,7 +255,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_monthly_balances", stdout=self.out)
         self.assertEqual(dispatch.call_count, 2)
         completion = logs.records[-1].getMessage()
@@ -270,7 +270,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "get_monthly_balance_recipients",
             return_value=[],
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_monthly_balances",
                     dry_run=True,
@@ -290,7 +290,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "send_templated_notification",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_monthly_balances", stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         self.assertIn("planned=2", messages[-1])

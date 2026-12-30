@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.adapter import AccountAdapter, _find_or_provision_user_for_email
+from momentum.adapter import AccountAdapter, _find_or_provision_user_for_email
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 
@@ -14,7 +14,7 @@ User = get_user_model()
 
 ALLAUTH_OVERRIDE = {
     "ACCOUNT_FORMS": {
-        "request_login_code": "GoSAdminPortal.adapter.ProvisioningRequestLoginCodeForm"
+        "request_login_code": "momentum.adapter.ProvisioningRequestLoginCodeForm"
     }
 }
 
@@ -361,7 +361,7 @@ class StudentLoginProvisioningTests(TestCase):
         from allauth.account.models import EmailAddress
         from allauth.core import context as allauth_context
 
-        from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
+        from momentum.adapter import ProvisioningRequestLoginCodeForm
 
         attacker = User.objects.create_user(
             username="unconfirmed-owner", email="attacker@example.com"
@@ -401,7 +401,7 @@ class StudentLoginProvisioningTests(TestCase):
         from allauth.account.models import EmailAddress
         from allauth.core import context as allauth_context
 
-        from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
+        from momentum.adapter import ProvisioningRequestLoginCodeForm
 
         victim = User.objects.create_user(
             username="linked-victim", email="victim@example.com"
@@ -439,7 +439,7 @@ class StudentLoginProvisioningTests(TestCase):
 
     @override_settings(ACCOUNT_FORMS=ALLAUTH_OVERRIDE["ACCOUNT_FORMS"])
     def test_provisioning_form_denies_unclaimed_student_email(self):
-        from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
+        from momentum.adapter import ProvisioningRequestLoginCodeForm
 
         request = self.factory.post("/accounts/login/code/request/")
         request.session = {}
@@ -457,7 +457,7 @@ class StudentLoginProvisioningTests(TestCase):
 
     @override_settings(ACCOUNT_FORMS=ALLAUTH_OVERRIDE["ACCOUNT_FORMS"])
     def test_provisioning_form_denies_unknown_email_without_creating_user(self):
-        from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
+        from momentum.adapter import ProvisioningRequestLoginCodeForm
 
         request = self.factory.post("/accounts/login/code/request/")
         request.session = {}

@@ -28,8 +28,8 @@ from applications.models import Application
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from calendar_feeds.models import UserCalendarToken
-from GoSAdminPortal.adapter import link_unclaimed_profiles
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.adapter import link_unclaimed_profiles
+from momentum.tests.scoped_auth import scoped_login
 from organizations.account_investigation import (
     investigate_user,
     predict_code_login_links,

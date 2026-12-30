@@ -21,7 +21,7 @@ from attendance.models import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from badges.models import Badge, StudentBadge
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from programs.models import (

@@ -11,7 +11,7 @@ from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
 from organizations.models import (

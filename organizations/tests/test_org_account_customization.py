@@ -3,8 +3,8 @@ from django.contrib.auth.models import Group
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.context_processors import organization_context
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.context_processors import organization_context
+from momentum.tests.scoped_auth import scoped_login
 from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import (
     Organization,

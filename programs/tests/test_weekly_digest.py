@@ -21,7 +21,7 @@ from calendar_feeds.models import (
     CalendarFeedACL,
     EventException,
 )
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -1812,7 +1812,7 @@ class SendWeeklyDigestCommandTests(TestCase):
             "send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_weekly_digest", force=True, stdout=self.out)
         self.assertGreater(dispatch.call_count, 0)
         completion = logs.records[-1].getMessage()
@@ -1830,7 +1830,7 @@ class SendWeeklyDigestCommandTests(TestCase):
             "get_weekly_digest_recipients",
             return_value=[],
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_weekly_digest",
                     dry_run=True,

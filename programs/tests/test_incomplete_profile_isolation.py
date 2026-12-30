@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 
 from api.kiosk_views import _active_students_for_kiosk
 from applications.models import Application
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,

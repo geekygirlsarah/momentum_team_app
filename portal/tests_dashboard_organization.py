@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from applications.models import Application
 from badges.models import Badge, StudentBadge
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem
 from organizations.models import Organization, UserOrganizationMembership
 from portal.views import DashboardView, MyProfileView

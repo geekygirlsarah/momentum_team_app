@@ -14,10 +14,10 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from audit.middleware import AuditHistoryMiddleware
-from GoSAdminPortal.adapter import _find_or_provision_user_for_email
-from GoSAdminPortal.middleware import LoginRequiredMiddleware, MentorAgreementMiddleware
-from GoSAdminPortal.tests.scoped_auth import scoped_login
-from GoSAdminPortal.views import handler500
+from momentum.adapter import _find_or_provision_user_for_email
+from momentum.middleware import LoginRequiredMiddleware, MentorAgreementMiddleware
+from momentum.tests.scoped_auth import scoped_login
+from momentum.views import handler500
 from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization
@@ -227,7 +227,7 @@ class HealthCheckViewTest(TestCase):
         from unittest import mock
 
         with _silenced_django_request_logs():
-            with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+            with mock.patch("momentum.views.connection") as mock_conn:
                 mock_conn.cursor.side_effect = Exception("DB connection failed")
                 response = self.client.get(reverse("health"))
                 self.assertEqual(response.status_code, 503)
@@ -238,7 +238,7 @@ class HealthCheckViewTest(TestCase):
         from unittest import mock
 
         with _silenced_django_request_logs():
-            with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+            with mock.patch("momentum.views.connection") as mock_conn:
                 mock_conn.cursor.side_effect = Exception("DB connection refused")
                 response = self.client.get(reverse("health"))
                 self.assertEqual(response.status_code, 503)
@@ -251,11 +251,11 @@ class HealthCheckViewTest(TestCase):
         from unittest import mock
 
         with _silenced_django_request_logs():
-            with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+            with mock.patch("momentum.views.connection") as mock_conn:
                 mock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (
                     1,
                 )
-                with mock.patch("GoSAdminPortal.views.mail") as mock_mail:
+                with mock.patch("momentum.views.mail") as mock_mail:
                     mock_mail.mailers.default.open.side_effect = Exception(
                         "SMTP connection refused"
                     )
@@ -270,11 +270,11 @@ class HealthCheckViewTest(TestCase):
         """When DB and email are both healthy, /health returns 200 with details."""
         from unittest import mock
 
-        with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+        with mock.patch("momentum.views.connection") as mock_conn:
             mock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (
                 1,
             )
-            with mock.patch("GoSAdminPortal.views.mail") as mock_mail:
+            with mock.patch("momentum.views.mail") as mock_mail:
                 mock_mail.mailers.default.open.return_value = True
                 response = self.client.get(reverse("health"))
                 self.assertEqual(response.status_code, 200)
@@ -291,11 +291,11 @@ class HealthCheckViewTest(TestCase):
         """
         from unittest import mock
 
-        with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+        with mock.patch("momentum.views.connection") as mock_conn:
             mock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (
                 1,
             )
-            with mock.patch("GoSAdminPortal.views.mail") as mock_mail:
+            with mock.patch("momentum.views.mail") as mock_mail:
                 mock_mail.mailers.default.open.return_value = True
                 self.client.get(reverse("health"))
                 self.client.get(reverse("health"))
@@ -308,11 +308,11 @@ class HealthCheckViewTest(TestCase):
 
         from django.core.cache import cache
 
-        with mock.patch("GoSAdminPortal.views.connection") as mock_conn:
+        with mock.patch("momentum.views.connection") as mock_conn:
             mock_conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (
                 1,
             )
-            with mock.patch("GoSAdminPortal.views.mail") as mock_mail:
+            with mock.patch("momentum.views.mail") as mock_mail:
                 mock_mail.mailers.default.open.return_value = True
                 self.client.get(reverse("health"))
                 cache.clear()
@@ -467,10 +467,8 @@ class ExemptPathNoAuthSessionTests(TestCase):
         # Nothing ever wrote session["django_timezone"], so the middleware
         # only ever read the session (a DB query per request) without
         # effect. Times display via settings.TIME_ZONE instead.
-        self.assertNotIn(
-            "GoSAdminPortal.middleware.TimezoneMiddleware", settings.MIDDLEWARE
-        )
-        from GoSAdminPortal import middleware as portal_middleware
+        self.assertNotIn("momentum.middleware.TimezoneMiddleware", settings.MIDDLEWARE)
+        from momentum import middleware as portal_middleware
 
         self.assertFalse(hasattr(portal_middleware, "TimezoneMiddleware"))
 

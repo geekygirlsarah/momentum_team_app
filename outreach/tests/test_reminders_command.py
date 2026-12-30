@@ -21,7 +21,7 @@ class SendOutreachRemindersCommandTest(TestCase):
         with self.assertLogs(
             "outreach.management.commands.send_outreach_reminders", level="INFO"
         ) as command_logs:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_outreach_reminders",
                     dry_run=True,
@@ -37,7 +37,7 @@ class SendOutreachRemindersCommandTest(TestCase):
         self.assertNotIn("private@example.test", "\n".join(command_logs.output))
 
     def test_diagnostics_count_planned_outreach_by_organization(self):
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("send_outreach_reminders", dry_run=True, stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         self.assertIn("planned=3", messages[-1])

@@ -1,4 +1,4 @@
-"""Email backends for GoSAdminPortal."""
+"""Email backends for Momentum."""
 
 from __future__ import annotations
 
@@ -230,7 +230,7 @@ class ToSendEmailBackend(BaseEmailBackend):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            "User-Agent": "GoSAdminPortal-ToSendBackend/1.0",
+            "User-Agent": "Momentum-ToSendBackend/1.0",
         }
 
         sent_count = 0

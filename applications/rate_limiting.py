@@ -23,7 +23,7 @@ from django.db import DatabaseError
 from django.shortcuts import render
 from django.urls import reverse
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 from organizations.models import Organization, OrganizationSettings
 
 logger = logging.getLogger(__name__)

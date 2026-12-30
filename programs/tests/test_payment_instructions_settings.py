@@ -6,8 +6,8 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,

@@ -14,7 +14,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event, record_full_attendance

@@ -57,7 +57,7 @@ The repository is organized into several Django apps:
 - `portal/`: Shared dashboard views and global settings management.
 - `api/`: Versioned REST API (`/api/v1/`) for external integrations and kiosks.
 - `audit/`: Audit logging for sensitive data access and authentication events.
-- `GoSAdminPortal/`: Project configuration, middleware, and authentication adapters.
+- `momentum/`: Project configuration, middleware, and authentication adapters.
 - `templates/`: Centralized Bootstrap 5 templates, organized by app and user role.
 - `orders/`: Order management and invoicing.
 
@@ -69,7 +69,7 @@ The repository is organized into several Django apps:
 - **Pillow & openpyxl**: Image processing and Excel import/export capabilities.
 
 ## Environment Variables
-Typical settings for email, debug, and allowed hosts can be configured directly in GoSAdminPortal/settings.py for local development. For production, consider using environment variables and a .env loader.
+Typical settings for email, debug, and allowed hosts can be configured directly in `momentum/settings.py` for local development. For production, consider using environment variables and a .env loader.
 
 **Required in production:**
 - `FILE_ENCRYPTION_KEY` — Fernet key for encrypting medical/tax documents and sensitive fields.
@@ -125,7 +125,7 @@ For detailed architectural guidance, data model summaries, and coding standards 
 Tests are located in each app's `tests/` directory. Run all tests with:
    python manage.py test --parallel
 
-The test runner (`GoSAdminPortal.test_runner.UpgradeAwareTestRunner`) escalates Django's "removed in the next version" deprecation warnings to test failures, so deprecated API usage surfaces in CI instead of waiting for the next Django upgrade.
+The test runner (`momentum.test_runner.UpgradeAwareTestRunner`) escalates Django's "removed in the next version" deprecation warnings to test failures, so deprecated API usage surfaces in CI instead of waiting for the next Django upgrade.
 
 To run specific integration flows:
    python manage.py test programs.tests.test_integration_flows

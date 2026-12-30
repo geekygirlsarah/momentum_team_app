@@ -11,10 +11,10 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 
 from applications.rate_limiting import rate_limit_hit, rate_limited_response
-from GoSAdminPortal.client_ip import get_client_ip
 from guest_forms.forms import GuestFormSubmissionForm
 from guest_forms.models import GuestForm
 from guest_forms.services import send_submission_confirmation_email
+from momentum.client_ip import get_client_ip
 
 
 def _request_organization(request):

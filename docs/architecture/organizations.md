@@ -445,7 +445,7 @@ missing, oversized, or malformed value. It never trusts `REMOTE_ADDR`,
 states that public requests pass through Cloudflare, which rejects a
 client-supplied `CF-Connecting-IP` and applies its own value, while private
 network requests omit the header; the operator verified this on the deployed
-service (see above). `GoSAdminPortal.client_ip.get_client_ip` wraps the same
+service (see above). `momentum.client_ip.get_client_ip` wraps the same
 resolver for other rate limiters and audit metadata; outside debug and tests it
 uses a shared unresolved bucket rather than `REMOTE_ADDR` when the header is
 missing. The resolver is not a complete ingress abuse policy.
@@ -580,13 +580,13 @@ All organization-owned models across apps (`programs`, `applications`, `attendan
 
 ### Scoping Rules (`.for_organization(org)`)
 - `Model.objects.for_organization(None)`: Returns all rows (unfiltered, used by superusers/system admin).
-- `Model.objects.for_organization(org)`: Returns only records where `organization == org`. Unscoped rows (`organization__isnull=True`) are hidden from every tenant (historical migration `organizations/0006` backfilled existing rows to GoS). `for_organization(None)` (superusers / root domain) returns everything. The test runner assigns new instances without an organization to seeded `gos` only as a transitional fixture shim (`GoSAdminPortal/test_runner.py`); new tests should set `organization=` explicitly.
+- `Model.objects.for_organization(org)`: Returns only records where `organization == org`. Unscoped rows (`organization__isnull=True`) are hidden from every tenant (historical migration `organizations/0006` backfilled existing rows to GoS). `for_organization(None)` (superusers / root domain) returns everything. The test runner assigns new instances without an organization to seeded `gos` only as a transitional fixture shim (`momentum/test_runner.py`); new tests should set `organization=` explicitly.
 
 ---
 
 ## Request Routing & Middleware
 
-`OrganizationMiddleware` (`GoSAdminPortal/middleware.py`) attaches the resolved tenant to `request.organization` on every request.
+`OrganizationMiddleware` (`momentum/middleware.py`) attaches the resolved tenant to `request.organization` on every request.
 
 Resolution uses the validated request hostname only; `HttpRequest.get_host()` enforces Django's `ALLOWED_HOSTS` before routing:
 1. **Root Marketing Domain**: The configured `MOMENTUM_ROOT_DOMAIN` (default `localhost` in settings) and its `www` host, plus the Momentum marketing root, have no organization context and serve the platform's public pages.

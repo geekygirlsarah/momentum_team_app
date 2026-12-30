@@ -21,7 +21,7 @@ from applications.services import (
     resolve_application_person_identity,
 )
 from applications.tests.access_helpers import verify_application_browser
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Student
 

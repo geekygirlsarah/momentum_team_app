@@ -4,7 +4,7 @@ from unittest import mock
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.test import TestCase
 
-from GoSAdminPortal.mail_backends import RedirectEmailBackend, ToSendEmailBackend
+from momentum.mail_backends import RedirectEmailBackend, ToSendEmailBackend
 
 
 class ToSendEmailBackendTests(TestCase):
@@ -20,7 +20,7 @@ class ToSendEmailBackendTests(TestCase):
         msg._momentum_delivery_tracking = True
         msg._momentum_organization_id = 42
         with (
-            self.assertLogs("GoSAdminPortal.mail_backends", level="WARNING") as logs,
+            self.assertLogs("momentum.mail_backends", level="WARNING") as logs,
             mock.patch(
                 "programs.utils.tosend_webhooks.record_trusted_outgoing_message",
                 side_effect=RuntimeError("private recipient detail"),
@@ -64,6 +64,7 @@ class ToSendEmailBackendTests(TestCase):
         self.assertEqual(url[0], "https://api.tosend.com/v2/emails")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer ts_test_key_12345")
         self.assertEqual(kwargs["headers"]["Content-Type"], "application/json")
+        self.assertEqual(kwargs["headers"]["User-Agent"], "Momentum-ToSendBackend/1.0")
 
         payload = kwargs["json"]
         self.assertEqual(
@@ -233,7 +234,7 @@ class ToSendEmailBackendTests(TestCase):
 
         redirect_backend = RedirectEmailBackend(
             redirect_to="dev-team@example.com",
-            backend="GoSAdminPortal.mail_backends.ToSendEmailBackend",
+            backend="momentum.mail_backends.ToSendEmailBackend",
             backend_options={"api_key": "ts_redirect_key"},
         )
 

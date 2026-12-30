@@ -1034,7 +1034,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
 
     def test_legacy_authentication_is_inaccessible_when_scoped(self):
         with self.assertRaises(Resolver404):
-            resolve("/accounts/login/", urlconf="GoSAdminPortal.scoped_urls")
+            resolve("/accounts/login/", urlconf="momentum.scoped_urls")
         for host, login_name in (
             (f"auth-alpha.{ROOT_DOMAIN}", "tenant_login"),
             (ROOT_DOMAIN, "platform_admin:login"),
@@ -1272,7 +1272,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         )
 
     def test_legacy_provisioning_fails_closed_in_scoped_mode(self):
-        from GoSAdminPortal.adapter import _find_or_provision_user_for_email
+        from momentum.adapter import _find_or_provision_user_for_email
 
         with self.assertRaises(PermissionDenied):
             _find_or_provision_user_for_email("shared@example.test")

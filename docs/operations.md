@@ -38,7 +38,7 @@ Before running state-changing commands, migrations, merges, backfills, or delete
   is rejected in production mode and on Render. It does not configure email;
   for synthetic accounts, select `EMAIL_BACKEND=console` to print the code to
   the server terminal. Normal sender, eligibility, and rate-limit checks apply.
-- Use `GoSAdminPortal.tests.scoped_auth.scoped_login(client, user, ...)` for authenticated tests with `SCOPED_AUTH_ROUTES_ENABLED=True`. It creates or verifies scoped test ownership, resolves the requested host through `OrganizationMiddleware`, and binds the session with the production `bind_authenticated_session` function; later client requests use that same host. When omitted, it reuses a non-default host already on the client or infers exactly one active membership.
+- Use `momentum.tests.scoped_auth.scoped_login(client, user, ...)` for authenticated tests with `SCOPED_AUTH_ROUTES_ENABLED=True`. It creates or verifies scoped test ownership, resolves the requested host through `OrganizationMiddleware`, and binds the session with the production `bind_authenticated_session` function; later client requests use that same host. When omitted, it reuses a non-default host already on the client or infers exactly one active membership.
 - Tenant tests must provide an active non-superuser membership and satisfy the organization login-email policy. Use `platform=True` only for superuser tests on the platform host; keep explicit unbound-session tests when testing guard denials.
 - `ScopedAuthTestMixin.login_as(user, ...)` is available for `TestCase` classes and infers `self.organization` or `self.org` when present.
 

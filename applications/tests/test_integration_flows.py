@@ -18,7 +18,7 @@ from applications.models import (
     ApplicationStudentDraft,
 )
 from applications.tests.access_helpers import verify_application_browser
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Enrollment, Program, RaceEthnicity, School, Student
 

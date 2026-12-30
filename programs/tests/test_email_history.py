@@ -27,10 +27,10 @@ from applications.services import (
 )
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.adapter import AccountAdapter
-from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.services import send_submission_confirmation_email
+from momentum.adapter import AccountAdapter
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     EmailHistory,

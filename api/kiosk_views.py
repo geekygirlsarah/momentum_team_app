@@ -33,7 +33,7 @@ from attendance.services import (
     get_attendance_stats,
     record_tap,
 )
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 from programs.models import Adult, Enrollment, Student
 from programs.utils import active_mentors, active_students_in_program
 

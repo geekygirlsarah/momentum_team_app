@@ -13,7 +13,7 @@ from django.utils.crypto import salted_hmac
 
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_rate_limit import (
     LoginRateLimitExceeded,

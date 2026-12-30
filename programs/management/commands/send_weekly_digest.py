@@ -13,7 +13,7 @@ import logging
 from django.core.management.base import BaseCommand
 from django.utils.dateparse import parse_date
 
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_localdate,

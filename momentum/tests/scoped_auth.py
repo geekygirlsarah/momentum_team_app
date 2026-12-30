@@ -4,7 +4,7 @@ from django.conf import settings
 from django.test import RequestFactory
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_identity import normalize_login_email
 from organizations.models import AccountOwnership, UserOrganizationMembership
 from organizations.scoped_auth_session import bind_authenticated_session

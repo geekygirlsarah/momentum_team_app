@@ -25,7 +25,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 
 
 class Command(BaseCommand):

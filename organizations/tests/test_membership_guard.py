@@ -12,8 +12,8 @@ from django.utils.functional import SimpleLazyObject
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.middleware import TenantMembershipGuardMiddleware
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.middleware import TenantMembershipGuardMiddleware
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationInvitation,
@@ -312,19 +312,17 @@ class TenantMembershipGuardTests(TransactionTestCase):
                 self.assertEqual(response["Location"], "/")
 
     def test_middleware_order(self):
-        login = settings.MIDDLEWARE.index(
-            "GoSAdminPortal.middleware.LoginRequiredMiddleware"
-        )
+        login = settings.MIDDLEWARE.index("momentum.middleware.LoginRequiredMiddleware")
         self.assertEqual(
             settings.MIDDLEWARE[login + 1 : login + 3],
             [
-                "GoSAdminPortal.middleware.TenantMembershipGuardMiddleware",
-                "GoSAdminPortal.middleware.MentorAgreementMiddleware",
+                "momentum.middleware.TenantMembershipGuardMiddleware",
+                "momentum.middleware.MentorAgreementMiddleware",
             ],
         )
 
     def test_lightweight_paths_do_not_resolve_user_or_query_membership(self):
-        from GoSAdminPortal.middleware import TenantMembershipGuardMiddleware
+        from momentum.middleware import TenantMembershipGuardMiddleware
 
         def unexpected_user_access():
             raise AssertionError("lightweight request resolved the session user")

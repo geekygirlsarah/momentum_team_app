@@ -3,7 +3,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from applications.reminders import MAX_BATCH_SIZE, run_application_reminder_batch
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from organizations.models import Organization
 
 

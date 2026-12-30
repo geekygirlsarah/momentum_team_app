@@ -120,7 +120,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_adult_without_organization_does_not_create_membership(self):
         member = User.objects.create_user(username="unscoped-adult")
-        from GoSAdminPortal.test_runner import _assign_default_test_org
+        from momentum.test_runner import _assign_default_test_org
 
         post_init.disconnect(
             receiver=_assign_default_test_org,
@@ -148,7 +148,7 @@ class NoGoSDefaultsTests(TestCase):
 
     def test_student_without_organization_does_not_create_membership(self):
         member = User.objects.create_user(username="unscoped-student")
-        from GoSAdminPortal.test_runner import _assign_default_test_org
+        from momentum.test_runner import _assign_default_test_org
 
         post_init.disconnect(
             receiver=_assign_default_test_org,

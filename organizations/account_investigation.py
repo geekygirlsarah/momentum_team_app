@@ -4,7 +4,7 @@ Platform administrators use these helpers to understand why an account and a
 profile are (or are not) linked before making any repair. Nothing here writes
 to the database.
 
-The live code-login prediction mirrors ``GoSAdminPortal.adapter``'s
+The live code-login prediction mirrors ``momentum.adapter``'s
 ``link_unclaimed_profiles`` using the adapter's own email policy helpers, and
 reference discovery reuses ``merge_user_accounts`` so the counts match what a
 merge would touch.
@@ -22,7 +22,7 @@ from django.db.models import Count, Max, Min, Q
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.adapter import _adult_email_allowed, _student_email_allowed
+from momentum.adapter import _adult_email_allowed, _student_email_allowed
 from organizations.models import (
     AccountOwnership,
     Organization,

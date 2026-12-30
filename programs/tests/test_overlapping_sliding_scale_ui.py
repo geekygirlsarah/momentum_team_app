@@ -9,7 +9,7 @@ from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Fee, Program, SlidingScale, Student
 from programs.utils.balances import get_student_balance_data

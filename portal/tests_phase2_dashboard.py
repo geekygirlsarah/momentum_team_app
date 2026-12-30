@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.models import Application
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import OrderItem, Vendor
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (

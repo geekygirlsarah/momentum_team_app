@@ -2,7 +2,7 @@ import logging
 
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 
 class ClientIPTests(SimpleTestCase):
@@ -26,13 +26,13 @@ class ClientIPTests(SimpleTestCase):
             "/", REMOTE_ADDR="192.0.2.10", HTTP_X_FORWARDED_FOR="203.0.113.17"
         )
 
-        with self.assertLogs("GoSAdminPortal.client_ip", level=logging.WARNING):
+        with self.assertLogs("momentum.client_ip", level=logging.WARNING):
             self.assertIsNone(get_client_ip(request))
 
         request = self.factory.get(
             "/", REMOTE_ADDR="192.0.2.10", HTTP_CF_CONNECTING_IP="not-an-ip"
         )
-        with self.assertLogs("GoSAdminPortal.client_ip", level=logging.WARNING):
+        with self.assertLogs("momentum.client_ip", level=logging.WARNING):
             self.assertIsNone(get_client_ip(request))
 
     @override_settings(DEBUG=True, TESTING=False)

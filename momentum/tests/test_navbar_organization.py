@@ -5,8 +5,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from badges.models import Badge, StudentBadge
-from GoSAdminPortal.context_processors import navbar_context
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.context_processors import navbar_context
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,

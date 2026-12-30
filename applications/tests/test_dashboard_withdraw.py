@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from applications.models import Application
 from applications.services import PENDING_STATUSES, applications_for_user
-from GoSAdminPortal.tests.scoped_auth import ScopedAuthTestMixin
+from momentum.tests.scoped_auth import ScopedAuthTestMixin
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 

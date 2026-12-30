@@ -9,11 +9,11 @@ from django.urls import reverse
 from django.views import View
 
 from attendance.models import AttendanceEvent, AttendanceSession
-from GoSAdminPortal.test_runner import (
+from momentum.test_runner import (
     _assign_default_test_org,
     install_default_test_org_hook,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,

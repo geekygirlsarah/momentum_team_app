@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.views.review import ApplicationEmailForm
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.forms import OrderForm
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import ProgramEmailBalancesForm, ProgramEmailForm

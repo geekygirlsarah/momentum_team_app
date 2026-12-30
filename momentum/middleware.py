@@ -356,7 +356,7 @@ class ScopedAuthenticationRoutingMiddleware:
         if not getattr(settings, "SCOPED_AUTH_ROUTES_ENABLED", False):
             return self.get_response(request)
 
-        request.urlconf = "GoSAdminPortal.scoped_urls"
+        request.urlconf = "momentum.scoped_urls"
         set_urlconf(request.urlconf)
         try:
             path = request.path_info.rstrip("/")

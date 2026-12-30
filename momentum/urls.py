@@ -1,5 +1,5 @@
 """
-URL configuration for GoSAdminPortal project.
+URL configuration for Momentum project.
 
 The `urlpatterns` list routes URLs to views. For more information please see:
     https://docs.djangoproject.com/en/4.2/topics/http/urls/
@@ -19,8 +19,8 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from django.views.generic import TemplateView
 
-from GoSAdminPortal import views as portal_views
-from GoSAdminPortal.media import serve_public_media
+from momentum import views as portal_views
+from momentum.media import serve_public_media
 from organizations.login_email_recovery_views import TenantLoginEmailRecoveryView
 from organizations.tenant_auth_views import TenantLoginView, TenantLogoutView
 from programs.views.email_issues import tosend_webhook_view
@@ -30,10 +30,10 @@ from programs.views.mentor_agreement import (
     mentor_data_access_policy_view,
 )
 
-handler404 = "GoSAdminPortal.views.handler404"
-handler403 = "GoSAdminPortal.views.handler403"
-handler400 = "GoSAdminPortal.views.handler400"
-handler500 = "GoSAdminPortal.views.handler500"
+handler404 = "momentum.views.handler404"
+handler403 = "momentum.views.handler403"
+handler400 = "momentum.views.handler400"
+handler500 = "momentum.views.handler500"
 
 legacy_account_urls = path("accounts/", include("allauth.urls"))
 

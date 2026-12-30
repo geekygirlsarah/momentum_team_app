@@ -305,7 +305,7 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 | `GEOCODING_BACKENDS` | `programs.utils.geocoding.MapboxBackend,programs.utils.geocoding.NominatimBackend` | Comma-separated list of backend classes in priority order. |
 | `MAPBOX_ACCESS_TOKEN` | `""` | Public access token for Mapbox geocoding and map tile rendering. |
 | `GEOCODING_URL` | `https://nominatim.openstreetmap.org/search` | Search endpoint URL for OpenStreetMap / Nominatim. |
-| `GEOCODING_USER_AGENT` | `GoSAdminPortal/1.0` | Custom `User-Agent` header for Nominatim requests. |
+| `GEOCODING_USER_AGENT` | `Momentum/1.0` | Custom `User-Agent` header for Nominatim requests. |
 | `GEOCODING_TIMEOUT` | `10` | HTTP timeout in seconds for geocoding requests. |
 | `GEOCODING_DELAY_SECONDS` | `1.0` | Delay between consecutive geocoding calls to observe Nominatim usage policies. |
 

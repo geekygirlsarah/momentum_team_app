@@ -8,8 +8,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from applications.models import Application
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,

@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_email_recovery_views import PlatformLoginEmailRecoveryView
 from organizations.login_identity import normalize_login_email
 from organizations.models import (

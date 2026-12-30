@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 

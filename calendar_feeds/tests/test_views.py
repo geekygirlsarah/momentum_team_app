@@ -24,7 +24,7 @@ from calendar_feeds.tests.factories import (
     make_program,
     make_student_user,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization, update_organization_settings
 

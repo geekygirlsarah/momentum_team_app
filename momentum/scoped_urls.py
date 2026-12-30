@@ -1,6 +1,6 @@
 """URL configuration for the staged scoped-authentication cutover."""
 
-from GoSAdminPortal import urls as legacy
+from momentum import urls as legacy
 
 handler400 = legacy.handler400
 handler403 = legacy.handler403

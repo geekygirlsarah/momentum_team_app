@@ -6,7 +6,7 @@ from django.core import mail
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.action_item_utils import visible_action_items_for_user
 from programs.models import (

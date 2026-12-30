@@ -59,7 +59,7 @@ class ApplicationExpirationTests(TestCase):
             for execute in (False, True):
                 with self.subTest(execute=execute):
                     with self.assertLogs(
-                        "GoSAdminPortal.scheduled_jobs", level="INFO"
+                        "momentum.scheduled_jobs", level="INFO"
                     ) as logs:
                         call_command(
                             "expire_applications",

@@ -21,7 +21,7 @@ from django.urls import resolve, reverse
 
 from applications.models import Application
 from applications.rate_limiting import _cache_key, rate_limit_hit, rate_limited_response
-from GoSAdminPortal.middleware import ApplyRateLimitMiddleware
+from momentum.middleware import ApplyRateLimitMiddleware
 from organizations.models import Organization, OrganizationSettings
 
 LIMITS_ENABLED = {"TESTING": False, "APPLY_RATE_LIMIT_ENABLED": True}

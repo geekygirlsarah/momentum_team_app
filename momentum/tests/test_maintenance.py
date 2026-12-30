@@ -8,9 +8,9 @@ from django.db import OperationalError
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.test import RequestFactory, TestCase, override_settings
 
-from GoSAdminPortal.middleware import MaintenanceModeMiddleware
-from GoSAdminPortal.tests.scoped_auth import scoped_login
-from GoSAdminPortal.views import health
+from momentum.middleware import MaintenanceModeMiddleware
+from momentum.tests.scoped_auth import scoped_login
+from momentum.views import health
 
 
 @override_settings(ALLOWED_HOSTS=["testserver", ".localhost"])

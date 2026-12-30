@@ -12,8 +12,8 @@ from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,

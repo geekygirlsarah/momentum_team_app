@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -358,7 +358,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertEqual(cfg["logo_url"], "https://example.com/icon.png")
 
     def test_logo_context_is_organization_scoped_with_icon_fallbacks(self):
-        from GoSAdminPortal.context_processors import organization_context
+        from momentum.context_processors import organization_context
 
         update_organization_email_settings(
             self.org,
@@ -391,15 +391,13 @@ class OrganizationEmailBrandingTests(TestCase):
         )
 
     def test_organization_email_settings_failure_log_omits_exception_details(self):
-        from GoSAdminPortal.context_processors import organization_context
+        from momentum.context_processors import organization_context
 
         request = RequestFactory().get("/")
         request.organization = self.org
         private_detail = "private@example.test tenant configuration"
 
-        with self.assertLogs(
-            "GoSAdminPortal.context_processors", level="DEBUG"
-        ) as captured:
+        with self.assertLogs("momentum.context_processors", level="DEBUG") as captured:
             with patch(
                 "organizations.utils.get_organization_email_settings",
                 side_effect=RuntimeError(private_detail),
@@ -414,7 +412,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertIsNone(record.exc_info)
 
     def test_account_and_receipt_render_their_respective_logos(self):
-        from GoSAdminPortal.context_processors import organization_context
+        from momentum.context_processors import organization_context
 
         update_organization_email_settings(
             self.org,
@@ -442,7 +440,7 @@ class OrganizationEmailBrandingTests(TestCase):
         self.assertIn('src="https://example.com/host.png"', html)
 
     def test_printable_balance_sheet_uses_host_logo_with_icon_fallback(self):
-        from GoSAdminPortal.context_processors import organization_context
+        from momentum.context_processors import organization_context
 
         request = RequestFactory().get("/")
         request.organization = self.org

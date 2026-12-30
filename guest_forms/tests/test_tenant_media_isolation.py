@@ -12,14 +12,14 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import (
-    _assign_default_test_org,
-    install_default_test_org_hook,
-)
-from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.public import GuestFormIndexView
 from guest_forms.views.review import GuestFormSubmissionDownloadView
+from momentum.test_runner import (
+    _assign_default_test_org,
+    install_default_test_org_hook,
+)
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 
 

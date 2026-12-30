@@ -1407,7 +1407,7 @@ from django.dispatch import receiver
 @receiver([post_save, post_delete], sender=Organization)
 def clear_organization_cache(sender, **kwargs):
     with suppress(Exception):
-        from GoSAdminPortal.middleware import _default_organization
+        from momentum.middleware import _default_organization
 
         _default_organization.cache_clear()
     with suppress(Exception):

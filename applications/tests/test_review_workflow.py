@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationEmailView
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,

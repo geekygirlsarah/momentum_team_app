@@ -1,5 +1,5 @@
 """
-WSGI config for GoSAdminPortal project.
+WSGI config for Momentum project.
 
 It exposes the WSGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "GoSAdminPortal.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "momentum.settings")
 
 application = get_wsgi_application()

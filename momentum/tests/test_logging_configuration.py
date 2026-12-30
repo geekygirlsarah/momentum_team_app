@@ -59,7 +59,7 @@ class LoggingConfigurationTests(SimpleTestCase):
 @override_settings(DEBUG=False, ADMINS=["admin@example.com"])
 class ApplicationErrorAlertTests(SimpleTestCase):
     def setUp(self):
-        from GoSAdminPortal.logging_handlers import ApplicationErrorEmailHandler
+        from momentum.logging_handlers import ApplicationErrorEmailHandler
 
         self.handler = ApplicationErrorEmailHandler()
         self.logger = logging.getLogger("applications.alert_test")
@@ -99,7 +99,7 @@ class ApplicationErrorAlertTests(SimpleTestCase):
         self.handler.handle(other)
         self.assertEqual(mail_admins.call_count, 2)
 
-    @patch("GoSAdminPortal.logging_handlers.time.monotonic", side_effect=[1, 300, 301])
+    @patch("momentum.logging_handlers.time.monotonic", side_effect=[1, 300, 301])
     @patch("django.core.mail.mail_admins")
     def test_repeated_error_is_sent_again_after_five_minutes(self, mail_admins, clock):
         record = logging.LogRecord(
@@ -118,9 +118,7 @@ class ApplicationErrorAlertTests(SimpleTestCase):
         record = logging.LogRecord(
             "example", logging.ERROR, __file__, 42, "error", (), None
         )
-        with self.assertLogs(
-            "GoSAdminPortal.logging_handlers", level="ERROR"
-        ) as captured:
+        with self.assertLogs("momentum.logging_handlers", level="ERROR") as captured:
             self.handler.handle(record)
         self.assertNotIn("private mail failure", " ".join(captured.output))
         self.handler.handle(record)

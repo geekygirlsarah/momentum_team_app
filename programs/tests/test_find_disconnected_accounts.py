@@ -18,7 +18,7 @@ from django.test import TestCase
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import (
     AccountOwnership,
     Organization,

@@ -5,7 +5,7 @@ This document details org-wide calendar feeds (`calendar_feeds/`), access contro
 ## Calendar Architecture & Authentication
 
 Multi-feed calendars are served at `/calendar/`:
-- **Login Exemption**: The public calendar view (`/calendar/`) and public iCal endpoints are login-exempt (included in `EXEMPT_PATH_PREFIXES` in `GoSAdminPortal/middleware.py`). All management endpoints under `/calendar/` require authentication.
+- **Login Exemption**: The public calendar view (`/calendar/`) and public iCal endpoints are login-exempt (included in `EXEMPT_PATH_PREFIXES` in `momentum/middleware.py`). All management endpoints under `/calendar/` require authentication.
 - **Visibility Levels**:
   - `anonymous`: Publicly viewable by unauthenticated users.
   - `members`: Requires user authentication and explicit ACL permissions.

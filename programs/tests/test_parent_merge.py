@@ -12,7 +12,7 @@ from applications.models import Application
 from attendance.models import AttendanceEvent, AttendanceSession, RFIDCard
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachMentorSignup, OutreachShift
 from programs.models import (

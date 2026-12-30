@@ -54,7 +54,7 @@ class SendCalendarRemindersCommandTests(TestCase):
             "programs.utils.notifications.send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_calendar_reminders", stdout=self.out)
         self.assertGreater(dispatch.call_count, 0)
         completion = logs.records[-1].getMessage()
@@ -66,7 +66,7 @@ class SendCalendarRemindersCommandTests(TestCase):
         )
 
     def test_empty_run_has_correlated_diagnostics(self):
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("send_calendar_reminders", dry_run=True, stdout=self.out)
         start, end = [record.getMessage() for record in logs.records]
         run_id = start.split("run_id=")[1].split()[0]
@@ -115,9 +115,7 @@ class SendCalendarRemindersCommandTests(TestCase):
         with self.assertLogs(
             "calendar_feeds.management.commands.send_calendar_reminders", level="INFO"
         ) as cm:
-            with self.assertLogs(
-                "GoSAdminPortal.scheduled_jobs", level="INFO"
-            ) as job_logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as job_logs:
                 call_command("send_calendar_reminders", stdout=self.out)
         self.assertGreater(len(mail.outbox), 0)
         messages = [record.getMessage() for record in job_logs.records]

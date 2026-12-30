@@ -12,7 +12,7 @@ from applications.services import (
     ApplicationConversionError,
     convert_application_to_student,
 )
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import Organization
 from programs.models import (
     Adult,

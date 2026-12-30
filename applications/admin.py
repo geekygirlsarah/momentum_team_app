@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 
-from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+from momentum.admin import SuperuserOnlyAdminMixin
 
 from .models import Application
 

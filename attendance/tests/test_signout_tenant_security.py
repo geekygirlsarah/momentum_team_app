@@ -24,7 +24,7 @@ from attendance.signout_utils import (
     _set_unlocked,
 )
 from attendance.signout_views import _get_config_or_404
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,

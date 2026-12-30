@@ -14,7 +14,7 @@ from applications.models import Application
 from applications.reminders import run_application_reminder_batch
 from applications.services import applications_for_user
 from applications.views.utils import _save_step_data
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 

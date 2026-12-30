@@ -10,7 +10,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import LoginRequiredMiddleware, OrganizationMiddleware
+from momentum.middleware import LoginRequiredMiddleware, OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
@@ -92,11 +92,11 @@ class ScopedAuthSessionTests(TransactionTestCase):
             middleware.index("django.contrib.auth.middleware.AuthenticationMiddleware"),
         )
         self.assertGreater(
-            guard, middleware.index("GoSAdminPortal.middleware.OrganizationMiddleware")
+            guard, middleware.index("momentum.middleware.OrganizationMiddleware")
         )
         self.assertGreater(
             guard,
-            middleware.index("GoSAdminPortal.middleware.RootDomainGuardMiddleware"),
+            middleware.index("momentum.middleware.RootDomainGuardMiddleware"),
         )
 
     def test_bound_session_is_valid_only_for_its_exact_host(self):

@@ -4,7 +4,7 @@ from django.urls import reverse
 
 from badges.forms import BadgeForm
 from badges.models import Badge
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_default_organization
 

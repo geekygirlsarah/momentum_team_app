@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_organization_url
 from programs.models import (
@@ -6078,7 +6078,7 @@ class TravelOrganizationCreationTests(TestCase):
     def tearDownClass(cls):
         try:
             if cls._default_org_hook_models:
-                from GoSAdminPortal.test_runner import install_default_test_org_hook
+                from momentum.test_runner import install_default_test_org_hook
 
                 install_default_test_org_hook()
         finally:

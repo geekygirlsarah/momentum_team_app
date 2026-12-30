@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 from .events import AuditEvent
 from .models import AuditLog

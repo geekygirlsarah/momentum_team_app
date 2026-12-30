@@ -99,7 +99,7 @@ class TravelReminderTests(TestCase):
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             return_value=result,
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_travel_reminders", dry_run=True, stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         run_id = messages[0].split("run_id=")[1].split()[0]
@@ -125,7 +125,7 @@ class TravelReminderTests(TestCase):
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 with self.assertRaises(ValueError):
                     call_command(
                         "send_travel_reminders",
@@ -145,7 +145,7 @@ class TravelReminderTests(TestCase):
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 with self.assertRaises(ValueError):
                     call_command("send_travel_reminders", stdout=StringIO())
         self.assertIn(f"organization_id={first.pk}", logs.records[-1].getMessage())

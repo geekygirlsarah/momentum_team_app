@@ -11,7 +11,7 @@ from audit.events import AuditEvent
 from audit.forms import OrganizationAuditFilterForm
 from audit.models import AuditLog, LoginAddressAuditDetail
 from audit.service import log_event
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,

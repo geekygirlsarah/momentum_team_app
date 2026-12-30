@@ -3,7 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import ScopedAuthTestMixin, scoped_login
+from momentum.tests.scoped_auth import ScopedAuthTestMixin, scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
