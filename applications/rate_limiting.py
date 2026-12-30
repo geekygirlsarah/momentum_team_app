@@ -24,7 +24,8 @@ from django.shortcuts import render
 from django.urls import reverse
 
 from momentum.client_ip import get_client_ip
-from organizations.models import Organization, OrganizationSettings
+from organizations.models import Organization
+from organizations.utils import get_organization_email_settings
 
 logger = logging.getLogger(__name__)
 
@@ -92,29 +93,13 @@ def _organization_contact_email(request) -> str:
     if organization is None:
         return ""
 
-    contact_email = organization.get_setting("contact_email", "")
-    if isinstance(contact_email, str) and contact_email.strip():
-        return contact_email.strip()
-
     try:
-        data = (
-            OrganizationSettings.objects.filter(organization=organization)
-            .values_list("data", flat=True)
-            .first()
-        )
+        email = get_organization_email_settings(
+            organization, raise_database_errors=True
+        )["contact_email"]
     except DatabaseError:
         return ""
 
-    if not isinstance(data, dict):
-        return ""
-    contact_email = data.get("contact_email")
-    if isinstance(contact_email, str) and contact_email.strip():
-        return contact_email.strip()
-
-    email_settings = data.get("email_settings")
-    if not isinstance(email_settings, dict):
-        return ""
-    email = email_settings.get("contact_email") or email_settings.get("reply_to_email")
     return email.strip() if isinstance(email, str) else ""
 
 

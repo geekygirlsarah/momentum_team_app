@@ -2,6 +2,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -19,6 +20,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.platform_forms import PlatformOrganizationForm
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_url,
@@ -29,6 +31,131 @@ from programs.utils.notifications import send_templated_notification
 
 
 class OrganizationEmailBrandingTests(TestCase):
+    def test_platform_and_team_edit_the_same_branding_without_changing_routing(self):
+        other = Organization.objects.create(
+            name="Other Team", subdomain="other-shared-branding"
+        )
+        other_settings = update_organization_email_settings(
+            other, {"primary_color": "#987654", "contact_email": "other@example.test"}
+        )
+        data = {
+            "name": "Shared Team",
+            "subdomain": self.org.subdomain,
+            "is_active": "on",
+            "time_zone": "America/New_York",
+            "primary_color": "#123456",
+            "contact_email": "shared@example.test",
+            "phone": "555-0100",
+            "footer_text": "Shared footer",
+            "reply_to_email": "reply@example.test",
+        }
+        form = PlatformOrganizationForm(data=data, instance=self.org)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.org = form.save()
+        cfg = get_organization_email_settings(self.org)
+        self.assertEqual(cfg["primary_color"], "#123456")
+        self.assertEqual(cfg["contact_email"], "shared@example.test")
+        self.assertEqual(cfg["phone"], "555-0100")
+        self.assertEqual(cfg["footer_text"], "Shared footer")
+        self.assertEqual(cfg["organization_name"], "Shared Team")
+
+        self.login_as_lead()
+        response = self.client.post(
+            self.url,
+            {
+                "action": "update_branding",
+                "organization_name": "Updated Team",
+                "primary_color": "#abcdef",
+                "contact_email": "updated@example.test",
+                "phone": "555-0200",
+                "footer_text": "Updated footer",
+                "subdomain": "not-allowed",
+                "is_active": "",
+                "organization_id": str(other.pk),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.org.refresh_from_db()
+        self.assertEqual(self.org.name, "Updated Team")
+        self.assertEqual(self.org.subdomain, data["subdomain"])
+        self.assertTrue(self.org.is_active)
+        platform = PlatformOrganizationForm(instance=self.org)
+        for key in ("primary_color", "contact_email", "phone", "footer_text"):
+            self.assertEqual(
+                platform[key].value(), get_organization_email_settings(self.org)[key]
+            )
+        self.assertNotIn("theme_color", platform.fields)
+        self.assertNotIn("portal_title", platform.fields)
+        self.assertNotIn("footer_tagline", platform.fields)
+        other.refresh_from_db()
+        other_settings.refresh_from_db()
+        self.assertEqual(other.name, "Other Team")
+        self.assertEqual(
+            other_settings.data["email_settings"],
+            {"primary_color": "#987654", "contact_email": "other@example.test"},
+        )
+
+    def test_team_branding_rejects_invalid_shared_settings_without_partial_updates(
+        self,
+    ):
+        self.login_as_lead()
+        before = get_organization_email_settings(self.org)
+        for field, value in (
+            ("primary_color", "red; background: url(example.test)"),
+            ("header_text_color", "invalid"),
+            ("contact_email", "not-an-email"),
+            ("organization_name", " "),
+            ("organization_name", "x" * 201),
+            ("phone", "x" * 31),
+            ("footer_text", "x" * 256),
+        ):
+            with self.subTest(field=field, value=value):
+                response = self.client.post(
+                    self.url,
+                    {
+                        "action": "update_branding",
+                        "primary_color": "#123456",
+                        field: value,
+                    },
+                )
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(
+                    any(
+                        message.level == messages.ERROR
+                        for message in messages.get_messages(response.wsgi_request)
+                    )
+                )
+                self.org.refresh_from_db()
+                self.assertEqual(get_organization_email_settings(self.org), before)
+
+    def test_login_and_email_share_contact_even_with_a_stale_legacy_value(self):
+        from momentum.context_processors import organization_context
+
+        self.org.settings["contact_email"] = "stale@example.test"
+        self.org.save(update_fields=["settings"])
+        update_organization_email_settings(
+            self.org, {"contact_email": "current@example.test"}
+        )
+        self.org.refresh_from_db()
+        request = RequestFactory().get("/login/")
+        request.organization = self.org
+        context = organization_context(request)
+        rendered = render_to_string("organizations/scoped_login.html", context)
+        self.assertIn("mailto:current@example.test", rendered)
+        self.assertNotIn("stale@example.test", rendered)
+        self.assertEqual(
+            context["org_contact_email"],
+            get_organization_email_settings(self.org)["contact_email"],
+        )
+
+    def test_portal_shows_platform_controlled_fields_as_read_only(self):
+        self.login_as_lead()
+        response = self.client.get(reverse("portal_settings") + "?tab=portal_address")
+        self.assertContains(response, "Organization status")
+        self.assertContains(response, self.org.subdomain)
+        self.assertNotContains(response, 'name="subdomain"')
+        self.assertNotContains(response, 'name="is_active"')
+
     def setUp(self):
         self.org, _ = Organization.objects.get_or_create(
             subdomain="gos", defaults={"name": "Girls of Steel Robotics"}
@@ -203,7 +330,9 @@ class OrganizationEmailBrandingTests(TestCase):
         self.org_settings.refresh_from_db()
         cfg = self.org_settings.data.get("email_settings", {})
         self.assertEqual(cfg.get("primary_color"), "#0055aa")
-        self.assertEqual(cfg.get("organization_name"), "RoboTitans")
+        self.org.refresh_from_db()
+        self.assertEqual(self.org.name, "RoboTitans")
+        self.assertNotIn("organization_name", cfg)
         self.assertEqual(cfg.get("address_line1"), "456 Innovation Blvd")
         self.assertEqual(cfg.get("logo_url"), "https://example.org/static/logo.png")
         self.assertEqual(cfg.get("portal_url"), "https://old.example.com")
@@ -605,14 +734,14 @@ class OrganizationEmailBrandingTests(TestCase):
         )
 
     def test_send_templated_notification_uses_branding(self):
-        self.org_settings.data = {
-            "email_settings": {
+        update_organization_email_settings(
+            self.org,
+            {
                 "primary_color": "#336699",
                 "organization_name": "RoboPanthers",
                 "footer_text": "Panther Pride",
-            }
-        }
-        self.org_settings.save()
+            },
+        )
 
         send_templated_notification(
             subject="Welcome RoboPanthers!",
@@ -658,6 +787,9 @@ class OrganizationEmailBrandingTests(TestCase):
             }
         }
         self.org_settings.save()
+        update_organization_email_settings(
+            self.org, {"organization_name": "Titan Robotics"}
+        )
 
         html = wrap_email_document(
             "<p>Important announcement to the team.</p>",
@@ -686,6 +818,9 @@ class OrganizationEmailBrandingTests(TestCase):
             }
         }
         self.org_settings.save()
+        update_organization_email_settings(
+            self.org, {"organization_name": "Titan Robotics"}
+        )
 
         inlined_html, text_doc, images = build_email_parts(
             "<p>Welcome to the season kickoff!</p>",
@@ -710,6 +845,9 @@ class OrganizationEmailBrandingTests(TestCase):
             }
         }
         self.org_settings.save()
+        update_organization_email_settings(
+            self.org, {"organization_name": "Apex Robotics"}
+        )
 
         adapter = get_adapter()
         adapter.request = RequestFactory().get("/")
@@ -745,6 +883,9 @@ class OrganizationEmailBrandingTests(TestCase):
             }
         }
         self.org_settings.save()
+        update_organization_email_settings(
+            self.org, {"organization_name": "Teal Robotics"}
+        )
 
         gf = GuestForm.objects.create(name="Visitor Waiver", slug="visitor-waiver")
         sub = GuestFormSubmission.objects.create(

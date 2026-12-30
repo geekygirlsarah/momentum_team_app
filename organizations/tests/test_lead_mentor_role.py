@@ -582,7 +582,7 @@ class PortalSettingsLeadMentorViewTests(TestCase):
         sent_email = mail.outbox[0]
         self.assertIn("newlead@example.com", sent_email.to)
         self.assertIn(
-            "Invitation to join Girls of Steel as Lead Mentor", sent_email.subject
+            f"Invitation to join {self.gos.name} as Lead Mentor", sent_email.subject
         )
         self.assertIn(invite.token, sent_email.body)
 

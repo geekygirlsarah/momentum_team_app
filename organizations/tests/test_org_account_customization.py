@@ -103,36 +103,35 @@ class OrganizationAccountModelMethodTests(TestCase):
 
     def test_platform_form_preserves_structured_settings_and_syncs_shared_fields(self):
         self.org.settings = {
-            "portal_title": "Legacy Portal",
-            "theme_color": "#123456",
             "custom_legacy_setting": "keep legacy value",
         }
         self.org.save(update_fields=["settings", "updated_at"])
         org_settings = OrganizationSettings.objects.create(
             organization=self.org,
             data={
-                "portal_title": "Structured Portal",
-                "footer_tagline": "Structured footer",
-                "email_settings": {"logo_url": "https://example.test/logo.png"},
+                "email_settings": {
+                    "primary_color": "#123456",
+                    "footer_text": "Structured footer",
+                    "logo_url": "https://example.test/logo.png",
+                },
                 "payment_settings": {"instructions": "Pay by check"},
                 "custom_structured_setting": "keep structured value",
             },
         )
 
         initial_form = PlatformOrganizationForm(instance=self.org)
-        self.assertEqual(initial_form["portal_title"].value(), "Legacy Portal")
-        self.assertEqual(initial_form["footer_tagline"].value(), "Structured footer")
+        self.assertEqual(initial_form["primary_color"].value(), "#123456")
+        self.assertEqual(initial_form["footer_text"].value(), "Structured footer")
 
         form_data = {
-            "name": self.org.name,
+            "name": "Updated Team",
             "subdomain": self.org.subdomain,
             "is_active": "on",
-            "portal_title": "Updated Portal",
-            "footer_tagline": "Structured footer",
+            "footer_text": "Structured footer",
             "contact_email": "",
             "phone": "",
             "time_zone": "America/New_York",
-            "theme_color": "#abcdef",
+            "primary_color": "#abcdef",
             "allowed_domains": "",
             "org_account_name": "",
             "org_email_domain": "",
@@ -152,13 +151,16 @@ class OrganizationAccountModelMethodTests(TestCase):
 
         saved_org.refresh_from_db()
         org_settings.refresh_from_db()
-        self.assertEqual(saved_org.settings["portal_title"], "Updated Portal")
-        self.assertEqual(saved_org.settings["theme_color"], "#abcdef")
+        self.assertEqual(saved_org.name, "Updated Team")
+        self.assertEqual(
+            org_settings.data["email_settings"]["primary_color"], "#abcdef"
+        )
         self.assertEqual(
             saved_org.settings["custom_legacy_setting"], "keep legacy value"
         )
-        self.assertEqual(org_settings.data["portal_title"], "Updated Portal")
-        self.assertEqual(org_settings.data["footer_tagline"], "Structured footer")
+        self.assertEqual(
+            org_settings.data["email_settings"]["footer_text"], "Structured footer"
+        )
         self.assertEqual(
             org_settings.data["custom_structured_setting"], "keep structured value"
         )
@@ -401,7 +403,7 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
             "subdomain": "sciencey-team",
             "is_active": True,
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
             "org_account_enabled": True,
             "org_account_name": "Sciencey ID",
             "org_email_domain": "scienceyrobotics.org",

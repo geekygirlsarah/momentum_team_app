@@ -40,7 +40,7 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", subdomain="delivery-alpha"
+            name="Alpha Branding", subdomain="delivery-alpha"
         )
         self.beta = Organization.objects.create(name="Beta", subdomain="delivery-beta")
         operator = get_user_model().objects.create_superuser(
@@ -78,7 +78,6 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
                 "email_settings": {
                     "sender_display_name": "Alpha Sender",
                     "notification_from_email": "alpha@example.test",
-                    "organization_name": "Alpha Branding",
                 }
             },
         )

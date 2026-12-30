@@ -996,7 +996,7 @@ class ApplicationMessagingTests(TestCase):
     )
     def test_preview_uses_request_tenant_sender_and_branding_without_program(self):
         organization = Organization.objects.create(
-            name="Applicant Tenant",
+            name="Applicant Tenant Branding",
             subdomain="applicant-tenant",
         )
         operator = User.objects.create_superuser(
@@ -1025,7 +1025,6 @@ class ApplicationMessagingTests(TestCase):
             data={
                 "email_settings": {
                     "notification_from_email": "team@applicant.example.test",
-                    "organization_name": "Applicant Tenant Branding",
                     "primary_color": "#123456",
                 }
             },

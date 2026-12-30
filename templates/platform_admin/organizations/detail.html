@@ -305,16 +305,16 @@
             <div class="card-body p-4">
                 <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small">
                     <li class="d-flex justify-content-between border-bottom pb-2">
-                        <span class="text-muted">Portal Title:</span>
-                        <span class="fw-semibold text-dark">{{ settings.portal_title|default:"Not set (Uses default)" }}</span>
+                        <span class="text-muted">Organization name:</span>
+                        <span class="fw-semibold text-dark">{{ organization.name }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Contact Email:</span>
-                        <span class="fw-semibold text-dark">{{ settings.contact_email|default:"Not set" }}</span>
+                        <span class="fw-semibold text-dark">{{ email_config.contact_email|default:"Not set" }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Phone:</span>
-                        <span class="fw-semibold text-dark">{{ settings.phone|default:"Not set" }}</span>
+                        <span class="fw-semibold text-dark">{{ email_config.phone|default:"Not set" }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Time Zone:</span>
@@ -323,8 +323,8 @@
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Branding Color:</span>
                         <span class="d-flex align-items-center gap-1 fw-semibold">
-                            <span class="d-inline-block rounded-circle" style="width: 14px; height: 14px; background-color: {{ settings.theme_color|default:'#0056b3' }};"></span>
-                            {{ settings.theme_color|default:"#0056b3" }}
+                            <span class="d-inline-block rounded-circle" style="width: 14px; height: 14px; background-color: {{ email_config.primary_color }};"></span>
+                            {{ email_config.primary_color }}
                         </span>
                     </li>
                     <li class="d-flex justify-content-between">

@@ -535,7 +535,6 @@ def get_organization_email_settings(
 
     sender_display_name = (
         raw_cfg.get("sender_display_name")
-        or (dict.get(org.settings, "portal_title") if org else None)
         or (org.name if org else None)
         or default_name
         or "Platform Notifications"
@@ -571,9 +570,7 @@ def get_organization_email_settings(
 
     wordmark_url = resolve_logo("wordmark_url")
     host_logo_url = resolve_logo("host_logo_url")
-    organization_name = raw_cfg.get("organization_name") or (
-        org.name if org else "Momentum"
-    )
+    organization_name = org.name if org else "Momentum"
     address_line1 = raw_cfg.get("address_line1", "")
     address_line2 = raw_cfg.get("address_line2", "")
     tax_id = raw_cfg.get("tax_id", "")
@@ -607,6 +604,7 @@ def get_organization_email_settings(
         "portal_url": portal_url,
         "contact_name": contact_name,
         "contact_email": contact_email,
+        "phone": raw_cfg.get("phone", ""),
     }
 
 
@@ -628,10 +626,19 @@ def update_organization_email_settings(
 ) -> OrganizationSettings:
     """Merge email settings into the organization's structured settings."""
     with transaction.atomic():
-        _, org_settings = _get_locked_organization_settings(organization)
+        locked_org, org_settings = _get_locked_organization_settings(organization)
         previous = org_settings.data.get("email_settings")
         email_cfg = dict(previous) if isinstance(previous, dict) else {}
         updates = dict(email_settings)
+        organization_name = updates.pop("organization_name", None)
+        if organization_name is not None:
+            from django import forms
+
+            locked_org.name = forms.CharField(max_length=200).clean(organization_name)
+            locked_org.save(update_fields=["name", "updated_at"])
+            organization.name = locked_org.name
+            organization.updated_at = locked_org.updated_at
+        email_cfg.pop("organization_name", None)
         updates.pop("portal_url", None)
         email_cfg.update(updates)
         if isinstance(previous, dict) and "portal_url" in previous:

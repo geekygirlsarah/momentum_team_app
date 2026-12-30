@@ -4,6 +4,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
+from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -23,6 +24,7 @@ from organizations import domain_recovery
 from organizations.domain_forms import OrganizationDomainRequestForm
 from organizations.domain_utils import normalize_domain_hostname
 from organizations.domain_verification import verify_domain_txt
+from organizations.forms import OrganizationBrandingForm
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -1623,35 +1625,30 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
         email_cfg["notification_from_email"] = _stored_notification_sender(org)
 
         if action == "update_branding":
-            branding_settings = {}
-            primary_color = (
-                request.POST.get("primary_color", "").strip()
-                or email_cfg.get("primary_color")
-                or "#334155"
-            )
-            secondary_color = (
-                request.POST.get("secondary_color", "").strip()
-                or email_cfg.get("secondary_color")
-                or "#f8f9fa"
-            )
-            header_text_color = (
-                request.POST.get("header_text_color", "").strip()
-                or email_cfg.get("header_text_color")
-                or "#ffffff"
-            )
-            organization_name = (
-                request.POST.get("organization_name", "").strip()
-                or email_cfg.get("organization_name")
-                or org.name
-            )
-            address_line1 = request.POST.get("address_line1", "").strip()
-            address_line2 = request.POST.get("address_line2", "").strip()
-            footer_text = request.POST.get("footer_text", "").strip()
-            contact_name = request.POST.get("contact_name", "").strip()
-            contact_email = request.POST.get("contact_email", "").strip()
+            branding_form = OrganizationBrandingForm(request.POST)
+            if not branding_form.is_valid():
+                for errors in branding_form.errors.values():
+                    messages.error(request, errors[0])
+                return redirect("/programs/settings/?tab=branding")
+            branding_settings = {
+                key: value
+                for key, value in branding_form.cleaned_data.items()
+                if key in request.POST
+            }
 
             try:
-                contact_email = _validate_email_address(contact_email, "contact email")
+                if "organization_name" in request.POST:
+                    branding_settings["organization_name"] = forms.CharField(
+                        max_length=200
+                    ).clean(request.POST["organization_name"])
+                for key in ("secondary_color", "header_text_color"):
+                    if key in request.POST:
+                        branding_settings[key] = branding_form.fields[
+                            "primary_color"
+                        ].clean(request.POST[key])
+                for key in ("address_line1", "address_line2", "contact_name"):
+                    if key in request.POST:
+                        branding_settings[key] = request.POST[key].strip()
                 for role in ("logo", "wordmark", "host_logo"):
                     url_key = f"{role}_url"
                     logo_url = request.POST.get(url_key, "").strip()
@@ -1701,20 +1698,6 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
             except ValidationError as exc:
                 messages.error(request, exc.messages[0])
                 return redirect("/programs/settings/?tab=branding")
-
-            branding_settings.update(
-                {
-                    "primary_color": primary_color,
-                    "secondary_color": secondary_color,
-                    "header_text_color": header_text_color,
-                    "organization_name": organization_name,
-                    "address_line1": address_line1,
-                    "address_line2": address_line2,
-                    "footer_text": footer_text,
-                    "contact_name": contact_name,
-                    "contact_email": contact_email,
-                }
-            )
 
             update_organization_email_settings(org, branding_settings)
             messages.success(

@@ -399,7 +399,7 @@ class MarketingHomePageTests(TestCase):
             reverse("profile_dashboard"), HTTP_HOST="gos.momentumteam.app"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Girls of Steel Portal")
+        self.assertContains(response, f"{self.gos.name} Portal")
 
     def test_marketing_pages_are_public_on_root_and_tenant_hosts(self):
         for authenticated in (False, True):
@@ -524,16 +524,18 @@ class MarketingHomePageTests(TestCase):
                             self.assertNotIn("aria-label=", link)
 
     @override_settings(SITE_URL="https://momentumteam.app")
-    def test_organization_footer_uses_portal_title_and_links_to_momentum(self):
-        self.gos.settings["portal_title"] = "Girls of Steel Portal"
+    def test_organization_footer_uses_shared_name_and_links_to_momentum(self):
+        self.gos.name = "Updated Team"
+        self.gos.settings["portal_title"] = "Retired Portal Title"
         self.gos.settings["footer_tagline"] = "Legacy footer tagline"
-        self.gos.save(update_fields=["settings"])
+        self.gos.save(update_fields=["name", "settings"])
 
         response = self.client.get("/features/", HTTP_HOST="gos.momentumteam.app")
 
         self.assertEqual(response.status_code, 200)
         footer = response.content.decode().split("<footer", 1)[1]
-        self.assertIn("Girls of Steel Portal", footer)
+        self.assertIn("Updated Team Portal", footer)
+        self.assertNotIn("Retired Portal Title", footer)
         self.assertIn('href="https://momentumteam.app"', footer)
         self.assertIn('target="_blank"', footer)
         self.assertIn('rel="noopener"', footer)

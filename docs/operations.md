@@ -117,6 +117,11 @@ organization registration.
    `Organization.subdomain` and supplies `<subdomain>.momentumteam.app`. Enter the
    initial Lead Mentor email if known; creation prepares an invitation but does
    not send it. Branding is optional.
+   The name, support contact, phone, primary brand color, and email footer are
+   the same values the Lead Mentor edits in Portal Settings, not separate
+   platform overrides. Subdomain and active status are visible there but only
+   editable in Platform Admin. Sender identities and reply-to remain separate
+   from the public support contact.
 2. On the organization detail page, use the **Launch checklist**. Open the
    canonical portal/login link and verify DNS and HTTPS. Check the effective
    email sender and confirm the shared sender is configured with the provider.
@@ -150,6 +155,28 @@ The migration does not rewrite related data or registered custom domains.
 Deploy the schema and application together; older application versions require
 the old column names. Reversing `0030` preserves the address values under `slug`;
 reversing `0029` does not restore former alias values.
+
+Migration `organizations.0031_consolidate_organization_branding` reconciles the
+previously separate platform and team branding. Existing email branding wins
+conflicts; missing/null color, contact email, phone, and footer fall back to
+legacy `Organization.settings` values and then structured top-level values.
+Explicit empty canonical values are retained. The saved email organization name
+becomes the shared display name, falling back to the old portal title and then
+the current model name. For example, a saved email name of "Girls of Steel
+Robotics" becomes the name shown in Platform Admin too; its subdomain is unchanged.
+The migration removes obsolete JSON aliases, not unrelated settings, sender
+identities, memberships, or domains. Missing settings rows and null JSON are
+handled; malformed/non-object settings or an invalid name abort the atomic
+migration with an organization-ID-only error for review.
+
+Before deploying, back up the database and review conflicting branding values
+through the approved operational process. Deploy this data migration and the
+application together while settings writers are stopped; do not allow older
+application instances to recreate the retired keys. Verify Platform Admin,
+Portal Settings, login help, and an email preview agree afterward. Reversing
+`0031` is deliberately a data no-op: it keeps current canonical values and does
+not reconstruct conflicting old values. An application rollback therefore
+requires a reviewed data-restoration plan, not just reversing the migration.
 
 Renaming a team's display name does not change its portal address. Changing the
 team subdomain changes its hostname without preserving the old address.

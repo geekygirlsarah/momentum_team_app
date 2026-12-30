@@ -5,6 +5,13 @@
                     <p class="text-muted small mb-0">The Momentum address and any active custom domains can be used to reach your portal.</p>
                 </div>
                 <div class="card-body p-4">
+                    <dl class="row small mb-4">
+                        <dt class="col-sm-4">Team subdomain</dt>
+                        <dd class="col-sm-8"><code>{{ organization.subdomain }}</code></dd>
+                        <dt class="col-sm-4">Organization status</dt>
+                        <dd class="col-sm-8">{% if organization.is_active %}Active{% else %}Inactive{% endif %}</dd>
+                    </dl>
+                    <p class="small text-muted">Subdomain and active status are controlled by your Momentum administrator.</p>
                     <div class="mb-4">
                         <div class="form-label fw-semibold small">Your team's Momentum address</div>
                         {% if momentum_portal_url %}

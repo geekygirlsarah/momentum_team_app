@@ -109,7 +109,10 @@ class RateLimitedResponseTests(TestCase):
         organization = Organization.objects.create(
             name="Tenant One",
             subdomain="tenant-one",
-            settings={"contact_email": "support@tenant-one.example"},
+        )
+        OrganizationSettings.objects.create(
+            organization=organization,
+            data={"email_settings": {"contact_email": "support@tenant-one.example"}},
         )
         self.request.organization = organization
 
@@ -148,6 +151,7 @@ class RateLimitedResponseTests(TestCase):
             response, "leads@girlsofsteelrobotics.org", status_code=429
         )
 
+    @override_settings(DEFAULT_REPLY_TO_EMAIL="platform-support@example.test")
     def test_does_not_display_another_organizations_contact_email(self):
         organization = Organization.objects.create(
             name="Current Tenant", subdomain="current-tenant"
@@ -163,7 +167,9 @@ class RateLimitedResponseTests(TestCase):
 
         response = rate_limited_response(self.request, 45)
 
-        self.assertNotContains(response, "mailto:", status_code=429)
+        self.assertContains(
+            response, "mailto:platform-support@example.test", status_code=429
+        )
         self.assertNotContains(response, "foreign@tenant.example", status_code=429)
 
 

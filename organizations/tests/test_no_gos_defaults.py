@@ -27,7 +27,10 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
-from organizations.utils import get_organization_settings
+from organizations.utils import (
+    get_organization_email_settings,
+    get_organization_settings,
+)
 from programs.models import Adult, Student
 from programs.permission_views import get_user_role
 from programs.signals import sync_adult_memberships, sync_student_memberships
@@ -110,7 +113,7 @@ class LegacyGoSDefaultsMigrationTests(TransactionTestCase):
 
 class NoGoSDefaultsTests(TestCase):
     def test_no_organization_context_uses_neutral_settings(self):
-        self.assertEqual(get_organization_settings().get("portal_title"), "")
+        self.assertNotIn("portal_title", get_organization_settings())
         self.assertFalse(get_organization_settings().get("org_account_enabled"))
 
     def test_new_organization_has_neutral_role_and_account_defaults(self):
@@ -118,7 +121,10 @@ class NoGoSDefaultsTests(TestCase):
             name="Copper Robotics", subdomain="copper-robotics"
         )
 
-        self.assertEqual(organization.get_setting("portal_title"), "")
+        self.assertEqual(
+            get_organization_email_settings(organization)["organization_name"],
+            "Copper Robotics",
+        )
         self.assertFalse(organization.get_setting("org_account_enabled"))
         self.assertEqual(organization.get_setting("org_account_name"), "")
         self.assertEqual(organization.get_setting("org_email_domain"), "")

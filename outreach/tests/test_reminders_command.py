@@ -195,7 +195,9 @@ class SendOutreachRemindersCommandTest(TestCase):
                 "We included a calendar invite if you haven't added it to your calendar yet.",
                 email.body,
             )
-            self.assertIn("Log in to the Girls of Steel Portal", email.body)
+            self.assertIn(
+                f"Log in to the {self.program.organization.name} Portal", email.body
+            )
             html_body, _ = email.alternatives[0]
             portal_url = (
                 get_organization_email_settings().get("portal_url", "").rstrip("/")

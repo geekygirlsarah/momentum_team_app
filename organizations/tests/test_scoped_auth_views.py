@@ -26,6 +26,7 @@ from organizations.models import (
     InvitationVerificationChallenge,
     Organization,
     OrganizationInvitation,
+    OrganizationSettings,
     UserOrganizationMembership,
 )
 from organizations.scoped_auth_session import (
@@ -954,21 +955,24 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             REMOTE_ADDR="192.0.2.20",
         )
 
+    @override_settings(DEFAULT_REPLY_TO_EMAIL="platform-support@example.test")
     def test_login_branding_and_portal_contact_are_organization_specific(self):
         self.alpha.set_setting("contact_email", "portal@example.test")
-        self.alpha.organization_settings.set_setting(
-            "email_settings",
-            {
-                "wordmark_url": "https://example.test/alpha.png",
-                "contact_email": "branding@example.test",
+        OrganizationSettings.objects.create(
+            organization=self.alpha,
+            data={
+                "email_settings": {
+                    "wordmark_url": "https://example.test/alpha.png",
+                    "contact_email": "branding@example.test",
+                }
             },
         )
         response = self.tenant_client.get(
             reverse("tenant_login"), HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
         )
         self.assertContains(response, 'src="https://example.test/alpha.png"')
-        self.assertContains(response, 'href="mailto:portal@example.test"')
-        self.assertNotContains(response, "branding@example.test")
+        self.assertContains(response, 'href="mailto:branding@example.test"')
+        self.assertNotContains(response, "portal@example.test")
 
         response = self.other_tenant_client.get(
             reverse("tenant_login"), HTTP_HOST=f"auth-beta.{ROOT_DOMAIN}"
@@ -976,7 +980,8 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertNotContains(response, 'class="bi bi-buildings d-block fs-1 mb-2"')
         self.assertNotContains(response, 'alt="Beta logo"')
         self.assertNotContains(response, "portal@example.test")
-        self.assertNotContains(response, "reply@example.com")
+        self.assertNotContains(response, "branding@example.test")
+        self.assertContains(response, 'href="mailto:platform-support@example.test"')
 
     def test_pending_login_prioritizes_code_for_known_and_unknown_addresses(self):
         for address in ("shared@example.test", "unknown@example.test"):

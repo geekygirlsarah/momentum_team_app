@@ -315,15 +315,15 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertIn("Allowed event", self.html_body(messages[0]))
 
     def test_multi_organization_members_use_only_local_branded_contacts(self):
-        alpha = self.make_organization("calendar-reminder-alpha", "Alpha Team")
-        beta = self.make_organization("calendar-reminder-beta", "Beta Team")
+        alpha = self.make_organization("calendar-reminder-alpha", "Alpha Branding")
+        beta = self.make_organization("calendar-reminder-beta", "Beta Branding")
         OrganizationSettings.objects.create(
             organization=alpha,
-            data={"email_settings": {"organization_name": "Alpha Branding"}},
+            data={"email_settings": {"primary_color": "#123456"}},
         )
         OrganizationSettings.objects.create(
             organization=beta,
-            data={"email_settings": {"organization_name": "Beta Branding"}},
+            data={"email_settings": {"primary_color": "#654321"}},
         )
         operator = User.objects.create(username="domain-operator")
         OrganizationDomain.objects.create(

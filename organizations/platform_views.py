@@ -344,7 +344,7 @@ def calculate_org_launch_checklist(org, health, invitations):
         {
             "key": "contact",
             "label": "Public support contact",
-            "complete": bool(org.get_setting("contact_email", "")),
+            "complete": bool(email_config.get("contact_email")),
             "detail": "Give team members a support address on their login page.",
             "url": edit_url,
             "action": "Edit contact",

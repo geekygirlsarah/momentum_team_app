@@ -112,7 +112,9 @@ class SinglePortalAddressMigrationTests(TransactionTestCase):
             OldDomain.objects.create(organization=team, hostname=f"{slug}.example.test")
             team_ids.append((team.pk, slug))
 
-        restore_schema()
+        MigrationExecutor(connection).migrate(
+            [("organizations", "0030_rename_organization_slug_subdomain")]
+        )
 
         for team_id, slug in team_ids:
             with self.subTest(slug=slug):
@@ -173,7 +175,9 @@ class OrganizationSubdomainRenameMigrationTests(TransactionTestCase):
             slug="gos", defaults={"name": "Girls of Steel"}
         )
 
-        restore_schema()
+        MigrationExecutor(connection).migrate(
+            [("organizations", "0030_rename_organization_slug_subdomain")]
+        )
 
         renamed = Organization.objects.get(subdomain="rename-team")
         self.assertEqual(renamed.pk, team.pk)

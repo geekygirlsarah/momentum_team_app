@@ -176,7 +176,9 @@ class OutreachNotificationsTest(TestCase):
             "We included a calendar invite if you haven't added it to your calendar yet.",
             email.body,
         )
-        self.assertIn("Log in to the Girls of Steel Portal", email.body)
+        self.assertIn(
+            f"Log in to the {self.program.organization.name} Portal", email.body
+        )
         self.assertNotIn("A calendar event (.ics)", email.body)
         html_body, _ = email.alternatives[0]
         portal_url = get_organization_email_settings().get("portal_url", "").rstrip("/")
@@ -282,7 +284,9 @@ class OutreachNotificationsTest(TestCase):
             "We included a calendar invite if you haven't added it to your calendar yet.",
             email.body,
         )
-        self.assertIn("Log in to the Girls of Steel Portal", email.body)
+        self.assertIn(
+            f"Log in to the {self.program.organization.name} Portal", email.body
+        )
         html_body, _ = email.alternatives[0]
         portal_url = get_organization_email_settings().get("portal_url", "").rstrip("/")
         expected_url = f"{portal_url}/programs/{self.program.id}/outreach/"
@@ -664,7 +668,9 @@ class OutreachNotificationsTest(TestCase):
             self.assertIn("Robotics Workshop", email.subject)
             self.assertIn("Robotics Workshop", email.body)
             self.assertIn("Carnegie Mellon University", email.body)
-            self.assertIn("Log in to the Girls of Steel Portal", email.body)
+            self.assertIn(
+                f"Log in to the {self.program.organization.name} Portal", email.body
+            )
 
         # Verify role and specific greetings in each email
         student1_mail = next(e for e in mail.outbox if e.to == ["student1@example.com"])

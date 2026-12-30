@@ -546,17 +546,9 @@ def organization_context(request):
         or email_cfg.get("reply_to_email")
         or getattr(settings, "DEFAULT_REPLY_TO_EMAIL", "")
     )
-    organization_footer_tagline = (
-        get_organization_setting(org, "footer_tagline", "") if org else ""
-    )
-    organization_portal_title = (
-        get_organization_setting(org, "portal_title", "") if org else ""
-    )
-
     return {
         "organization": org,
         "organization_name": org.name if org else "Momentum",
-        "organization_portal_title": organization_portal_title,
         "organization_email_name": email_cfg.get("organization_name", "Momentum"),
         "organization_logo_url": email_cfg.get("logo_url", ""),
         "organization_wordmark_url": email_cfg.get("wordmark_url")
@@ -567,7 +559,6 @@ def organization_context(request):
         "organization_address_line2": email_cfg.get("address_line2", ""),
         "organization_tax_id": email_cfg.get("tax_id", ""),
         "organization_website": email_cfg.get("website", ""),
-        "organization_footer_tagline": organization_footer_tagline,
         "org_account_enabled": org_account_enabled,
         "org_account_name": org_account_name,
         "org_email_domain": org_email_domain,

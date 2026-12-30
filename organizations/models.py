@@ -34,8 +34,6 @@ DEFAULT_ORGANIZATION_SETTINGS = {
         "signout-sheet": True,
     },
     "email_settings": {},
-    "portal_title": "",
-    "footer_tagline": "",
     "org_account_enabled": False,
     "org_account_name": "",
     "org_email_domain": "",
@@ -46,12 +44,7 @@ DEFAULT_ORGANIZATION_SETTINGS = {
 }
 
 SHARED_ORGANIZATION_SETTING_KEYS = (
-    "portal_title",
-    "footer_tagline",
-    "contact_email",
-    "phone",
     "time_zone",
-    "theme_color",
     "allowed_domains",
     "org_account_enabled",
     "org_account_name",

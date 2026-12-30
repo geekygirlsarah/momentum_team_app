@@ -17,6 +17,7 @@ from applications.models import (
     OtpVerifyResult,
 )
 from applications.tests.access_helpers import verify_application_browser
+from organizations.models import Organization
 from programs.models import Program
 
 
@@ -445,7 +446,8 @@ class WelcomePageTests(TestCase):
     def test_step1_shows_welcome_message(self):
         response = self.client.get(reverse("apply_start"))
         self.assertContains(
-            response, "Welcome to the Girls of Steel application system!"
+            response,
+            f"Welcome to the {Organization.objects.get(subdomain='gos').name} application system!",
         )
         self.assertContains(response, "Start a new application")
         self.assertContains(response, "Resume an application")

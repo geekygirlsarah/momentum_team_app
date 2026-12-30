@@ -55,31 +55,30 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
             self.assertEqual(email_cfg["sender_accounts"], [])
 
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@example.test")
-    def test_portal_titles_are_used_for_each_organizations_outgoing_email(self):
-        self.org.settings["portal_title"] = "First Portal"
-        self.org.save(update_fields=["settings"])
+    def test_organization_names_are_used_for_each_organizations_outgoing_email(self):
+        update_organization_email_settings(
+            self.org, {"organization_name": "First Team"}
+        )
         other = Organization.objects.create(
-            name="Other Robotics",
+            name="Second Team",
             subdomain="other-robotics",
-            settings={"portal_title": "Second Portal"},
         )
 
         send_otp_email("first@example.test", "123456", organization=self.org)
         send_otp_email("second@example.test", "123456", organization=other)
 
         self.assertEqual(
-            mail.outbox[0].from_email, '"First Portal" <notifications@example.test>'
+            mail.outbox[0].from_email, '"First Team" <notifications@example.test>'
         )
         self.assertEqual(
-            mail.outbox[1].from_email, '"Second Portal" <notifications@example.test>'
+            mail.outbox[1].from_email, '"Second Team" <notifications@example.test>'
         )
         self.assertEqual(
             get_sender_connection("DEFAULT", organization=self.org)[1],
-            '"First Portal" <notifications@example.test>',
+            '"First Team" <notifications@example.test>',
         )
 
-    def test_explicit_sender_display_name_takes_precedence_over_portal_title(self):
-        self.org.settings["portal_title"] = "Team Portal"
+    def test_explicit_sender_display_name_takes_precedence_over_organization_name(self):
         self.org_settings.data = {
             "email_settings": {"sender_display_name": "Team Leads"}
         }

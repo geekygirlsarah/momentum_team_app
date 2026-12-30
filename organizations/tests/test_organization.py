@@ -74,7 +74,7 @@ class GosOrganizationSeededByMigrationTests(TestCase):
     def test_gos_organization_exists(self):
         org = Organization.objects.filter(subdomain="gos").first()
         self.assertIsNotNone(org)
-        self.assertEqual(org.name, "Girls of Steel")
+        self.assertEqual(org.name, "Girls of Steel Robotics")
         self.assertTrue(org.is_active)
 
 

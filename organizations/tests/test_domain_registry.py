@@ -272,7 +272,7 @@ class OrganizationDomainRegistryTests(TestCase):
                 "subdomain": "ROBOT-WORKS",
                 "is_active": "on",
                 "time_zone": "America/New_York",
-                "theme_color": "#0056b3",
+                "primary_color": "#0056b3",
             }
         )
         self.assertTrue(form.is_valid(), form.errors)
@@ -291,7 +291,7 @@ class OrganizationDomainRegistryTests(TestCase):
             "name": "New Team",
             "is_active": "on",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         for subdomain in ("robotigers", "ROBOTIGERS"):
             with self.subTest(subdomain=subdomain):
@@ -306,7 +306,7 @@ class OrganizationDomainRegistryTests(TestCase):
             "name": "New Team",
             "is_active": "on",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         for subdomain in ("portal", "admin", "bad_name", "-bad", "bad-", "bad.label"):
             with self.subTest(subdomain=subdomain):

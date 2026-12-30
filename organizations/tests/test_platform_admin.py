@@ -65,6 +65,7 @@ from organizations.profile_repair import (
     membership_gaps_fingerprint,
 )
 from organizations.scoped_auth_session import bind_authenticated_session
+from organizations.utils import get_organization_email_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -1098,11 +1099,9 @@ class PlatformOrganizationManagementTests(TestCase):
             "name": "Robo Knights",
             "subdomain": "robo-knights",
             "is_active": True,
-            "portal_title": "Robo Knights Portal",
             "contact_email": "team@roboknights.org",
             "time_zone": "America/New_York",
-            "theme_color": "#ff0000",
-            "allowed_domains": "roboknights.org",
+            "primary_color": "#ff0000",
         }
         response = self.client.post(url, data)
         org = Organization.objects.filter(subdomain="robo-knights").first()
@@ -1113,8 +1112,12 @@ class PlatformOrganizationManagementTests(TestCase):
         )
 
         # Verify settings
-        self.assertEqual(org.settings.portal_title, "Robo Knights Portal")
-        self.assertEqual(org.settings.contact_email, "team@roboknights.org")
+        branding = get_organization_email_settings(org)
+        self.assertEqual(branding["organization_name"], "Robo Knights")
+        self.assertEqual(branding["contact_email"], "team@roboknights.org")
+        self.assertEqual(branding["primary_color"], "#ff0000")
+        self.assertNotIn("contact_email", org.settings)
+        self.assertNotIn("theme_color", org.settings)
 
         # Verify audit log
         self.assertTrue(
@@ -1130,7 +1133,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 "name": "Invalid Time Zone Organization",
                 "subdomain": "invalid-time-zone",
                 "is_active": True,
-                "theme_color": "#0056b3",
+                "primary_color": "#0056b3",
                 "time_zone": "Invalid/Zone",
             }
         )
@@ -1151,6 +1154,36 @@ class PlatformOrganizationManagementTests(TestCase):
         form = PlatformOrganizationForm(instance=organization)
 
         self.assertEqual(form.fields["time_zone"].initial, "Europe/London")
+
+    def test_detail_and_editor_use_the_teams_current_branding(self):
+        organization = Organization.objects.create(
+            name="Shared Branding Team",
+            subdomain="shared-branding",
+            settings={
+                "theme_color": "#000000",
+                "contact_email": "obsolete@example.test",
+            },
+        )
+        OrganizationSettings.objects.create(
+            organization=organization,
+            data={
+                "email_settings": {
+                    "primary_color": "#abcdef",
+                    "contact_email": "current@example.test",
+                    "phone": "555-0101",
+                    "footer_text": "Current footer",
+                }
+            },
+        )
+        for route in ("organization_detail", "organization_update"):
+            with self.subTest(route=route):
+                response = self.client.get(
+                    reverse(f"platform_admin:{route}", args=[organization.pk])
+                )
+                self.assertContains(response, "#abcdef")
+                self.assertContains(response, "current@example.test")
+                self.assertContains(response, "555-0101")
+                self.assertNotContains(response, "obsolete@example.test")
 
     def test_quick_start_edit_preserves_unsubmitted_policy_and_email_settings(self):
         policy = {
@@ -1183,8 +1216,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "Europe/London",
-                "theme_color": "#123456",
-                "portal_title": "Updated portal",
+                "primary_color": "#123456",
             },
             instance=org,
         )
@@ -1217,7 +1249,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "America/Chicago",
-                "theme_color": "#123456",
+                "primary_color": "#123456",
                 "reply_to_email": "replies@example.test",
             },
         )
@@ -1241,12 +1273,12 @@ class PlatformOrganizationManagementTests(TestCase):
                 "time_zone": "Europe/London",
                 "contact_email": "not-an-email",
                 "reply_to_email": "also-invalid",
-                "theme_color": "red; background: url(example.test)",
+                "primary_color": "red; background: url(example.test)",
             }
         )
         self.assertFalse(form.is_valid())
         self.assertEqual(
-            set(form.errors), {"contact_email", "reply_to_email", "theme_color"}
+            set(form.errors), {"contact_email", "reply_to_email", "primary_color"}
         )
 
     def test_quick_start_edit_keeps_policy_and_sender_updated_after_form_loaded(self):
@@ -1260,7 +1292,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 "subdomain": org.subdomain,
                 "is_active": True,
                 "time_zone": "Europe/London",
-                "theme_color": "#123456",
+                "primary_color": "#123456",
                 "reply_to_email": "replies@example.test",
             },
             instance=org,
@@ -1404,7 +1436,7 @@ class PlatformOrganizationManagementTests(TestCase):
                 "subdomain": "quick-launch",
                 "is_active": True,
                 "time_zone": "America/Chicago",
-                "theme_color": "#123456",
+                "primary_color": "#123456",
                 "reply_to_email": "team@example.test",
                 "initial_lead_mentor_email": "invitee@example.test",
             },
@@ -1570,7 +1602,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "subdomain": "atomic-create",
             "is_active": True,
             "time_zone": "Europe/London",
-            "theme_color": "#123456",
+            "primary_color": "#123456",
             "initial_lead_mentor_email": "lead@example.test",
         }
         with patch("organizations.platform_views.log_event", return_value=None):
@@ -1617,7 +1649,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "is_active": True,
             "initial_lead_mentor_email": "leaddev@example.test",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         with patch(
             "organizations.services.send_invitation_email", return_value=True
@@ -1652,7 +1684,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         with patch(
             "organizations.services.send_invitation_email", return_value=True
@@ -1687,7 +1719,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "is_active": True,
             "initial_lead_mentor_email": "lead@example.test",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         with patch("organizations.services.send_invitation_email", return_value=False):
             response = self.client.post(
@@ -1767,7 +1799,7 @@ class PlatformOrganizationManagementTests(TestCase):
             "is_active": True,
             "initial_lead_mentor_email": "future_lead@example.com",
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
         }
         self.client.post(reverse("platform_admin:organization_create"), data)
         org = Organization.objects.get(subdomain="quantum-bots")

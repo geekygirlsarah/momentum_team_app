@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit.events import AuditEvent
+from organizations.forms import OrganizationBrandingForm
 from organizations.models import (
     SHARED_ORGANIZATION_SETTING_KEYS,
     Organization,
@@ -16,7 +17,9 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.utils import (
+    get_organization_email_settings,
     is_valid_tenant_label,
+    update_organization_email_settings,
     validate_iana_timezone,
 )
 from programs.models import ProgramFeature
@@ -146,29 +149,9 @@ class PlatformProfileContactEmailForm(forms.Form):
         return cleaned_data
 
 
-class PlatformOrganizationForm(forms.ModelForm):
+class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
     """Form to create and edit organizations along with their OrganizationSettings."""
 
-    # OrganizationSettings fields
-    portal_title = forms.CharField(
-        max_length=150,
-        required=False,
-        help_text="Custom title for this organization's portal.",
-    )
-    footer_tagline = forms.CharField(
-        max_length=255,
-        required=False,
-        help_text="Custom footer text (e.g. 'is an outreach program of CMU').",
-    )
-    contact_email = forms.EmailField(
-        required=False,
-        help_text="Public contact email for inquiries and support.",
-    )
-    phone = forms.CharField(
-        max_length=30,
-        required=False,
-        help_text="Contact telephone number.",
-    )
     reply_to_email = forms.EmailField(
         required=False,
         max_length=254,
@@ -179,13 +162,6 @@ class PlatformOrganizationForm(forms.ModelForm):
         initial=timezone.get_default_timezone_name,
         error_messages={"invalid_choice": "Enter a valid IANA time zone."},
         help_text="Used for the team's calendar, attendance, and scheduled emails.",
-    )
-    theme_color = forms.RegexField(
-        regex=r"^#[0-9a-fA-F]{6}$",
-        initial="#0056b3",
-        widget=forms.TextInput(attrs={"type": "color"}),
-        error_messages={"invalid": "Enter a six-digit hex color (e.g. #0056b3)."},
-        help_text="Primary branding/theme color.",
     )
     org_account_enabled = forms.BooleanField(
         required=False,
@@ -272,11 +248,9 @@ class PlatformOrganizationForm(forms.ModelForm):
                 )
             except ValidationError:
                 self.fields["time_zone"].initial = timezone.get_default_timezone_name()
-            email_data = structured_data.get("email_settings", {})
-            if isinstance(email_data, dict):
-                self.fields["reply_to_email"].initial = email_data.get(
-                    "reply_to_email", ""
-                )
+            email_data = get_organization_email_settings(self.instance)
+            for key in (*OrganizationBrandingForm.base_fields, "reply_to_email"):
+                self.fields[key].initial = email_data[key]
 
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
@@ -345,13 +319,14 @@ class PlatformOrganizationForm(forms.ModelForm):
                 dict(settings_obj.data) if isinstance(settings_obj.data, dict) else {}
             )
             structured_data.update(shared_settings)
-            if "reply_to_email" in self.data:
-                email_data = structured_data.get("email_settings")
-                email_data = dict(email_data) if isinstance(email_data, dict) else {}
-                email_data["reply_to_email"] = self.cleaned_data["reply_to_email"]
-                structured_data["email_settings"] = email_data
             settings_obj.data = structured_data
             settings_obj.save(update_fields=["data", "updated_at"])
+            email_updates = {
+                key: self.cleaned_data[key]
+                for key in (*OrganizationBrandingForm.base_fields, "reply_to_email")
+                if key in self.data
+            }
+            update_organization_email_settings(org, email_updates)
         return org
 
 

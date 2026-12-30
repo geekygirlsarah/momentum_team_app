@@ -129,7 +129,7 @@ class KioskPageViewTests(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
-        self.assertIn("Girls of Steel student", content)
+        self.assertIn(f"{self.program.organization.name} student", content)
         self.assertIn("Members side", content)
 
     def test_kiosk_page_explains_name_requirements_and_ambiguous_matches(self):
@@ -310,7 +310,7 @@ class KioskPageViewTests(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
-        self.assertIn("Girls of Steel student", content)
+        self.assertIn(f"{self.program.organization.name} student", content)
         self.assertIn("Members side", content)
 
 

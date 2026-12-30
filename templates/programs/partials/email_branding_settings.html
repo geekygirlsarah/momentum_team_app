@@ -32,9 +32,9 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="branding_organization_name" class="form-label fw-semibold small">Organization Header Title</label>
-                        <input type="text" name="organization_name" id="branding_organization_name" class="form-control" value="{{ email_settings.organization_name }}" placeholder="e.g. Your organization" required>
-                        <div class="form-text small">Main organization title displayed in the email banner.</div>
+                        <label for="branding_organization_name" class="form-label fw-semibold small">Organization name</label>
+                        <input type="text" name="organization_name" id="branding_organization_name" class="form-control" maxlength="200" value="{{ email_settings.organization_name }}" placeholder="e.g. Your organization" required>
+                        <div class="form-text small">Shared with Platform Admin. Used throughout the portal and in email headers; changing it does not change your subdomain.</div>
                     </div>
 
                     <div class="mb-3">
@@ -111,12 +111,17 @@
                             <input type="text" name="contact_name" id="branding_contact_name" class="form-control form-control-sm" value="{{ email_settings.contact_name }}" placeholder="e.g. Program Leadership Team">
                         </div>
                         <div class="col-sm-6">
-                            <label for="branding_contact_email" class="form-label fw-semibold small">Program Contact Email</label>
+                            <label for="branding_contact_email" class="form-label fw-semibold small">Public support / contact email</label>
                             <input type="email" name="contact_email" id="branding_contact_email" class="form-control form-control-sm" value="{{ email_settings.contact_email }}" placeholder="e.g. contact@example.org">
+                            <div class="form-text small">Shared with Platform Admin. Used for login help and email footers.</div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="branding_phone" class="form-label fw-semibold small">Contact phone</label>
+                            <input type="text" name="phone" id="branding_phone" class="form-control form-control-sm" maxlength="30" value="{{ email_settings.phone }}">
                         </div>
                         <div class="col-12">
                             <label for="branding_footer_text" class="form-label fw-semibold small">Footer Tagline / Disclaimer</label>
-                            <input type="text" name="footer_text" id="branding_footer_text" class="form-control form-control-sm" value="{{ email_settings.footer_text }}" placeholder="e.g. Thank you for being part of our organization!">
+                            <input type="text" name="footer_text" id="branding_footer_text" class="form-control form-control-sm" maxlength="255" value="{{ email_settings.footer_text }}" placeholder="e.g. Thank you for being part of our organization!">
                         </div>
                     </div>
 
