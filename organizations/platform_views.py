@@ -21,7 +21,7 @@ from django.db import connection, transaction
 from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.decorators import method_decorator
@@ -62,7 +62,6 @@ from organizations.models import (
     OrganizationDomainRecovery,
     OrganizationEmailDomain,
     OrganizationInvitation,
-    OrganizationSettings,
     SupportImpersonationHandoff,
     UserOrganizationMembership,
 )

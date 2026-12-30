@@ -1,6 +1,4 @@
-from django import forms
 from django.forms.widgets import SelectMultiple
-from django.utils.safestring import mark_safe
 
 
 class DualListboxWidget(SelectMultiple):

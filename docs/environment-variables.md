@@ -31,7 +31,7 @@ This document catalogues all environment variables supported by Momentum (Girls 
 ### `SECRET_KEY`
 - **Requirement**: **Required in production**. Optional in local development (uses an insecure development default).
 - **Default**: `"django-insecure-1oqwv49tbxn_x5f=mvb^)_r7g#l!@#*3r1sijxyvpv^424%5qd"`
-- **Purpose**: Used for Django cryptographic signing, session hashing, CSRF tokens, and password reset tokens.
+- **Purpose**: Used for Django cryptographic signing, session hashing, CSRF tokens, and signed security tokens.
 - **Notes**: In production (`DEBUG=False`), starting the app with the default value or an empty string raises `ImproperlyConfigured`.
 - **Generation**:
   ```bash
@@ -97,7 +97,7 @@ These settings take effect when `DEBUG=False`:
 ### `SITE_URL` / `BASE_URL` / `CANONICAL_DOMAIN`
 - **Requirement**: Optional.
 - **Default**: Resolved dynamically from request headers, Render environment, or `ALLOWED_HOSTS`.
-- **Purpose**: Canonical public URL prefix (e.g. `https://portal.girlsofsteelrobotics.org`) used in notification emails, password reset links, and ICS calendar subscription URLs.
+- **Purpose**: Canonical public URL prefix (e.g. `https://portal.example.org`) used in notification emails, account links, and ICS calendar subscription URLs.
 
 ### `RENDER_EXTERNAL_URL` / `RENDER_EXTERNAL_HOSTNAME`
 - **Requirement**: Optional (provided automatically on Render hosting).
@@ -148,10 +148,10 @@ These settings take effect when `DEBUG=False`:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DEFAULT_FROM_EMAIL` | `"notifications@girlsofsteelrobotics.org"` | Default `From:` header for automated system notifications. |
-| `DEFAULT_FROM_NAME` | `"Girls of Steel Notifications"` | Display name attached to default outgoing messages. |
+| `DEFAULT_FROM_EMAIL` | `"no-reply@example.com"` | Default `From:` header for automated system notifications. |
+| `DEFAULT_FROM_NAME` | `"Platform Notifications"` | Display name attached to default outgoing messages. |
 | `NOTIFICATION_FROM_EMAIL` | `None` (uses `DEFAULT_FROM_EMAIL`) | Override sender address for notifications. |
-| `DEFAULT_REPLY_TO_EMAIL` | `"leads@girlsofsteelrobotics.org"` | Default `Reply-To:` header for emails sent to members. |
+| `DEFAULT_REPLY_TO_EMAIL` | `"reply@example.com"` | Default `Reply-To:` header for emails sent to members. |
 | `SERVER_EMAIL` | `DEFAULT_FROM_EMAIL` | Sender address for error reports sent to `ADMINS`. |
 | `ADMIN_EMAILS` | `""` | Comma-separated recipients for server-error and logged-error alerts when `DEBUG=False`. |
 | `EMAIL_SENDER_ACCOUNTS_JSON` | `""` | JSON array of secondary sender accounts for the compose dropdown (see example below). |

@@ -17,7 +17,6 @@ from organizations.utils import (
     get_organization_timezone_name,
 )
 from outreach.models import (
-    OutreachEvent,
     OutreachMentorSignup,
     OutreachShift,
     OutreachSignup,

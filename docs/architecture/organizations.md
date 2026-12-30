@@ -33,11 +33,10 @@ Historical migration `0002_seed_gos_organization` seeded Girls of Steel. No orga
 **Current state.** Scoped, per-organization login is implemented, tested, and
 switched on by the single `SCOPED_AUTH_ROUTES_ENABLED` setting, which enables
 the scoped routes, the scoped session guard, and the legacy allauth lockdown
-together. Until that setting is true, the global allauth code login remains the
-live path and is not tenant-scoped. After cutover, an account can sign in only
-through its own organization's host (or the root domain for platform accounts)
-using its `AccountOwnership.login_email`; addresses are never matched across
-organizations. The modules `tenant_login_code`, `tenant_login_forms`,
+together. The global allauth code-login path is no longer live. An account can
+sign in only through its own organization's host (or the root domain for
+platform accounts) using its `AccountOwnership.login_email`; addresses are never
+matched across organizations. The modules `tenant_login_code`, `tenant_login_forms`,
 `reserved_login_lookup`, `reserved_login_challenge`, and
 `login_address_reservation` are earlier experiments that are not connected to
 any route. Operator cutover steps are in `docs/operations.md`.
@@ -153,9 +152,8 @@ is POST-only and can safely end an unbound legacy session.
 
 The routes `/login/` (with `/tenant-login/` retained as a compatibility alias),
 `/tenant-logout/`, `/platform-admin/login/`, and `/platform-admin/logout/` are
-registered but return 404 while
-`SCOPED_AUTH_ROUTES_ENABLED` is false, and the allauth routes remain live at
-`/accounts/`. The scoped session guard, recovery views, and audited
+active. Allauth routes under `/accounts/` are unavailable while scoped
+authentication is enabled. The scoped session guard, recovery views, and audited
 support-handoff binding are integrated and tested and are enabled by the same
 setting. The cutover uses a separate URL configuration without allauth routes.
 Legacy login GETs redirect to the appropriate scoped entrypoint; other allauth
@@ -163,7 +161,7 @@ requests and Django admin password-login POSTs are rejected. Django admin
 remains available to an eligible bound platform session. Scoped logout uses
 CSRF-protected POSTs, and an unbound session must sign out and authenticate
 again. The scoped URL configuration and routing middleware change together;
-the flag is hard-coded false in settings until the cutover.
+`SCOPED_AUTH_ROUTES_ENABLED` is enabled in settings.
 Render support states that public requests pass through Cloudflare, which
 rejects client-supplied `CF-Connecting-IP` values and applies that header, while
 private-network requests omit it. Scoped login and recovery use only this
@@ -240,8 +238,7 @@ logging the address or code. Completion atomically updates the normalized
 identity and verification timestamp, writes `LOGIN_ADDRESS_REPLACED`, and
 stores old/new addresses only in the encrypted audit-detail record. The
 identity change invalidates sessions bound to the old identity. Recovery routes
-are registered but remain unavailable while `SCOPED_AUTH_ROUTES_ENABLED` is
-false; no recovery email is sent unless an operator enables that gated flow.
+are active while `SCOPED_AUTH_ROUTES_ENABLED` is true.
 The views call the existing service, preserve its reviewer boundaries, and use
 the trusted ingress client-IP resolver.
 
@@ -489,7 +486,7 @@ support-impersonation handoff, never merely to adopt an existing session.
 Django may temporarily have no session key immediately after replacing a
 logged-in user; the guard requires a persisted session on subsequent requests.
 `SCOPED_AUTH_ROUTES_ENABLED` gates both scoped route access and guard enforcement
-and remains false until the cutover. When enabled, only the scoped
+and is enabled in the current settings. When enabled, only the scoped
 login/logout and validated support-handoff routes are exempted so unbound
 sessions can authenticate, safely end, or complete an authorized handoff; the
 route handlers still enforce host scope and their own CSRF/authorization rules.
@@ -507,9 +504,7 @@ The verified ownership and login-address values are checked again while binding;
 if they change, the new session is logged out and the challenge remains
 consumed. Django's login and logout signals still run, including if this
 post-login binding check fails, so a login event can be followed immediately by
-a logout. The bridge does not send email or authenticate support handoffs. The
-allauth routes remain the live paths until `SCOPED_AUTH_ROUTES_ENABLED` is
-enabled.
+a logout. The bridge does not send email or authenticate support handoffs.
 
 ### `OrganizationSettings`
 A OneToOne singleton per organization containing structured settings.

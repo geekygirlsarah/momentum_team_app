@@ -23,7 +23,6 @@ from programs.utils.uploads import validate_upload
 from programs.validators import validate_phone_number, validate_zip_code
 
 from .models import Application
-from .services import normalize_email
 
 # Sentinel value used when an applicant can't find their school in the list.
 NOT_LISTED_SCHOOL = "__not_listed__"

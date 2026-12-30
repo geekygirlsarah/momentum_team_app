@@ -12,7 +12,6 @@ from .models import (
     EmergencyContactRelationship,
     GuestForm,
     GuestFormSubmission,
-    ParticipantType,
 )
 
 _DOCUMENT_UPLOAD_TYPES = ("application/pdf", "image/png", "image/jpeg")

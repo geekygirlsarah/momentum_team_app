@@ -841,13 +841,6 @@ class Command(BaseCommand):
                 5: [0, 2, 5],  # Ruby: Robotics Foundations L1, CAD L1, Team Spirit
             }
 
-            # Find a program with badges enabled to link the awards context
-            badges_program = None
-            for p in programs:
-                if p.has_feature("badges"):
-                    badges_program = p
-                    break
-
             for student_idx, badge_indices in award_map.items():
                 if student_idx < len(students):
                     student = students[student_idx]

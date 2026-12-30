@@ -1,7 +1,6 @@
 import datetime
 
 from django import forms
-from django.utils import timezone
 
 
 def group_programs_by_status(programs_or_queryset):

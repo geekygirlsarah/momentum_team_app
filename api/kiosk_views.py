@@ -27,7 +27,7 @@ from attendance.kiosk_utils import (
     _rate_limit_cache_key,
     _unlock_cookie_options,
 )
-from attendance.models import AttendanceEvent, RFIDCard
+from attendance.models import AttendanceEvent
 from attendance.services import (
     attendance_sessions_for_program,
     get_attendance_stats,

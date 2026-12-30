@@ -38,7 +38,7 @@ All tasks related to the portal are to try to aim for these three goals:
    python manage.py createsuperuser
 
 7. Seed the database with some sample data to play with (optional)
-   python manage.py seed_db --organization <existing-organization-slug>
+   python manage.py seed_db --organization <existing-organization-subdomain>
 
    The command seeds only the selected organization and never creates an organization.
 
@@ -46,15 +46,17 @@ All tasks related to the portal are to try to aim for these three goals:
    python manage.py runserver
 
 9. Open the app
-   Visit http://127.0.0.1:8000/ or http://localhost:8000 to view the portal. Log in using your superuser email address.
+   Tenant users sign in at their team's host (for example, `http://gos.localhost:8000/login/`).
+   Platform administrators sign in at `http://localhost:8000/platform-admin/login/`.
+   Use the login address assigned to the account; tenant and platform access are scoped separately.
 
 ## Project Structure
 The repository is organized into several Django apps:
 - `programs/`: The core application managing programs, students, adults (parents/mentors), fees, payments, and enrollments.
-- `organizations/`: Multi-tenant foundation — organizations that own the portal's data (currently a single seeded "Girls of Steel" row).
+- `organizations/`: Multi-tenant foundation — organizations own and scope their portal data, memberships, and domains.
 - `applications/`: A multi-step public application wizard (`/apply/`) and staff review workflow.
 - `attendance/`: Kiosk-based attendance tracking using RFIDs and names, including visitor management.
-- `portal/`: Shared dashboard views and global settings management.
+- `portal/`: Shared dashboard views and account-facing portal pages.
 - `api/`: Versioned REST API (`/api/v1/`) for external integrations and kiosks.
 - `audit/`: Audit logging for sensitive data access and authentication events.
 - `momentum/`: Project configuration, middleware, and authentication adapters.
@@ -63,7 +65,8 @@ The repository is organized into several Django apps:
 
 ## Key Technologies
 - **Django 6.1**: Web framework with global login enforcement and modern `__call__`-based middleware.
-- **django-allauth**: Handles authentication via Email OTP (no passwords required for most users).
+- **Scoped email-code login**: Separates tenant sign-in on each team's host from platform sign-in on the root host.
+- **django-allauth**: Provides supporting account and email-code components; the live login flow is scoped by Momentum.
 - **Bootstrap 5**: Responsive UI and components.
 - **PostgreSQL**: Production database (SQLite is used for local development).
 - **Pillow & openpyxl**: Image processing and Excel import/export capabilities.
@@ -78,7 +81,7 @@ Typical settings for email, debug, and allowed hosts can be configured directly 
 - `SECRET_KEY` — Django secret key for cryptographic signing. Must NOT use the default insecure value.
   Generate with: `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
 - `ALLOWED_HOSTS` — Comma-separated list of your production domain(s), e.g., `example.com,www.example.com`
-- `EMAIL_HOST_USER` — SMTP username for sending OTP login emails (required for allauth email OTP)
+- `EMAIL_HOST_USER` — SMTP username for sending login-code emails
 - `EMAIL_HOST_PASSWORD` — SMTP password for the above account
 
 Outgoing email is configured through Django 6.1's `MAILERS` setting. The default mailer is built from the `EMAIL_HOST*` variables above; message senders such as OTP login emails reuse the default mailer in tests via Django's automated `MAILERS` override. When `EMAIL_SENDER_ACCOUNTS_JSON` is set, each sender account gets its own mailer alias for the bulk-email pages.

@@ -33,7 +33,6 @@ from .utils import (
     _mentor_progress,
     _redirect_to_current_step,
     _require_organization,
-    _require_verified_email,
 )
 
 

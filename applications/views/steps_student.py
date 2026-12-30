@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
@@ -12,8 +12,6 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.cache import never_cache
 
-from audit.events import AuditEvent
-from audit.service import log_event
 from programs.models import AdultStudentRelationship, Program, Student
 from programs.utils import (
     calculate_grade,
@@ -54,7 +52,6 @@ from ..identity_sync import (
 )
 from ..models import (
     Application,
-    ApplicationDocumentSubmission,
     ApplicationFixedAnswer,
     ApplicationGuardianDraft,
     ApplicationQuestionAnswer,
@@ -74,7 +71,6 @@ from ..services import (
     send_application_documents_required_email,
     send_application_submitted_email,
     send_lead_notification_email,
-    send_otp_email,
     student_to_prefill,
     students_for_adult,
 )

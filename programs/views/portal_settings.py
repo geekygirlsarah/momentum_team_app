@@ -1,4 +1,3 @@
-import os
 import re
 import uuid
 from datetime import date, datetime, timedelta
@@ -26,7 +25,6 @@ from organizations.domain_utils import normalize_domain_hostname
 from organizations.domain_verification import verify_domain_txt
 from organizations.forms import OrganizationBrandingForm
 from organizations.models import (
-    Organization,
     OrganizationDomain,
     OrganizationEmailDomain,
     OrganizationInvitation,

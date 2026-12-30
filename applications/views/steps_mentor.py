@@ -29,7 +29,6 @@ from .utils import (
     _locked_application_redirect,
     _mentor_progress,
     _redirect_to_current_step,
-    logger,
 )
 
 

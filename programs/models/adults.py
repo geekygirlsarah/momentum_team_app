@@ -462,8 +462,6 @@ class Adult(models.Model):
 
     @property
     def has_email_delivery_issue(self) -> bool:
-        from .communication import EmailDeliveryEvent
-
         issues = self.email_delivery_issues
         return issues.exists() if hasattr(issues, "exists") else bool(issues)
 

@@ -229,12 +229,11 @@ created or activated automatically.
   - `organizations.0021_backfill_login_identity_claims`: locks source/claim tables on Postgres and installs triggers; stop writers and rehearse on a copy.
   - `organizations.0022_accountownership_login_email_verified`: tracks initial scoped-login verification; never seed verified state from `User.email` or profile email.
   - `organizations.0027_first_login_profile_coordination`: Postgres triggers coordinating Adult/Student writes with first-login verification; watch lock waits/deadlocks.
-- Cutover gate (`SCOPED_AUTH_ROUTES_ENABLED`): Hard-coded setting (not an env var). Keep `False` until:
+- Scoped authentication is active: `SCOPED_AUTH_ROUTES_ENABLED` is a hard-coded setting (not an environment variable) and is enabled in `momentum/settings.py`. The cutover checks below are retained as operational reference:
   1. Account map, ownership dispositions, and fail-closed rollback steps are settled, and the backfill preview reports no unresolved active members.
   2. Ingress confirms `CF-Connecting-IP` is trusted and fails closed (no `REMOTE_ADDR`/`X-Forwarded-For` fallback in prod); disable `INGRESS_IP_PROBE_ENABLED` and redeploy after probing.
   3. Domains, TLS, host routing, cross-tenant denial, and host-bound sessions are verified.
   4. End-to-end check covers auth, invitations, 24h Lead Mentor recovery rules, rate limits, and rollback (outside review only if required by policy/customer).
-- Switching on: set `SCOPED_AUTH_ROUTES_ENABLED = True`, deploy, then clear existing (unbound) sessions so every user signs in through their scoped entrypoint; kiosk and sign-out station cookies are unaffected. Sign in to the platform account at `/platform-admin/login/` and confirm a tenant account cannot sign in on another tenant's host.
 - Rollback: Quiesce writers, enable `MAINTENANCE_MODE=true` if needed, invalidate host-bound sessions; never restore globally scoped allauth login.
 
 ## Caches, Maintenance, Rate Limits & Alerts

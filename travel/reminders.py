@@ -12,7 +12,6 @@ from django.db import transaction
 from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 
-from organizations.models import Organization
 from organizations.utils import get_organization_setting
 from programs.models import AdultStudentRelationship
 from travel.models import (

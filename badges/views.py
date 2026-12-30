@@ -9,7 +9,6 @@ from django.views.generic import (
     CreateView,
     DeleteView,
     DetailView,
-    ListView,
     UpdateView,
 )
 
@@ -17,8 +16,6 @@ from audit.events import AuditEvent
 from audit.service import log_event
 from programs.models import Student
 from programs.permission_views import (
-    LeadMentorRequiredMixin,
-    can_user_read,
     can_user_write,
     get_user_role,
 )
