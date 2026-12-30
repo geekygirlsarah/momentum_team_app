@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-30
 
 ### Changed
+- New teams created in Platform Admin receive independent program-feature choices without enabling features or copying another team's configuration. Program create/edit forms only offer and accept the current team's feature records.
 - Platform Admin and Portal Settings now share one organization name, email brand color, contact email, phone, and email footer. Login help and email footers use the same contact. Subdomain and active status remain platform-controlled and are displayed read-only to teams. Migration `organizations.0031_consolidate_organization_branding` preserves existing team email branding when reconciling obsolete platform overrides.
 - Former hardcoded GoS hostnames now resolve only through organization-owned domain configuration; the default-organization environment variable is no longer used. Verify existing custom-domain records before deployment.
 - Mentor agreement seeding now requires an organization and policy file, and scopes versioning and deactivation to that organization.

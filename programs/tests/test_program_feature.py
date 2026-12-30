@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
-from organizations.models import UserOrganizationMembership
+from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import ProgramForm
 from programs.models import Program, ProgramFeature
 
@@ -16,7 +16,7 @@ class ProgramFeatureTests(TestCase):
         )
 
     def test_program_form_includes_tshirt_feature(self):
-        form = ProgramForm()
+        form = ProgramForm(organization=self.tshirt_feature.organization)
         # Check if tshirt-size is in the choices for features
         feature_choices = [choice[1] for choice in form.fields["features"].choices]
         self.assertIn("T-shirt Sizes", feature_choices)
@@ -28,7 +28,9 @@ class ProgramFeatureTests(TestCase):
             "active": True,
             "features": [self.tshirt_feature.pk],
         }
-        form = ProgramForm(data=form_data, instance=program)
+        form = ProgramForm(
+            data=form_data, instance=program, organization=program.organization
+        )
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
 
@@ -41,6 +43,67 @@ class ProgramFeatureTests(TestCase):
         # Check that the feature is available to be selected for this program
         features = ProgramFeature.objects.all()
         self.assertTrue(features.filter(key="tshirt-size").exists())
+
+    def test_program_form_without_organization_has_no_feature_choices(self):
+        form = ProgramForm(
+            data={
+                "name": "Unscoped Program",
+                "active": True,
+                "features": [self.tshirt_feature.pk],
+            }
+        )
+
+        self.assertFalse(form.fields["features"].queryset.exists())
+        self.assertFalse(form.is_valid())
+        self.assertIn("features", form.errors)
+
+
+class ProgramFeatureInitializationTests(TestCase):
+    def test_initialization_is_repeatable_and_preserves_customizations_and_selections(
+        self,
+    ):
+        organization = Organization.objects.create(
+            name="Feature Defaults Team", subdomain="feature-defaults-team"
+        )
+        customized = ProgramFeature.objects.create(
+            organization=organization,
+            key="outreach",
+            name="Community Service",
+            description="Team-specific description",
+            display_order=123,
+        )
+        custom = ProgramFeature.objects.create(
+            organization=organization, key="custom-feature", name="Custom Feature"
+        )
+        program = Program.objects.create(
+            organization=organization, name="Existing Program"
+        )
+        program.features.add(customized)
+
+        ProgramFeature.initialize_for_organization(organization)
+        feature_ids = set(
+            ProgramFeature.objects.for_organization(organization).values_list(
+                "pk", flat=True
+            )
+        )
+        ProgramFeature.initialize_for_organization(organization)
+
+        self.assertSetEqual(
+            set(
+                ProgramFeature.objects.for_organization(organization).values_list(
+                    "pk", flat=True
+                )
+            ),
+            feature_ids,
+        )
+        customized.refresh_from_db()
+        self.assertEqual(customized.name, "Community Service")
+        self.assertEqual(customized.description, "Team-specific description")
+        self.assertEqual(customized.display_order, 123)
+        self.assertIn(custom.pk, feature_ids)
+        self.assertSetEqual(
+            set(program.features.values_list("pk", flat=True)), {customized.pk}
+        )
 
 
 class SignoutSheetFeatureTests(TestCase):

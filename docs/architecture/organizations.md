@@ -713,6 +713,16 @@ address collision, and compliance with every active local role's email policy.
 It does not establish a current session or live DNS, HTTPS, provider, or inbox
 health. Creating the first program is a post-invitation step, not a gate.
 
+Platform Admin creation initializes the team's own standard `ProgramFeature`
+choices in the same transaction. These are available options, not enabled
+features or copies of another team's configuration. The idempotent
+`ProgramFeature.initialize_for_organization` helper adds missing standard
+choices without replacing custom names, descriptions, ordering, extra choices,
+or existing program selections. Existing organizations are not rewritten during
+quick-start edits. Program create/edit forms receive the current organization
+and only offer and accept its feature records; forms without an organization
+offer no feature choices.
+
 The reply-to address merges into `OrganizationSettings.data.email_settings`
 without changing the sender, named identities, approval records, or other
 structured settings. Custom portal/sending domains and school-account,

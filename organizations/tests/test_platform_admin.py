@@ -80,6 +80,7 @@ from programs.models import (
     MentorAgreement,
     MentorAgreementAcceptance,
     Program,
+    ProgramFeature,
     Student,
 )
 from programs.utils.email_coordination import claim_profile_emails
@@ -1132,6 +1133,67 @@ class PlatformOrganizationManagementTests(TestCase):
             ).exists()
         )
 
+    def test_new_teams_get_independent_feature_choices_without_copying_other_teams(
+        self,
+    ):
+        existing = Organization.objects.get(subdomain="gos")
+        ProgramFeature.objects.create(
+            organization=existing,
+            key="private-feature",
+            name="Private Existing Feature",
+        )
+        ProgramFeature.objects.filter(organization=existing, key="attendance").update(
+            name="Customized Existing Attendance"
+        )
+        existing_features = list(
+            ProgramFeature.objects.for_organization(existing).values()
+        )
+        teams = []
+        expected_keys = {
+            "attendance",
+            "discord",
+            "background-checks",
+            "cmu-andrew",
+            "signout-sheet",
+            "tshirt-size",
+            "outreach",
+            "badges",
+            "orders",
+            "travel",
+        }
+        for subdomain in ("first-feature-team", "second-feature-team"):
+            response = self.client.post(
+                reverse("platform_admin:organization_create"),
+                {
+                    "name": subdomain,
+                    "subdomain": subdomain,
+                    "is_active": True,
+                    "time_zone": "America/New_York",
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            team = Organization.objects.get(subdomain=subdomain)
+            teams.append(team)
+            features = ProgramFeature.objects.for_organization(team)
+            self.assertSetEqual(
+                set(features.values_list("key", flat=True)), expected_keys
+            )
+            self.assertEqual(features.get(key="attendance").name, "Attendance")
+            self.assertFalse(Program.objects.for_organization(team).exists())
+            self.assertFalse(team.get_setting("org_account_enabled"))
+
+        self.assertFalse(
+            ProgramFeature.objects.for_organization(teams[0])
+            .filter(
+                pk__in=ProgramFeature.objects.for_organization(teams[1]).values("pk")
+            )
+            .exists()
+        )
+        self.assertEqual(
+            list(ProgramFeature.objects.for_organization(existing).values()),
+            existing_features,
+        )
+
     def test_platform_organization_form_rejects_invalid_time_zone(self):
         form = PlatformOrganizationForm(
             data={
@@ -1602,6 +1664,7 @@ class PlatformOrganizationManagementTests(TestCase):
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
     def test_onboarding_writes_roll_back_when_audit_fails(self):
+        feature_count = ProgramFeature.objects.count()
         create_data = {
             "name": "Atomic create",
             "subdomain": "atomic-create",
@@ -1621,6 +1684,7 @@ class PlatformOrganizationManagementTests(TestCase):
         self.assertFalse(
             OrganizationInvitation.objects.filter(email="lead@example.test").exists()
         )
+        self.assertEqual(ProgramFeature.objects.count(), feature_count)
         org = Organization.objects.create(
             name="Atomic update", subdomain="atomic-update"
         )

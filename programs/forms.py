@@ -806,7 +806,12 @@ class StudentMergeForm(_RecordMergeConfirmationForm):
         return cleaned
 
 
-class ProgramForm(forms.ModelForm):
+class ProgramForm(OrganizationFormMixin, forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.organization is None:
+            self.fields["features"].queryset = self.fields["features"].queryset.none()
+
     class Meta:
         model = Program
         fields = [

@@ -281,6 +281,7 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
 
     def save(self, commit=True):
         org = super().save(commit=False)
+        creating = org.pk is None
         shared_settings = {}
         for key in self.setting_fields:
             # Unrendered policies and retired settings must not be cleared by
@@ -302,6 +303,8 @@ class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
                 org = saved_org
 
             org.save()
+            if creating:
+                ProgramFeature.initialize_for_organization(org)
             (
                 settings_obj,
                 _,

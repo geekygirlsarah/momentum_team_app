@@ -135,7 +135,10 @@ organization registration.
    and confirm they can open the team portal.
 4. After the Lead Mentor joins, create the first active program using the
    checklist link. Team-portal links need a tenant session or the existing
-   Switch Portal Context support workflow. Configure agreements, clearances,
+   Switch Portal Context support workflow. Platform Admin creation prepares the
+   team's own standard feature choices; none are enabled until selected for a
+   program. Program create/edit forms reject another team's feature IDs.
+   Configure agreements, clearances,
    permissions, school-account requirements, and financial settings only as
    needed; custom portal and sending domains retain their separate review steps.
 

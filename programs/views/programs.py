@@ -829,6 +829,11 @@ class ProgramCreateView(
     template_name = "programs/form.html"
     permission_required = "programs.add_program"
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["organization"] = getattr(self.request, "organization", None)
+        return kwargs
+
     def form_valid(self, form):
         form.instance.organization = getattr(self.request, "organization", None)
         return super().form_valid(form)
@@ -847,6 +852,11 @@ class ProgramUpdateView(
     form_class = ProgramForm
     template_name = "programs/form.html"
     permission_required = "programs.change_program"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["organization"] = getattr(self.request, "organization", None)
+        return kwargs
 
     def get_queryset(self):
         return Program.objects.for_organization(
