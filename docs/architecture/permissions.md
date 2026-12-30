@@ -46,7 +46,8 @@ It allows platform superusers and the narrowly scoped onboarding and webhook
 routes described in `docs/architecture/organizations.md`; it does not replace
 view, object, or independently authenticated API permission checks. Revoking
 the last active role immediately blocks subsequent tenant requests. Review
-legacy, inactive, and group-only accounts before rollout to avoid lockouts.
+legacy, inactive, and group-only accounts when diagnosing access or performing
+account cleanup to avoid unintended lockouts.
 
 ### Membership Sync
 

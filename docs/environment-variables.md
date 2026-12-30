@@ -326,17 +326,13 @@ login codes and personal data. Other Django DEBUG logs remain configurable.
 
 ## 9. Encryption Key Rotation & Maintenance
 
-These variables are used by the `reencrypt_encrypted_data` management command when rotating encryption keys:
+The re-encryption command accepts the following key overrides. `OLD_SECRET_KEY`
+is also documented under [Security & Core Django Settings](#1-security--core-django-settings).
 
 | Variable | Purpose |
 |---|---|
 | `NEW_FILE_ENCRYPTION_KEY` | Target key to encrypt records with when rotating from an older `FILE_ENCRYPTION_KEY`. |
 | `OLD_FILE_ENCRYPTION_KEY` | Previous Fernet key used as a fallback to decrypt legacy records during migration. |
-| `OLD_SECRET_KEY` | Legacy secret key used to decrypt historical records that predated dedicated Fernet keys. |
 
-Example key rotation invocation:
-```bash
-python manage.py reencrypt_encrypted_data \
-  --new-file-key "$NEW_FILE_ENCRYPTION_KEY" \
-  --old-file-key "$OLD_FILE_ENCRYPTION_KEY"
-```
+See [Security, Encryption, and Audit Architecture](security.md#encryption-at-rest-and-key-rotation)
+for the approved rotation procedure.

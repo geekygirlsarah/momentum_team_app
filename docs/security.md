@@ -72,20 +72,12 @@ replace, or retire keys without an approved recovery plan.
 
 ### Login Identity
 
-In the live allauth code-login flow, a verified `EmailAddress` is the authoritative
-login identity. A verified address is never reassigned to another user, and an
-unconfirmed `EmailAddress` cannot resolve a login. As a legacy compatibility
-path, one exact `User.email` match may establish the account only when the
-address is not already held by another or unconfirmed allauth address.
-
-Adult and Student profile email fields are contact data, not login credentials.
-They may create a bare account only when the matching profile is unclaimed and
-the existing role and forced-organization-email policy allows the address. The
-profile is linked, and membership signals run, only after successful code
-authentication; the verified address must belong to that user at that point.
-Profile email edits therefore do not change the account's login address. Until
-a verified email-change flow is available, staff must update login addresses
-in Django admin only after independently verifying control of the new mailbox.
+Scoped login is active. The verified `AccountOwnership.login_email` is the
+authoritative identity for a tenant or platform account; `User.email`, profile
+contact addresses, and allauth email records are not login fallbacks. Tenant
+and platform scope, account eligibility, host-bound sessions, and the audited
+login-address recovery flow are described in
+[`architecture/scoped-auth.md`](architecture/scoped-auth.md).
 
 Django admin pages are globally restricted to active superusers, including
 built-in user and group management. Custom admin models also enforce the same
@@ -272,9 +264,6 @@ ID without email addresses, codes, IP addresses, session keys, or challenge
 IDs. These logs are not audit records: restrict access and retention because
 timing and eligibility outcomes can still reveal account information. They
 do not change the generic public response. See `docs/operations.md`.
-allauth receives `ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"` outside
-debug and test mode. Its built-in limiter still uses its default cache until the
-staged scoped-login counters replace it at cutover.
 
 Public guest-form submissions are limited per tenant and client IP and per
 tenant and email. Defaults are 10 submissions per IP and 5 per email per hour;

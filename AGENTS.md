@@ -273,6 +273,7 @@ For substantial work in an area, read its focused documentation if present. If
 no focused document exists, inspect the nearest implementation and tests.
 
 - Organization and tenant behavior: `docs/architecture/organizations.md`
+- Scoped login and account identity: `docs/architecture/scoped-auth.md`
 - Permissions and roles: `docs/architecture/permissions.md`
 - Attendance and kiosks: `docs/architecture/attendance.md`
 - Email editor and delivery: `docs/architecture/email.md`
