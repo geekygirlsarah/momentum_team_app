@@ -3,17 +3,18 @@ import re
 from datetime import date
 
 from django.conf import settings
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
 from programs.models import (
+    Adult,
     AdultStudentRelationship,
     Enrollment,
     Program,
     ProgramFeature,
     Student,
 )
+from programs.permission_views import _user_membership_state
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,18 @@ def _navbar_profile(request, name):
         profiles = {}
         request._navbar_profiles = profiles
     if name not in profiles:
-        profile = getattr(request.user, name, None)
+        permission_cache = getattr(request.user, "_request_permission_cache", None)
+        has_scoped_profile = (
+            name == "adult_profile"
+            and permission_cache is not None
+            and permission_cache.get("navbar_adult_profile_loaded")
+            and permission_cache.get("navbar_adult_profile_organization_id") == org.pk
+        )
+        if has_scoped_profile:
+            profile_data = permission_cache["navbar_adult_profile"]
+            profile = Adult(**profile_data) if profile_data is not None else None
+        else:
+            profile = getattr(request.user, name, None)
         profiles[name] = (
             profile
             if profile
@@ -241,11 +253,7 @@ def navbar_context(request):
     org = getattr(request, "organization", None)
     roles = set()
     if org:
-        roles = set(
-            UserOrganizationMembership.objects.filter(
-                user=request.user, organization=org, is_active=True
-            ).values_list("role", flat=True)
-        )
+        roles, _has_membership_rows = _user_membership_state(request.user, org)
     # Match get_user_role's membership priority without its legacy fallback.
     role = (
         "LeadMentor"
@@ -267,9 +275,14 @@ def navbar_context(request):
         )
     )
 
-    navbar_profile_name = (
-        "student_profile" if role == "Student" else "adult_profile" if role else None
-    )
+    if role == "Student":
+        navbar_profile_name = "student_profile"
+    elif roles.intersection({"Parent", "Mentor", "Alumni", "LeadMentor"}) or (
+        request.user.is_superuser
+    ):
+        navbar_profile_name = "adult_profile"
+    else:
+        navbar_profile_name = None
     navbar_profile = (
         _navbar_profile(request, navbar_profile_name)
         if navbar_profile_name and (roles or request.user.is_superuser)
@@ -301,36 +314,43 @@ def navbar_context(request):
     support_team_queue_count = 0
     support_portal_queue_count = 0
     support_unread_ticket_count = 0
-    if (
-        navbar_can_request_support
-        or navbar_can_manage_team_support
-        or navbar_can_manage_platform_support
-    ):
+    if org and (navbar_can_request_support or navbar_can_manage_team_support):
         from programs.models import SupportMessage, SupportTicket
 
-        if navbar_can_request_support:
-            requester_tickets = SupportTicket.objects.for_organization(org).filter(
-                created_by=request.user
-            )
-            support_my_queue_count = requester_tickets.filter(
-                status=SupportTicket.OPEN
-            ).count()
-            support_unread_ticket_count = (
-                requester_tickets.filter(
+        support_counts = SupportTicket.objects.for_organization(org).aggregate(
+            my_open=Count(
+                "pk",
+                filter=Q(created_by=request.user, status=SupportTicket.OPEN),
+                distinct=True,
+            ),
+            my_unread=Count(
+                "pk",
+                filter=Q(
+                    created_by=request.user,
                     messages__sender_type=SupportMessage.SUPPORT,
                     messages__requester_read_at__isnull=True,
-                )
-                .distinct()
-                .count()
-            )
+                ),
+                distinct=True,
+            ),
+            team_open=Count(
+                "pk",
+                filter=Q(
+                    ticket_type=SupportTicket.TEAM,
+                    status=SupportTicket.OPEN,
+                ),
+                distinct=True,
+            ),
+        )
+        if navbar_can_request_support:
+            support_my_queue_count = support_counts["my_open"]
+            support_unread_ticket_count = support_counts["my_unread"]
         if navbar_can_manage_team_support:
-            support_team_queue_count = (
-                SupportTicket.objects.for_organization(org)
-                .filter(ticket_type=SupportTicket.TEAM, status=SupportTicket.OPEN)
-                .count()
-            )
+            support_team_queue_count = support_counts["team_open"]
             support_queue_count = support_team_queue_count
-        elif navbar_can_manage_platform_support:
+    elif navbar_can_manage_platform_support:
+        from programs.models import SupportTicket
+
+        if navbar_can_manage_platform_support:
             support_portal_queue_count = SupportTicket.objects.filter(
                 ticket_type=SupportTicket.PORTAL, status=SupportTicket.OPEN
             ).count()
@@ -466,9 +486,10 @@ def impersonation_context(request):
         impersonator = None
         try:
             impersonator = User.objects.filter(pk=impersonator_id).first()
-        except Exception as e:
+        except Exception as exc:
             logger.debug(
-                "Failed to resolve impersonator user %s: %s", impersonator_id, e
+                "Failed to resolve impersonator user (error_type=%s)",
+                type(exc).__name__,
             )
         return {"is_impersonating": True, "impersonator": impersonator}
     return {"is_impersonating": False, "impersonator": None}
@@ -489,9 +510,12 @@ def organization_context(request):
     email_cfg = {}
     if org:
         try:
-            email_cfg = get_organization_email_settings(org)
-        except Exception as e:
-            logger.debug("Failed to resolve organization email settings: %s", e)
+            email_cfg = get_organization_email_settings(org, refresh=False)
+        except Exception as exc:
+            logger.debug(
+                "Failed to resolve organization email settings (error_type=%s)",
+                type(exc).__name__,
+            )
 
     org_account_enabled = (
         get_organization_setting(org, "org_account_enabled", False) if org else False

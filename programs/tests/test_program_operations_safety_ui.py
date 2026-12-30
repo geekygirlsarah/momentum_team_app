@@ -5,7 +5,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from organizations.models import UserOrganizationMembership
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     Enrollment,
@@ -26,6 +27,7 @@ TEST_FILE_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=TEST_FILE_KEY)
 class ProgramOperationsSafetyUITests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor", password="password123"
         )  # nosec B106
@@ -36,6 +38,7 @@ class ProgramOperationsSafetyUITests(TestCase):
             username="mentor_user", password="password123"
         )  # nosec B106
         self.mentor_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Jane",
             last_name="Mentor",
@@ -44,6 +47,7 @@ class ProgramOperationsSafetyUITests(TestCase):
         )
 
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Robotics 2026-2027",
             active=True,
         )
@@ -54,10 +58,13 @@ class ProgramOperationsSafetyUITests(TestCase):
             is_active=True,
         )
 
-        self.school = School.objects.create(name="Central High School")
+        self.school = School.objects.create(
+            organization=self.organization, name="Central High School"
+        )
 
         # Create students
         self.student1 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Alice",
             last_name="Smith",
             school=self.school,
@@ -69,6 +76,7 @@ class ProgramOperationsSafetyUITests(TestCase):
             personal_email="alice@example.com",
         )
         self.student2 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Bob",
             last_name="Jones",
             school=self.school,
@@ -78,6 +86,7 @@ class ProgramOperationsSafetyUITests(TestCase):
             personal_email="bob@example.com",
         )
         self.student3 = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Charlie",
             last_name="Brown",
             graduation_year=2026,
@@ -98,7 +107,10 @@ class ProgramOperationsSafetyUITests(TestCase):
 
         # Team and program groups
         self.team = Team.objects.create(
-            team_type="FRC", number=3504, name="Girls of Steel"
+            organization=self.organization,
+            team_type="FRC",
+            number=3504,
+            name="Girls of Steel",
         )
         self.group = ProgramGroup.objects.create(
             name="Chassis Build",
@@ -124,7 +136,12 @@ class ProgramOperationsSafetyUITests(TestCase):
         )
 
     def _login(self, user):
-        self.client.login(username=user.username, password="password123")  # nosec B106
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=f"scoped-test-{user.pk}@andrew.cmu.edu",
+        )
 
     def test_medical_info_page_ui_and_kpis(self):
         self._login(self.mentor_user)

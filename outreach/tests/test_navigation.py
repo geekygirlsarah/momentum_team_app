@@ -2,6 +2,8 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from organizations.models import UserOrganizationMembership
+from outreach.tests.factories import scoped_test_login
 from programs.models import Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -27,9 +29,14 @@ class OutreachNavigationTest(TestCase):
         Enrollment.objects.create(
             student=self.student, program=self.program, active=True
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
 
     def test_student_nav_bar_shows_outreach_globally(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         # On dashboard (not outreach section)
         url = reverse("profile_dashboard")
         resp = self.client.get(url)
@@ -53,7 +60,7 @@ class OutreachNavigationTest(TestCase):
         self.assertNotIn(b"Students</a>", nav_content)
 
     def test_student_nav_bar_in_outreach_section(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)

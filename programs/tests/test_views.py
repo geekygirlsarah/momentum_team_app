@@ -2,6 +2,7 @@ from django.contrib.auth.models import Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -10,13 +11,28 @@ class ViewTests(TestCase):
     def setUp(self):
         # Basic user
         self.user = User.objects.create_user(
-            username="tester", password="pass12345"
+            username="tester", password="pass12345", email="tester@example.com"
         )  # nosec B106
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="Staff",
             is_active=True,
+        )
+
+    def _login(self):
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
         )
 
     def _grant_lead_membership(self):
@@ -27,13 +43,13 @@ class ViewTests(TestCase):
         url = reverse("program_list")
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/accounts/login/", resp.url)
+        self.assertIn("/login/", resp.url)
 
     def test_program_student_add_enrolls_student(self):
         # Grant permission and login
         perm = Permission.objects.get(codename="change_student")
         self.user.user_permissions.add(perm)
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
 
         program = Program.objects.create(name="Robotics")
         student = Student.objects.create(legal_first_name="Alex", last_name="Smith")
@@ -59,7 +75,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
 
         url = reverse("student_create")
         # StudentForm fields: legal_first_name, last_name are required in model.
@@ -92,7 +108,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
         student = Student.objects.create(legal_first_name="Riley", last_name="Jones")
         url = reverse("student_detail", args=[student.pk])
         resp = self.client.get(url)
@@ -111,7 +127,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
         program = Program.objects.create(
             name="Robot Camp", start_date="2026-01-01", end_date="2026-01-31"
         )
@@ -142,7 +158,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
         program = Program.objects.create(
             name="Robot Camp", grade_range_start=9, grade_range_end=12, active=True
         )
@@ -160,7 +176,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
         program = Program.objects.create(name="Robot Camp", active=True)
         url = reverse("program_detail", args=[program.pk])
         resp = self.client.get(url)
@@ -176,7 +192,7 @@ class ViewTests(TestCase):
         self.user.groups.add(group)
         self._grant_lead_membership()
 
-        self.client.login(username="tester", password="pass12345")  # nosec B106
+        self._login()
         program = Program.objects.create(name="Map Test Program")
         url = reverse("program_student_map", args=[program.pk])
         resp = self.client.get(url)

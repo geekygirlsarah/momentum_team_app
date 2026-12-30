@@ -3,14 +3,15 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core import mail
 from django.http import Http404
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -54,7 +55,11 @@ class BalanceEmailTenantIsolationTests(TestCase):
         )
         self.host = "balance-alpha.localhost"
         self.beta_host = "balance-beta.localhost"
-        self.user = User.objects.create_user(username="balance-lead")
+        self.user = User.objects.create_user(
+            username="balance-lead", email="balance-lead@example.test"
+        )
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
         operator = User.objects.create_superuser(
             username="balance-operator", email="operator@example.test"
         )
@@ -69,7 +74,17 @@ class BalanceEmailTenantIsolationTests(TestCase):
             UserOrganizationMembership.objects.create(
                 organization=org, user=self.user, role="LeadMentor", is_active=True
             )
-        self.client.force_login(self.user)
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.host,
+            login_email="balance-lead@example.test",
+        )
 
         for org, key, brand in (
             (self.gos, "gos-sender", "GoS Secret Brand"),
@@ -190,12 +205,34 @@ class BalanceEmailTenantIsolationTests(TestCase):
                 self.assertEqual(mail.outbox, [])
 
     def test_sender_choices_are_only_current_organization(self):
+        beta_user = User.objects.create_user(
+            username="balance-beta-lead", email="balance-beta-lead@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            organization=self.beta,
+            user=beta_user,
+            role="LeadMentor",
+            is_active=True,
+        )
+        beta_settings = dict(self.beta.settings or {})
+        beta_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.beta.settings = beta_settings
+        self.beta.save(update_fields=["settings"])
+        beta_client = Client()
+        scoped_login(
+            beta_client,
+            beta_user,
+            organization=self.beta,
+            host=self.beta_host,
+            login_email="balance-beta-lead@example.test",
+        )
         for host, url, expected in (
             (self.host, self.url(), "alpha-sender"),
             (self.beta_host, self.url(self.foreign_program), "beta-sender"),
         ):
             with self.subTest(host=host):
-                response = self.client.get(url, HTTP_HOST=host)
+                client = self.client if host == self.host else beta_client
+                response = client.get(url, HTTP_HOST=host)
                 choices = dict(response.context["form"].fields["from_account"].choices)
                 self.assertEqual(set(choices), {"", expected})
 
@@ -325,6 +362,7 @@ class BalanceEmailTenantIsolationTests(TestCase):
             "programs.views.finances.get_sender_connection", side_effect=remove_sender
         ):
             response = self.post_statement(test_email="preview@example.test")
+        self.assertEqual(response.status_code, 200)
         self.assertIn("from_account", response.context["form"].errors)
         self.assertEqual(mail.outbox, [])
 
@@ -705,7 +743,12 @@ class BalanceEmailTenantIsolationTests(TestCase):
         UserOrganizationMembership.objects.create(
             organization=self.alpha, user=user, role="Parent", is_active=True
         )
-        self.client.force_login(user)
+        scoped_login(
+            self.client,
+            user,
+            organization=self.alpha,
+            host=self.host,
+        )
         response = self.client.get(self.url(), HTTP_HOST=self.host)
         self.assertNotIn(b"Alpha Student ($125.00)", response.content)
         self.post_statement()

@@ -3,10 +3,12 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
     Enrollment,
@@ -25,12 +27,19 @@ class IntegrationFlowTests(TestCase):
     """
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Setup groups
         self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.parent_group, _ = Group.objects.get_or_create(name="Parent")
 
         # Setup users
-        self.admin = User.objects.create_superuser(
+        self.admin = User.objects.create_user(
             username="admin",
             password="password",
             email="admin@example.com",
@@ -38,6 +47,23 @@ class IntegrationFlowTests(TestCase):
         self.admin.groups.add(
             self.lead_mentor_group
         )  # Explicitly add to group just in case
+        UserOrganizationMembership.objects.create(
+            user=self.admin,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.admin.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=(
+                    "add_fee",
+                    "view_student",
+                    "change_slidingscale",
+                    "add_payment",
+                ),
+            )
+        )
 
         self.parent_user = User.objects.create_user(
             username="parent",
@@ -47,6 +73,7 @@ class IntegrationFlowTests(TestCase):
         self.parent_user.groups.add(self.parent_group)
 
         self.parent_adult = Adult.objects.create(
+            organization=self.organization,
             user=self.parent_user,
             legal_first_name="Pat",
             last_name="Parent",
@@ -55,6 +82,7 @@ class IntegrationFlowTests(TestCase):
         )
 
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Ada",
             last_name="Lovelace",
             personal_email="ada@example.com",
@@ -64,16 +92,25 @@ class IntegrationFlowTests(TestCase):
         self.student.save()
 
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Robotics 2026",
             start_date=datetime.date(2026, 1, 1),
             end_date=datetime.date(2026, 6, 1),
         )
 
         self.enrollment = Enrollment.objects.create(
-            student=self.student, program=self.program
+            organization=self.organization, student=self.student, program=self.program
         )
 
-        self.client.force_login(self.admin)
+        self._login_admin()
+
+    def _login_admin(self):
+        scoped_login(
+            self.client,
+            self.admin,
+            organization=self.organization,
+            login_email=self.admin.email,
+        )
 
     def test_sliding_scale_to_balance_sheet_flow(self):
         """
@@ -109,7 +146,7 @@ class IntegrationFlowTests(TestCase):
         # 3. Parent applies for sliding scale
         # We'll simulate the Lead Mentor creating it for them to simplify the view flow,
         # but we could also use the parent's client.
-        self.client.login(username="admin", password="password")  # nosec B106
+        self._login_admin()
 
         ss = SlidingScale.objects.create(
             student=self.student,

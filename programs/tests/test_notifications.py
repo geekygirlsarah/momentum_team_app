@@ -9,18 +9,21 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.db.models.signals import post_init
 from django.http import Http404
+from django.template import Context, Template
 from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
 
 from GoSAdminPortal.test_runner import install_default_test_org_hook
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Notification, Student, UserNotificationStatus
 from programs.notification_forms import NotificationForm
 from programs.notification_rendering import notification_message_for_display
 from programs.notification_utils import (
     notification_email_recipients,
+    unread_notification_count,
     visible_notifications_for_user,
 )
 from programs.views.notifications import (
@@ -33,6 +36,7 @@ from programs.views.notifications import (
     NotificationUnreadCountView,
     NotificationWithdrawView,
     PlatformNotificationCreateView,
+    PlatformNotificationListView,
     PlatformNotificationManagementListView,
 )
 
@@ -41,10 +45,10 @@ class NotificationTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", slug="robotics-one", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", slug="robotics-two", subdomain="robotics-two"
         )
         self.lead = User.objects.create_user(
             username="lead", password="password"
@@ -85,6 +89,17 @@ class NotificationTests(TestCase):
         request._messages = FallbackStorage(request)
         return request
 
+    def _login_as(self, user, organization=None, platform=False):
+        if platform:
+            return scoped_login(self.client, user, platform=True, host="localhost")
+        organization = organization or self.organization
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=f"{organization.subdomain}.localhost",
+        )
+
     def create_platform_notice(self, **kwargs):
         notice = Notification.objects.create(
             organization=self.organization,
@@ -96,6 +111,94 @@ class NotificationTests(TestCase):
             is_platform_wide=True,
         )
         return notice
+
+    def render_public_banners(self, user=None):
+        request = RequestFactory().get("/")
+        if user is not None:
+            request.user = user
+        template = Template(
+            "{% load announcement_tags %}"
+            "{% public_banner_messages as banners %}"
+            "{{ banners|join:'|' }}"
+        )
+        rendered = template.render(Context({"request": request}))
+        return rendered.split("|") if rendered else []
+
+    def test_unread_count_matches_visibility_when_user_has_no_notification_role(self):
+        user = get_user_model().objects.create_user(username="unaffiliated")
+        tenant_notice = Notification.objects.create(
+            organization=self.organization,
+            title="Tenant notice",
+            message="Visible only to a supported role.",
+            target_roles=[],
+        )
+        self.create_platform_notice(
+            title="Platform notice",
+            message="Visible only to a supported role.",
+            target_roles=[],
+        )
+
+        self.assertEqual(visible_notifications_for_user(user, self.organization), [])
+        self.assertEqual(visible_notifications_for_user(user, None), [])
+        self.assertEqual(unread_notification_count(user, self.organization), 0)
+        self.assertEqual(unread_notification_count(user, None), 0)
+        self.assertTrue(Notification.objects.filter(pk=tenant_notice.pk).exists())
+
+    def test_public_banner_cache_preserves_order_and_original_filters(self):
+        now = timezone.now()
+
+        def create_banner(title, text, created_at, **kwargs):
+            notice = self.create_platform_notice(
+                title=title,
+                message=title,
+                banner_text=text,
+                **kwargs,
+            )
+            Notification.objects.filter(pk=notice.pk).update(created_at=created_at)
+            return notice
+
+        create_banner("First banner", "First", now - timedelta(minutes=2))
+        create_banner("Second banner", "Second", now - timedelta(minutes=1))
+        dismissed = create_banner("Dismissed banner", "Dismissed", now)
+        create_banner(
+            "Expired banner",
+            "Expired",
+            now + timedelta(minutes=1),
+            expires_at=now - timedelta(seconds=1),
+        )
+        create_banner(
+            "Future banner",
+            "Future",
+            now + timedelta(minutes=2),
+            banner_starts_at=now + timedelta(seconds=1),
+        )
+        inactive = create_banner(
+            "Inactive banner", "Inactive", now + timedelta(minutes=3)
+        )
+        Notification.objects.filter(pk=inactive.pk).update(is_active=False)
+        Notification.objects.create(
+            organization=self.organization,
+            title="Tenant banner",
+            message="Tenant banner",
+            banner_text="Tenant",
+        )
+        UserNotificationStatus.objects.create(
+            user=self.staff,
+            notification=dismissed,
+            is_seen=True,
+            is_dismissed=True,
+        )
+        expected = ["First", "Second", "Dismissed"]
+
+        self.assertEqual(self.render_public_banners(), expected)
+        unread_notification_count(self.staff, None)
+        self.assertEqual(self.render_public_banners(self.staff), expected)
+
+        no_role_user = get_user_model().objects.create_user(
+            username="unaffiliated-banner-viewer"
+        )
+        self.assertEqual(unread_notification_count(no_role_user, self.organization), 0)
+        self.assertEqual(self.render_public_banners(no_role_user), expected)
 
     def test_role_targeted_and_global_notifications_are_scoped_to_active_roles(self):
         global_student_notice = self.create_platform_notice(
@@ -296,7 +399,7 @@ class NotificationTests(TestCase):
             target_roles=["admin"],
             created_by=None,
         )
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
 
         response = self.client.get(
             reverse("platform_admin:notification_list"), HTTP_HOST="localhost"
@@ -750,7 +853,7 @@ class NotificationTests(TestCase):
             message="Not part of the platform notice list.",
             target_roles=[],
         )
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
 
         for route_name in ("notification_list", "notification_list_legacy"):
             with self.subTest(route=route_name):
@@ -908,7 +1011,7 @@ class NotificationTests(TestCase):
         )
         host = f"{self.organization.slug}.localhost"
 
-        self.client.force_login(self.student)
+        self._login_as(self.student)
         response = self.client.post(
             reverse("notification_mark_read_legacy", kwargs={"pk": read_notice.pk}),
             HTTP_HOST=host,
@@ -935,7 +1038,7 @@ class NotificationTests(TestCase):
             ).is_dismissed
         )
 
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
         response = self.client.post(
             reverse("notification_withdraw_legacy", kwargs={"pk": withdraw_notice.pk}),
             HTTP_HOST=host,
@@ -954,7 +1057,7 @@ class NotificationTests(TestCase):
             message="Visible from the legacy root-domain entry point.",
             target_roles=["admin"],
         )
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
 
         response = self.client.get("/", HTTP_HOST="localhost")
         self.assertContains(
@@ -997,7 +1100,7 @@ class NotificationTests(TestCase):
             message="Not visible to this student.",
             target_roles=["admin"],
         )
-        self.client.force_login(self.student)
+        self._login_as(self.student)
 
         for route_name in ("notification_list", "notification_list_legacy"):
             with self.subTest(route=route_name):
@@ -1011,7 +1114,7 @@ class NotificationTests(TestCase):
                 self.assertNotContains(response, "Admin-only platform notice")
 
     def test_legacy_notification_url_does_not_redirect_root_posts_to_platform(self):
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
 
         response = self.client.post(reverse("notification_list"), HTTP_HOST="localhost")
 
@@ -1021,18 +1124,21 @@ class NotificationTests(TestCase):
     def test_legacy_notification_url_does_not_redirect_root_non_superusers_to_platform(
         self,
     ):
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
 
         response = self.client.get(reverse("notification_list"), HTTP_HOST="localhost")
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/")
+        self.assertRedirects(
+            response,
+            "/",
+            fetch_redirect_response=False,
+        )
 
     def test_platform_announcement_publishing_redirects_to_root_domain_list(self):
         hook_uid = f"default-test-org-{Notification._meta.label}"
         if post_init.disconnect(sender=Notification, dispatch_uid=hook_uid):
             self.addCleanup(install_default_test_org_hook)
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
         response = self.client.get(
             reverse("platform_admin:notification_create"), HTTP_HOST="localhost"
         )
@@ -1062,27 +1168,21 @@ class NotificationTests(TestCase):
         self.assertTrue(notice.is_platform_wide)
 
     def test_platform_announcement_routes_reject_tenant_hosts(self):
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
         tenant_host = f"{self.organization.slug}.localhost"
 
         response = self.client.get(
             reverse("platform_admin:notification_list"), HTTP_HOST=tenant_host
         )
 
-        self.assertRedirects(
-            response,
-            "/",
-            fetch_redirect_response=False,
-        )
+        self.assertEqual(response.status_code, 403)
 
     def test_platform_announcement_routes_reject_non_superusers(self):
-        self.client.force_login(self.lead)
-
-        response = self.client.get(
-            reverse("platform_admin:notification_list"), HTTP_HOST="localhost"
+        request = self.make_request(
+            reverse("platform_admin:notification_list"), self.lead, None
         )
-
-        self.assertEqual(response.status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            PlatformNotificationListView.as_view()(request)
 
     def test_deleted_organization_notice_does_not_become_platform_wide(self):
         notice = Notification.objects.create(
@@ -1194,7 +1294,7 @@ class NotificationTests(TestCase):
         hook_uid = f"default-test-org-{Notification._meta.label}"
         if post_init.disconnect(sender=Notification, dispatch_uid=hook_uid):
             self.addCleanup(install_default_test_org_hook)
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
         data = {
             "title": "Maintenance notice",
             "message": "Announcement details",
@@ -1233,12 +1333,12 @@ class NotificationTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.client.logout()
-        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        response = self.client.get("/platform-admin/login/", HTTP_HOST="localhost")
         self.assertNotContains(response, data["banner_text"])
 
-        self.client.force_login(self.lead)
-        response = self.client.post(url, data, HTTP_HOST="localhost")
-        self.assertEqual(response.status_code, 403)
+        request = self.make_request(url, self.lead, None, data, method="post")
+        with self.assertRaises(PermissionDenied):
+            PlatformNotificationCreateView.as_view()(request)
 
     def test_public_banner_is_global_escaped_and_independent_of_notification_audience(
         self,
@@ -1255,9 +1355,13 @@ class NotificationTests(TestCase):
             message="Private",
             banner_text="Tenant-only text must not appear",
         )
-        for host in ("localhost", f"{self.organization.slug}.localhost"):
+        scoped_login_pages = (
+            ("/platform-admin/login/", "localhost"),
+            ("/login/", f"{self.organization.slug}.localhost"),
+        )
+        for path, host in scoped_login_pages:
             with self.subTest(host=host):
-                response = self.client.get("/accounts/login/", HTTP_HOST=host)
+                response = self.client.get(path, HTTP_HOST=host)
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(
                     response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;"
@@ -1267,7 +1371,7 @@ class NotificationTests(TestCase):
         UserNotificationStatus.objects.create(
             user=self.student, notification=notice, is_dismissed=True
         )
-        self.client.force_login(self.student)
+        self._login_as(self.student)
         response = self.client.get(
             reverse("notification_list"),
             HTTP_HOST=f"{self.organization.slug}.localhost",
@@ -1277,7 +1381,7 @@ class NotificationTests(TestCase):
         notice.is_active = False
         notice.save(update_fields=["is_active"])
         self.client.logout()
-        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        response = self.client.get("/platform-admin/login/", HTTP_HOST="localhost")
         self.assertNotContains(
             response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;"
         )
@@ -1290,17 +1394,17 @@ class NotificationTests(TestCase):
             banner_starts_at=timezone.now() + timedelta(hours=1),
             expires_at=timezone.now() + timedelta(hours=2),
         )
-        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        response = self.client.get("/platform-admin/login/", HTTP_HOST="localhost")
         self.assertNotContains(response, "Scheduled maintenance banner")
 
         notice.banner_starts_at = timezone.now() - timedelta(hours=1)
         notice.save(update_fields=["banner_starts_at"])
-        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        response = self.client.get("/platform-admin/login/", HTTP_HOST="localhost")
         self.assertContains(response, "Scheduled maintenance banner")
 
         notice.expires_at = timezone.now() - timedelta(minutes=1)
         notice.save(update_fields=["expires_at"])
-        response = self.client.get("/accounts/login/", HTTP_HOST="localhost")
+        response = self.client.get("/platform-admin/login/", HTTP_HOST="localhost")
         self.assertNotContains(response, "Scheduled maintenance banner")
 
     def test_notification_page_separates_new_and_previous_updates_and_escapes_legacy(
@@ -1536,7 +1640,7 @@ class NotificationTests(TestCase):
             message="Must stay private.",
             target_roles=[],
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
 
         dismiss_request = self.make_request(
             f"/programs/notifications/{dismissed_notice.pk}/dismiss/",
@@ -1582,7 +1686,7 @@ class NotificationTests(TestCase):
             target_roles=[],
             created_by=self.lead,
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
 
         response = self.client.post(
             reverse("notification_withdraw", kwargs={"pk": notice.pk}),
@@ -1608,7 +1712,7 @@ class NotificationTests(TestCase):
             message="Must remain scoped.",
             target_roles=[],
         )
-        self.client.force_login(self.staff)
+        self._login_as(self.staff, platform=True)
 
         for route_name in (
             "notification_management",
@@ -1638,12 +1742,11 @@ class NotificationTests(TestCase):
         self.assertFalse(platform_notice.is_active)
         self.assertTrue(Notification.objects.filter(pk=platform_notice.pk).exists())
 
-        self.client.force_login(self.lead)
-        response = self.client.get(
-            reverse("platform_admin:notification_management"),
-            HTTP_HOST="localhost",
+        request = self.make_request(
+            reverse("platform_admin:notification_management"), self.lead, None
         )
-        self.assertEqual(response.status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            PlatformNotificationManagementListView.as_view()(request)
 
         tenant_request = self.make_request(
             "/platform-admin/notifications/manage/",
@@ -1661,7 +1764,7 @@ class NotificationTests(TestCase):
             message_is_html=True,
             target_roles=["student"],
         )
-        self.client.force_login(self.student)
+        self._login_as(self.student)
 
         response = self.client.get(
             reverse("notification_badge"),
@@ -1674,7 +1777,7 @@ class NotificationTests(TestCase):
         self.assertNotIn("<li>", payload["notifications"][0]["message"])
 
     def test_announcement_editor_uses_only_basic_formatting_controls(self):
-        self.client.force_login(self.lead)
+        self._login_as(self.lead)
 
         response = self.client.get(
             reverse("notification_create"),

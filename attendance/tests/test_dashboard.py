@@ -6,6 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
 
@@ -17,6 +19,19 @@ class DashboardAttendanceTests(TestCase):
         )
         self.student = Student.objects.create(
             preferred_first_name="Test", last_name="Student", user=self.user
+        )
+        self.organization = self.student.organization
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.test",
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.user,
+            organization=self.organization,
+            defaults={"role": "Student", "is_active": True},
         )
         self.program = Program.objects.create(
             name="Test Program",
@@ -34,7 +49,13 @@ class DashboardAttendanceTests(TestCase):
             key="outreach", defaults={"name": "Outreach"}
         )
 
-        self.client.login(username="testuser", password="password")  # nosec B106
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            host="testserver",
+            login_email="testuser@example.test",
+        )
 
     def test_dashboard_no_features(self):
         """If neither feature is enabled, show 'No ... hours are tracked'."""
@@ -89,9 +110,17 @@ class DashboardAttendanceTests(TestCase):
             username="parentuser", password="password"  # nosec B106
         )
         parent_adult = Adult.objects.create(
-            user=parent_user, is_parent=True, legal_first_name="Parent"
+            user=parent_user,
+            organization=self.organization,
+            is_parent=True,
+            legal_first_name="Parent",
         )
         parent_adult.students.add(self.student)
+        UserOrganizationMembership.objects.get_or_create(
+            user=parent_user,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
 
         self.program.features.add(self.attendance_feature)
 
@@ -109,7 +138,13 @@ class DashboardAttendanceTests(TestCase):
             duration_minutes=60,
         )
 
-        self.client.login(username="parentuser", password="password")  # nosec B106
+        scoped_login(
+            self.client,
+            parent_user,
+            organization=self.organization,
+            host="testserver",
+            login_email="parentuser@example.test",
+        )
         response = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(

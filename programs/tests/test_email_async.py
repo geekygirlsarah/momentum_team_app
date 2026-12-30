@@ -1,3 +1,4 @@
+import re
 from unittest import mock
 
 from django.core import mail
@@ -104,3 +105,51 @@ class EmailAsyncTests(SimpleTestCase):
             messages, connection=backend, on_complete=broken_callback
         )
         self.assertEqual(sent, 1)
+
+    def test_dispatch_logs_correlated_counts_without_message_contents(self):
+        message = EmailMessage(
+            "Private subject", "Private body", "from@example.test", ["to@example.test"]
+        )
+        message._momentum_organization_id = 42
+        with (
+            self.assertLogs("programs.utils.email_async", level="INFO") as logs,
+            mock.patch("organizations.sending_domains.require_approved_message_sender"),
+        ):
+            sent = _dispatch_worker(
+                [message], connection=LocmemBackend(), manage_connections=False
+            )
+        self.assertEqual(sent, 1)
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=started", output)
+        self.assertIn("outcome=backend_accepted", output)
+        self.assertIn("organization_ids=42", output)
+        traces = re.findall(r"run_id=([0-9a-f]{32})", output)
+        self.assertEqual(len(traces), 2)
+        self.assertEqual(traces[0], traces[1])
+        for secret in ("Private subject", "Private body", "to@example.test"):
+            self.assertNotIn(secret, output)
+
+    def test_partial_dispatch_is_not_reported_as_success(self):
+        backend = mock.MagicMock()
+        backend.send_messages.return_value = 0
+        message = EmailMessage("Subj", "Body", "from@example.com", ["to@example.com"])
+        with self.assertLogs("programs.utils.email_async", level="INFO") as logs:
+            sent = _dispatch_worker(
+                [message], connection=backend, manage_connections=False
+            )
+        self.assertEqual(sent, 0)
+        self.assertIn("outcome=partial_or_unknown", "\n".join(logs.output))
+
+    def test_delivery_exception_is_reported_as_unknown_without_exception_text(self):
+        backend = mock.MagicMock()
+        backend.send_messages.side_effect = RuntimeError("private recipient detail")
+        message = EmailMessage("Subj", "Body", "from@example.com", ["to@example.com"])
+        with self.assertLogs("programs.utils.email_async", level="INFO") as logs:
+            sent = _dispatch_worker(
+                [message], connection=backend, manage_connections=False
+            )
+        self.assertEqual(sent, 0)
+        output = "\n".join(logs.output)
+        self.assertIn("outcome=delivery_unknown", output)
+        self.assertIn("error=RuntimeError", output)
+        self.assertNotIn("private recipient detail", output)

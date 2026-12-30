@@ -10,11 +10,13 @@ from django.utils import timezone
 from django.utils.html import escape
 from PIL import Image
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
     OrganizationEmailDomain,
     OrganizationSettings,
+    UserOrganizationMembership,
 )
 from organizations.utils import update_organization_settings
 from programs.models import (
@@ -38,13 +40,26 @@ from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettin
 
 class SettingsUIImprovementsTests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.lead_user = User.objects.create_superuser(
+        self.lead_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
             password="password123",  # nosec B106
         )
         self.lead_user.groups.add(lead_mentor_group)
+        UserOrganizationMembership.objects.create(
+            user=self.lead_user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
 
         # Standard mentor
         mentor_group, _ = Group.objects.get_or_create(name="Mentor")
@@ -54,6 +69,12 @@ class SettingsUIImprovementsTests(TestCase):
             password="password123",  # nosec B106
         )
         self.mentor_user.groups.add(mentor_group)
+        UserOrganizationMembership.objects.create(
+            user=self.mentor_user,
+            organization=self.organization,
+            role="Mentor",
+            is_active=True,
+        )
 
         # Get or create features
         self.feat_orders, _ = ProgramFeature.objects.get_or_create(
@@ -65,6 +86,7 @@ class SettingsUIImprovementsTests(TestCase):
 
         # Create program
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Girls of Steel FRC",
             description="High school robotics competition team.",
             start_date=datetime.date(2026, 9, 1),
@@ -89,8 +111,21 @@ class SettingsUIImprovementsTests(TestCase):
             color="#0d6efd",
         )
 
-    def _login(self, user):
-        self.client.force_login(user)
+    def _login(self, user, organization=None, host=None):
+        organization = organization or self.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def _active_sender_domain(self, organization, hostname):
         now = timezone.now()
@@ -185,7 +220,7 @@ class SettingsUIImprovementsTests(TestCase):
             {"time_zone": "America/Chicago"},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_portal_settings_page_ui_and_sections(self):
         """Portal Settings renders the grouped rail and only the requested section."""

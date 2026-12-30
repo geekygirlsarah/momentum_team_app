@@ -21,6 +21,7 @@ This document catalogues all environment variables supported by Momentum (Girls 
 | `MAX_DOCUMENT_UPLOAD_BYTES` | Optional | `10485760` (10 MiB) | Maximum size for guest-form and application document uploads. |
 | `MAINTENANCE_MODE` | Optional | `False` | Returns a temporary `503` page for application requests |
 | `INGRESS_IP_PROBE_ENABLED` | Optional | `False` | Enables the temporary superuser-only ingress IP comparison on the root host |
+| `LOCAL_LOGIN_IP_ENABLED` | Optional | `False` | Allows direct loopback login requests on localhost hosts in local development |
 | `LOG_LEVEL` | Optional | `INFO` | Root logging level |
 
 ---
@@ -271,6 +272,13 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 ---
 
 ## 6. Feature Toggles & Development Utilities
+
+### `LOCAL_LOGIN_IP_ENABLED`
+- **Default**: `False`.
+- **Values**: `1`, `true`, or `yes` (case-insensitive) enables the local option.
+- **Scope**: With `DEBUG=True`, login, invitation, and recovery requests on `localhost`, `*.localhost`, `127.0.0.1`, or `[::1]` use the direct loopback `REMOTE_ADDR` instead of request IP headers. Non-loopback peers on those hosts are rejected. The ingress probe still checks the Cloudflare header.
+- **Safety**: Startup rejects the option when `DEBUG=False` or on Render. Use only on an isolated local server bound to loopback, without a proxy or tunnel; a proxy on the same machine can make remote requests appear to originate from loopback. Never enable it in a deployed or shared environment.
+- **Email**: This does not select or bypass an email backend, sender authorization, account eligibility, or rate limits. Console output can contain login codes.
 
 ### `MENTOR_AGREEMENT_ENABLED`
 - **Default**: `True` (auto-disabled during test suite runs).

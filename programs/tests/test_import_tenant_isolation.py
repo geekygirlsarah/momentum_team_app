@@ -1,10 +1,10 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models.signals import post_init
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.views import View
 
@@ -13,6 +13,7 @@ from GoSAdminPortal.test_runner import (
     _assign_default_test_org,
     install_default_test_org_hook,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -31,6 +32,10 @@ class _PermissionProtectedView(TenantLeadMentorPermissionRequiredMixin, View):
         return HttpResponse("allowed")
 
 
+@override_settings(
+    ALLOWED_HOSTS=[".localhost", "testserver", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
+)
 class TenantImportIsolationTests(TestCase):
     tenant_models = (
         Program,
@@ -55,9 +60,19 @@ class TenantImportIsolationTests(TestCase):
             slug="import-beta",
             subdomain="import-beta",
         )
+        self.beta.settings = {
+            **(self.beta.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.com",
+        }
+        self.beta.save(update_fields=["settings"])
         self.user = get_user_model().objects.create_user(
-            username="import-beta-lead", password="password123"
+            username="import-beta-lead",
+            password="password123",
+            email="import-beta-lead@example.com",
         )  # nosec B106
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
         UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.beta,
@@ -77,7 +92,13 @@ class TenantImportIsolationTests(TestCase):
             codename__in=("add_student", "add_adult", "change_student"),
         )
         self.user.user_permissions.add(*permissions)
-        self.client.force_login(self.user)
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.beta,
+            host="import-beta.localhost",
+            login_email=self.user.email,
+        )
 
     def tearDown(self):
         install_default_test_org_hook()
@@ -110,7 +131,9 @@ class TenantImportIsolationTests(TestCase):
         self.assertEqual(list(response.context["programs"]), [beta_program])
         self.assertNotIn(alpha_program, response.context["programs"])
 
-    def test_superuser_import_dashboard_remains_tenant_scoped(self):
+    def test_platform_superuser_cannot_open_tenant_import_dashboard_without_org_context(
+        self,
+    ):
         Program.objects.create(organization=self.alpha, name="Alpha Private Program")
         beta_program = Program.objects.create(
             organization=self.beta, name="Beta Local Program"
@@ -118,14 +141,11 @@ class TenantImportIsolationTests(TestCase):
         admin = get_user_model().objects.create_superuser(
             username="platform-import-admin", email="admin@example.test"
         )
-        self.client.force_login(admin)
+        scoped_login(self.client, admin, platform=True, host="localhost")
 
-        response = self.client.get(
-            reverse("import_dashboard"), HTTP_HOST="import-beta.localhost"
-        )
+        response = self.client.get(reverse("import_dashboard"), HTTP_HOST="localhost")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.context["programs"]), [beta_program])
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_tenant_permission_mixin_does_not_accept_global_permission_in_other_org(
         self,

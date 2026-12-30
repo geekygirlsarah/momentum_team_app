@@ -7,7 +7,11 @@ from django.utils import timezone
 from django.utils.formats import localize
 
 from outreach.models import OutreachEvent, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import (
+    add_gos_membership,
+    create_outreach_event,
+    scoped_test_login,
+)
 from programs.models import Adult, Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -26,6 +30,7 @@ class OutreachManageSignupsTest(TestCase):
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
         )
+        add_gos_membership(self.mentor_user, "Mentor")
 
         self.student1_user = User.objects.create_user(
             username="student1", password="password"
@@ -37,6 +42,7 @@ class OutreachManageSignupsTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
+        add_gos_membership(self.student1_user, "Student")
         Enrollment.objects.create(
             student=self.student1, program=self.program, active=True
         )
@@ -51,6 +57,7 @@ class OutreachManageSignupsTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
+        add_gos_membership(self.student2_user, "Student")
         Enrollment.objects.create(
             student=self.student2, program=self.program, active=True
         )
@@ -70,7 +77,7 @@ class OutreachManageSignupsTest(TestCase):
         self.shift.save()
 
     def test_manage_signups_view_accessible_to_mentor(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -78,7 +85,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_manage_dialog_shows_friendly_date(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -88,7 +95,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertNotIn(str(self.shift.date), html)
 
     def test_success_message_shows_friendly_date(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -102,7 +109,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertNotIn(str(self.shift.date), html)
 
     def test_event_list_includes_dual_listbox_assets(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse("outreach:event_list", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -113,7 +120,7 @@ class OutreachManageSignupsTest(TestCase):
         OutreachSignup.objects.create(
             shift=self.shift, student=self.student1, role=OutreachSignup.CHAMPION
         )
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -121,7 +128,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_manage_signups_view_forbidden_for_non_champion_student(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -130,7 +137,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertEqual(resp.status_code, 302)
 
     def test_mentor_can_add_students(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -156,7 +163,7 @@ class OutreachManageSignupsTest(TestCase):
             shift=self.shift, student=self.student1, role=OutreachSignup.CHAMPION
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -168,7 +175,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertFalse(OutreachSignup.objects.filter(shift=self.shift).exists())
 
     def test_validation_cannot_be_both(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -179,7 +186,7 @@ class OutreachManageSignupsTest(TestCase):
         self.assertFalse(OutreachSignup.objects.filter(shift=self.shift).exists())
 
     def test_validation_exceed_limits(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )

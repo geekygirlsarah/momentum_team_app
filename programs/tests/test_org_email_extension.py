@@ -2,6 +2,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import AdultForm, StudentForm
 from programs.models import Adult, Student
@@ -10,15 +11,24 @@ from programs.views.org_emails import _get_adult_sponsor_choices
 
 class OrgEmailExtensionTest(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Create LeadMentor group
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
-            username="leadmentor", password="password"
+            username="leadmentor",
+            password="password",
+            email="leadmentor@example.com",
         )  # nosec B106
         self.lead_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
         )
@@ -26,25 +36,46 @@ class OrgEmailExtensionTest(TestCase):
         # Create some adults
         # Mentors
         self.mentor1 = Adult.objects.create(
-            legal_first_name="Zebra", last_name="Alpha", is_mentor=True
+            organization=self.organization,
+            legal_first_name="Zebra",
+            last_name="Alpha",
+            is_mentor=True,
         )
         self.mentor2 = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Alice",
             preferred_first_name="Betty",
             last_name="Gamma",
             is_mentor=True,
         )
         self.mentor3 = Adult.objects.create(
-            legal_first_name="Charlie", last_name="Delta", is_mentor=True
+            organization=self.organization,
+            legal_first_name="Charlie",
+            last_name="Delta",
+            is_mentor=True,
         )
 
         # Non-mentors
         self.parent = Adult.objects.create(
-            legal_first_name="Parent", last_name="User", is_parent=True, is_mentor=False
+            organization=self.organization,
+            legal_first_name="Parent",
+            last_name="User",
+            is_parent=True,
+            is_mentor=False,
         )
 
         # Student
-        self.student = Student.objects.create(legal_first_name="Stu", last_name="Dent")
+        self.student = Student.objects.create(
+            organization=self.organization, legal_first_name="Stu", last_name="Dent"
+        )
+
+    def _login(self):
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=self.lead_user.email,
+        )
 
     def test_student_form_org_email_sponsor_queryset(self):
         form = StudentForm(organization=self.student.organization)
@@ -80,7 +111,7 @@ class OrgEmailExtensionTest(TestCase):
         self.assertEqual(actual_order, expected_order)
 
     def test_org_email_management_view_student_save(self):
-        self.client.login(username="leadmentor", password="password")  # nosec B106
+        self._login()
         url = reverse("org_email_management")
 
         # Save Org account ID, expiration and sponsor for student
@@ -109,7 +140,7 @@ class OrgEmailExtensionTest(TestCase):
         self.student.org_email_sponsor = self.mentor2
         self.student.save()
 
-        self.client.login(username="leadmentor", password="password")  # nosec B106
+        self._login()
         url = reverse("org_email_management")
 
         # Clear Org email / account for student

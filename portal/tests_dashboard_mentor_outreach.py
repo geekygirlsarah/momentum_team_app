@@ -4,6 +4,8 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from outreach.models import OutreachMentorSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import Adult, Program, ProgramFeature, RolePermission
@@ -14,20 +16,36 @@ class MentorDashboardOutreachTests(TestCase):
     """The mentor dashboard lists upcoming outreach shifts the mentor supports."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="outreach", defaults={"name": "Outreach"}
         )
-        self.program = Program.objects.create(name="Test Program", active=True)
+        self.program = Program.objects.create(
+            name="Test Program", active=True, organization=self.organization
+        )
         self.program.features.add(self.feature)
 
         self.mentor_user = User.objects.create_user(
-            username="mentor", password="password"
+            username="mentor", password="password", email="mentor@example.com"
         )  # nosec B106
         self.mentor = Adult.objects.create(
+            organization=self.organization,
             user=self.mentor_user,
             legal_first_name="Molly",
             last_name="Mentor",
             is_mentor=True,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.organization,
+            role="Mentor",
+            defaults={"is_active": True},
         )
 
         today = datetime.date.today()
@@ -70,12 +88,26 @@ class MentorDashboardOutreachTests(TestCase):
             adult=self.mentor,
             event=event,
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         return self.client.get(reverse("profile_dashboard"))
+
+    def _login_as(self, user, role):
+        UserOrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=self.organization,
+            role=role,
+            defaults={"is_active": True},
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
 
     def test_shows_upcoming_support_signups(self):
         signup = self._signup(self.upcoming_event)
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "My Outreach Signups")
@@ -94,13 +126,13 @@ class MentorDashboardOutreachTests(TestCase):
 
     def test_hides_past_signups(self):
         self._signup(self.past_event)
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "Past Expo")
 
     def test_empty_state_when_no_signups(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "My Outreach Signups")
@@ -108,15 +140,16 @@ class MentorDashboardOutreachTests(TestCase):
 
     def test_section_hidden_for_non_mentors(self):
         parent_user = User.objects.create_user(
-            username="parent", password="password"
+            username="parent", password="password", email="parent@example.com"
         )  # nosec B106
         Adult.objects.create(
+            organization=self.organization,
             user=parent_user,
             legal_first_name="Paula",
             last_name="Parent",
             is_parent=True,
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self._login_as(parent_user, "Parent")
         resp = self.client.get(reverse("profile_dashboard"))
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "My Outreach Signups")
@@ -134,7 +167,7 @@ class MentorDashboardOutreachTests(TestCase):
         first_signup = self._signup(self.upcoming_event)
         second_signup = self._signup(far_event)
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self._login_as(self.mentor_user, "Mentor")
         resp = self.client.get(reverse("profile_dashboard"))
         content = resp.content.decode()
         self.assertLess(content.index("Future Expo"), content.index("Far Event"))

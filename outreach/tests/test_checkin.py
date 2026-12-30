@@ -14,6 +14,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event, record_full_attendance
 from outreach.utils import get_student_outreach_stats
@@ -48,6 +50,14 @@ class CheckinBase(TestCase):
         )
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
+        self.organization = self.program.organization
+        org_settings = dict(self.organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = org_settings
+        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"
@@ -96,6 +106,16 @@ class CheckinBase(TestCase):
             Enrollment.objects.create(
                 student=student, program=self.program, active=True
             )
+            UserOrganizationMembership.objects.get_or_create(
+                user=student.user,
+                organization=self.organization,
+                defaults={"role": "Student", "is_active": True},
+            )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=self.organization,
+            defaults={"role": "Mentor", "is_active": True},
+        )
 
         # Upcoming shift (still in the future) — championed by the champion.
         future_day = timezone.now().date() + timedelta(days=1)
@@ -162,37 +182,46 @@ class CheckinBase(TestCase):
     def _url(self, shift):
         return reverse("outreach:shift_check_in", args=[self.program.id, shift.pk])
 
+    def login_as_member(self, user):
+        return scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            host="testserver",
+            login_email=user.email or f"{user.username}@example.com",
+        )
+
 
 class CheckinAccessTests(CheckinBase):
     def test_page_accessible_to_mentor(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(self._url(self.grace_shift))
         self.assertEqual(resp.status_code, 200)
 
     def test_page_accessible_to_shift_champion(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         resp = self.client.get(self._url(self.grace_shift))
         self.assertEqual(resp.status_code, 200)
 
     def test_page_denied_to_non_champion_student(self):
-        self.client.login(username="helper", password="password")  # nosec B106
+        self.login_as_member(self.helper_user)
         resp = self.client.get(self._url(self.grace_shift))
         self.assertEqual(resp.status_code, 302)
 
     def test_page_denied_to_unrelated_student(self):
-        self.client.login(username="stranger", password="password")  # nosec B106
+        self.login_as_member(self.stranger_user)
         resp = self.client.get(self._url(self.grace_shift))
         self.assertEqual(resp.status_code, 302)
 
     def test_champion_can_view_read_only_after_grace(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         resp = self.client.get(self._url(self.old_shift))
         self.assertEqual(resp.status_code, 200)
 
 
 class CheckinActionsTests(CheckinBase):
     def test_mentor_can_check_students_in_and_out(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         before = timezone.now()
         self.client.post(url, {"action": "check_in", "student_id": self.helper.pk})
@@ -206,7 +235,7 @@ class CheckinActionsTests(CheckinBase):
         self.assertLessEqual(signup.checked_out_at, after + timedelta(seconds=5))
 
     def test_champion_can_check_students_in_and_out(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "check_in", "student_id": self.helper.pk})
         self.client.post(url, {"action": "check_out", "student_id": self.helper.pk})
@@ -215,14 +244,14 @@ class CheckinActionsTests(CheckinBase):
         self.assertIsNotNone(signup.checked_out_at)
 
     def test_champion_can_check_early_setup_before_shift(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.upcoming_shift)
         self.client.post(url, {"action": "check_in", "student_id": self.helper.pk})
         signup = OutreachSignup.objects.get(pk=self.helper_upcoming_signup.pk)
         self.assertIsNotNone(signup.checked_in_at)
 
     def test_bulk_check_in_and_out(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "check_in_all"})
         self.client.post(url, {"action": "check_out_all"})
@@ -231,7 +260,7 @@ class CheckinActionsTests(CheckinBase):
             self.assertIsNotNone(signup.checked_out_at)
 
     def test_check_in_to_unknown_student_is_ignored(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "check_in", "student_id": self.stranger.pk})
         self.assertIsNone(
@@ -239,7 +268,7 @@ class CheckinActionsTests(CheckinBase):
         )
 
     def test_walk_up_creates_signup_and_checks_in(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "walk_up", "student_id": self.stranger.pk})
         signup = OutreachSignup.objects.get(
@@ -249,7 +278,7 @@ class CheckinActionsTests(CheckinBase):
         self.assertIsNotNone(signup.checked_in_at)
 
     def test_walk_up_message_shown_once(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         resp = self.client.post(
             url, {"action": "walk_up", "student_id": self.stranger.pk}, follow=True
@@ -258,7 +287,7 @@ class CheckinActionsTests(CheckinBase):
         self.assertEqual(html.count(f"{self.stranger.display_name} checked in."), 1)
 
     def test_walk_up_for_signed_up_student_is_idempotent(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "walk_up", "student_id": self.helper.pk})
         self.assertEqual(
@@ -288,7 +317,7 @@ class CheckinActionsTests(CheckinBase):
             school=self.school,
             graduation_year=2027,
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self.client.post(url, {"action": "walk_up", "student_id": outside.pk})
         self.assertFalse(
@@ -305,7 +334,7 @@ class CheckinActionsTests(CheckinBase):
             signup.checked_out_at = now - timedelta(minutes=30)
             signup.save(update_fields=["checked_in_at", "checked_out_at"])
 
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.grace_shift)
         resp = self.client.post(
             url, {"action": "check_out", "student_id": self.helper.pk}
@@ -315,7 +344,7 @@ class CheckinActionsTests(CheckinBase):
         self.assertIsNotNone(before)
 
     def test_champion_locked_after_grace_period(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.old_shift)
         resp = self.client.post(
             url, {"action": "check_in", "student_id": self.helper.pk}
@@ -326,7 +355,7 @@ class CheckinActionsTests(CheckinBase):
         )
 
     def test_mentor_can_edit_after_grace_period(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.old_shift)
         self.client.post(url, {"action": "check_out", "student_id": self.helper.pk})
         self.assertIsNotNone(
@@ -347,7 +376,7 @@ class CheckinSetTimesTests(CheckinBase):
         return self.client.post(url, {"action": "set_times", **kwargs})
 
     def test_mentor_can_set_both_times_for_forgotten_checkin(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.old_shift)
         check_in = "2026-08-01T09:00"
         check_out = "2026-08-01T11:00"
@@ -374,7 +403,7 @@ class CheckinSetTimesTests(CheckinBase):
         )
 
     def test_mentor_can_fill_in_only_a_missing_check_in(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         signup = OutreachSignup.objects.get(pk=self.helper_signup.pk)
         existing_out = timezone.now() - timedelta(hours=1)
@@ -396,7 +425,7 @@ class CheckinSetTimesTests(CheckinBase):
         )
 
     def test_clearing_both_times_unsets_them(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.old_shift)
         signup = OutreachSignup.objects.get(pk=self.old_signup.pk)
         signup.checked_in_at = timezone.now() - timedelta(hours=2)
@@ -408,7 +437,7 @@ class CheckinSetTimesTests(CheckinBase):
         self.assertIsNone(signup.checked_out_at)
 
     def test_champion_can_set_times_while_within_access(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.grace_shift)
         check_in = "2026-08-01T09:30"
         self._post(url, student_id=self.helper.pk, checked_in_at=check_in)
@@ -422,7 +451,7 @@ class CheckinSetTimesTests(CheckinBase):
         )
 
     def test_champion_cannot_set_times_after_access_lapses(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         url = self._url(self.old_shift)
         self._post(url, student_id=self.helper.pk, checked_in_at="2026-08-01T09:00")
         self.assertIsNone(
@@ -430,7 +459,7 @@ class CheckinSetTimesTests(CheckinBase):
         )
 
     def test_set_times_rejects_out_before_in(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self._post(
             url,
@@ -443,7 +472,7 @@ class CheckinSetTimesTests(CheckinBase):
         self.assertIsNone(signup.checked_out_at)
 
     def test_set_times_ignores_unknown_student(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.old_shift)
         self._post(url, student_id=self.stranger.pk, checked_in_at="2026-08-01T09:00")
         self.assertIsNone(
@@ -451,7 +480,7 @@ class CheckinSetTimesTests(CheckinBase):
         )
 
     def test_set_times_invalid_datetime_is_ignored(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         self._post(url, student_id=self.helper.pk, checked_in_at="not-a-datetime")
         signup = OutreachSignup.objects.get(pk=self.helper_signup.pk)
@@ -461,7 +490,7 @@ class CheckinSetTimesTests(CheckinBase):
 
 class CheckinSetTimesUITests(CheckinBase):
     def test_edit_times_form_shown_to_operator(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(self._url(self.grace_shift))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "set_times")
@@ -470,7 +499,7 @@ class CheckinSetTimesUITests(CheckinBase):
         self.assertContains(resp, "Save times")
 
     def test_edit_times_form_hidden_when_locked(self):
-        self.client.login(username="champion", password="password")  # nosec B106
+        self.login_as_member(self.champion_user)
         resp = self.client.get(self._url(self.old_shift))
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "set_times")
@@ -553,7 +582,7 @@ class CheckinBlankStudentIdTests(CheckinBase):
     return a graceful redirect (302) rather than a 500 ValueError."""
 
     def _assert_redirect_not_500(self, action, student_id=""):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = self._url(self.grace_shift)
         before = OutreachSignup.objects.filter(shift=self.grace_shift).count()
         resp = self.client.post(url, {"action": action, "student_id": student_id})

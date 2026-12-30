@@ -3,6 +3,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from applications.expiration import MAX_BATCH_SIZE, run_application_expiration_batch
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.models import Organization
 
 
@@ -28,6 +29,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "expire_applications",
+            dry_run=not options["execute"],
+            count_keys=("processed", "eligible", "deleted", "skipped", "failed"),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         slug = options["organization"].strip()
         organization = Organization.objects.filter(
             slug__iexact=slug,
@@ -35,6 +44,7 @@ class Command(BaseCommand):
         ).first()
         if organization is None:
             raise CommandError("An active organization with that slug was not found.")
+        diagnostics.organization_id = organization.pk
 
         limit = options["limit"]
         if not 1 <= limit <= MAX_BATCH_SIZE:
@@ -45,6 +55,7 @@ class Command(BaseCommand):
             execute=options["execute"],
             limit=limit,
         )
+        diagnostics.add_counts(summary)
         mode = "Expiration run" if options["execute"] else "Dry run"
         self.stdout.write(
             self.style.WARNING(

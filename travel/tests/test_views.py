@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from organizations.utils import get_organization_url
 from programs.models import (
@@ -25,6 +26,7 @@ from programs.models import (
     Payment,
     Program,
     ProgramFeature,
+    RolePermission,
     School,
     Student,
 )
@@ -58,6 +60,13 @@ class TravelViewTest(TestCase):
         self.other_program = Program.objects.create(name="No Travel Program")
 
         self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.lead = User.objects.create_user(
             username="lead", email="lead@example.com", password="password"
         )  # nosec B106
@@ -109,6 +118,17 @@ class TravelViewTest(TestCase):
             adult=self.parent_adult, student=self.student
         )
 
+        for user, role in (
+            (self.mentor_user, "Mentor"),
+            (self.student_user, "Student"),
+            (self.parent_user, "Parent"),
+        ):
+            UserOrganizationMembership.objects.get_or_create(
+                user=user,
+                organization=self.organization,
+                defaults={"role": role, "is_active": True},
+            )
+
         self.event = TravelEvent.objects.create(
             program=self.program,
             name="Competition Trip",
@@ -126,6 +146,25 @@ class TravelViewTest(TestCase):
         self.van = TravelCostOption.objects.create(
             event=self.event, name="Van", amount="50.00", is_required=False
         )
+
+    def login_as_member(self, user, *, organization=None, host=None):
+        organization = organization or self.organization
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host or "testserver",
+            login_email=user.email or f"{user.username}@example.com",
+        )
+
+    def login_as_username(self, username):
+        users = {
+            "lead": self.lead,
+            "mentor": self.mentor_user,
+            "student": self.student_user,
+            "parent": self.parent_user,
+        }
+        return self.login_as_member(users[username])
 
     def tearDown(self):
         mail.outbox = []
@@ -237,7 +276,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(
             event=self.event, student=self.student, status=TravelSignup.INTERESTED
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         self.assertContains(self.client.get(url), "No confirmed reminders recorded.")
 
@@ -292,7 +331,7 @@ class TravelViewTest(TestCase):
             page = self.client.get(url)
         self.assertContains(page, "Last reminder sent: 12/8/2026 at 1:30 PM")
 
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         self.assertNotContains(self.client.get(url), "Last reminder sent:")
 
     def test_last_reminder_is_specific_to_each_trip(self):
@@ -317,7 +356,7 @@ class TravelViewTest(TestCase):
                 status=TravelReminderDelivery.Status.ACCEPTED,
                 completed_at=when,
             )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead, host="gos.localhost")
 
         for event, expected in (
             (self.event, datetime(2026, 12, 8, 18, 30, tzinfo=datetime_timezone.utc)),
@@ -334,7 +373,7 @@ class TravelViewTest(TestCase):
             event=self.event, student=self.student, status=TravelSignup.INTERESTED
         )
         url = reverse("travel:send_reminders", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -367,7 +406,7 @@ class TravelViewTest(TestCase):
         with patch("travel.views.run_manual_travel_reminders") as send:
             for user in (self.mentor_user, self.parent_user, self.student_user):
                 with self.subTest(user=user):
-                    self.client.force_login(user)
+                    self.login_as_member(user)
                     self.client.post(url)
                     self.assertEqual(len(mail.outbox), 2)
             send.assert_not_called()
@@ -386,7 +425,7 @@ class TravelViewTest(TestCase):
             start_date=timezone.localdate() + timedelta(days=2),
             end_date=timezone.localdate() + timedelta(days=3),
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead, host="gos.localhost")
         with patch("travel.views.run_manual_travel_reminders") as send:
             response = self.client.post(
                 reverse(
@@ -428,7 +467,7 @@ class TravelViewTest(TestCase):
         url = reverse(
             "travel:mentor_departure", args=[self.program.pk, mentor_signup.pk]
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         roster_response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -467,7 +506,7 @@ class TravelViewTest(TestCase):
         url = reverse(
             "travel:mentor_departure", args=[self.program.pk, mentor_signup.pk]
         )
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         response = self.client.post(url, {"departure": self.departure.pk})
 
@@ -487,7 +526,7 @@ class TravelViewTest(TestCase):
         url = reverse(
             "travel:mentor_departure", args=[self.program.pk, mentor_signup.pk]
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(url, {"departure": ""})
 
@@ -542,7 +581,7 @@ class TravelViewTest(TestCase):
         self.van.amount = Decimal("60.00")
         self.van.save(update_fields=["amount"])
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -628,7 +667,7 @@ class TravelViewTest(TestCase):
             paid_on=timezone.localdate(),
         )
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -667,7 +706,7 @@ class TravelViewTest(TestCase):
             paid_on=timezone.localdate(),
         )
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -701,7 +740,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             departure=self.departure,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         table_labels = (
             f"Student sign-ups for {self.event.name}",
@@ -750,7 +789,7 @@ class TravelViewTest(TestCase):
     def test_event_description_editor_and_rendering_are_safe_and_preserve_plain_text(
         self,
     ):
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         edit_response = self.client.get(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk])
         )
@@ -847,7 +886,7 @@ class TravelViewTest(TestCase):
     # ── Feature gating ────────────────────────────────────────────────────
 
     def test_list_redirects_for_program_without_travel_feature(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         url = reverse("travel:event_list", args=[self.other_program.id])
         resp = self.client.get(url)
         # The custom handler404 redirects to home with a message.
@@ -856,13 +895,13 @@ class TravelViewTest(TestCase):
 
     def test_mentors_can_access_travel_pages_without_feature(self):
         for username in ("mentor", "lead"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             url = reverse("travel:event_list", args=[self.other_program.id])
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, msg=username)
 
     def test_create_form_offers_add_another_departure_and_cost(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:event_create", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -879,7 +918,7 @@ class TravelViewTest(TestCase):
         self.assertIn("Event details", html)
 
     def test_competition_defaults_on_for_new_events_and_can_be_toggled(self):
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         create_response = self.client.get(
             reverse("travel:event_create", args=[self.program.pk])
         )
@@ -911,7 +950,7 @@ class TravelViewTest(TestCase):
         self.hotel.is_required = False
         self.hotel.save(update_fields=["is_required"])
         url = reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.post(url, {"response": "no"})
         self.assertEqual(response.status_code, 302)
@@ -941,7 +980,7 @@ class TravelViewTest(TestCase):
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
         url = reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         response = self.client.post(
             url, {"response": "no", "student": str(self.student.pk)}
         )
@@ -964,7 +1003,12 @@ class TravelViewTest(TestCase):
             email_updates=True,
             personal_email="unrelated@example.com",
         )
-        self.client.force_login(unrelated_parent)
+        UserOrganizationMembership.objects.get_or_create(
+            user=unrelated_parent,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
+        self.login_as_member(unrelated_parent)
         response = self.client.post(
             url, {"response": "yes", "student": str(self.student.pk)}
         )
@@ -976,7 +1020,7 @@ class TravelViewTest(TestCase):
             TravelCompetitionRSVP.NO,
         )
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.post(
             url,
             {
@@ -1000,7 +1044,7 @@ class TravelViewTest(TestCase):
     def test_competition_rsvp_notifies_family_and_suppresses_duplicate_notice(self):
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         url = reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk])
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -1037,7 +1081,7 @@ class TravelViewTest(TestCase):
             approved_by=self.parent_adult,
             approved_at=timezone.now(),
         )
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         response = self.client.post(
             reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk]),
             {"response": TravelCompetitionRSVP.NO},
@@ -1058,7 +1102,7 @@ class TravelViewTest(TestCase):
     def test_lead_competition_has_one_student_entry_form(self):
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1104,7 +1148,7 @@ class TravelViewTest(TestCase):
                 student=student,
                 response=TravelCompetitionRSVP.NO,
             )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1127,7 +1171,7 @@ class TravelViewTest(TestCase):
     def test_lead_non_competition_retains_student_signup_form(self):
         self.event.is_competition = False
         self.event.save(update_fields=["is_competition"])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1148,7 +1192,7 @@ class TravelViewTest(TestCase):
     ):
         self.event.is_competition = True
         self.event.save(update_fields=["is_competition"])
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1167,7 +1211,7 @@ class TravelViewTest(TestCase):
             label="Bus 2",
             leave_date=self.departure.leave_date,
         )
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1200,7 +1244,7 @@ class TravelViewTest(TestCase):
         TravelDeparture.objects.create(
             event=self.event, label="Bus 2", leave_date=self.departure.leave_date
         )
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         departure_id = f"parent_rsvp_departure_{self.event.pk}_{self.student.pk}"
         cost_id = f"parent_rsvp_cost_{self.event.pk}_{self.student.pk}_{self.van.pk}"
@@ -1248,7 +1292,7 @@ class TravelViewTest(TestCase):
             response=TravelCompetitionRSVP.NO,
             responded_by=self.lead,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1263,7 +1307,7 @@ class TravelViewTest(TestCase):
     def test_signup_deadline_blocks_new_travel_mentor_and_chaperone_signups(self):
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
         self.event.save(update_fields=["signup_deadline"])
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
         mentor_response = self.client.post(
             reverse("travel:mentor_signup", args=[self.program.pk, self.event.pk]),
             {"departure": self.departure.pk},
@@ -1275,7 +1319,7 @@ class TravelViewTest(TestCase):
             ).exists()
         )
 
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         chaperone_response = self.client.post(
             reverse("travel:chaperone_signup", args=[self.program.pk, self.event.pk]),
             {"departure": self.departure.pk},
@@ -1289,7 +1333,7 @@ class TravelViewTest(TestCase):
 
     def test_parent_chaperone_section_hides_when_closed_and_empty(self):
         url = reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         response = self.client.get(url)
         self.assertContains(response, "I'd like to chaperone")
 
@@ -1298,14 +1342,14 @@ class TravelViewTest(TestCase):
         response = self.client.get(url)
         self.assertNotContains(response, 'id="parent-chaperones-title"')
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(url)
         self.assertContains(response, "Add chaperone")
 
         TravelParentChaperoneSignup.objects.create(
             adult=self.parent_adult, event=self.event
         )
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         response = self.client.get(url)
         self.assertContains(response, 'id="parent-chaperones-title"')
         self.assertContains(response, "I'm no longer available")
@@ -1320,7 +1364,7 @@ class TravelViewTest(TestCase):
     def test_signup_deadline_blocks_new_student_signup(self):
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
         self.event.save(update_fields=["signup_deadline"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.post(
             reverse("travel:signup", args=[self.program.pk, self.event.pk]),
@@ -1335,7 +1379,7 @@ class TravelViewTest(TestCase):
     def test_default_selected_optional_activity_is_checked_for_new_signup(self):
         self.van.default_selected = True
         self.van.save(update_fields=["default_selected"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1355,7 +1399,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
         self.event.save(update_fields=["signup_deadline"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1388,7 +1432,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
         self.event.save(update_fields=["signup_deadline"])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -1409,7 +1453,7 @@ class TravelViewTest(TestCase):
         self.event.start_date = timezone.localdate() - timedelta(days=1)
         self.event.end_date = self.event.start_date
         self.event.save(update_fields=["is_competition", "start_date", "end_date"])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.post(
             reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk]),
@@ -1447,7 +1491,7 @@ class TravelViewTest(TestCase):
                 )
             ]
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -1467,7 +1511,7 @@ class TravelViewTest(TestCase):
         self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
         self.event.save(update_fields=["is_competition", "signup_deadline"])
         url = reverse("travel:competition_rsvp", args=[self.program.pk, self.event.pk])
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.post(
             url, {"response": "yes", "departure": str(self.departure.pk)}
@@ -1487,7 +1531,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(
             student=self.student, event=self.event, status=TravelSignup.INTERESTED
         )
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
         response = self.client.post(
             reverse("travel:signup_approve", args=[self.program.pk, signup.pk]),
             {"approval_token": signup.approval_token},
@@ -1501,7 +1545,7 @@ class TravelViewTest(TestCase):
 
         from travel.forms import TravelEventForm
 
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.get(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk])
         )
@@ -1549,7 +1593,7 @@ class TravelViewTest(TestCase):
             amount="400.00",
             paid_on=timezone.localdate(),
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -1600,7 +1644,7 @@ class TravelViewTest(TestCase):
 
         for username in ("lead", "mentor", "student", "parent"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(list_url)
                 self.assertEqual(response.status_code, 200)
                 html = response.content.decode()
@@ -1677,7 +1721,7 @@ class TravelViewTest(TestCase):
             ("parent", True),
         ):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(list_url)
                 self.assertEqual(response.status_code, 200)
                 past_events = {
@@ -1748,7 +1792,7 @@ class TravelViewTest(TestCase):
 
         for username in ("lead", "parent", "student"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(
@@ -1813,7 +1857,7 @@ class TravelViewTest(TestCase):
             "Will Withdrawn",
         )
         for username in ("lead", "mentor"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             response = self.client.get(
                 reverse("travel:event_detail", args=[self.program.id, self.event.pk])
             )
@@ -1871,7 +1915,7 @@ class TravelViewTest(TestCase):
 
         for username in ("lead", "mentor"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(
                     reverse(
                         "travel:event_detail", args=[self.program.id, self.event.pk]
@@ -2034,7 +2078,7 @@ class TravelViewTest(TestCase):
             section="travel_details",
             defaults={"can_read": False, "can_write": False},
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
 
         urls = (
             reverse("travel:event_list", args=[self.program.id]),
@@ -2068,7 +2112,7 @@ class TravelViewTest(TestCase):
             reverse("travel:event_detail", args=[self.program.id, self.event.pk]),
         )
         for username in ("student", "parent"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             for url in urls:
                 with self.subTest(username=username, url=url):
                     response = self.client.get(url)
@@ -2085,7 +2129,7 @@ class TravelViewTest(TestCase):
         self.event.requires_departure = True
         self.event.save()
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
 
         response = self.client.get(url)
@@ -2150,7 +2194,7 @@ class TravelViewTest(TestCase):
 
         for username in ("student", "parent"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, "Past Competition")
@@ -2186,7 +2230,7 @@ class TravelViewTest(TestCase):
                 event=past_event,
                 status=status,
             )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, past_event.pk])
@@ -2229,7 +2273,7 @@ class TravelViewTest(TestCase):
 
         for username in ("student", "parent"):
             with self.subTest(username=username):
-                self.client.login(username=username, password="password")  # nosec B106
+                self.login_as_username(username)
                 response = self.client.get(reverse("profile_dashboard"))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, "Guardian approval: Pending")
@@ -2277,7 +2321,7 @@ class TravelViewTest(TestCase):
             departure=self.departure,
             status=TravelSignup.INTERESTED,
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
 
         detail_url = reverse(
             "travel:event_detail", args=[self.program.id, self.event.pk]
@@ -2380,7 +2424,7 @@ class TravelViewTest(TestCase):
             departure=self.departure,
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -2403,7 +2447,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             status=TravelSignup.INTERESTED,
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
 
         add_url = reverse("travel:signup", args=[self.program.id, self.event.id])
         self.client.post(
@@ -2423,7 +2467,7 @@ class TravelViewTest(TestCase):
         self.assertEqual(signup.status, TravelSignup.INTERESTED)
 
     def test_membership_lead_sees_trip_management_controls(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
@@ -2493,7 +2537,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             departure=self.departure,
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -2571,7 +2615,7 @@ class TravelViewTest(TestCase):
             page.index("parent-chaperones-title"), page.index("mentor-signups-title")
         )
 
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         mentor_response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -2582,7 +2626,7 @@ class TravelViewTest(TestCase):
         self.assertNotIn("$350.00", mentor_page)
 
     def test_lead_sees_empty_student_parent_and_mentor_cards(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
@@ -2605,7 +2649,7 @@ class TravelViewTest(TestCase):
             self.assertIn(action, match.group(1))
 
     def test_edit_form_groups_trip_fields_into_sections(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk])
@@ -2622,7 +2666,7 @@ class TravelViewTest(TestCase):
             self.assertIn(heading, page)
 
     def test_trip_form_places_location_and_dates_in_paired_columns(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         urls = (
             reverse("travel:event_create", args=[self.program.pk]),
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk]),
@@ -2662,7 +2706,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2724,7 +2768,7 @@ class TravelViewTest(TestCase):
         departure_signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         original_select_for_update = QuerySet.select_for_update
         lock_scopes = []
@@ -2802,7 +2846,7 @@ class TravelViewTest(TestCase):
 
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2843,7 +2887,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["description"] = "Updated itinerary"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2876,7 +2920,7 @@ class TravelViewTest(TestCase):
         payload["costs-2-amount"] = "90.00"
         payload["costs-2-is_required"] = "on"
         payload["costs-2-sort_order"] = "2"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2904,7 +2948,7 @@ class TravelViewTest(TestCase):
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "250.00"
         payload["costs-1-amount"] = "100.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2931,7 +2975,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         payload = self.event_edit_payload()
         payload["costs-1-amount"] = "20.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2961,7 +3005,7 @@ class TravelViewTest(TestCase):
         payload = self.event_edit_payload()
         payload["location_name"] = "New venue"
         payload["description"] = "Updated itinerary notes"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -2987,7 +3031,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.add(self.hotel)
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3019,7 +3063,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["costs-1-is_required"] = "on"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3062,7 +3106,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3080,7 +3124,7 @@ class TravelViewTest(TestCase):
     def test_student_signup_cannot_omit_a_required_cost(self):
         self.hotel.is_required = True
         self.hotel.save(update_fields=["is_required"])
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -3099,7 +3143,7 @@ class TravelViewTest(TestCase):
     def test_itinerary_only_edit_saves_without_sending_notification(self):
         payload = self.event_edit_payload()
         payload["description"] = "Updated itinerary"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3130,7 +3174,7 @@ class TravelViewTest(TestCase):
             )
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3158,7 +3202,7 @@ class TravelViewTest(TestCase):
             )
         payload = self.event_edit_payload()
         payload["location_name"] = "Updated location"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3201,7 +3245,7 @@ class TravelViewTest(TestCase):
         )
         payload = self.event_edit_payload()
         payload["location_name"] = "Updated venue"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3286,7 +3330,7 @@ class TravelViewTest(TestCase):
                 )
         payload = self.event_edit_payload()
         payload["location_name"] = "Updated venue"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3327,7 +3371,7 @@ class TravelViewTest(TestCase):
         payload["permission_form"] = SimpleUploadedFile(
             "new-permission.pdf", b"%PDF-1.4 travel permission", "application/pdf"
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         with TemporaryDirectory() as media_root:
             with override_settings(MEDIA_ROOT=media_root):
@@ -3360,7 +3404,7 @@ class TravelViewTest(TestCase):
         TravelParentChaperoneSignup.objects.create(
             organization=self.organization, event=self.event, adult=self.parent_adult
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         edit_url = reverse("travel:event_edit", args=[self.program.pk, self.event.pk])
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -3407,7 +3451,7 @@ class TravelViewTest(TestCase):
         )
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = "425.00"
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3421,7 +3465,7 @@ class TravelViewTest(TestCase):
 
     def test_list_view_accessible_to_all_roles(self):
         for username in ("student", "parent", "mentor", "lead"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             url = reverse("travel:event_list", args=[self.program.id])
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, msg=username)
@@ -3457,7 +3501,28 @@ class TravelViewTest(TestCase):
         Enrollment.objects.create(
             organization=other, student=student, program=program, active=True
         )
-        self.client.force_login(self.lead)
+        other_mentor = User.objects.create_user(
+            username="other-organization-mentor", email="other@example.com"
+        )
+        Adult.objects.create(
+            organization=other,
+            user=other_mentor,
+            legal_first_name="Other",
+            last_name="Mentor",
+            is_mentor=True,
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_mentor,
+            organization=other,
+            defaults={"role": "Mentor", "is_active": True},
+        )
+        RolePermission.objects.update_or_create(
+            organization=other,
+            role="Mentor",
+            section="travel_details",
+            defaults={"can_read": True, "can_write": False},
+        )
+        self.login_as_member(other_mentor, organization=other, host="other.localhost")
 
         list_url = reverse("travel:event_list", args=[program.id])
         response = self.client.get(list_url, HTTP_HOST="other.localhost")
@@ -3481,7 +3546,7 @@ class TravelViewTest(TestCase):
         other = Organization.objects.create(name="Other", slug="other")
         program = Program.objects.create(name="Foreign Program", organization=other)
         program.features.add(self.feature)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.get(
             reverse("travel:event_list", args=[program.id]), HTTP_HOST="testserver"
@@ -3518,7 +3583,7 @@ class TravelViewTest(TestCase):
         }
 
     def test_lead_can_create_trip_with_departure_and_costs(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:event_create", args=[self.program.id])
         resp = self.client.post(url, self._create_payload())
         self.assertEqual(resp.status_code, 302)
@@ -3529,13 +3594,13 @@ class TravelViewTest(TestCase):
 
     def test_student_and_parent_cannot_create_trip(self):
         for username in ("student", "parent"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             url = reverse("travel:event_create", args=[self.program.id])
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 302, msg=username)
 
     def test_mentor_cannot_create_trip(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = reverse("travel:event_create", args=[self.program.id])
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
@@ -3556,7 +3621,7 @@ class TravelViewTest(TestCase):
                 for key in ("program", "event", "student", "parent", "departure")
             },
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         url = reverse("travel:signup", args=[self.program.id, self.event.id])
         form = TravelSignupForm(
             {"departure": self.departure.id, "cost_items": [self.hotel.id]},
@@ -3613,7 +3678,7 @@ class TravelViewTest(TestCase):
             "costs-0-notes": "",
             "costs-0-sort_order": "0",
         }
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         response = self.client.post(
             reverse("travel:event_create", args=[self.program.pk]), payload
         )
@@ -3622,7 +3687,7 @@ class TravelViewTest(TestCase):
         event = TravelEvent.objects.get(name="Free Competition")
         self.assertEqual(event.cost_options.count(), 0)
 
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         self.client.post(reverse("travel:signup", args=[self.program.pk, event.pk]))
         signup = TravelSignup.objects.get(event=event, student=self.student)
         self.assertEqual(signup.total_cost, Decimal("0.00"))
@@ -3630,7 +3695,7 @@ class TravelViewTest(TestCase):
     def test_partially_filled_cost_option_is_still_validated(self):
         payload = self.event_edit_payload()
         payload["costs-0-amount"] = ""
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse("travel:event_edit", args=[self.program.pk, self.event.pk]),
@@ -3642,7 +3707,7 @@ class TravelViewTest(TestCase):
         self.assertEqual(self.hotel.amount, Decimal("300.00"))
 
     def test_required_departure_blocks_missing_selection_but_accepts_valid_choice(self):
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         payload = self.event_edit_payload()
         payload["requires_departure"] = "on"
         self.client.post(
@@ -3652,7 +3717,7 @@ class TravelViewTest(TestCase):
         self.event.refresh_from_db()
         self.assertTrue(self.event.requires_departure)
 
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
         list_response = self.client.get(
             reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
         )
@@ -3682,7 +3747,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             status=TravelSignup.INTERESTED,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         event_payload = self.event_edit_payload()
         event_payload["requires_departure"] = "on"
         self.client.post(
@@ -3715,7 +3780,7 @@ class TravelViewTest(TestCase):
             label="Foreign Bus",
             leave_date=self.event.start_date,
         )
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         self.client.post(
             reverse("travel:signup", args=[self.program.pk, self.event.pk]),
@@ -3738,7 +3803,7 @@ class TravelViewTest(TestCase):
             name="Foreign Flight",
             amount="500.00",
         )
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         self.client.post(
             reverse("travel:signup", args=[self.program.pk, self.event.pk]),
@@ -3763,7 +3828,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         signup.approve(self.parent_adult)
         signup.save()
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3805,7 +3870,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         signup.approve(self.parent_adult)
         signup.save()
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         response = self.client.post(
             reverse("travel:signup_edit", args=[self.program.pk, signup.pk]),
@@ -3830,7 +3895,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         signup.approve(self.parent_adult)
         signup.save()
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3864,7 +3929,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         signup.approve(self.parent_adult)
         signup.save()
-        self.client.force_login(self.student_user)
+        self.login_as_member(self.student_user)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3897,7 +3962,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel])
         payload = self.event_edit_payload()
         payload["description"] = "Minor itinerary wording update"
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -3924,8 +3989,13 @@ class TravelViewTest(TestCase):
             graduation_year=2027,
         )
         Enrollment.objects.create(student=other_student, program=self.program)
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_user,
+            organization=self.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(other_user)
+        self.login_as_member(other_user)
 
         self.client.post(
             reverse("travel:signup_edit", args=[self.program.pk, signup.pk]),
@@ -3950,7 +4020,7 @@ class TravelViewTest(TestCase):
             balance_effective_date=timezone.localdate(),
         )
         signup.cost_items.set([self.hotel, self.van])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_costs", args=[self.program.pk, signup.pk])
 
         roster_response = self.client.get(
@@ -4026,7 +4096,7 @@ class TravelViewTest(TestCase):
             status=TravelSignup.INTERESTED,
         )
         second_signup.cost_items.set([self.hotel])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk])
 
         roster_response = self.client.get(
@@ -4073,7 +4143,7 @@ class TravelViewTest(TestCase):
 
     def test_non_lead_cannot_bulk_edit_signup_costs(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         response = self.client.post(
             reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk]),
@@ -4125,7 +4195,7 @@ class TravelViewTest(TestCase):
             student=foreign_student,
             event=foreign_event,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_costs_bulk", args=[self.program.pk, self.event.pk])
 
         response = self.client.post(
@@ -4163,7 +4233,7 @@ class TravelViewTest(TestCase):
             balance_effective_date=timezone.localdate(),
         )
         signup.cost_items.set([self.hotel, self.van])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse("travel:signup_costs", args=[self.program.pk, signup.pk]),
@@ -4212,7 +4282,7 @@ class TravelViewTest(TestCase):
             amount="20.00",
             is_required=False,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_costs", args=[self.program.pk, signup.pk])
 
         for invalid_cost in (other_trip_cost, foreign_cost):
@@ -4229,7 +4299,7 @@ class TravelViewTest(TestCase):
             student=self.student, event=self.event, departure=self.departure
         )
         signup.cost_items.set([self.hotel])
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         response = self.client.post(
             reverse("travel:signup_costs", args=[self.program.pk, signup.pk]),
@@ -4262,7 +4332,7 @@ class TravelViewTest(TestCase):
             departures=self.event.departures.all(),
         )
         self.assertTrue(departure_form.is_valid(), departure_form.errors.as_json())
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -4311,7 +4381,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(
             student=self.student, event=self.event, departure=self.departure
         )
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         self.client.post(
             reverse("travel:signup_departure", args=[self.program.pk, signup.pk]),
@@ -4350,7 +4420,7 @@ class TravelViewTest(TestCase):
             active=True,
         )
 
-        self.client.force_login(user)
+        self.login_as_member(user)
         self.client.post(
             reverse("travel:signup", args=[self.program.id, self.event.id]),
             {"departure": self.departure.id},
@@ -4379,7 +4449,7 @@ class TravelViewTest(TestCase):
             graduation_year=2027,
         )
 
-        self.client.force_login(user)
+        self.login_as_member(user)
         self.client.post(
             reverse("travel:signup", args=[self.program.id, self.event.id]),
             {"departure": self.departure.id},
@@ -4390,7 +4460,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_lead_can_add_student_still_needs_approval(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:signup", args=[self.program.id, self.event.id])
         with self.captureOnCommitCallbacks(execute=True):
             resp = self.client.post(
@@ -4420,7 +4490,12 @@ class TravelViewTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
-        self.client.login(username="other", password="password")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_user,
+            organization=self.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        self.login_as_member(other_user)
         url = reverse("travel:signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"departure": self.departure.id})
         self.assertEqual(resp.status_code, 302)
@@ -4441,7 +4516,7 @@ class TravelViewTest(TestCase):
             departure=self.departure,
         )
         signup.cost_items.set([self.hotel, self.van])
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:signup_approve", args=[self.program.id, signup.id])
         resp = self.client.post(url, {"approval_token": signup.approval_token})
         self.assertEqual(resp.status_code, 302)
@@ -4461,8 +4536,13 @@ class TravelViewTest(TestCase):
             email_updates=True,
             personal_email="other@example.com",
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_parent_user,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
+        self.login_as_member(other_parent_user)
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.login(username="other_parent", password="password")  # nosec B106
         url = reverse("travel:signup_approve", args=[self.program.id, signup.id])
         resp = self.client.post(url, {"approval_token": signup.approval_token})
         self.assertEqual(resp.status_code, 302)
@@ -4471,7 +4551,7 @@ class TravelViewTest(TestCase):
 
     def test_lead_cannot_approve_signup(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_approve", args=[self.program.id, signup.id])
         self.client.post(url, {"approval_token": signup.approval_token})
         signup.refresh_from_db()
@@ -4479,7 +4559,7 @@ class TravelViewTest(TestCase):
 
     def test_lead_can_record_parent_approval_in_person(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_staff_approve", args=[self.program.id, signup.id])
 
         page = self.client.get(
@@ -4503,7 +4583,7 @@ class TravelViewTest(TestCase):
 
     def test_staff_parent_decision_is_in_edit_modal_and_bulk_editor_is_available(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
@@ -4528,7 +4608,7 @@ class TravelViewTest(TestCase):
         signup.cost_items.set([self.hotel, self.van])
         self.student.personal_email = "contact@example.test"
         self.student.save(update_fields=["personal_email"])
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         bulk_url = reverse(
             "travel:event_bulk_edit", args=[self.program.pk, self.event.pk]
         )
@@ -4570,7 +4650,7 @@ class TravelViewTest(TestCase):
         other_signup = TravelSignup.objects.create(
             student=other_student, event=self.event
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4608,7 +4688,7 @@ class TravelViewTest(TestCase):
         costs_signup = TravelSignup.objects.create(
             student=other_student, event=self.event
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4655,7 +4735,7 @@ class TravelViewTest(TestCase):
         edited_signup = TravelSignup.objects.create(
             student=other_student, event=self.event
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4676,7 +4756,7 @@ class TravelViewTest(TestCase):
     def test_bulk_edit_rejects_cost_and_parent_decision_changes_for_same_student(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         initial_cost_ids = set(signup.cost_items.values_list("pk", flat=True))
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4698,7 +4778,7 @@ class TravelViewTest(TestCase):
 
     def test_bulk_parent_decision_requires_in_person_confirmation(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4719,7 +4799,7 @@ class TravelViewTest(TestCase):
         )
         self.event.save(update_fields=["permission_form"])
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk])
         decision_data = {
             f"signup-{signup.pk}-decision": "approve",
@@ -4753,7 +4833,7 @@ class TravelViewTest(TestCase):
             last_name="Parent",
         )
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4775,7 +4855,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             status=TravelSignup.DECLINED,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
@@ -4787,7 +4867,7 @@ class TravelViewTest(TestCase):
 
     def test_non_lead_cannot_use_bulk_student_editor(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         response = self.client.post(
             reverse("travel:event_bulk_edit", args=[self.program.pk, self.event.pk]),
@@ -4816,7 +4896,7 @@ class TravelViewTest(TestCase):
             last_name="Parent",
         )
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
@@ -4869,7 +4949,7 @@ class TravelViewTest(TestCase):
         self.assertEqual(foreign_signup.student.organization_id, foreign_org.pk)
         self.assertNotEqual(foreign_org, self.organization)
         self.assertTrue(user_is_lead_mentor(self.lead, org=self.organization))
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         response = self.client.post(
             reverse(
@@ -4892,7 +4972,7 @@ class TravelViewTest(TestCase):
 
     def test_non_lead_cannot_record_in_person_parent_approval(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -4913,7 +4993,7 @@ class TravelViewTest(TestCase):
 
     def test_lead_can_record_parent_decline_in_person(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
@@ -4933,7 +5013,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         signup.approve(self.parent_adult, recorded_by=self.parent_adult.user)
         signup.save()
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         self.client.post(
             reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
@@ -4955,7 +5035,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         signup.decline()
         signup.save()
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -4979,7 +5059,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         signup.decline()
         signup.save()
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         page = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -5003,7 +5083,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         signup.approve(self.parent_adult, recorded_by=self.parent_adult.user)
         signup.save()
-        self.client.force_login(self.mentor_user)
+        self.login_as_member(self.mentor_user)
 
         self.client.post(
             reverse("travel:signup_staff_approve", args=[self.program.id, signup.id]),
@@ -5027,7 +5107,7 @@ class TravelViewTest(TestCase):
         )
         self.event.save()
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_staff_approve", args=[self.program.id, signup.id])
         base_data = {
             "decision": "approve",
@@ -5102,7 +5182,7 @@ class TravelViewTest(TestCase):
         )
         self.event.save()
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:signup_approve", args=[self.program.id, signup.id])
 
         # Without the checkbox -> stays interested, no approval.
@@ -5125,7 +5205,7 @@ class TravelViewTest(TestCase):
 
     def test_parent_can_decline(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:signup_decline", args=[self.program.id, signup.id])
         self.client.post(url)
         signup.refresh_from_db()
@@ -5135,7 +5215,7 @@ class TravelViewTest(TestCase):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
         signup.decline()
         signup.save()
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:signup_undo", args=[self.program.id, signup.id])
         self.client.post(url)
         signup.refresh_from_db()
@@ -5143,7 +5223,7 @@ class TravelViewTest(TestCase):
 
     def test_student_can_withdraw_and_rejoin(self):
         signup = TravelSignup.objects.create(student=self.student, event=self.event)
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         url = reverse("travel:signup_withdraw", args=[self.program.id, signup.id])
         self.client.post(url)
         signup.refresh_from_db()
@@ -5167,9 +5247,7 @@ class TravelViewTest(TestCase):
         ):
             with self.assertLogs("travel.views", level="ERROR") as log:
                 with self.captureOnCommitCallbacks(execute=True) as callbacks:
-                    self.client.login(
-                        username="student", password="password"
-                    )  # nosec B106
+                    self.login_as_member(self.student_user)
                     response = self.client.post(url)
 
         self.assertEqual(response.status_code, 302)
@@ -5192,7 +5270,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             status=TravelSignup.WITHDRAWN,
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:signup_rejoin", args=[self.program.id, signup.id])
 
         with patch(
@@ -5238,7 +5316,7 @@ class TravelViewTest(TestCase):
                 foreign_organization.pk,
             ),
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
 
         rejoin_response = self.client.post(
             reverse("travel:signup_rejoin", args=[self.program.id, withdrawn_signup.id])
@@ -5334,7 +5412,7 @@ class TravelViewTest(TestCase):
     # ── Mentor signups & drivers ──────────────────────────────────────────
 
     def test_mentor_can_sign_up_and_cancel(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = reverse("travel:mentor_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"departure": self.departure.id})
         self.assertEqual(resp.status_code, 302)
@@ -5358,7 +5436,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_student_cannot_sign_up_as_mentor(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         url = reverse("travel:mentor_signup", args=[self.program.id, self.event.id])
         self.client.post(url, {"departure": self.departure.id})
         self.assertFalse(TravelMentorSignup.objects.filter(event=self.event).exists())
@@ -5371,12 +5449,12 @@ class TravelViewTest(TestCase):
             "travel:mentor_driver_toggle", args=[self.program.id, mentor_signup.id]
         )
         for username in ("student", "parent", "mentor"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             self.client.post(url)
             mentor_signup.refresh_from_db()
             self.assertFalse(mentor_signup.is_driver, msg=username)
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         self.client.post(url)
         mentor_signup.refresh_from_db()
         self.assertTrue(mentor_signup.is_driver)
@@ -5386,7 +5464,7 @@ class TravelViewTest(TestCase):
             adult=self.mentor_adult, event=self.event
         )
         signup_id = signup.pk
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:mentor_remove", args=[self.program.id, signup.pk])
 
         with (
@@ -5416,11 +5494,11 @@ class TravelViewTest(TestCase):
         url = reverse("travel:mentor_remove", args=[self.program.id, signup.pk])
 
         for username in ("student", "parent", "mentor"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             self.client.post(url)
             self.assertTrue(TravelMentorSignup.objects.filter(pk=signup.pk).exists())
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 405)
 
@@ -5435,7 +5513,7 @@ class TravelViewTest(TestCase):
     # ── Parent chaperones ─────────────────────────────────────────────────
 
     def test_eligible_parent_signs_up_to_chaperone_and_is_emailed(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"departure": self.departure.id})
         self.assertEqual(resp.status_code, 302)
@@ -5459,7 +5537,12 @@ class TravelViewTest(TestCase):
             email_updates=True,
             personal_email="other@example.com",
         )
-        self.client.login(username="other_parent", password="password")  # nosec B106
+        UserOrganizationMembership.objects.get_or_create(
+            user=other_parent_user,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
+        self.login_as_member(other_parent_user)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -5470,7 +5553,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_lead_can_add_eligible_parent(self):
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"adult": self.parent_adult.id})
         self.assertEqual(resp.status_code, 302)
@@ -5491,7 +5574,7 @@ class TravelViewTest(TestCase):
             email_updates=True,
             personal_email="other@example.com",
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"adult": other_parent.id})
         self.assertEqual(resp.status_code, 302)
@@ -5502,7 +5585,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_student_cannot_sign_up_as_chaperone(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        self.login_as_member(self.student_user)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         self.client.post(url)
         self.assertFalse(
@@ -5518,7 +5601,7 @@ class TravelViewTest(TestCase):
             label="Bus 2",
             leave_date=timezone.now().date() + timedelta(days=31),
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:chaperone_signup", args=[self.program.id, self.event.id])
         resp = self.client.post(url, {"departure": other_departure.id})
         self.assertEqual(resp.status_code, 302)
@@ -5540,7 +5623,7 @@ class TravelViewTest(TestCase):
             start_date=timezone.now().date() - timedelta(days=20),
             end_date=timezone.now().date() - timedelta(days=16),
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:chaperone_signup", args=[self.program.id, past_event.id])
         self.client.post(url)
         self.assertFalse(
@@ -5553,7 +5636,7 @@ class TravelViewTest(TestCase):
         signup = TravelParentChaperoneSignup.objects.create(
             adult=self.parent_adult, event=self.event
         )
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:chaperone_cancel", args=[self.program.id, self.event.id])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -5569,7 +5652,7 @@ class TravelViewTest(TestCase):
         signup = TravelParentChaperoneSignup.objects.create(
             adult=self.parent_adult, event=self.event
         )
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         url = reverse("travel:chaperone_remove", args=[self.program.id, signup.pk])
         resp = self.client.post(url)
         self.assertEqual(resp.status_code, 302)
@@ -5581,7 +5664,7 @@ class TravelViewTest(TestCase):
         signup = TravelParentChaperoneSignup.objects.create(
             adult=self.parent_adult, event=self.event
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         url = reverse("travel:chaperone_remove", args=[self.program.id, signup.pk])
         self.client.post(url)
         self.assertTrue(
@@ -5589,7 +5672,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_list_shows_chaperone_ui_by_role(self):
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         url = reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         resp = self.client.get(url)
         html = resp.content.decode()
@@ -5616,13 +5699,13 @@ class TravelViewTest(TestCase):
         )
 
         # Mentors see neither, leads see an inline add form.
-        self.client.login(username="mentor", password="password")  # nosec B106
+        self.login_as_member(self.mentor_user)
         resp = self.client.get(url)
         html = resp.content.decode()
         self.assertNotIn("I'd like to chaperone", html)
         self.assertNotIn("I'm no longer available", html)
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         resp = self.client.get(url)
         html = resp.content.decode()
         self.assertIn("Add a parent", html)
@@ -5636,13 +5719,13 @@ class TravelViewTest(TestCase):
     def test_delete_is_lead_only(self):
         url = reverse("travel:event_delete", args=[self.program.id, self.event.id])
         for username in ("student", "mentor", "parent"):
-            self.client.login(username=username, password="password")  # nosec B106
+            self.login_as_username(username)
             self.client.post(url)
             self.assertTrue(
                 TravelEvent.objects.filter(pk=self.event.id).exists(), msg=username
             )
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         self.client.post(url)
         self.assertFalse(TravelEvent.objects.filter(pk=self.event.id).exists())
 
@@ -5678,7 +5761,7 @@ class TravelViewTest(TestCase):
         TravelSignup.objects.create(student=s2, event=self.event)
         TravelSignup.objects.create(student=s3, event=self.event)
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         resp = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -5722,7 +5805,7 @@ class TravelViewTest(TestCase):
         TravelMentorSignup.objects.create(adult=m2, event=self.event)
         TravelMentorSignup.objects.create(adult=m3, event=self.event)
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         resp = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -5763,7 +5846,7 @@ class TravelViewTest(TestCase):
         TravelParentChaperoneSignup.objects.create(adult=p2, event=self.event)
         TravelParentChaperoneSignup.objects.create(adult=p3, event=self.event)
 
-        self.client.login(username="lead", password="password")  # nosec B106
+        self.login_as_member(self.lead)
         resp = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -5869,7 +5952,7 @@ class TravelViewTest(TestCase):
         for s in (s1, s2, s3):
             AdultStudentRelationship.objects.create(adult=self.parent_adult, student=s)
 
-        self.client.login(username="parent", password="password")  # nosec B106
+        self.login_as_member(self.parent_user)
         resp = self.client.get(
             reverse("travel:event_detail", args=[self.program.id, self.event.pk])
         )
@@ -5888,7 +5971,7 @@ class TravelViewTest(TestCase):
             event=self.event,
             status=TravelSignup.INTERESTED,
         )
-        self.client.force_login(self.parent_user)
+        self.login_as_member(self.parent_user)
 
         self.client.post(
             reverse("travel:signup_approve", args=[self.program.pk, signup.pk]),
@@ -5949,7 +6032,7 @@ class TravelViewTest(TestCase):
             adult=self.parent_adult,
             event=self.event,
         )
-        self.client.force_login(self.lead)
+        self.login_as_member(self.lead)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -6041,6 +6124,11 @@ class TravelOrganizationCreationTests(TestCase):
             last_name="Parent",
             is_parent=True,
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.parent_user,
+            organization=self.organization,
+            defaults={"role": "Parent", "is_active": True},
+        )
         self.school = School.objects.create(name="Travel Ownership School")
         self.student = Student.objects.create(
             organization=self.organization,
@@ -6081,12 +6169,32 @@ class TravelOrganizationCreationTests(TestCase):
             amount="100.00",
         )
 
-    def tenant_post(self, url, data=None, user=None):
-        self.client.force_login(user or self.lead)
+    def login_as_member(self, user, *, organization=None, host=None):
+        organization = organization or self.organization
+        return scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host or self.host,
+            login_email=user.email or f"{user.username}@example.test",
+        )
+
+    def tenant_post(self, url, data=None, user=None, organization=None):
+        login_organization = organization or self.organization
+        login_host = (
+            f"{login_organization.subdomain}.localhost"
+            if login_organization != self.organization
+            else self.host
+        )
+        self.login_as_member(
+            user or self.lead,
+            organization=login_organization,
+            host=login_host,
+        )
         return self.client.post(url, data=data or {}, HTTP_HOST=self.host)
 
     def tenant_get(self, url, user=None):
-        self.client.force_login(user or self.lead)
+        self.login_as_member(user or self.lead, host=self.host)
         return self.client.get(url, HTTP_HOST=self.host)
 
     def test_mentor_remove_rejects_foreign_and_inconsistent_signups(self):
@@ -6242,6 +6350,11 @@ class TravelOrganizationCreationTests(TestCase):
             legal_first_name="Foreign",
             last_name="Student",
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=foreign_user,
+            organization=foreign_organization,
+            defaults={"role": "Student", "is_active": True},
+        )
         Enrollment.objects.create(
             organization=foreign_organization,
             student=foreign_student,
@@ -6279,6 +6392,7 @@ class TravelOrganizationCreationTests(TestCase):
             reverse("travel:signup_edit", args=[self.program.pk, foreign_signup.pk]),
             {"departure": self.departure.pk},
             user=foreign_user,
+            organization=foreign_organization,
         )
 
         foreign_signup.refresh_from_db()

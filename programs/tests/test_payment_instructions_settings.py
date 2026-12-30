@@ -7,6 +7,7 @@ from django.urls import reverse
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from GoSAdminPortal.test_runner import _assign_default_test_org
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -51,12 +52,6 @@ class PaymentInstructionsTenantTests(TestCase):
             user=self.alpha_lead,
             organization=self.alpha,
             role="LeadMentor",
-            is_active=True,
-        )
-        UserOrganizationMembership.objects.create(
-            user=self.alpha_lead,
-            organization=self.beta,
-            role="Mentor",
             is_active=True,
         )
         self.alpha_parent = self._create_parent("alpha", self.alpha)
@@ -122,8 +117,26 @@ class PaymentInstructionsTenantTests(TestCase):
                 dispatch_uid=f"default-test-org-{model._meta.label}",
             )
 
+    def _login_as(self, user, organization, host):
+        if not user.email:
+            user.email = f"{user.username}@example.test"
+            user.save(update_fields=["email"])
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
+
     def test_parent_payments_render_only_the_resolved_organizations_settings(self):
-        self.client.force_login(self.alpha_parent)
+        self._login_as(self.alpha_parent, self.alpha, self.alpha_host)
         alpha_response = self.client.get(
             reverse("parent_payments"), HTTP_HOST=self.alpha_host
         )
@@ -132,7 +145,7 @@ class PaymentInstructionsTenantTests(TestCase):
         self.assertNotContains(alpha_response, "Beta payment instructions")
         self.assertNotContains(alpha_response, "Lynnetta Miller")
 
-        self.client.force_login(self.beta_parent)
+        self._login_as(self.beta_parent, self.beta, self.beta_host)
         beta_response = self.client.get(
             reverse("parent_payments"), HTTP_HOST=self.beta_host
         )
@@ -147,7 +160,7 @@ class PaymentInstructionsTenantTests(TestCase):
             "online_payment_url": "https://pay.alpha.example.test/",
         }
         self.alpha_settings.save(update_fields=["data", "updated_at"])
-        self.client.force_login(self.alpha_parent)
+        self._login_as(self.alpha_parent, self.alpha, self.alpha_host)
 
         response = self.client.get(
             reverse("parent_payments"), HTTP_HOST=self.alpha_host
@@ -167,7 +180,7 @@ class PaymentInstructionsTenantTests(TestCase):
             "online_payment_url": "javascript:alert(1)",
         }
         self.alpha_settings.save(update_fields=["data", "updated_at"])
-        self.client.force_login(self.alpha_parent)
+        self._login_as(self.alpha_parent, self.alpha, self.alpha_host)
 
         response = self.client.get(
             reverse("parent_payments"), HTTP_HOST=self.alpha_host
@@ -179,7 +192,7 @@ class PaymentInstructionsTenantTests(TestCase):
         self.assertNotContains(response, "Go to Online Payment Portal")
 
     def test_payment_settings_tab_renders_the_tenant_specific_form(self):
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha, self.alpha_host)
 
         response = self.client.get(
             reverse("portal_settings"),
@@ -193,7 +206,7 @@ class PaymentInstructionsTenantTests(TestCase):
         self.assertContains(response, "https://pay.alpha.example.test/")
 
     def test_lead_mentor_updates_only_local_payment_settings(self):
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha, self.alpha_host)
 
         response = self.client.post(
             reverse("portal_payment_instructions"),
@@ -232,7 +245,7 @@ class PaymentInstructionsTenantTests(TestCase):
         )
 
     def test_lead_mentor_can_clear_payment_instructions_and_online_url(self):
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha, self.alpha_host)
 
         response = self.client.post(
             reverse("portal_payment_instructions"),
@@ -250,7 +263,7 @@ class PaymentInstructionsTenantTests(TestCase):
         )
 
     def test_invalid_online_url_does_not_change_payment_settings(self):
-        self.client.force_login(self.alpha_lead)
+        self._login_as(self.alpha_lead, self.alpha, self.alpha_host)
 
         for unsafe_url in (
             "javascript:alert(1)",
@@ -274,7 +287,16 @@ class PaymentInstructionsTenantTests(TestCase):
                 )
 
     def test_lower_role_in_another_tenant_cannot_change_payment_settings(self):
-        self.client.force_login(self.alpha_lead)
+        beta_mentor = get_user_model().objects.create_user(
+            username="payment-beta-mentor", email="beta-mentor@example.test"
+        )
+        UserOrganizationMembership.objects.create(
+            user=beta_mentor,
+            organization=self.beta,
+            role="Mentor",
+            is_active=True,
+        )
+        self._login_as(beta_mentor, self.beta, self.beta_host)
 
         response = self.client.post(
             reverse("portal_payment_instructions"),

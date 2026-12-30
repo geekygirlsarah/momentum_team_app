@@ -1,4 +1,6 @@
 from django import template
+from django.contrib.auth.models import Permission
+from django.db.models import Q
 
 from programs.permission_views import (
     can_user_delete,
@@ -8,6 +10,25 @@ from programs.permission_views import (
 )
 
 register = template.Library()
+
+
+@register.simple_tag
+def prime_user_permissions(user, role, force=False):
+    if (
+        not getattr(user, "is_authenticated", False)
+        or user.is_superuser
+        or (role == "LeadMentor" and not force)
+        or hasattr(user, "_perm_cache")
+    ):
+        return ""
+
+    permissions = Permission.objects.filter(
+        Q(user__id=user.pk) | Q(group__user__id=user.pk)
+    ).values_list("content_type__app_label", "codename")
+    user._perm_cache = {
+        f"{app_label}.{codename}" for app_label, codename in permissions.distinct()
+    }
+    return ""
 
 
 @register.simple_tag(takes_context=True)

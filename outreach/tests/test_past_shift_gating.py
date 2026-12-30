@@ -12,8 +12,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachMentorSignup, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import (
     Adult,
     Enrollment,
@@ -32,12 +33,25 @@ class PastShiftGatingBase(TestCase):
         )
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
+        organization = self.program.organization
+        org_settings = dict(organization.settings or {})
+        org_settings.update(
+            org_account_enabled=True,
+            org_email_domain="example.com",
+        )
+        organization.settings = org_settings
+        organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"
         )  # nosec B106
         self.mentor_adult = Adult.objects.create(
             user=self.mentor_user, is_mentor=True, mentor_active=True
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.mentor_user,
+            organization=organization,
+            defaults={"role": "Mentor", "is_active": True},
         )
 
         self.student_user = User.objects.create_user(
@@ -52,6 +66,11 @@ class PastShiftGatingBase(TestCase):
         )
         Enrollment.objects.create(
             student=self.student, program=self.program, active=True
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student_user,
+            organization=organization,
+            defaults={"role": "Student", "is_active": True},
         )
 
         today = timezone.now().date()
@@ -72,7 +91,7 @@ class PastShiftGatingBase(TestCase):
 
 class PastShiftStudentTests(PastShiftGatingBase):
     def test_student_cannot_sign_up_for_past_shift(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse(
             "outreach:shift_signup", args=[self.program.id, self.past_shift.pk]
         )
@@ -85,7 +104,7 @@ class PastShiftStudentTests(PastShiftGatingBase):
         signup = OutreachSignup.objects.create(
             shift=self.past_shift, student=self.student, role=OutreachSignup.HELPER
         )
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse(
             "outreach:shift_cancel", args=[self.program.id, self.past_shift.pk]
         )
@@ -93,21 +112,21 @@ class PastShiftStudentTests(PastShiftGatingBase):
         self.assertTrue(OutreachSignup.objects.filter(pk=signup.pk).exists())
 
     def test_template_hides_student_signup_forms_for_past_shift(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, "Sign up as Champion")
         self.assertNotContains(resp, "Sign up as Helper")
 
     def test_template_shows_ended_note_for_past_shift(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "This shift has ended.")
 
 
 class PastShiftMentorTests(PastShiftGatingBase):
     def test_mentor_cannot_sign_up_to_support_past_shift(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_mentor_signup", args=[self.program.id, self.past_shift.pk]
         )
@@ -120,7 +139,7 @@ class PastShiftMentorTests(PastShiftGatingBase):
         signup = OutreachMentorSignup.objects.create(
             adult=self.mentor_adult, shift=self.past_shift
         )
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_mentor_cancel", args=[self.program.id, self.past_shift.pk]
         )
@@ -128,7 +147,7 @@ class PastShiftMentorTests(PastShiftGatingBase):
         self.assertTrue(OutreachMentorSignup.objects.filter(pk=signup.pk).exists())
 
     def test_mentor_can_manage_signups_for_past_shift(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.past_shift.pk]
         )
@@ -148,7 +167,7 @@ class PastShiftMentorTests(PastShiftGatingBase):
         )
 
     def test_mentor_sees_manage_button_for_past_shift(self):
-        self.client.login(username="mentor", password="password")  # nosec B106
+        scoped_test_login(self.client, self.mentor_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "manage-signups/")
 
@@ -161,7 +180,7 @@ class PastShiftChampionTests(PastShiftGatingBase):
         )
 
     def test_champion_cannot_manage_signups_for_past_shift(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.past_shift.pk]
         )
@@ -169,7 +188,7 @@ class PastShiftChampionTests(PastShiftGatingBase):
         self.assertEqual(resp.status_code, 302)
 
     def test_template_hides_champion_manage_button_for_past_shift(self):
-        self.client.login(username="student", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, "manage-signups/")
 

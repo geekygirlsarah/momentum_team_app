@@ -7,8 +7,14 @@ from programs.models import Notification
 register = template.Library()
 
 
-@register.simple_tag
-def public_banner_messages():
+@register.simple_tag(takes_context=True)
+def public_banner_messages(context):
+    request = context.get("request")
+    user = getattr(request, "user", None)
+    cached_messages = getattr(user, "_public_banner_messages", None)
+    if cached_messages is not None:
+        return list(cached_messages)
+
     now = timezone.now()
     return list(
         Notification.objects.filter(

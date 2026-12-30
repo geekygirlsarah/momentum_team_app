@@ -5,7 +5,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed
-from calendar_feeds.tests.factories import make_event, make_feed, make_lead_mentor_user
+from calendar_feeds.tests.factories import (
+    make_event,
+    make_feed,
+    make_lead_mentor_user,
+    scoped_test_login,
+)
 
 
 class CalendarActionsTests(TestCase):
@@ -28,7 +33,7 @@ class CalendarActionsTests(TestCase):
         self.assertFalse(anonymous["can_write"])
         self.assertEqual(anonymous["original_date"], "2026-09-01")
         self.assertTrue(anonymous["is_recurring"])
-        self.client.force_login(make_lead_mentor_user())
+        scoped_test_login(self.client, make_lead_mentor_user())
         writable = self.client.get(url, params).json()["events"][0]["extendedProps"]
         self.assertTrue(writable["can_write"])
 

@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from orders.forms import OrderItemForm
 from orders.models import Order, OrderItem, ShippingCarrier
 from organizations.models import Organization, UserOrganizationMembership
@@ -40,8 +41,14 @@ class OrderTenantIsolationTests(TestCase):
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.alpha, role="LeadMentor", is_active=True
         )
-        self.client.force_login(self.user)
         self.alpha_host = "orders-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.alpha_host,
+            login_email="orders-lead@example.test",
+        )
 
     def tenant_get(self, path):
         return self.client.get(path, HTTP_HOST=self.alpha_host)

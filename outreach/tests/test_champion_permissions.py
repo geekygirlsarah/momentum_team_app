@@ -5,8 +5,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from organizations.models import UserOrganizationMembership
 from outreach.models import OutreachEvent, OutreachSignup
-from outreach.tests.factories import create_outreach_event
+from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Enrollment, Program, ProgramFeature, School, Student
 
 
@@ -43,6 +44,16 @@ class OutreachChampionPermissionsTest(TestCase):
             school=self.school,
             graduation_year=2027,
         )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student1_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.student2_user,
+            organization=self.program.organization,
+            defaults={"role": "Student", "is_active": True},
+        )
         Enrollment.objects.create(
             student=self.student2, program=self.program, active=True
         )
@@ -68,7 +79,7 @@ class OutreachChampionPermissionsTest(TestCase):
         )
 
     def test_champion_can_access_manage_signups(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -77,7 +88,7 @@ class OutreachChampionPermissionsTest(TestCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_other_student_cannot_access_manage_signups(self):
-        self.client.login(username="student2", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student2_user)
         url = reverse(
             "outreach:shift_manage_signups", args=[self.program.id, self.shift.pk]
         )
@@ -86,7 +97,7 @@ class OutreachChampionPermissionsTest(TestCase):
         self.assertEqual(resp.status_code, 302)
 
     def test_champion_sees_manage_signups_button(self):
-        self.client.login(username="student1", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student1_user)
         resp = self.client.get(self.detail_url)
         self.assertContains(resp, "Sign-ups")
         self.assertContains(
@@ -98,6 +109,6 @@ class OutreachChampionPermissionsTest(TestCase):
         OutreachSignup.objects.create(
             student=self.student2, shift=self.shift, role=OutreachSignup.HELPER
         )
-        self.client.login(username="student2", password="password")  # nosec B106
+        scoped_test_login(self.client, self.student2_user)
         resp = self.client.get(self.detail_url)
         self.assertNotContains(resp, "Sign-ups")

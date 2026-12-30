@@ -16,6 +16,7 @@ from GoSAdminPortal.test_runner import (
     _assign_default_test_org,
     install_default_test_org_hook,
 )
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.public import GuestFormIndexView
 from guest_forms.views.review import GuestFormSubmissionDownloadView
@@ -23,12 +24,14 @@ from organizations.models import Organization, UserOrganizationMembership
 
 
 @override_settings(
+    ALLOWED_HOSTS=["testserver", "guest-files-beta.localhost", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
         },
-    }
+    },
 )
 class GuestFormTenantMediaIsolationTests(TestCase):
     tenant_models = (GuestForm, GuestFormSubmission)
@@ -43,13 +46,19 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             )
 
         self.alpha = Organization.objects.get(slug="gos")
+        alpha_settings = dict(self.alpha.settings or {})
+        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
+        self.alpha.settings = alpha_settings
+        self.alpha.save(update_fields=["settings"])
         self.beta = Organization.objects.create(
             name="Guest Files Beta",
             slug="guest-files-beta",
             subdomain="guest-files-beta",
         )
         self.lead = get_user_model().objects.create_user(
-            username="guest-files-lead", password="password123"
+            username="guest-files-lead",
+            password="password123",
+            email="guest-files-lead@example.test",
         )  # nosec B106
         UserOrganizationMembership.objects.create(
             user=self.lead,
@@ -57,7 +66,26 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(self.lead)
+        self._login_as(self.lead, self.alpha)
+
+    def _login_as(self, user, organization=None, host=None, platform=False):
+        if platform:
+            scoped_login(self.client, user, platform=True, host="localhost")
+            return
+        organization = organization or self.alpha
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def _pdf(self, name="signed.pdf"):
         return SimpleUploadedFile(name, b"%PDF-1.4 signed guest form")
@@ -159,19 +187,22 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             1,
         )
 
-    def test_superuser_can_download_local_submission(self):
+    def test_platform_superuser_cannot_download_tenant_submission_without_org_context(
+        self,
+    ):
         guest_form = self._guest_form()
         submission = self._submission(guest_form)
         admin = get_user_model().objects.create_superuser(
             username="guest-files-admin", email="admin@example.test"
         )
-        self.client.force_login(admin)
+        self._login_as(admin, platform=True)
 
         response = self.client.get(
-            reverse("guest_form_submission_download", args=[submission.pk])
+            reverse("guest_form_submission_download", args=[submission.pk]),
+            HTTP_HOST="localhost",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_signed_submission_download_requires_organization_context(self):
         guest_form = self._guest_form()
@@ -205,7 +236,9 @@ class GuestFormTenantMediaIsolationTests(TestCase):
         )
         self.assertNotEqual(mismatch_response.status_code, 200)
 
-        parent = get_user_model().objects.create_user(username="guest-files-parent")
+        parent = get_user_model().objects.create_user(
+            username="guest-files-parent", email="parent@example.test"
+        )
         permission = Permission.objects.get(
             content_type__app_label="guest_forms", codename="review_guestform"
         )
@@ -216,7 +249,7 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             role="Parent",
             is_active=True,
         )
-        self.client.force_login(parent)
+        self._login_as(parent, self.alpha)
 
         response = self.client.get(
             reverse(

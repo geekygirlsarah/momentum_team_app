@@ -14,6 +14,7 @@ from calendar_feeds.tests.factories import (
     make_lead_mentor_user,
     make_mentor_user,
     make_parent_user,
+    scoped_test_login,
 )
 
 
@@ -104,19 +105,19 @@ class FeedICSViewTests(TestCase):
         self.assertEqual(resp.status_code, 401)
 
     def test_authorized_user_can_download(self):
-        self.client.login(username="mentor", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.mentor)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode("utf-8")
         self.assertIn("Private Event", body)
 
     def test_no_acl_role_cannot_download(self):
-        self.client.login(username="parent", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.parent)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 403)
 
     def test_lead_can_download_any(self):
-        self.client.login(username="lead", password="password123")  # nosec B106
+        scoped_test_login(self.client, self.lead)
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
 

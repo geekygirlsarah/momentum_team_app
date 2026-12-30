@@ -15,6 +15,7 @@ from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from outreach.models import OutreachMentorSignup, OutreachShift, OutreachSignup
 from outreach.services import (
     adult_recipient_email,
@@ -58,6 +59,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_outreach_reminders",
+            dry_run=options["dry_run"],
+            count_keys=("planned", "dispatch_completed", "not_sent"),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         days_ahead = options["days_ahead"]
         dry_run = options["dry_run"]
         email_filter = options["email"]
@@ -66,6 +75,7 @@ class Command(BaseCommand):
         if date_str:
             target_date = parse_date(date_str)
             if not target_date:
+                diagnostics.status = "invalid"
                 self.stderr.write(
                     self.style.ERROR(
                         f"Invalid date format: {date_str}. Use YYYY-MM-DD."
@@ -77,11 +87,10 @@ class Command(BaseCommand):
 
         self.stdout.write(f"Checking for outreach events on {target_date}...")
         logger.info(
-            "Checking for outreach events on %s (days_ahead=%s, dry_run=%s, email_filter=%s)",
+            "Checking for outreach events on %s (days_ahead=%s, dry_run=%s)",
             target_date,
             days_ahead,
             dry_run,
-            email_filter,
         )
 
         local_signups = (
@@ -191,6 +200,8 @@ class Command(BaseCommand):
                 mentor_groups.setdefault(group_key, []).append(mentor_signup)
 
         for signups in student_groups.values():
+            organization_id = signups[0].organization_id
+            diagnostics.record("planned", organization_id=organization_id)
             if dry_run:
                 self.stdout.write("  [DRY RUN] Would send a student reminder.")
                 logger.info("[DRY RUN] Would send an outreach student reminder.")
@@ -198,10 +209,17 @@ class Command(BaseCommand):
                 signups[0], signups=signups, shifts_by_id=shifts_by_id
             ):
                 total_sent += 1
+                diagnostics.record(
+                    "dispatch_completed", organization_id=organization_id
+                )
                 self.stdout.write("  Sent an outreach student reminder.")
                 logger.info("Sent an outreach student reminder.")
+            else:
+                diagnostics.record("not_sent", organization_id=organization_id)
 
         for mentor_signups in mentor_groups.values():
+            organization_id = mentor_signups[0].organization_id
+            diagnostics.record("planned", organization_id=organization_id)
             if dry_run:
                 self.stdout.write("  [DRY RUN] Would send a mentor reminder.")
                 logger.info("[DRY RUN] Would send an outreach mentor reminder.")
@@ -211,8 +229,13 @@ class Command(BaseCommand):
                 shifts_by_id=shifts_by_id,
             ):
                 total_sent += 1
+                diagnostics.record(
+                    "dispatch_completed", organization_id=organization_id
+                )
                 self.stdout.write("  Sent an outreach mentor reminder.")
                 logger.info("Sent an outreach mentor reminder.")
+            else:
+                diagnostics.record("not_sent", organization_id=organization_id)
 
         if dry_run:
             self.stdout.write(

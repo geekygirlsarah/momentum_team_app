@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from applications.models import Application
 from GoSAdminPortal.test_runner import _assign_default_test_org
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -48,6 +49,13 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         self.beta = Organization.objects.create(
             name="Delivery Beta", slug="delivery-beta", subdomain="delivery-beta"
         )
+        for organization in (self.alpha, self.beta):
+            organization.settings = {
+                **(organization.settings or {}),
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            }
+            organization.save(update_fields=["settings"])
         self.alpha_host = "delivery-alpha.localhost"
         self.beta_host = "delivery-beta.localhost"
         self.alpha_program = Program.objects.create(
@@ -153,7 +161,7 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         self.assertFalse(event.is_verified)
         self.assertFalse(self.alpha_student.has_email_delivery_issue)
         self.assertFalse(self.alpha_adult.has_email_delivery_issue)
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user, self.alpha, self.alpha_host)
 
         detail = self.client.get(
             reverse("student_detail", args=[self.alpha_student.pk]),
@@ -242,7 +250,7 @@ class EmailDeliveryTenantIsolationTests(TestCase):
             student=self.alpha_student,
             is_verified=True,
         )
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user, self.alpha, self.alpha_host)
 
         response = self.client.get(
             reverse("email_delivery_issues_list"), HTTP_HOST=self.alpha_host
@@ -277,7 +285,7 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         )
         self.assertEqual(list(self.alpha_student.email_delivery_issues), [local_event])
 
-        self.client.force_login(self.beta_lead_user)
+        self._login_as(self.beta_lead_user, self.beta, self.beta_host)
         beta_response = self.client.get(
             reverse("email_delivery_issues_list"), HTTP_HOST=self.beta_host
         )
@@ -366,7 +374,7 @@ class EmailDeliveryTenantIsolationTests(TestCase):
                 {"recipients": ["quarantine@example.test"], "message_id": "id"}
             ),
         )
-        self.client.force_login(self.lead_user)
+        self._login_as(self.lead_user, self.alpha, self.alpha_host)
 
         denied = self.client.get(
             reverse("platform_admin:email_delivery_quarantine"),
@@ -379,7 +387,7 @@ class EmailDeliveryTenantIsolationTests(TestCase):
             email="platform-admin@example.test",
             password="password123",
         )  # nosec B106
-        self.client.force_login(superuser)
+        scoped_login(self.client, superuser, platform=True, host="localhost")
         allowed = self.client.get(
             reverse("platform_admin:email_delivery_quarantine"),
             HTTP_HOST="localhost",
@@ -392,4 +400,13 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         self.assertNotEqual(tenant_host_response.status_code, 200)
         self.assertTrue(
             EmailDeliveryQuarantine.objects.filter(pk=quarantine.pk).exists()
+        )
+
+    def _login_as(self, user, organization, host):
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
         )

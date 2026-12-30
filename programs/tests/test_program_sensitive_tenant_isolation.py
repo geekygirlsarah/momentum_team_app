@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -56,8 +57,13 @@ class ProgramSensitiveTenantIsolationTests(TestCase):
         Enrollment.objects.create(
             student=self.beta_student, program=self.beta_program, active=True
         )
-        self.client.force_login(self.user)
         self.alpha_host = "sensitive-alpha.localhost"
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
 
     def tenant_get(self, path):
         return self.client.get(path, HTTP_HOST=self.alpha_host)

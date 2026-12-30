@@ -3,6 +3,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from applications.reminders import MAX_BATCH_SIZE, run_application_reminder_batch
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.models import Organization
 
 
@@ -28,6 +29,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_application_reminders",
+            dry_run=options["dry_run"],
+            count_keys=("planned", "sent", "failed", "unknown", "skipped"),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         slug = options["organization"].strip()
         organization = Organization.objects.filter(
             slug__iexact=slug,
@@ -35,6 +44,7 @@ class Command(BaseCommand):
         ).first()
         if organization is None:
             raise CommandError("An active organization with that slug was not found.")
+        diagnostics.organization_id = organization.pk
         limit = options["limit"]
         if not 1 <= limit <= MAX_BATCH_SIZE:
             raise CommandError(f"--limit must be between 1 and {MAX_BATCH_SIZE}.")
@@ -44,6 +54,7 @@ class Command(BaseCommand):
             dry_run=options["dry_run"],
             limit=limit,
         )
+        diagnostics.add_counts(summary)
         if options["dry_run"]:
             self.stdout.write(
                 self.style.WARNING(

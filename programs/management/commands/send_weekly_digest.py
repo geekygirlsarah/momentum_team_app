@@ -13,6 +13,7 @@ import logging
 from django.core.management.base import BaseCommand
 from django.utils.dateparse import parse_date
 
+from GoSAdminPortal.scheduled_jobs import JobDiagnostics
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_localdate,
@@ -79,6 +80,20 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        with JobDiagnostics(
+            "send_weekly_digest",
+            dry_run=options["dry_run"],
+            count_keys=(
+                "eligible",
+                "planned",
+                "dispatch_completed",
+                "failed",
+                "skipped",
+            ),
+        ) as diagnostics:
+            return self._run(diagnostics, **options)
+
+    def _run(self, diagnostics, **options):
         days_ahead = options["days_ahead"]
         date_str = options.get("date")
         dry_run = options["dry_run"]
@@ -91,6 +106,7 @@ class Command(BaseCommand):
         if date_str:
             target_date = parse_date(date_str)
             if not target_date:
+                diagnostics.status = "invalid"
                 self.stderr.write(
                     self.style.ERROR(
                         f"Invalid date format: {date_str}. Use YYYY-MM-DD."
@@ -125,12 +141,14 @@ class Command(BaseCommand):
             ]
 
         total_eligible = len(recipients)
+        diagnostics.record("eligible", amount=total_eligible)
         to_send = []
         skipped_empty = 0
 
         for r in recipients:
             if not force and not r["data"]["has_content"]:
                 skipped_empty += 1
+                diagnostics.record("skipped")
                 continue
             to_send.append(r)
 
@@ -158,6 +176,7 @@ class Command(BaseCommand):
             data = r["data"]
             organization = getattr(recip_obj, "organization", None)
             organization_id = getattr(organization, "pk", None)
+            diagnostics.record("planned", organization_id=organization_id)
             if organization_id not in email_settings_by_org:
                 email_settings_by_org[organization_id] = (
                     get_organization_email_settings(organization)
@@ -200,8 +219,12 @@ class Command(BaseCommand):
                         retain_history_body=True,
                     )
                     total_sent += 1
+                    diagnostics.record(
+                        "dispatch_completed", organization_id=organization_id
+                    )
                     logger.info("Sent %s weekly digest.", recip_role)
                 except Exception as exc:
+                    diagnostics.record("failed", organization_id=organization_id)
                     logger.error(
                         "Weekly digest dispatch failed (%s).", type(exc).__name__
                     )

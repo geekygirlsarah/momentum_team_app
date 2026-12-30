@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -58,9 +59,14 @@ class ProfileRateLimitSettingsTests(TestCase):
             role="Mentor",
             is_active=True,
         )
-        self.client.force_login(self.lead)
         self.alpha_host = "alpha-profile-limits.localhost"
         self.beta_host = "beta-profile-limits.localhost"
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
 
     def post_settings(self, data, host=None):
         return self.client.post(
@@ -139,7 +145,12 @@ class ProfileRateLimitSettingsTests(TestCase):
         )
 
     def test_non_lead_mentor_cannot_update_profile_limits(self):
-        self.client.force_login(self.mentor)
+        scoped_login(
+            self.client,
+            self.mentor,
+            organization=self.alpha,
+            host=self.alpha_host,
+        )
 
         response = self.post_settings(
             {

@@ -5,10 +5,11 @@ the review queue, decision screen, and student balance sheets.
 import datetime
 from decimal import Decimal
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Fee, Program, SlidingScale, Student
 from programs.utils.balances import get_student_balance_data
@@ -17,6 +18,13 @@ from programs.utils.balances import get_student_balance_data
 @override_settings(FILE_ENCRYPTION_KEY="ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 class OverlappingSlidingScaleUITests(TestCase):
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         # Create Lead Mentor user
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
@@ -27,23 +35,38 @@ class OverlappingSlidingScaleUITests(TestCase):
         self.lead_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=self.organization,
             role="LeadMentor",
             is_active=True,
+        )
+        self.lead_user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="programs",
+                codename__in=("view_student", "change_slidingscale"),
+            )
+        )
+        scoped_login(
+            self.client,
+            self.lead_user,
+            organization=self.organization,
+            login_email=self.lead_user.email,
         )
 
         # Create Program and Student
         self.program = Program.objects.create(
+            organization=self.organization,
             name="Robotics 2026",
             active=True,
             start_date=datetime.date(2026, 1, 1),
             end_date=datetime.date(2026, 12, 31),
         )
         self.student = Student.objects.create(
+            organization=self.organization,
             legal_first_name="Jane",
             last_name="Doe",
         )
         self.enrollment = Enrollment.objects.create(
+            organization=self.organization,
             student=self.student,
             program=self.program,
             active=True,
@@ -96,7 +119,6 @@ class OverlappingSlidingScaleUITests(TestCase):
             expiration_date=datetime.date(2026, 12, 31),
         )
 
-        self.client.force_login(self.lead_user)
         url = reverse(
             "program_student_balance",
             kwargs={"pk": self.program.pk, "student_id": self.student.pk},
@@ -123,7 +145,6 @@ class OverlappingSlidingScaleUITests(TestCase):
             expiration_date=datetime.date(2026, 12, 31),
         )
 
-        self.client.force_login(self.lead_user)
         url = reverse(
             "program_student_balance_print",
             kwargs={"pk": self.program.pk, "student_id": self.student.pk},
@@ -149,7 +170,6 @@ class OverlappingSlidingScaleUITests(TestCase):
             adjusted_gross_income=Decimal("45000.00"),
         )
 
-        self.client.force_login(self.lead_user)
         url = reverse("sliding_scale_review_decide", kwargs={"pk": pending_scale.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -181,7 +201,6 @@ class OverlappingSlidingScaleUITests(TestCase):
             adjusted_gross_income=Decimal("45000.00"),
         )
 
-        self.client.force_login(self.lead_user)
         url = reverse("sliding_scale_review_list")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)

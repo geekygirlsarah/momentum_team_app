@@ -1,12 +1,8 @@
-"""Regression tests for live code-login account resolution and profile linking.
-
-An eligible unclaimed profile may receive a bare account at code-request time,
-but it is not linked and gains no membership until allauth records successful
-code authentication. Profile contact email changes never transfer login identity.
-"""
+"""Regression tests for disabled global provisioning and profile email ownership."""
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
@@ -31,7 +27,7 @@ def _record_authentication(request, user, method, **extra_data):
 
 
 class StudentLoginProvisioningTests(TestCase):
-    """Tests safe provisioning and post-authentication student profile linking."""
+    """Tests global provisioning denial and profile email ownership safeguards."""
 
     def setUp(self):
         self.factory = RequestFactory()
@@ -50,65 +46,20 @@ class StudentLoginProvisioningTests(TestCase):
             personal_email="alice@example.com",
         )
 
-    def test_student_without_user_is_provisioned(self):
-        """Provisioning creates a bare account; linking waits for verified login."""
+    def test_student_without_user_is_not_globally_provisioned(self):
         self.assertIsNone(self.student.user_id)
-        result = _find_or_provision_user_for_email("alice@example.com")
-        self.assertTrue(result)
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
         self.student.refresh_from_db()
         self.assertIsNone(self.student.user_id)
-        user = User.objects.get(email="alice@example.com")
+        self.assertFalse(User.objects.filter(email="alice@example.com").exists())
         self.assertFalse(
             UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization
-            ).exists()
-        )
-        from allauth.account.models import EmailAddress
-
-        self.assertTrue(
-            EmailAddress.objects.filter(
-                user=user, email="alice@example.com", verified=True
+                organization=self.organization
             ).exists()
         )
 
-        request = self.factory.get("/accounts/login/")
-        _record_authentication(request, user, "password", username=user.username)
-        AccountAdapter().pre_login(
-            request,
-            user,
-            email_verification="mandatory",
-            signal_kwargs=None,
-            email="alice@example.com",
-            signup=False,
-            redirect_url=None,
-        )
-        self.student.refresh_from_db()
-        self.assertIsNone(self.student.user_id)
-
-        _record_authentication(request, user, "code", email="alice@example.com")
-        self.assertIsNone(
-            AccountAdapter().pre_login(
-                request,
-                user,
-                email_verification="mandatory",
-                signal_kwargs=None,
-                email="alice@example.com",
-                signup=False,
-                redirect_url=None,
-            )
-        )
-        self.student.refresh_from_db()
-        self.assertEqual(self.student.user_id, user.id)
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=user,
-                organization=self.organization,
-                role="Student",
-                is_active=True,
-            ).exists()
-        )
-
-    def test_pre_login_falls_back_to_verified_addresses(self):
+    def test_pre_login_does_not_globally_provision_profile_addresses(self):
         alumni = Adult.objects.create(
             organization=self.organization,
             legal_first_name="Alice",
@@ -117,42 +68,13 @@ class StudentLoginProvisioningTests(TestCase):
             is_alumni=True,
             login_enabled=True,
         )
-        self.assertTrue(_find_or_provision_user_for_email("alice@example.com"))
-        user = User.objects.get(email="alice@example.com")
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
         self.assertIsNone(self.student.user_id)
         self.assertIsNone(alumni.user_id)
+        self.assertFalse(User.objects.filter(email="alice@example.com").exists())
 
-        request = self.factory.get("/accounts/login/")
-        _record_authentication(request, user, "code", email="alice@example.com")
-        AccountAdapter().pre_login(
-            request,
-            user,
-            email_verification="mandatory",
-            signal_kwargs=None,
-            email=None,
-            signup=False,
-            redirect_url=None,
-        )
-
-        self.student.refresh_from_db()
-        alumni.refresh_from_db()
-        self.assertEqual(self.student.user_id, user.id)
-        self.assertEqual(alumni.user_id, user.id)
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=user,
-                organization=self.organization,
-                role="Student",
-                is_active=True,
-            ).exists()
-        )
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization, role="Alumni", is_active=True
-            ).exists()
-        )
-
-    def test_forced_student_email_policy_is_preserved(self):
+    def test_forced_student_email_addresses_are_not_globally_provisioned(self):
         self.organization.set_setting("org_account_enabled", True, save=False)
         self.organization.set_setting(
             "org_email_domain", "students.example.test", save=False
@@ -162,30 +84,30 @@ class StudentLoginProvisioningTests(TestCase):
         self.student.org_email = "alice@students.example.test"
         self.student.save(update_fields=["org_email"])
 
-        self.assertFalse(_find_or_provision_user_for_email("alice@example.com"))
-        self.assertTrue(
-            _find_or_provision_user_for_email("alice@students.example.test")
-        )
-        self.assertTrue(
-            User.objects.filter(email="alice@students.example.test").exists()
+        for email in ("alice@example.com", "alice@students.example.test"):
+            with self.subTest(email=email), self.assertRaises(PermissionDenied):
+                _find_or_provision_user_for_email(email)
+        self.assertFalse(
+            User.objects.filter(
+                email__in=("alice@example.com", "alice@students.example.test")
+            ).exists()
         )
         self.student.refresh_from_db()
         self.assertIsNone(self.student.user_id)
 
-    def test_student_andrew_email_is_provisioned(self):
-        """Students can also log in via their andrew email."""
+    def test_student_andrew_email_is_not_globally_provisioned(self):
         self.student.andrew_email = "alice@andrew.cmu.edu"
         self.student.save(update_fields=["andrew_email"])
-        result = _find_or_provision_user_for_email("alice@andrew.cmu.edu")
-        self.assertTrue(result)
-        self.assertTrue(User.objects.filter(email="alice@andrew.cmu.edu").exists())
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@andrew.cmu.edu")
+        self.assertFalse(User.objects.filter(email="alice@andrew.cmu.edu").exists())
         self.student.refresh_from_db()
         self.assertIsNone(self.student.user_id)
 
-    def test_unknown_email_returns_false(self):
-        """An email not associated with any Student, Adult, or User returns False."""
-        result = _find_or_provision_user_for_email("nobody@example.com")
-        self.assertFalse(result)
+    def test_unknown_email_is_denied_while_global_provisioning_is_disabled(self):
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("nobody@example.com")
+        self.assertFalse(User.objects.filter(email="nobody@example.com").exists())
 
     def test_verified_profile_address_keeps_its_existing_owner(self):
         """A profile contact email cannot move a verified address to its linked user."""
@@ -222,8 +144,8 @@ class StudentLoginProvisioningTests(TestCase):
 
         # A verified address has one immutable owner. It must not move to the
         # User linked to a profile merely because the profile lists that email.
-        result = _find_or_provision_user_for_email("alice@example.com")
-        self.assertTrue(result)
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
 
         personal_ea = EmailAddress.objects.get(email="alice@example.com")
         self.assertEqual(personal_ea.user_id, personal_user.id)
@@ -264,8 +186,8 @@ class StudentLoginProvisioningTests(TestCase):
             primary=True,
         )
 
-        result = _find_or_provision_user_for_email("alice@example.com")
-        self.assertTrue(result)
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
 
         ea = EmailAddress.objects.get(email="alice@example.com")
         self.assertEqual(ea.user_id, other_user.id)
@@ -296,7 +218,8 @@ class StudentLoginProvisioningTests(TestCase):
             user=victim,
         )
 
-        self.assertFalse(_find_or_provision_user_for_email("attacker@example.com"))
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("attacker@example.com")
         self.assertFalse(
             EmailAddress.objects.filter(email="attacker@example.com").exists()
         )
@@ -326,7 +249,8 @@ class StudentLoginProvisioningTests(TestCase):
             user=victim,
         )
 
-        self.assertFalse(_find_or_provision_user_for_email("attacker@example.com"))
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("attacker@example.com")
         self.assertFalse(
             EmailAddress.objects.filter(email="attacker@example.com").exists()
         )
@@ -395,7 +319,8 @@ class StudentLoginProvisioningTests(TestCase):
             primary=False,
         )
 
-        self.assertFalse(_find_or_provision_user_for_email("alice@example.com"))
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
         self.student.refresh_from_db()
         self.assertIsNone(self.student.user_id)
         self.assertEqual(
@@ -406,7 +331,8 @@ class StudentLoginProvisioningTests(TestCase):
         User.objects.create_user(username="first-alice", email="alice@example.com")
         User.objects.create_user(username="second-alice", email="alice@example.com")
 
-        self.assertFalse(_find_or_provision_user_for_email("alice@example.com"))
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
         self.student.refresh_from_db()
         self.assertIsNone(self.student.user_id)
 
@@ -423,7 +349,8 @@ class StudentLoginProvisioningTests(TestCase):
             primary=True,
         )
 
-        self.assertFalse(_find_or_provision_user_for_email("alice@example.com"))
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("alice@example.com")
         address.refresh_from_db()
         self.assertFalse(address.verified)
         self.student.refresh_from_db()
@@ -450,9 +377,9 @@ class StudentLoginProvisioningTests(TestCase):
         form = ProvisioningRequestLoginCodeForm(data={"email": "alice@example.com"})
 
         with allauth_context.request_context(request):
-            self.assertTrue(form.is_valid(), form.errors)
+            with self.assertRaises(PermissionDenied):
+                form.is_valid()
 
-        self.assertIsNone(form._user)
         _record_authentication(request, attacker, "code", email="alice@example.com")
         AccountAdapter().pre_login(
             request,
@@ -499,9 +426,9 @@ class StudentLoginProvisioningTests(TestCase):
         form = ProvisioningRequestLoginCodeForm(data={"email": "attacker@example.com"})
 
         with allauth_context.request_context(request):
-            self.assertTrue(form.is_valid(), form.errors)
+            with self.assertRaises(PermissionDenied):
+                form.is_valid()
 
-        self.assertIsNone(form._user)
         self.assertFalse(
             EmailAddress.objects.filter(email="attacker@example.com").exists()
         )
@@ -511,8 +438,7 @@ class StudentLoginProvisioningTests(TestCase):
         )
 
     @override_settings(ACCOUNT_FORMS=ALLAUTH_OVERRIDE["ACCOUNT_FORMS"])
-    def test_provisioning_form_clean_email_provisions_student(self):
-        """ProvisioningRequestLoginCodeForm.clean_email provisions a User for a student."""
+    def test_provisioning_form_denies_unclaimed_student_email(self):
         from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
 
         request = self.factory.post("/accounts/login/code/request/")
@@ -523,15 +449,14 @@ class StudentLoginProvisioningTests(TestCase):
         from allauth.core import context as allauth_context
 
         with allauth_context.request_context(request):
-            is_valid = form.is_valid()
+            with self.assertRaises(PermissionDenied):
+                form.is_valid()
 
-        self.assertTrue(is_valid, form.errors)
-        self.assertIsNotNone(form._user)
-        self.assertEqual(form._user.email, "alice@example.com")
+        self.assertFalse(User.objects.filter(email="alice@example.com").exists())
+        self.assertIsNone(self.student.user_id)
 
     @override_settings(ACCOUNT_FORMS=ALLAUTH_OVERRIDE["ACCOUNT_FORMS"])
-    def test_provisioning_form_leaves_user_none_for_unknown_email(self):
-        """ProvisioningRequestLoginCodeForm leaves _user=None for emails not in the system."""
+    def test_provisioning_form_denies_unknown_email_without_creating_user(self):
         from GoSAdminPortal.adapter import ProvisioningRequestLoginCodeForm
 
         request = self.factory.post("/accounts/login/code/request/")
@@ -541,16 +466,14 @@ class StudentLoginProvisioningTests(TestCase):
         from allauth.core import context as allauth_context
 
         with allauth_context.request_context(request):
-            is_valid = form.is_valid()
+            with self.assertRaises(PermissionDenied):
+                form.is_valid()
 
-        # With PREVENT_ENUMERATION (allauth default), the form is still valid for
-        # unknown emails — but _user must be None so allauth sends unknown_account mail.
-        self.assertTrue(is_valid)
-        self.assertIsNone(form._user)
+        self.assertFalse(User.objects.filter(email="nobody@example.com").exists())
 
 
 class ParentLoginProvisioningTests(TestCase):
-    """Tests post-authentication linking for Adult profiles and their roles."""
+    """Unclaimed Adult profiles are not provisioned through global login."""
 
     def setUp(self):
         self.organization = Organization.objects.create(
@@ -566,40 +489,20 @@ class ParentLoginProvisioningTests(TestCase):
             is_parent=True,
         )
 
-    def test_parent_without_user_is_provisioned(self):
-        """The parent profile links and gains membership only after code login."""
+    def test_parent_without_user_is_not_globally_provisioned(self):
         self.assertIsNone(self.parent.user_id)
-        result = _find_or_provision_user_for_email("bob@example.com")
-        self.assertTrue(result)
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("bob@example.com")
         self.parent.refresh_from_db()
         self.assertIsNone(self.parent.user_id)
-        user = User.objects.get(email="bob@example.com")
+        self.assertFalse(User.objects.filter(email="bob@example.com").exists())
         self.assertFalse(
             UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization
+                organization=self.organization
             ).exists()
         )
 
-        request = RequestFactory().get("/accounts/login/")
-        _record_authentication(request, user, "code", email="bob@example.com")
-        AccountAdapter().pre_login(
-            request,
-            user,
-            email_verification="mandatory",
-            signal_kwargs=None,
-            email="bob@example.com",
-            signup=False,
-            redirect_url=None,
-        )
-        self.parent.refresh_from_db()
-        self.assertEqual(self.parent.user_id, user.id)
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization, role="Parent", is_active=True
-            ).exists()
-        )
-
-    def test_mentor_profile_is_linked_only_after_code_authentication(self):
+    def test_mentor_profile_is_not_globally_provisioned(self):
         mentor = Adult.objects.create(
             organization=self.organization,
             legal_first_name="Casey",
@@ -609,31 +512,12 @@ class ParentLoginProvisioningTests(TestCase):
             mentor_active=True,
             login_enabled=True,
         )
-        self.assertTrue(_find_or_provision_user_for_email("casey@example.com"))
-        user = User.objects.get(email="casey@example.com")
+        with self.assertRaises(PermissionDenied):
+            _find_or_provision_user_for_email("casey@example.com")
         self.assertIsNone(mentor.user_id)
+        self.assertFalse(User.objects.filter(email="casey@example.com").exists())
         self.assertFalse(
             UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization
-            ).exists()
-        )
-
-        request = RequestFactory().get("/accounts/login/")
-        _record_authentication(request, user, "code", email="casey@example.com")
-        AccountAdapter().pre_login(
-            request,
-            user,
-            email_verification="mandatory",
-            signal_kwargs=None,
-            email="casey@example.com",
-            signup=False,
-            redirect_url=None,
-        )
-
-        mentor.refresh_from_db()
-        self.assertEqual(mentor.user_id, user.id)
-        self.assertTrue(
-            UserOrganizationMembership.objects.filter(
-                user=user, organization=self.organization, role="Mentor", is_active=True
+                organization=self.organization
             ).exists()
         )

@@ -33,6 +33,7 @@ from applications.models import (
     ApplicationStudentDraft,
 )
 from applications.tests.access_helpers import verify_application_browser
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -307,7 +308,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         self.assertEqual(AdultStudentRelationship.all_objects.count(), 0)
 
         # Submission/document-upload alone must never approve or activate.
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         response = self._approve(application)
         application.refresh_from_db()
         self.assertEqual(application.status, Application.Status.SUBMITTED)
@@ -321,7 +327,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
             Student.objects.filter(pk=application.student_profile_id).exists()
         )
 
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         # Direct approval still fails: identity/relationship proposals are
         # pending lead decisions.
         response = self._approve(application)
@@ -359,7 +370,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         self._verify_document_access(application, "idempotent.guardian@example.test")
         self._upload_required_document(application)
 
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         self._resolve_and_confirm_all_proposals(application)
         self._approve(application)
         application.refresh_from_db()
@@ -408,7 +424,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         # The guardian's identity is still ambiguous, so there is no resolved
         # profile email to challenge for self-service document upload yet;
         # a lead mentor can still attach the form on the family's behalf.
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         upload_url = reverse(
             "application_review_upload_document",
             kwargs={"app_id": application.application_id},
@@ -507,17 +528,25 @@ class ProfileWorkflowEndToEndTests(TestCase):
             user=outside_lead, organization=other_org, role="LeadMentor", is_active=True
         )
         other_client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
-        other_client.force_login(outside_lead)
+        scoped_login(
+            other_client,
+            outside_lead,
+            organization=other_org,
+            host=f"{other_org.subdomain}.localhost",
+        )
+        reviewer_list = other_client.get(reverse("application_review_list"))
+        self.assertEqual(reviewer_list.status_code, 200)
         response = other_client.post(
             reverse(
                 "application_review_approve",
                 kwargs={"app_id": application.application_id},
             )
         )
-        # The outside lead is authenticated against the correct org's
-        # subdomain but has no membership there, so this is an ordinary
-        # permission denial (403), not an org-resolution 404.
-        self.assertEqual(response.status_code, 403)
+        # A Lead Mentor bound to Beta cannot resolve Alpha's application; the
+        # hidden cross-tenant record redirects to the public application page.
+        self.assertRedirects(
+            response, reverse("apply_start"), fetch_redirect_response=False
+        )
         application.refresh_from_db()
         self.assertEqual(application.status, Application.Status.SUBMITTED)
 
@@ -528,7 +557,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         self._complete_through_submission(
             application, guardian_email="staff-upload@example.test"
         )
-        self.client.force_login(self.lead)
+        scoped_login(
+            self.client,
+            self.lead,
+            organization=self.organization,
+            host=f"{self.organization.subdomain}.localhost",
+        )
         upload_url = reverse(
             "application_review_upload_document",
             kwargs={"app_id": application.application_id},

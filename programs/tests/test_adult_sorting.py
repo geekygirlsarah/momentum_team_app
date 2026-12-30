@@ -2,19 +2,38 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 
 
 class AdultSortingTest(TestCase):
     def setUp(self):
-        self.admin = User.objects.create_superuser(
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
+        self.admin = User.objects.create_user(
             username="admin",
-            password="password",
-            email="admin@example.com",  # nosec B106
+            email="admin@example.com",
         )
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.admin.groups.add(lead_group)
-        self.client.login(username="admin", password="password")  # nosec B106
+        UserOrganizationMembership.objects.create(
+            user=self.admin,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            self.admin,
+            organization=self.organization,
+            login_email=self.admin.email,
+        )
 
         # Create adults with varying names
         # Sort by First (Preferred if exists) then Last
@@ -23,13 +42,22 @@ class AdultSortingTest(TestCase):
         # 3. Charlie (pref: Alice) Brown -> Alice Brown
 
         self.a1 = Adult.objects.create(
-            legal_first_name="Aaron", preferred_first_name="Zander", last_name="Smith"
+            organization=self.organization,
+            legal_first_name="Aaron",
+            preferred_first_name="Zander",
+            last_name="Smith",
         )
         self.a2 = Adult.objects.create(
-            legal_first_name="Bob", preferred_first_name="", last_name="Jones"
+            organization=self.organization,
+            legal_first_name="Bob",
+            preferred_first_name="",
+            last_name="Jones",
         )
         self.a3 = Adult.objects.create(
-            legal_first_name="Charlie", preferred_first_name="Alice", last_name="Brown"
+            organization=self.organization,
+            legal_first_name="Charlie",
+            preferred_first_name="Alice",
+            last_name="Brown",
         )
 
     def test_adults_list_sorting_default(self):
@@ -148,7 +176,10 @@ class AdultSortingTest(TestCase):
     def test_secondary_sort_by_last_name(self):
         """Test that adults with the same preferred first name are sorted secondarily by last name."""
         Adult.objects.create(
-            legal_first_name="Charles", preferred_first_name="Alice", last_name="Adams"
+            organization=self.organization,
+            legal_first_name="Charles",
+            preferred_first_name="Alice",
+            last_name="Adams",
         )
         Adult.objects.all().update(is_parent=True)
 

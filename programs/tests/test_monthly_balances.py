@@ -249,6 +249,61 @@ class MonthlyBalancesServiceTests(TestCase):
 
 
 class SendMonthlyBalancesCommandTests(TestCase):
+    def test_zero_backend_result_only_counts_completed_dispatch(self):
+        with patch(
+            "programs.management.commands.send_monthly_balances."
+            "send_templated_notification",
+            return_value=0,
+        ) as dispatch:
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command("send_monthly_balances", stdout=self.out)
+        self.assertEqual(dispatch.call_count, 2)
+        completion = logs.records[-1].getMessage()
+        self.assertIn("dispatch_completed=2", completion)
+        self.assertIn("failed=0", completion)
+        self.assertNotIn("sent=", completion)
+        self.assertIn("Successfully sent 2 balance statement(s).", self.out.getvalue())
+
+    def test_diagnostics_for_empty_dry_run(self):
+        with patch(
+            "programs.management.commands.send_monthly_balances."
+            "get_monthly_balance_recipients",
+            return_value=[],
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command(
+                    "send_monthly_balances",
+                    dry_run=True,
+                    email="private@example.test",
+                    stdout=StringIO(),
+                )
+        start, end = [record.getMessage() for record in logs.records]
+        run_id = start.split("run_id=")[1].split()[0]
+        self.assertIn(f"run_id={run_id}", end)
+        self.assertIn("planned=0", end)
+        self.assertIn("dry_run=True", end)
+        self.assertNotIn("private@example.test", start + end)
+
+    def test_diagnostics_count_dispatch_failures_without_details(self):
+        with patch(
+            "programs.management.commands.send_monthly_balances."
+            "send_templated_notification",
+            side_effect=ValueError("private@example.test"),
+        ):
+            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+                call_command("send_monthly_balances", stdout=StringIO())
+        messages = [record.getMessage() for record in logs.records]
+        self.assertIn("planned=2", messages[-1])
+        self.assertIn("dispatch_completed=0", messages[-1])
+        self.assertIn("failed=2", messages[-1])
+        self.assertTrue(
+            any(
+                f"organization_id={self.student1.organization_id}" in message
+                for message in messages
+            )
+        )
+        self.assertNotIn("private@example.test", " ".join(messages))
+
     def setUp(self):
         self.out = StringIO()
         self.today = timezone.localdate()

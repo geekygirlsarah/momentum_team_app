@@ -8,6 +8,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -23,6 +24,31 @@ try:
 except ImportError:
     Badge = None
     StudentBadge = None
+
+
+def _scoped_login(client, user, role):
+    organization = Organization.objects.get(slug="gos")
+    if not user.email:
+        user.email = f"{user.username}@example.com"
+        user.save(update_fields=["email"])
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role=role,
+        defaults={"is_active": True},
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 class LeadMentorAdminDropdownSplitTests(TestCase):
@@ -42,7 +68,7 @@ class LeadMentorAdminDropdownSplitTests(TestCase):
         )
 
     def _login(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        _scoped_login(self.client, self.lead_mentor, "LeadMentor")
 
     def test_admin_menu_is_grouped_into_people_and_admin(self):
         self._login()
@@ -139,7 +165,7 @@ class CurrentProgramDropdownTests(TestCase):
         self.program = Program.objects.create(name="Robotics 101", active=True)
 
     def test_program_links_grouped_into_single_dropdown(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        _scoped_login(self.client, self.lead_mentor, "LeadMentor")
         response = self.client.get(reverse("program_detail", args=[self.program.pk]))
         self.assertContains(response, 'id="currentProgramDropdown"')
         self.assertContains(response, "Robotics 101")
@@ -150,7 +176,7 @@ class CurrentProgramDropdownTests(TestCase):
     def test_students_link_in_dropdown_has_no_anchor(self):
         # The "Students" item points at the program detail page directly,
         # without the old fragment anchor.
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        _scoped_login(self.client, self.lead_mentor, "LeadMentor")
         response = self.client.get(reverse("program_detail", args=[self.program.pk]))
         detail_url = reverse("program_detail", args=[self.program.pk])
         self.assertContains(response, f'href="{detail_url}">Students</a>')
@@ -176,7 +202,7 @@ class StudentBadgesLinkNotDuplicatedTests(TestCase):
         )
 
     def test_badges_link_appears_only_once(self):
-        self.client.login(username="student1", password="password123")  # nosec B106
+        _scoped_login(self.client, self.student_user, "Student")
         response = self.client.get(reverse("profile_dashboard"))
         nav_start = response.content.find(b'<nav class="navbar')
         nav_end = response.content.find(b"</nav>", nav_start)
@@ -203,7 +229,7 @@ class PreviouslyOrphanedPagesNowLinkedTests(TestCase):
         )
 
     def _login(self):
-        self.client.login(username="lead_mentor", password="password123")  # nosec B106
+        _scoped_login(self.client, self.lead_mentor, "LeadMentor")
 
     def test_new_program_link_added_to_admin_dropdown(self):
         self._login()
@@ -242,7 +268,7 @@ class StudentDashboardAndCarpoolMapLinkTests(TestCase):
         )
 
     def _login(self):
-        self.client.login(username="student1", password="password123")  # nosec B106
+        _scoped_login(self.client, self.student_user, "Student")
 
     def test_dashboard_link_shown_for_student(self):
         self._login()
@@ -284,7 +310,7 @@ class ParentDashboardAndProgramDropdownTests(TestCase):
         Enrollment.objects.create(student=self.child, program=self.program, active=True)
 
     def _login(self):
-        self.client.login(username="parent_user", password="password123")  # nosec B106
+        _scoped_login(self.client, self.parent_user, "Parent")
 
     def test_dashboard_link_shown_for_parent(self):
         self._login()
@@ -359,7 +385,7 @@ class CarpoolMapStandaloneDropdownTests(TestCase):
         )
 
     def _login(self):
-        self.client.login(username="student1", password="password123")  # nosec B106
+        _scoped_login(self.client, self.student_user, "Student")
 
     def _nav_content(self, response):
         nav_start = response.content.find(b'<nav class="navbar')
@@ -493,11 +519,17 @@ class NavbarBadgeCountTests(TestCase):
     def _nav_contains_badges_link(self, nav_content):
         return b"Badges" in nav_content
 
+    def _login_student(self):
+        _scoped_login(self.client, self.student_user, "Student")
+
+    def _login_parent(self):
+        _scoped_login(self.client, self.parent_user, "Parent")
+
     @unittest.skipIf(Badge is None, "badges app not installed")
     def test_student_sees_badge_count_when_has_earned_badges(self):
         badge = Badge.objects.create(name="Soldering", level=1)
         StudentBadge.objects.create(student=self.student, badge=badge)
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         nav_content = self._nav_content(response)
         self.assertIn(b"Badges", nav_content)
@@ -505,7 +537,7 @@ class NavbarBadgeCountTests(TestCase):
         self.assertIn(b"1", nav_content)
 
     def test_student_sees_badges_link_when_enrolled_in_badge_program(self):
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         nav_content = self._nav_content(response)
         self.assertIn(b"Badges", nav_content)
@@ -515,7 +547,7 @@ class NavbarBadgeCountTests(TestCase):
         Enrollment.objects.create(
             student=self.student, program=self.other_program, active=True
         )
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         # The main nav area (before the mobile/account sections) should not
         # contain a "Badges" link when no program has the feature.
@@ -528,14 +560,14 @@ class NavbarBadgeCountTests(TestCase):
     def test_parent_sees_child_badge_count(self):
         badge = Badge.objects.create(name="Design", level=1)
         StudentBadge.objects.create(student=self.student, badge=badge)
-        self.client.login(username="parent1", password="password123")  # nosec B106
+        self._login_parent()
         response = self.client.get(reverse("profile_dashboard"))
         nav_content = self._nav_content(response)
         self.assertIn(b"Badges", nav_content)
         self.assertIn(b"1", nav_content)
 
     def test_parent_sees_badges_link_when_child_in_badge_program(self):
-        self.client.login(username="parent1", password="password123")  # nosec B106
+        self._login_parent()
         response = self.client.get(reverse("profile_dashboard"))
         nav_content = self._nav_content(response)
         self.assertIn(b"Badges", nav_content)
@@ -547,7 +579,7 @@ class NavbarBadgeCountTests(TestCase):
         badge2 = Badge.objects.create(name="CAD", level=1)
         StudentBadge.objects.create(student=self.student, badge=badge1)
         StudentBadge.objects.create(student=self.student, badge=badge2)
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         nav_content = self._nav_content(response)
         self.assertIn(b"2", nav_content)
@@ -564,7 +596,7 @@ class NavbarBadgeCountTests(TestCase):
         )
         badge = Badge.objects.create(name="Soldering", level=1)
         StudentBadge.objects.create(student=self.student, badge=badge)
-        self.client.login(username="student1", password="password123")  # nosec B106
+        self._login_student()
         response = self.client.get(reverse("profile_dashboard"))
         main_nav_start = response.content.find(b'<ul class="navbar-nav')
         main_nav_end = response.content.find(b"</ul>", main_nav_start)

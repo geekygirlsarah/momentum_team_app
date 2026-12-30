@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -18,9 +19,12 @@ from programs.models import (
     RolePermission,
     Student,
 )
+from programs.utils.profile_rate_limit import check_profile_rate_limit
 
 
 @override_settings(
+    ALLOWED_HOSTS=["testserver", ".localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
     TESTING=True,
     PROFILE_RATE_LIMIT_ENABLED=True,
     PROFILE_RATE_LIMIT_COUNT=2,
@@ -30,6 +34,12 @@ class AdultProfileRateLimitTests(TestCase):
     def setUp(self):
         caches["security"].clear()
         self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.mentor = self.create_user("mentor", "Mentor")
         RolePermission.objects.update_or_create(
             organization=self.organization,
@@ -58,17 +68,41 @@ class AdultProfileRateLimitTests(TestCase):
                 organization=self.organization, adult=adult, student=self.student
             )
             self.adults.append(adult)
-        self.client.force_login(self.mentor)
+        self._login_as(self.mentor, self.organization)
 
-    def create_user(self, username, role, *, is_superuser=False):
-        user = User.objects.create_user(username=username, is_superuser=is_superuser)
+    def create_user(self, username, role, *, is_superuser=False, organization=None):
+        organization = organization or self.organization
+        user = User.objects.create_user(
+            username=username,
+            is_superuser=is_superuser,
+            email=f"{username}@example.com",
+        )
         if not is_superuser:
             group, _ = Group.objects.get_or_create(name=role)
             user.groups.add(group)
             UserOrganizationMembership.objects.create(
-                user=user, organization=self.organization, role=role, is_active=True
+                user=user, organization=organization, role=role, is_active=True
             )
         return user
+
+    def _login_as(self, user, organization=None, host=None, platform=False):
+        if platform:
+            scoped_login(self.client, user, platform=True, host="localhost")
+            return
+        organization = organization or self.organization
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def get_adult(self, adult, **kwargs):
         return self.client.get(reverse("adult_detail", args=[adult.pk]), **kwargs)
@@ -152,18 +186,18 @@ class AdultProfileRateLimitTests(TestCase):
         self.assertEqual(self.get_adult(foreign).status_code, 302)
 
     def test_lead_mentor_and_superuser_are_exempt(self):
-        for username, role, is_superuser in (
-            ("lead", "LeadMentor", False),
-            ("admin", "LeadMentor", True),
-        ):
-            with self.subTest(role=username):
-                self.client.force_login(
-                    self.create_user(username, role, is_superuser=is_superuser)
-                )
-                self.assertEqual(
-                    [self.get_adult(adult).status_code for adult in self.adults],
-                    [200, 200, 200],
-                )
+        lead = self.create_user("lead", "LeadMentor")
+        self._login_as(lead, self.organization)
+        self.assertEqual(
+            [self.get_adult(adult).status_code for adult in self.adults],
+            [200, 200, 200],
+        )
+
+        platform_admin = self.create_user("admin", "LeadMentor", is_superuser=True)
+        self._login_as(platform_admin, platform=True)
+        response = self.get_adult(self.adults[0], HTTP_HOST="localhost")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("home"))
 
     @override_settings(PROFILE_RATE_LIMIT_ENABLED=False)
     def test_disabled_limiter_allows_requests(self):
@@ -197,43 +231,44 @@ class AdultProfileRateLimitTests(TestCase):
         for adult in self.adults[:2]:
             self.assertEqual(self.get_adult(adult).status_code, 200)
         other = self.create_user("other", "Mentor")
-        self.client.force_login(other)
+        self._login_as(other, self.organization)
         self.assertEqual(self.get_adult(self.adults[0]).status_code, 200)
 
-    def test_same_mentor_has_separate_organization_budgets(self):
+    def test_rate_limit_service_separates_same_user_budgets_by_organization(self):
         other_org = Organization.objects.create(
             name="Other", slug="adult-throttle-other", subdomain="adult-throttle-other"
         )
-        UserOrganizationMembership.objects.create(
-            user=self.mentor, organization=other_org, role="Mentor", is_active=True
+        for _ in range(2):
+            allowed, retry_after = check_profile_rate_limit(
+                self.mentor.pk,
+                self.organization.pk,
+                profile_type="adult",
+                organization=self.organization,
+            )
+            self.assertTrue(allowed)
+            self.assertEqual(retry_after, 0)
+        allowed, _ = check_profile_rate_limit(
+            self.mentor.pk,
+            self.organization.pk,
+            profile_type="adult",
+            organization=self.organization,
         )
-        program = Program.objects.create(organization=other_org, name="Other program")
-        student = Student.objects.create(
-            organization=other_org, legal_first_name="Other", last_name="Student"
-        )
-        Enrollment.objects.create(
-            organization=other_org, student=student, program=program
-        )
-        adult = Adult.objects.create(
+        self.assertFalse(allowed)
+
+        other_allowed, other_retry_after = check_profile_rate_limit(
+            self.mentor.pk,
+            other_org.pk,
+            profile_type="adult",
             organization=other_org,
-            legal_first_name="Other",
-            last_name="Parent",
-            is_parent=True,
         )
-        AdultStudentRelationship.objects.create(
-            organization=other_org, student=student, adult=adult
-        )
-        for local_adult in self.adults[:2]:
-            self.assertEqual(self.get_adult(local_adult).status_code, 200)
-        response = self.get_adult(adult, HTTP_HOST="adult-throttle-other.localhost")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.get_adult(self.adults[2]).status_code, 429)
+        self.assertTrue(other_allowed)
+        self.assertEqual(other_retry_after, 0)
 
     def test_parent_own_profile_is_not_throttled(self):
         parent = self.create_user("parent", "Parent")
         self.adults[0].user = parent
         self.adults[0].save(update_fields=["user"])
-        self.client.force_login(parent)
+        self._login_as(parent, self.organization)
         self.assertEqual(
             [self.get_adult(self.adults[0]).status_code for _ in range(3)],
             [200, 200, 200],

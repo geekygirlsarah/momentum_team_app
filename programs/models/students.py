@@ -626,8 +626,11 @@ class Student(models.Model):
                 self.secondary_contact_relationship_id not in valid
             ):
                 self.secondary_contact_relationship_id = None
-        except Exception:
-            logger.debug("Unexpected error in contact cleanup", exc_info=True)
+        except Exception as exc:
+            logger.debug(
+                "Unexpected error in contact cleanup (error_type=%s)",
+                type(exc).__name__,
+            )
 
     def clean(self):
         super().clean()

@@ -7,10 +7,12 @@ TDD tests for the Add/Edit Adult form improvements:
 """
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.contrib.auth.models import Group, Permission
+from django.test import Client, TestCase
 from django.urls import reverse
 
+from GoSAdminPortal.tests.scoped_auth import scoped_login
+from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import AdultForm
 from programs.models import Adult
 from programs.models.email_claims import ProfileEmailClaim
@@ -20,10 +22,38 @@ User = get_user_model()
 
 def _make_staff(username="staff"):
     password = "pass12345"  # nosec B105
-    user = User.objects.create_superuser(
+    user = User.objects.create_user(
         username=username, password=password, email=f"{username}@example.com"
     )
     return user, password
+
+
+def _scoped_staff_login(client, user, organization, permission_codenames):
+    organization_settings = dict(organization.settings or {})
+    organization_settings.update(
+        org_account_enabled=True, org_email_domain="example.com"
+    )
+    organization.settings = organization_settings
+    organization.save(update_fields=["settings"])
+    lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+    user.groups.add(lead_group)
+    UserOrganizationMembership.objects.get_or_create(
+        user=user,
+        organization=organization,
+        role="LeadMentor",
+        defaults={"is_active": True},
+    )
+    user.user_permissions.add(
+        *Permission.objects.filter(
+            content_type__app_label="programs", codename__in=permission_codenames
+        )
+    )
+    scoped_login(
+        client,
+        user,
+        organization=organization,
+        login_email=user.email,
+    )
 
 
 class ParentFormDuplicateEmailTest(TestCase):
@@ -84,14 +114,83 @@ class AdultCreateViewTest(TestCase):
     """adults/new/ must exist, require login, and create an Adult on POST."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
+        organization_settings = dict(self.organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.com"
+        )
+        self.organization.settings = organization_settings
+        self.organization.save(update_fields=["settings"])
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
+        self.user.groups.add(lead_group)
+        UserOrganizationMembership.objects.create(
+            user=self.user,
+            organization=self.organization,
+            role="LeadMentor",
+            is_active=True,
+        )
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="programs", codename="add_adult"
+            )
+        )
+        scoped_login(
+            self.client,
+            self.user,
+            organization=self.organization,
+            login_email=self.user.email,
+        )
 
     def test_get_adult_create_view(self):
         url = reverse("adult_create")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Add Adult")
+
+    def test_anonymous_user_cannot_create_adult(self):
+        response = Client().post(
+            reverse("adult_create"),
+            {
+                "legal_first_name": "Anonymous",
+                "last_name": "User",
+                "personal_email": "anonymous@example.com",
+            },
+        )
+
+        self.assertIn(response.status_code, (302, 403))
+        self.assertFalse(
+            Adult.objects.filter(personal_email="anonymous@example.com").exists()
+        )
+
+    def test_non_lead_member_cannot_create_adult(self):
+        user, _ = _make_staff("non_lead")
+        UserOrganizationMembership.objects.create(
+            user=user,
+            organization=self.organization,
+            role="Mentor",
+            is_active=True,
+        )
+        scoped_login(
+            self.client,
+            user,
+            organization=self.organization,
+            login_email=user.email,
+        )
+
+        response = self.client.post(
+            reverse("adult_create"),
+            {
+                "legal_first_name": "Unauthorized",
+                "last_name": "Member",
+                "personal_email": "unauthorized@example.com",
+            },
+        )
+
+        self.assertIn(response.status_code, (302, 403))
+        self.assertFalse(
+            Adult.objects.filter(personal_email="unauthorized@example.com").exists()
+        )
 
     def test_post_adult_create_view_creates_adult(self):
         url = reverse("adult_create")
@@ -225,9 +324,16 @@ class AdultEditViewRoleFieldsTest(TestCase):
     """The adults/form.html template must render mentor and alumni sections."""
 
     def setUp(self):
+        self.organization = Organization.objects.get(slug="gos")
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        _scoped_staff_login(
+            self.client,
+            self.user,
+            self.organization,
+            ("add_adult", "change_adult"),
+        )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Test",
             last_name="Adult",
             is_mentor=True,
@@ -250,6 +356,31 @@ class AdultEditViewRoleFieldsTest(TestCase):
         response = self.client.get(url)
         self.assertContains(response, "Add Adult")
 
+    def test_foreign_adult_cannot_be_opened_for_edit(self):
+        foreign_org = Organization.objects.create(
+            name="Foreign Adult Org", slug="foreign-adult-org"
+        )
+        foreign_adult = Adult.objects.create(
+            organization=foreign_org,
+            legal_first_name="Private",
+            last_name="Adult",
+            is_mentor=True,
+        )
+
+        response = self.client.get(reverse("adult_edit", args=[foreign_adult.pk]))
+
+        self.assertIn(response.status_code, (302, 404))
+        self.assertNotContains(
+            response, "Private Adult", status_code=response.status_code
+        )
+        response = self.client.post(
+            reverse("adult_edit", args=[foreign_adult.pk]),
+            {"legal_first_name": "Changed", "last_name": "Name"},
+        )
+        foreign_adult.refresh_from_db()
+        self.assertIn(response.status_code, (302, 404))
+        self.assertEqual(foreign_adult.legal_first_name, "Private")
+
 
 class AdultEditUntickParentTest(TestCase):
     """Unticking Parent sticks, keeps student links, and warns the editor."""
@@ -257,9 +388,16 @@ class AdultEditUntickParentTest(TestCase):
     def setUp(self):
         from programs.models import AdultStudentRelationship, Student
 
+        self.organization = Organization.objects.get(slug="gos")
         self.user, self.password = _make_staff()
-        self.client.login(username="staff", password=self.password)
+        _scoped_staff_login(
+            self.client,
+            self.user,
+            self.organization,
+            ("change_adult",),
+        )
         self.adult = Adult.objects.create(
+            organization=self.organization,
             legal_first_name="Pat",
             last_name="Parent",
             personal_email="pat.parent@example.com",
@@ -269,7 +407,7 @@ class AdultEditUntickParentTest(TestCase):
         self.student = Student.objects.create(
             legal_first_name="Kid",
             last_name="Parent",
-            organization=self.adult.organization,
+            organization=self.organization,
         )
         self.link = AdultStudentRelationship.objects.create(
             organization=self.adult.organization,

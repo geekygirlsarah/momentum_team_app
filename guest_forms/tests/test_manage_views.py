@@ -8,18 +8,21 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
+from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.review import GuestFormReviewListView
 from organizations.models import Organization, UserOrganizationMembership
 
 
 @override_settings(
+    ALLOWED_HOSTS=["testserver", "guest-review-beta.localhost", "localhost"],
+    MOMENTUM_ROOT_DOMAIN="localhost",
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
         },
-    }
+    },
 )
 class GuestFormManageViewTests(TestCase):
     """Regression: the manage form must render the URL fields so saving works."""
@@ -29,13 +32,20 @@ class GuestFormManageViewTests(TestCase):
         cls.org, _ = Organization.objects.get_or_create(
             slug="gos", defaults={"name": "Girls of Steel"}
         )
+        cls.org.settings = {
+            **(cls.org.settings or {}),
+            "org_account_enabled": True,
+            "org_email_domain": "example.test",
+        }
+        cls.org.save(update_fields=["settings"])
         cls.beta = Organization.objects.create(
             name="Guest Review Beta",
             slug="guest-review-beta",
             subdomain="guest-review-beta",
         )
         cls.user = User.objects.create_user(
-            username="leadmentor", password="pass12345"  # nosec B106
+            username="leadmentor",
+            email="leadmentor@example.test",
         )
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         cls.user.groups.add(group)
@@ -47,7 +57,26 @@ class GuestFormManageViewTests(TestCase):
         )
 
     def setUp(self):
-        self.client.login(username="leadmentor", password="pass12345")  # nosec B106
+        self._login_as(self.user, self.org)
+
+    def _login_as(self, user, organization=None, host=None, platform=False):
+        if platform:
+            scoped_login(self.client, user, platform=True, host="localhost")
+            return
+        organization = organization or self.org
+        organization_settings = dict(organization.settings or {})
+        organization_settings.update(
+            org_account_enabled=True, org_email_domain="example.test"
+        )
+        organization.settings = organization_settings
+        organization.save(update_fields=["settings"])
+        scoped_login(
+            self.client,
+            user,
+            organization=organization,
+            host=host,
+            login_email=user.email,
+        )
 
     def _pdf(self):
         return SimpleUploadedFile(
@@ -97,7 +126,8 @@ class GuestFormManageViewTests(TestCase):
 
     def test_membership_only_lead_can_manage_guest_forms(self):
         lead = User.objects.create_user(
-            username="membership-only-lead", password="pass12345"  # nosec B106
+            username="membership-only-lead",
+            email="membership-lead@example.test",
         )
         UserOrganizationMembership.objects.create(
             user=lead,
@@ -105,7 +135,7 @@ class GuestFormManageViewTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(lead)
+        self._login_as(lead, self.org)
 
         response = self.client.get(reverse("guest_form_manage_list"))
 
@@ -118,13 +148,17 @@ class GuestFormManageViewTests(TestCase):
             codename="review_guestform",
         )
         self.user.user_permissions.add(permission)
+        beta_student = User.objects.create_user(
+            username="guest-review-beta-student", email="beta-student@example.test"
+        )
+        beta_student.user_permissions.add(permission)
         UserOrganizationMembership.objects.create(
-            user=self.user,
+            user=beta_student,
             organization=self.beta,
             role="Student",
             is_active=True,
         )
-
+        self._login_as(beta_student, self.beta, "guest-review-beta.localhost")
         response = self.client.get(
             reverse("guest_form_review_list"),
             HTTP_HOST="guest-review-beta.localhost",
@@ -132,18 +166,18 @@ class GuestFormManageViewTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_superuser_can_review_current_organization(self):
+    def test_platform_superuser_cannot_review_tenant_route_without_org_context(self):
         admin = User.objects.create_superuser(
             username="platform-guest-review-admin", email="admin@example.test"
         )
-        self.client.force_login(admin)
+        self._login_as(admin, platform=True)
 
         response = self.client.get(
             reverse("guest_form_review_list"),
-            HTTP_HOST="guest-review-beta.localhost",
+            HTTP_HOST="localhost",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
     def test_global_reviewer_permission_without_organization_fails_closed(self):
         permission = Permission.objects.get(
@@ -220,7 +254,8 @@ class GuestFormManageViewTests(TestCase):
         )
         submission = self._submission(guest_form, self.beta, first_name="Beta")
         beta_lead = User.objects.create_user(
-            username="beta-guest-review-lead", password="pass12345"  # nosec B106
+            username="beta-guest-review-lead",
+            email="beta-lead@example.test",
         )
         UserOrganizationMembership.objects.create(
             user=beta_lead,
@@ -228,7 +263,7 @@ class GuestFormManageViewTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        self.client.force_login(beta_lead)
+        self._login_as(beta_lead, self.beta, "guest-review-beta.localhost")
 
         list_response = self.client.get(
             reverse("guest_form_review_list"),

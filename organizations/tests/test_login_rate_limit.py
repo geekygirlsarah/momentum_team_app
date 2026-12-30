@@ -120,13 +120,25 @@ class LoginIssueRateLimitTests(TestCase):
     def test_limits_reset_at_window_boundary(self):
         for _ in range(5):
             consume_login_issue_limits("a@example.test", "192.0.2.1")
-        with self.assertRaises(LoginRateLimitExceeded):
+        with self.assertRaises(LoginRateLimitExceeded) as error:
             consume_login_issue_limits("a@example.test", "192.0.2.1")
+        self.assertTrue(error.exception.email_limited)
+        self.assertFalse(error.exception.ip_limited)
         with patch(
             "organizations.login_rate_limit.timezone.now",
             return_value=self.now + timedelta(hours=1),
         ):
             consume_login_issue_limits("a@example.test", "192.0.2.1")
+
+    def test_ip_limit_exposes_only_the_limit_category(self):
+        for n in range(20):
+            consume_login_issue_limits(f"user{n}@example.test", "192.0.2.1")
+        with self.assertRaises(LoginRateLimitExceeded) as error:
+            consume_login_issue_limits("other@example.test", "192.0.2.1")
+        self.assertTrue(error.exception.ip_limited)
+        self.assertFalse(error.exception.email_limited)
+        self.assertNotIn("other@example.test", str(error.exception))
+        self.assertNotIn("192.0.2.1", str(error.exception))
 
     def test_missing_or_unparseable_ip_is_rejected(self):
         for ip in (
