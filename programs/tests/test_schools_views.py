@@ -542,20 +542,28 @@ class ImportDashboardViewTest(TestCase):
         feat, _ = ProgramFeature.objects.get_or_create(key="attendance")
         self.program.features.add(feat)
 
-    def test_import_dashboard_renders(self):
+    def test_import_dashboard_redirects_to_portal_settings_imports(self):
         response = self.client.get(reverse("import_dashboard"))
+        self.assertRedirects(
+            response,
+            reverse("portal_settings") + "?tab=imports",
+            fetch_redirect_response=False,
+        )
+
+    def test_portal_settings_imports_tab_renders_wizard_entry_points(self):
+        response = self.client.get(reverse("portal_settings") + "?tab=imports")
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "imports/dashboard.html")
-        self.assertContains(response, "Data Imports")
+        self.assertContains(response, "Data Import Center")
         self.assertContains(response, "Students")
         self.assertContains(response, "Parents")
         self.assertContains(response, "Student-Parent Relationships")
         self.assertContains(response, "Mentors")
         self.assertContains(response, "Schools")
         self.assertContains(response, "Attendance")
-        self.assertContains(response, reverse("students_sample_csv"))
-        self.assertContains(response, reverse("parents_sample_csv"))
-        self.assertContains(response, reverse("relationships_sample_csv"))
-        self.assertContains(response, reverse("mentors_sample_csv"))
-        self.assertContains(response, reverse("schools_sample_csv"))
-        self.assertContains(response, reverse("attendance_sample_csv"))
+        # Wizard entry points (sample CSV downloads intentionally removed)
+        self.assertContains(response, reverse("import_wizard", args=["students"]))
+        self.assertContains(response, reverse("import_wizard", args=["parents"]))
+        self.assertContains(response, reverse("import_wizard", args=["relationships"]))
+        self.assertContains(response, reverse("import_wizard", args=["mentors"]))
+        self.assertContains(response, reverse("import_wizard", args=["schools"]))
+        self.assertContains(response, reverse("import_wizard", args=["attendance"]))

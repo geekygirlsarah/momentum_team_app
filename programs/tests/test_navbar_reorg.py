@@ -235,11 +235,13 @@ class PreviouslyOrphanedPagesNowLinkedTests(TestCase):
         self.assertContains(response, reverse("program_create"))
         self.assertContains(response, "New Program")
 
-    def test_import_dashboard_link_added_to_admin_dropdown(self):
+    def test_import_data_link_points_to_portal_settings_imports(self):
         self._login()
         response = self.client.get(reverse("program_list"))
-        self.assertContains(response, reverse("import_dashboard"))
+        self.assertContains(response, reverse("portal_settings") + "?tab=imports")
         self.assertContains(response, "Import Data")
+        # Import UI is consolidated into Portal Settings (not a separate admin page).
+        self.assertNotContains(response, 'href="%s"' % reverse("import_dashboard"))
 
     def test_all_student_photos_link_added_to_students_dropdown(self):
         self._login()

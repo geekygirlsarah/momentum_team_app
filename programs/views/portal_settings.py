@@ -804,10 +804,10 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         }
 
     def _imports_context(self, request, org):
-        programs = self._programs_queryset(org)
+        from programs.utils.importing.registry import get_import_specs
+
         return {
-            "programs": programs,
-            "attendance_programs": self._attendance_programs(programs),
+            "import_specs": get_import_specs(),
         }
 
     def _onboarding_context(self, request, org):
