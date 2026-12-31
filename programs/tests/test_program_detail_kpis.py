@@ -14,6 +14,8 @@ from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
+    BackgroundCheck,
+    BackgroundCheckType,
     Enrollment,
 )
 from programs.models import Group as ProgramGroup
@@ -137,6 +139,42 @@ class ProgramDetailKPITests(TestCase):
             organization=self.organization,
             login_email=user.email,
         )
+
+    def test_program_detail_renders_kpi_cards_and_action_dropdowns(self):
+        self._login_as(self.lead_user, "LeadMentor")
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Manage Roster")
+        self.assertContains(response, "Views")
+        self.assertContains(response, "Finances")
+        self.assertEqual(response.context["active_enrollments_count"], 1)
+        self.assertContains(response, "Active Students")
+        self.assertContains(response, "Jane Doe")
+        self.assertContains(response, "FRC 3504")
+
+    def test_program_detail_shows_bg_check_needed_until_required_checks_are_cleared(
+        self,
+    ):
+        self._login_as(self.lead_user, "LeadMentor")
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "BG Check Needed")
+
+        active_types = BackgroundCheckType.objects.filter(
+            is_active=True, applies_to_students=True
+        )
+        for check_type in active_types:
+            BackgroundCheck.objects.create(
+                student=self.student,
+                check_type=check_type,
+                cleared=True,
+                obtained_date=datetime.date.today() - datetime.timedelta(days=365),
+            )
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "BG Check Needed")
 
     def test_health_warning_callout_rendered_when_medical_info_exists(self):
         # Set allergies on student

@@ -13,7 +13,7 @@ from programs.models import Adult, Program, ProgramFeature, School, Student
 from .base import make_lead_mentor_user, scoped_test_login
 
 
-class Phase3AttendanceUITests(TestCase):
+class AttendanceSummaryViewTests(TestCase):
     def setUp(self):
         self.mentor_group, _ = Group.objects.get_or_create(name="Mentor")
 

@@ -218,8 +218,45 @@ class ParentPaymentsViewTests(TestCase):
             ),
         )
         self.assertEqual(response.context["grand_total"], Decimal("130.00"))
+        self.assertContains(response, "Total Due: $130.00")
+        self.assertContains(response, "Apply for Sliding Scale")
         self.assertEqual(len(response.context["student_rows"]), 1)
         self.assertEqual(len(response.context["student_rows"][0]["program_rows"]), 2)
+
+    def test_parent_dashboard_family_total_due_banner(self):
+        self._login_as(self.parent_user, "Parent")
+        response = self.client.get(reverse("profile_dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["family_total_owed"], Decimal("130.00"))
+        self.assertContains(response, "Total Due:")
+        self.assertContains(response, "$130.00")
+        self.assertContains(response, "Pay Dues")
+        self.assertContains(response, reverse("parent_payments"))
+
+    def test_parent_payments_paid_in_full_state(self):
+        Fee.objects.all().delete()
+        Payment.objects.all().delete()
+
+        self._login_as(self.parent_user, "Parent")
+        response = self.client.get(reverse("parent_payments"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["grand_total"], Decimal("0.00"))
+        self.assertContains(response, "Paid in Full")
+
+    def test_parent_can_view_program_student_balance_sheet(self):
+        self._login_as(self.parent_user, "Parent")
+        response = self.client.get(
+            reverse(
+                "program_student_balance", args=[self.program_a.pk, self.student.pk]
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Balance Sheet")
+        self.assertContains(response, "Program A Fee")
+        self.assertContains(response, "Printable Version")
 
     def test_parent_payments_shows_withdraw_button_for_pending_sliding_scale(self):
         application = SlidingScale.objects.create(
@@ -234,6 +271,7 @@ class ParentPaymentsViewTests(TestCase):
         response = self.client.get(reverse("parent_payments"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sliding Scale")
+        self.assertContains(response, "Pending Review")
         self.assertContains(response, "Application pending review by a Lead Mentor.")
         withdraw_url = reverse("sliding_scale_withdraw", args=[application.pk])
         self.assertContains(response, withdraw_url)

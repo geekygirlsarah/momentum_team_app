@@ -1,4 +1,4 @@
-from datetime import date, time, timedelta
+from datetime import time, timedelta
 
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
@@ -8,14 +8,12 @@ from django.utils import timezone
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from organizations.utils import update_organization_settings
-from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import Adult, Program, ProgramFeature, School, Student
 
 
-class Phase3OutreachUITests(TestCase):
+class EventListRoleSummaryTests(TestCase):
     def setUp(self):
-        self.lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.mentor_group, _ = Group.objects.get_or_create(name="Mentor")
 
         self.school = School.objects.create(name="Test High")

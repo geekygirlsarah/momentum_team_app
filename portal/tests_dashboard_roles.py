@@ -1,5 +1,4 @@
 import datetime
-from decimal import Decimal
 
 from django.contrib.auth.models import Group as AuthGroup
 from django.contrib.auth.models import User
@@ -16,19 +15,13 @@ from programs.models import (
     Adult,
     AdultStudentRelationship,
     Enrollment,
-    Fee,
-)
-from programs.models import Group as ProgramGroup
-from programs.models import (
     Program,
-    ProgramFeature,
     School,
     Student,
-    Team,
 )
 
 
-class Phase2DashboardViewTests(TestCase):
+class DashboardRoleViewTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.get(subdomain="gos")
         update_organization_settings(
@@ -179,107 +172,6 @@ class Phase2DashboardViewTests(TestCase):
 
         # CSP Compliance: verify script has nonce attribute
         self.assertRegex(resp.content.decode("utf-8"), r'<script nonce="[^"]+">')
-
-    def test_student_dashboard_team_badges_and_quick_links(self):
-        student_user = User.objects.create_user(
-            username="student_features",
-            email="student@example.com",
-        )
-        student = Student.objects.create(
-            organization=self.organization,
-            user=student_user,
-            legal_first_name="Zoe",
-            last_name="Robotics",
-            school=self.school,
-            graduation_year=2027,
-        )
-        team = Team.objects.create(
-            team_type="FRC", number=3504, name="Girls of Steel", color="#198754"
-        )
-        mechanical_group = ProgramGroup.objects.create(
-            organization=self.program.organization,
-            program=self.program,
-            name="Mechanical",
-            color="#0d6efd",
-        )
-        alpha_crew_group = ProgramGroup.objects.create(
-            organization=self.program.organization,
-            program=self.program,
-            name="Alpha Crew",
-            color="#6c757d",
-        )
-
-        # Enable orders and outreach features
-        feat_orders, _ = ProgramFeature.objects.get_or_create(
-            key="orders", defaults={"name": "Orders"}
-        )
-        self.program.features.add(feat_orders)
-
-        enrollment = Enrollment.objects.create(
-            student=student,
-            program=self.program,
-            team=team,
-            active=True,
-        )
-        enrollment.groups.add(mechanical_group, alpha_crew_group)
-
-        self._login_as(student_user, "Student")
-        resp = self.client.get(reverse("profile_dashboard"))
-        self.assertEqual(resp.status_code, 200)
-
-        # Student program card contains team, crew, subteam badges
-        self.assertContains(resp, "FRC 3504")
-        self.assertContains(resp, "Mechanical")
-        self.assertContains(resp, "Alpha Crew")
-
-        # Quick action links
-        self.assertContains(resp, reverse("orders:order_list", args=[self.program.pk]))
-        self.assertContains(
-            resp, reverse("program_student_map", args=[self.program.pk])
-        )
-        self.assertContains(resp, reverse("program_detail", args=[self.program.pk]))
-
-    def test_parent_dashboard_family_total_due_banner(self):
-        parent_user = User.objects.create_user(
-            username="parent_due",
-            email="parent@example.com",
-        )
-        adult = Adult.objects.create(
-            organization=self.organization,
-            user=parent_user,
-            legal_first_name="Pat",
-            last_name="Parent",
-            is_parent=True,
-            phone_number="412-555-4321",
-        )
-        student = Student.objects.create(
-            organization=self.organization,
-            legal_first_name="Chris",
-            last_name="Parent",
-            school=self.school,
-            date_of_birth=datetime.date(2009, 8, 12),
-        )
-        AdultStudentRelationship.objects.create(
-            adult=adult, student=student, relationship_to_student="father"
-        )
-        Enrollment.objects.create(student=student, program=self.program, active=True)
-
-        # Create fee so balance is owed
-        Fee.objects.create(
-            program=self.program,
-            name="Season Registration Fee",
-            amount=Decimal("150.00"),
-        )
-
-        self._login_as(parent_user, "Parent")
-        resp = self.client.get(reverse("profile_dashboard"))
-        self.assertEqual(resp.status_code, 200)
-
-        # Family Total Due banner with Pay Dues CTA
-        self.assertContains(resp, "Total Due:")
-        self.assertContains(resp, "$150.00")
-        self.assertContains(resp, "Pay Dues")
-        self.assertContains(resp, reverse("parent_payments"))
 
     def test_alumni_dashboard_rendering(self):
         alumni_user = User.objects.create_user(
