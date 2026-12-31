@@ -10,7 +10,7 @@ from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
-from organizations.login_email_policy import login_email_policy_problem
+from organizations.login_email_policy import login_email_policy_error_message
 from organizations.login_email_recovery import _require_bound_owner
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -47,31 +47,31 @@ def _platform_actor(request):
 
 
 def _check_address(organization, email, roles=()):
-    key = normalize_login_email(email)
+    normalized_login_email = normalize_login_email(email)
     if organization is not None:
-        problem = login_email_policy_problem(organization, roles, email)
+        problem = login_email_policy_error_message(organization, roles, email)
         if problem:
             raise ValidationError(problem)
     if (
         AccountOwnership.objects.filter(
-            organization=organization, login_email_key=key
+            organization=organization, login_email_key=normalized_login_email
         ).exists()
         or ScopedLoginAddress.objects.filter(
-            organization=organization, email_key=key
+            organization=organization, email_key=normalized_login_email
         ).exists()
     ):
         raise ValidationError("The initial login address is unavailable in this scope.")
-    return key
+    return normalized_login_email
 
 
-def _create_ownership(user, organization, email, key):
+def _create_ownership(user, organization, email, normalized_login_email):
     try:
         with transaction.atomic():
             return AccountOwnership.objects.create(
                 user=user,
                 organization=organization,
                 login_email=email.strip(),
-                login_email_key=key,
+                login_email_key=normalized_login_email,
             )
     except IntegrityError as exc:
         raise ValidationError(
@@ -83,11 +83,11 @@ def _create_ownership(user, organization, email, key):
 def prepare_platform_account(request, login_email):
     """Create a separate platform user whose login address still needs proof."""
     actor = _platform_actor(request)
-    key = _check_address(None, login_email)
+    normalized_login_email = _check_address(None, login_email)
     user = get_user_model().objects.create_superuser(
         username=f"platform-{uuid.uuid4().hex}", email="", password=None
     )
-    _create_ownership(user, None, login_email, key)
+    _create_ownership(user, None, login_email, normalized_login_email)
     audit = log_event(
         request=request,
         event=AuditEvent.ACCOUNT_CREATED,
@@ -159,8 +159,10 @@ def convert_superuser_to_tenant(
     tenant_roles = memberships.filter(
         organization=organization, is_active=True
     ).values_list("role", flat=True)
-    key = _check_address(organization, login_email, tenant_roles)
-    ownership = _create_ownership(user, organization, login_email, key)
+    normalized_login_email = _check_address(organization, login_email, tenant_roles)
+    ownership = _create_ownership(
+        user, organization, login_email, normalized_login_email
+    )
     was_staff = user.is_staff
     added_lead_group = not user.groups.filter(pk=lead_group.pk).exists()
     user.groups.add(lead_group)

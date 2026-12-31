@@ -185,10 +185,12 @@ class ToSendEmailBackend(BaseEmailBackend):
     @staticmethod
     def _batch_results(response):
         try:
-            result = response.json()
+            response_data = response.json()
         except (TypeError, ValueError):
             return None
-        results = result.get("results") if isinstance(result, dict) else None
+        results = (
+            response_data.get("results") if isinstance(response_data, dict) else None
+        )
         return results if isinstance(results, list) else None
 
     def _record_batch_successes(self, chunk, results):

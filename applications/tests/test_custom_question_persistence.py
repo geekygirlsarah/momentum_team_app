@@ -133,7 +133,7 @@ class CustomQuestionPersistenceTests(TestCase):
             ),
         ):
             response = MentorClearanceInterestView.as_view()(
-                request, app_id=self.app.application_id
+                request, application_id=self.app.application_id
             )
 
         self.assertEqual(response.status_code, 302)
@@ -159,7 +159,7 @@ class CustomQuestionPersistenceTests(TestCase):
             ),
         ):
             response = MentorClearanceInterestView.as_view()(
-                request, app_id=self.app.application_id
+                request, application_id=self.app.application_id
             )
 
         self.assertEqual(response.status_code, 302)

@@ -44,7 +44,7 @@ class ApplicantCustomQuestionTests(TestCase):
     def url(self, name, application=None):
         return reverse(
             name,
-            kwargs={"app_id": (application or self.application).application_id},
+            kwargs={"application_id": (application or self.application).application_id},
         )
 
     def test_step6_freezes_and_renders_program_question_wording(self):
@@ -123,7 +123,10 @@ class ApplicantCustomQuestionTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step7",
+                kwargs={"application_id": self.application.application_id},
+            ),
             fetch_redirect_response=False,
         )
         self.application.refresh_from_db()
@@ -166,7 +169,10 @@ class ApplicantCustomQuestionTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step7",
+                kwargs={"application_id": self.application.application_id},
+            ),
             fetch_redirect_response=False,
         )
         self.application.refresh_from_db()
@@ -211,7 +217,10 @@ class ApplicantCustomQuestionTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step7",
+                kwargs={"application_id": self.application.application_id},
+            ),
             fetch_redirect_response=False,
         )
         self.application.refresh_from_db()
@@ -246,7 +255,7 @@ class ApplicantCustomQuestionTests(TestCase):
         post_response = self.client.post(self.url("apply_step9"), {"confirm": "on"})
 
         expected = reverse(
-            "apply_step6", kwargs={"app_id": self.application.application_id}
+            "apply_step6", kwargs={"application_id": self.application.application_id}
         )
         self.assertRedirects(get_response, expected, fetch_redirect_response=False)
         self.assertRedirects(post_response, expected, fetch_redirect_response=False)
@@ -303,5 +312,5 @@ class ApplicantCustomQuestionTests(TestCase):
 
         with self.assertRaises(Http404):
             Step6ExperienceView.as_view()(
-                request, app_id=foreign_application.application_id
+                request, application_id=foreign_application.application_id
             )

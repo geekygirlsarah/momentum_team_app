@@ -184,7 +184,7 @@ class TenantRateLimitTestCase(TestCase):
 
     def start_application(self, **fields):
         response = self.client.post(reverse("apply_start"))
-        application_id = resolve(response.url).kwargs["app_id"]
+        application_id = resolve(response.url).kwargs["application_id"]
         application = Application.objects.get(application_id=application_id)
         for field, value in fields.items():
             setattr(application, field, value)
@@ -281,7 +281,9 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
 
     def test_otp_send_limit_exceeded_returns_429(self):
         app = self.start_application(applicant_type="parent", email="kid@example.com")
-        url = reverse("apply_step3_resend", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "apply_step3_resend", kwargs={"application_id": app.application_id}
+        )
         for _ in range(5):
             response = self.client.post(url)
             self.assertEqual(response.status_code, 302)
@@ -298,10 +300,10 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
             applicant_type="parent", email="two@example.com"
         )
         url_one = reverse(
-            "apply_step3_resend", kwargs={"app_id": app_one.application_id}
+            "apply_step3_resend", kwargs={"application_id": app_one.application_id}
         )
         url_two = reverse(
-            "apply_step3_resend", kwargs={"app_id": app_two.application_id}
+            "apply_step3_resend", kwargs={"application_id": app_two.application_id}
         )
         for _ in range(5):
             self.client.post(url_one)
@@ -312,7 +314,7 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
 
     def test_step2_otp_issuance_counts_toward_send_limit(self):
         app = self.start_application()
-        url = reverse("apply_step2", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step2", kwargs={"application_id": app.application_id})
         for _ in range(5):
             response = self.client.post(
                 url, {"applicant_type": "parent", "email": "spam@example.com"}
@@ -334,7 +336,7 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
             email="spam2@example.com",
             current_step=3,
         )
-        url = reverse("apply_step3", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step3", kwargs={"application_id": app.application_id})
         for _ in range(5):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
@@ -359,7 +361,7 @@ class OtpVerifyRateLimitTests(TenantRateLimitTestCase):
 
     def test_otp_verify_limit_exceeded_returns_429(self):
         app = self._app()
-        url = reverse("apply_step3", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step3", kwargs={"application_id": app.application_id})
         for _ in range(10):
             response = self.client.post(url, {"code": "000000"})
             self.assertEqual(response.status_code, 200)  # wrong code re-renders
@@ -370,8 +372,12 @@ class OtpVerifyRateLimitTests(TenantRateLimitTestCase):
     def test_otp_verify_limit_is_independent_per_application(self):
         app_one = self._app()
         app_two = self._app()
-        url_one = reverse("apply_step3", kwargs={"app_id": app_one.application_id})
-        url_two = reverse("apply_step3", kwargs={"app_id": app_two.application_id})
+        url_one = reverse(
+            "apply_step3", kwargs={"application_id": app_one.application_id}
+        )
+        url_two = reverse(
+            "apply_step3", kwargs={"application_id": app_two.application_id}
+        )
         for _ in range(10):
             self.client.post(url_one, {"code": "000000"})
         self.assertEqual(self.client.post(url_one, {"code": "000000"}).status_code, 429)
@@ -386,7 +392,9 @@ class OtpLimitDisabledTests(TenantRateLimitTestCase):
 
     def test_otp_send_never_blocked_when_disabled(self):
         app = self.start_application(applicant_type="parent", email="kid@example.com")
-        url = reverse("apply_step3_resend", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "apply_step3_resend", kwargs={"application_id": app.application_id}
+        )
         for _ in range(15):
             response = self.client.post(url)
             self.assertEqual(response.status_code, 302)

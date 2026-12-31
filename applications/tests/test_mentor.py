@@ -43,13 +43,13 @@ class MentorFlowTests(TestCase):
 
     def set_mentor_type_and_email(self, app, email):
         return self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": Application.Type.MENTOR, "email": email},
         )
 
     def verify_browser(self, app):
         url = reverse(
-            "apply_browser_verification", kwargs={"app_id": app.application_id}
+            "apply_browser_verification", kwargs={"application_id": app.application_id}
         )
         with (
             patch(
@@ -77,7 +77,7 @@ class MentorFlowTests(TestCase):
         response = self.set_mentor_type_and_email(app, "mentor@example.com")
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -90,12 +90,12 @@ class MentorFlowTests(TestCase):
         self.set_mentor_type_and_email(app, "fresh@example.com")
         code = self.email_otp()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": code},
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -104,11 +104,11 @@ class MentorFlowTests(TestCase):
         # send a mentor to the student program-selection step.
         app = self.verified_mentor_app()
         response = self.client.get(
-            reverse("apply_step3", kwargs={"app_id": app.application_id})
+            reverse("apply_step3", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -121,18 +121,18 @@ class MentorFlowTests(TestCase):
         app.data = {"mentor_info": {"legal_first_name": "Alex", "last_name": "Lee"}}
         app.save()
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": "mentor", "email": "newmentor@example.com"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         response = self.client.get(response["Location"])
         self.assertRedirects(
             response,
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -147,12 +147,14 @@ class MentorFlowTests(TestCase):
         self.set_mentor_type_and_email(app, "onfile@example.com")
         code = self.email_otp()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": code},
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_blocked", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_mentor_blocked", kwargs={"application_id": app.application_id}
+            ),
             fetch_redirect_response=False,
         )
 
@@ -165,7 +167,9 @@ class MentorFlowTests(TestCase):
         )
         app = self.verified_mentor_app(email="onfile@example.com")
         response = self.client.get(
-            reverse("apply_mentor_blocked", kwargs={"app_id": app.application_id})
+            reverse(
+                "apply_mentor_blocked", kwargs={"application_id": app.application_id}
+            )
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "already")
@@ -176,18 +180,19 @@ class MentorFlowTests(TestCase):
         app = self.start_application()
         self.set_mentor_type_and_email(app, "x@example.com")
         response = self.client.get(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id})
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
             reverse(
-                "apply_browser_verification", kwargs={"app_id": app.application_id}
+                "apply_browser_verification",
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
         self.verify_browser(app)
         response = self.client.get(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id})
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         app.refresh_from_db()
@@ -204,7 +209,7 @@ class MentorFlowTests(TestCase):
         app.save()
         self.verify_browser(app)
         response = self.client.get(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id})
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id})
         )
         # Non-mentor should be redirected away (to their own flow).
         self.assertEqual(response.status_code, 302)
@@ -213,7 +218,7 @@ class MentorFlowTests(TestCase):
     def test_mentor_info_post_saves_and_advances(self):
         app = self.verified_mentor_app()
         response = self.client.post(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Alex",
                 "preferred_first_name": "",
@@ -230,7 +235,7 @@ class MentorFlowTests(TestCase):
             response,
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -248,13 +253,15 @@ class MentorFlowTests(TestCase):
         response = self.client.post(
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             {"interested": "no"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_confirm", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_mentor_confirm", kwargs={"application_id": app.application_id}
+            ),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -268,7 +275,7 @@ class MentorFlowTests(TestCase):
         response = self.client.post(
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             {"interested": "yes"},
         )
@@ -276,7 +283,7 @@ class MentorFlowTests(TestCase):
             response,
             reverse(
                 "apply_mentor_clearance_detail",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -288,14 +295,14 @@ class MentorFlowTests(TestCase):
         response = self.client.get(
             reverse(
                 "apply_mentor_clearance_detail",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             )
         )
         self.assertRedirects(
             response,
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -307,13 +314,15 @@ class MentorFlowTests(TestCase):
         response = self.client.post(
             reverse(
                 "apply_mentor_clearance_detail",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             {"paca": "have", "patch": "need", "fbi": "need"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_confirm", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_mentor_confirm", kwargs={"application_id": app.application_id}
+            ),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -341,7 +350,7 @@ class MentorFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "apply_mentor_clearance_detail",
-                    kwargs={"app_id": app.application_id},
+                    kwargs={"application_id": app.application_id},
                 ),
                 {"paca": "have", "patch": "need", "fbi": "need"},
             )
@@ -350,7 +359,7 @@ class MentorFlowTests(TestCase):
             response,
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -378,14 +387,14 @@ class MentorFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "apply_mentor_clearance_detail",
-                    kwargs={"app_id": app.application_id},
+                    kwargs={"application_id": app.application_id},
                 ),
                 {"paca": "have", "patch": "need", "fbi": "need"},
             )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": app.application_id}),
+            reverse("apply_submitted", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -423,12 +432,14 @@ class MentorFlowTests(TestCase):
         }
         app.save()
         response = self.client.post(
-            reverse("apply_mentor_confirm", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_mentor_confirm", kwargs={"application_id": app.application_id}
+            ),
             {"confirm": "on"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": app.application_id}),
+            reverse("apply_submitted", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -444,13 +455,15 @@ class MentorFlowTests(TestCase):
         submitted_at = app.submitted_at
 
         response = self.client.post(
-            reverse("apply_mentor_confirm", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_mentor_confirm", kwargs={"application_id": app.application_id}
+            ),
             {"confirm": "on"},
         )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": app.application_id}),
+            reverse("apply_submitted", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -477,14 +490,18 @@ class MentorFlowTests(TestCase):
 
         with patch.object(ConfirmSubmitForm, "is_valid", new=is_valid):
             response = self.client.post(
-                reverse("apply_mentor_confirm", kwargs={"app_id": app.application_id}),
+                reverse(
+                    "apply_mentor_confirm",
+                    kwargs={"application_id": app.application_id},
+                ),
                 {"confirm": "on"},
             )
 
         self.assertRedirects(
             response,
             reverse(
-                "apply_browser_verification", kwargs={"app_id": app.application_id}
+                "apply_browser_verification",
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -499,7 +516,7 @@ class MentorFlowTests(TestCase):
         app.status = Application.Status.SUBMITTED
         app.save()
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, app.application_id)
@@ -515,11 +532,11 @@ class MentorFlowTests(TestCase):
             current_step=3,
         )
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -529,11 +546,11 @@ class MentorFlowTests(TestCase):
         app.current_step = 5
         app.save(update_fields=["current_step", "updated_at"])
         response = self.client.get(
-            reverse("apply_continue", kwargs={"app_id": app.application_id})
+            reverse("apply_continue", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -541,11 +558,11 @@ class MentorFlowTests(TestCase):
         app = self.verified_mentor_app()
         # current_step=5 (past OTP) and no mentor_info yet.
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -554,13 +571,13 @@ class MentorFlowTests(TestCase):
         app.data = {"mentor_info": {"legal_first_name": "A", "last_name": "L"}}
         app.save()
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
             reverse(
                 "apply_mentor_clearance_interest",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -570,10 +587,10 @@ class MentorFlowTests(TestCase):
         app.status = Application.Status.SUBMITTED
         app.save()
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": app.application_id}),
+            reverse("apply_submitted", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )

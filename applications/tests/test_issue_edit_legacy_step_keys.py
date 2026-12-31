@@ -133,7 +133,9 @@ class LegacyStepKeyRegressionTests(TestCase):
                 "step6_handoff": {"parent_email": "pat@example.com"},
             }
         )
-        url = reverse("application_review_edit", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "application_review_edit", kwargs={"application_id": app.application_id}
+        )
 
         # GET prefills from the legacy keys (student legal name + parent name).
         response = self.client.get(url)
@@ -175,7 +177,7 @@ class LegacyStepKeyRegressionTests(TestCase):
             }
         )
         url = reverse(
-            "application_review_detail", kwargs={"app_id": app.application_id}
+            "application_review_detail", kwargs={"application_id": app.application_id}
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -241,7 +243,9 @@ class LegacyStepKeyRegressionTests(TestCase):
         app = _make_application(
             {"step5-student": {"legal_first_name": "Grace", "last_name": "Hopper"}}
         )
-        url = reverse("application_review_edit", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "application_review_edit", kwargs={"application_id": app.application_id}
+        )
         response = self.client.get(url)
         version = response.context["form"].initial["custom_snapshot_version"]
         response = self.client.post(

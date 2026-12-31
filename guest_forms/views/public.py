@@ -37,8 +37,8 @@ class GuestFormIndexView(View):
             .filter(is_active=True)
             .order_by("display_order", "name")
         )
-        ctx = {"forms": forms}
-        return render(request, self.template_name, ctx)
+        context = {"forms": forms}
+        return render(request, self.template_name, context)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -54,11 +54,11 @@ class GuestFormDetailView(View):
         )
         form = GuestFormSubmissionForm(guest_form=guest_form)
 
-        ctx = {
+        context = {
             "guest_form": guest_form,
             "form": form,
         }
-        return render(request, self.template_name, ctx)
+        return render(request, self.template_name, context)
 
     def post(self, request, slug):
         org = _request_organization(request)
@@ -112,11 +112,11 @@ class GuestFormDetailView(View):
 
             return redirect("guest_form_submitted", slug=guest_form.slug)
 
-        ctx = {
+        context = {
             "guest_form": guest_form,
             "form": form,
         }
-        return render(request, self.template_name, ctx)
+        return render(request, self.template_name, context)
 
 
 @method_decorator(never_cache, name="dispatch")

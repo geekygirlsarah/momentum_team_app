@@ -54,16 +54,16 @@ def _from_email(organization=None) -> str:
     from organizations.sending_domains import require_approved_sender
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(
+    organization_email_settings = get_organization_email_settings(
         organization, raise_database_errors=organization is not None
     )
     email = (
-        org_cfg.get("notification_from_email")
+        organization_email_settings.get("notification_from_email")
         or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
         or getattr(settings, "DEFAULT_FROM_EMAIL", "")
         or "no-reply@example.com"
     )
-    name = org_cfg.get("sender_display_name") or getattr(
+    name = organization_email_settings.get("sender_display_name") or getattr(
         settings, "DEFAULT_FROM_NAME", None
     )
     if name and "<" not in email:
@@ -71,27 +71,29 @@ def _from_email(organization=None) -> str:
     return require_approved_sender(organization, email)
 
 
-def _build_app_email_ctx(
-    application: Optional[Application] = None, extra_ctx: Optional[dict] = None
+def _build_application_email_context(
+    application: Optional[Application] = None, extra_context: Optional[dict] = None
 ) -> dict:
     from organizations.utils import get_organization_email_settings
 
     org = application.organization if application else None
-    org_cfg = get_organization_email_settings(org)
-    ctx = {
-        "org_email_settings": org_cfg,
+    organization_email_settings = get_organization_email_settings(org)
+    email_context = {
+        "org_email_settings": organization_email_settings,
         "organization": org,
     }
     if application:
-        ctx["application"] = application
-    if extra_ctx:
-        ctx.update(extra_ctx)
-    return ctx
+        email_context["application"] = application
+    if extra_context:
+        email_context.update(extra_context)
+    return email_context
 
 
 def _absolute_apply_url(request, application: Application) -> str:
     """Build an absolute URL the applicant can use to resume."""
-    path = reverse("apply_resume_link", kwargs={"app_id": application.application_id})
+    path = reverse(
+        "apply_resume_link", kwargs={"application_id": application.application_id}
+    )
     return _application_email_url(application, path)
 
 
@@ -133,8 +135,8 @@ def _send_html_email(
 
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(organization)
-    reply_to = org_cfg.get("reply_to_email") or getattr(
+    organization_email_settings = get_organization_email_settings(organization)
+    reply_to = organization_email_settings.get("reply_to_email") or getattr(
         settings, "DEFAULT_REPLY_TO_EMAIL", None
     )
     reply_to_list = [reply_to] if reply_to else None
@@ -198,17 +200,19 @@ def send_otp_email(
         return
 
     resume_url = _absolute_apply_url(request, application)
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "code": code,
             "resume_url": resume_url,
         },
     )
-    subject = render_to_string("account/email/login_code_subject.txt", ctx).strip()
+    subject = render_to_string(
+        "account/email/login_code_subject.txt", email_context
+    ).strip()
     subject = "".join(subject.splitlines())
-    text_body = render_to_string("account/email/login_code_message.txt", ctx)
-    html_body = render_to_string("account/email/login_code_message.html", ctx)
+    text_body = render_to_string("account/email/login_code_message.txt", email_context)
+    html_body = render_to_string("account/email/login_code_message.html", email_context)
 
     _send_html_email(
         subject=subject,
@@ -290,8 +294,8 @@ def get_student_emails(application: Application) -> List[str]:
         emails.append(application.email)
 
     # Check step 5 data (student info)
-    step5_data = (application.data or {}).get("step5-student", {})
-    personal_email = step5_data.get("personal_email")
+    student_profile_data = (application.data or {}).get("step5-student", {})
+    personal_email = student_profile_data.get("personal_email")
     if personal_email:
         emails.append(personal_email)
 
@@ -655,27 +659,29 @@ def send_parent_handoff_email(
         path = reverse(
             "apply_resume_link_with_token",
             kwargs={
-                "app_id": application.application_id,
+                "application_id": application.application_id,
                 "token": application.handoff_token,
             },
         )
     else:
         path = reverse(
             "apply_resume_link",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
     resume_url = _application_email_url(application, path)
     organization_name = (
         application.organization.name if application.organization else "Momentum"
     )
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "resume_url": resume_url,
         },
     )
-    text_body = render_to_string("applications/email/parent_handoff.txt", ctx)
-    html_body = render_to_string("applications/email/parent_handoff.html", ctx)
+    text_body = render_to_string("applications/email/parent_handoff.txt", email_context)
+    html_body = render_to_string(
+        "applications/email/parent_handoff.html", email_context
+    )
     _send_html_email(
         subject=f"A {organization_name} application is waiting for you",
         text_body=text_body,
@@ -695,13 +701,13 @@ def get_primary_parent_email(application: Application) -> Optional[str]:
     if application.profile_workflow_version == 1:
         return _linked_primary_guardian_email(application)
 
-    data = application.data or {}
-    step7 = data.get("step7-primaryparent") or {}
-    parent_email = (step7.get("email") or "").strip()
+    wizard_data = application.data or {}
+    primary_guardian_data = wizard_data.get("step7-primaryparent") or {}
+    parent_email = (primary_guardian_data.get("email") or "").strip()
     if parent_email:
         return parent_email
 
-    handoff_email = (data.get("step7_handoff") or {}).get("parent_email")
+    handoff_email = (wizard_data.get("step7_handoff") or {}).get("parent_email")
     if handoff_email:
         return handoff_email.strip()
 
@@ -719,11 +725,11 @@ def document_recipient(application: Application) -> str:
         return (application.email or "").strip().lower()
     if application.applicant_type != Application.Type.STUDENT:
         return ""
-    data = application.data
-    if not isinstance(data, dict):
+    wizard_data = application.data
+    if not isinstance(wizard_data, dict):
         return ""
-    handoff = data.get("step7_handoff")
-    primary = data.get("step7-primaryparent") or data.get("step7")
+    handoff = wizard_data.get("step7_handoff")
+    primary = wizard_data.get("step7-primaryparent") or wizard_data.get("step7")
     for record, key in ((handoff, "parent_email"), (primary, "email")):
         if isinstance(record, dict):
             email = record.get(key)
@@ -791,13 +797,13 @@ def _collect_applicant_recipients(application: Application) -> List[str]:
     - Parent applicant: their email plus the student's email if Step 5
       captured one different from the application email.
     """
-    data = application.data or {}
-    step5 = data.get("step5-student")
-    if not isinstance(step5, dict):
-        step5 = {}
-    step7 = data.get("step7-primaryparent")
-    if not isinstance(step7, dict):
-        step7 = {}
+    wizard_data = application.data or {}
+    student_profile_data = wizard_data.get("step5-student")
+    if not isinstance(student_profile_data, dict):
+        student_profile_data = {}
+    primary_guardian_data = wizard_data.get("step7-primaryparent")
+    if not isinstance(primary_guardian_data, dict):
+        primary_guardian_data = {}
 
     candidates: List[str] = []
     # Primary applicant email (whoever started / verified the OTP).
@@ -805,11 +811,11 @@ def _collect_applicant_recipients(application: Application) -> List[str]:
         candidates.append(application.email)
     # Student's email captured on Step 5 (may differ from application.email
     # when a parent applied on behalf of a student who has their own email).
-    student_email = (step5.get("email") or "").strip()
+    student_email = (student_profile_data.get("email") or "").strip()
     if student_email:
         candidates.append(student_email)
     # Primary parent / guardian email from Step 7.
-    parent_email = (step7.get("email") or "").strip()
+    parent_email = (primary_guardian_data.get("email") or "").strip()
     if parent_email:
         candidates.append(parent_email)
 
@@ -836,14 +842,18 @@ def send_application_submitted_email(application: Application, request=None) -> 
         application.organization.name if application.organization else "Momentum"
     )
     resume_url = _absolute_apply_url(request, application)
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "resume_url": resume_url,
         },
     )
-    text_body = render_to_string("applications/email/application_submitted.txt", ctx)
-    html_body = render_to_string("applications/email/application_submitted.html", ctx)
+    text_body = render_to_string(
+        "applications/email/application_submitted.txt", email_context
+    )
+    html_body = render_to_string(
+        "applications/email/application_submitted.html", email_context
+    )
     _send_html_email(
         subject=f"Your {organization_name} application has been submitted",
         text_body=text_body,
@@ -871,10 +881,10 @@ def send_application_documents_required_email(
         application,
         reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         ),
     )
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "documents": documents,
@@ -882,10 +892,10 @@ def send_application_documents_required_email(
         },
     )
     text_body = render_to_string(
-        "applications/email/application_documents_required.txt", ctx
+        "applications/email/application_documents_required.txt", email_context
     )
     html_body = render_to_string(
-        "applications/email/application_documents_required.html", ctx
+        "applications/email/application_documents_required.html", email_context
     )
     _send_html_email(
         subject=f"Action needed: required forms for your {organization_name} application",
@@ -924,7 +934,7 @@ def send_application_approved_email(application: Application, request=None) -> N
     documents_url = _absolute_apply_url(request, application)
     has_required_documents = has_required_application_documents(application)
     required_documents_complete = required_application_documents_complete(application)
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "documents_url": documents_url,
@@ -932,8 +942,12 @@ def send_application_approved_email(application: Application, request=None) -> N
             "required_documents_complete": required_documents_complete,
         },
     )
-    text_body = render_to_string("applications/email/application_approved.txt", ctx)
-    html_body = render_to_string("applications/email/application_approved.html", ctx)
+    text_body = render_to_string(
+        "applications/email/application_approved.txt", email_context
+    )
+    html_body = render_to_string(
+        "applications/email/application_approved.html", email_context
+    )
     if application.is_mentor:
         subject = f"Your {organization_name} application has been approved"
     elif has_required_documents and required_documents_complete:
@@ -968,14 +982,18 @@ def send_application_declined_email(
     organization_name = (
         application.organization.name if application.organization else "Momentum"
     )
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "reason": (reason or "").strip(),
         },
     )
-    text_body = render_to_string("applications/email/application_declined.txt", ctx)
-    html_body = render_to_string("applications/email/application_declined.html", ctx)
+    text_body = render_to_string(
+        "applications/email/application_declined.txt", email_context
+    )
+    html_body = render_to_string(
+        "applications/email/application_declined.html", email_context
+    )
     _send_html_email(
         subject=f"An update on your {organization_name} application",
         text_body=text_body,
@@ -999,9 +1017,13 @@ def send_application_converted_email(application: Application, request=None) -> 
     organization_name = (
         application.organization.name if application.organization else "Momentum"
     )
-    ctx = _build_app_email_ctx(application)
-    text_body = render_to_string("applications/email/application_converted.txt", ctx)
-    html_body = render_to_string("applications/email/application_converted.html", ctx)
+    email_context = _build_application_email_context(application)
+    text_body = render_to_string(
+        "applications/email/application_converted.txt", email_context
+    )
+    html_body = render_to_string(
+        "applications/email/application_converted.html", email_context
+    )
     _send_html_email(
         subject=f"Welcome to {organization_name}!",
         text_body=text_body,
@@ -1208,29 +1230,29 @@ def _adult_from_data(parent_data: dict, organization, is_parent: bool = True):
 
     # Fill in any missing fields from the captured data, without
     # overwriting non-blank existing values.
-    def _fill(field, value):
+    def _fill_missing_adult_field(field, value):
         value = (value or "").strip() if isinstance(value, str) else value
         if value and not getattr(adult, field, None):
             setattr(adult, field, value)
 
-    _fill("legal_first_name", legal_first)
-    _fill("preferred_first_name", preferred_first)
-    _fill("last_name", last_name)
-    _fill("personal_email", email)
-    _fill("org_email", org_email)
-    _fill("org_account_id", org_account_id)
-    _fill("phone_number", parent_data.get("phone_number"))
-    _fill("phone_type", parent_data.get("phone_type"))
+    _fill_missing_adult_field("legal_first_name", legal_first)
+    _fill_missing_adult_field("preferred_first_name", preferred_first)
+    _fill_missing_adult_field("last_name", last_name)
+    _fill_missing_adult_field("personal_email", email)
+    _fill_missing_adult_field("org_email", org_email)
+    _fill_missing_adult_field("org_account_id", org_account_id)
+    _fill_missing_adult_field("phone_number", parent_data.get("phone_number"))
+    _fill_missing_adult_field("phone_type", parent_data.get("phone_type"))
     if parent_data.get("can_receive_texts") and not adult.can_receive_texts:
         adult.can_receive_texts = True
-    _fill("address", parent_data.get("address"))
-    _fill("city", parent_data.get("city"))
-    _fill("state", parent_data.get("state"))
-    _fill("zip_code", parent_data.get("zip_code"))
-    _fill("pronouns", parent_data.get("pronouns"))
-    _fill("discord_username", parent_data.get("discord_username"))
-    _fill("employer", parent_data.get("employer"))
-    _fill("notes", parent_data.get("notes"))
+    _fill_missing_adult_field("address", parent_data.get("address"))
+    _fill_missing_adult_field("city", parent_data.get("city"))
+    _fill_missing_adult_field("state", parent_data.get("state"))
+    _fill_missing_adult_field("zip_code", parent_data.get("zip_code"))
+    _fill_missing_adult_field("pronouns", parent_data.get("pronouns"))
+    _fill_missing_adult_field("discord_username", parent_data.get("discord_username"))
+    _fill_missing_adult_field("employer", parent_data.get("employer"))
+    _fill_missing_adult_field("notes", parent_data.get("notes"))
 
     # For boolean fields, only update if the existing value is False and we have a True value.
     if parent_data.get("email_updates") and not adult.email_updates:
@@ -1265,8 +1287,8 @@ def _student_from_application(application: Application):
     # applications convert; callers that care about the persist side-effect
     # run ``normalize_step_data(save=True)`` first.
     application.normalize_step_data(save=False)
-    data = application.data or {}
-    step5_raw = normalize_step_keys(data).get("step5-student")
+    wizard_data = application.data or {}
+    step5_raw = normalize_step_keys(wizard_data).get("step5-student")
     if not isinstance(step5_raw, dict):
         step5_raw = {}
     step5 = step5_raw.copy()
@@ -1290,10 +1312,12 @@ def _student_from_application(application: Application):
     ]
     candidate_emails = [e for e in candidate_emails if e]
     if student is None and candidate_emails:
-        q = Q()
+        candidate_email_query = Q()
         for e in candidate_emails:
-            q |= Q(personal_email__iexact=e) | Q(org_email__iexact=e)
-        student = students.filter(q).first()
+            candidate_email_query |= Q(personal_email__iexact=e) | Q(
+                org_email__iexact=e
+            )
+        student = students.filter(candidate_email_query).first()
 
     if student is None:
         legal_first = (step5.get("legal_first_name") or "").strip()
@@ -1330,18 +1354,18 @@ def _student_from_application(application: Application):
         )
 
     # Apply / fill from step5 without overwriting non-blank existing values.
-    def _fill(field, value):
+    def _fill_missing_student_field(field, value):
         value = (value or "").strip() if isinstance(value, str) else value
         if value and not getattr(student, field, None):
             setattr(student, field, value)
 
-    _fill("legal_first_name", step5.get("legal_first_name"))
-    _fill(
+    _fill_missing_student_field("legal_first_name", step5.get("legal_first_name"))
+    _fill_missing_student_field(
         "preferred_first_name",
         step5.get("preferred_first_name") or step5.get("first_name"),
     )
-    _fill("last_name", step5.get("last_name"))
-    _fill("pronouns", step5.get("pronouns"))
+    _fill_missing_student_field("last_name", step5.get("last_name"))
+    _fill_missing_student_field("pronouns", step5.get("pronouns"))
     if step5.get("date_of_birth") and not student.date_of_birth:
         student.date_of_birth = step5["date_of_birth"]
 
@@ -1349,36 +1373,40 @@ def _student_from_application(application: Application):
     personal_email = step5.get("personal_email")
     if not personal_email and application.applicant_type == Application.Type.STUDENT:
         personal_email = application.email
-    _fill("personal_email", personal_email)
+    _fill_missing_student_field("personal_email", personal_email)
 
     if "directory_consent" in step5:
         student.directory_consent = bool(step5["directory_consent"])
-    _fill("phone_number", step5.get("phone_number"))
-    _fill("phone_type", step5.get("phone_type"))
+    _fill_missing_student_field("phone_number", step5.get("phone_number"))
+    _fill_missing_student_field("phone_type", step5.get("phone_type"))
     if "can_receive_texts" in step5:
         student.can_receive_texts = bool(step5["can_receive_texts"])
-    _fill("address", step5.get("address"))
-    _fill("city", step5.get("city"))
-    _fill("state", step5.get("state"))
-    _fill("zip_code", step5.get("zip_code"))
+    _fill_missing_student_field("address", step5.get("address"))
+    _fill_missing_student_field("city", step5.get("city"))
+    _fill_missing_student_field("state", step5.get("state"))
+    _fill_missing_student_field("zip_code", step5.get("zip_code"))
     if step5.get("graduation_year") and not student.graduation_year:
         try:
             student.graduation_year = int(step5["graduation_year"])
         except (TypeError, ValueError):
             pass
-    _fill("tshirt_size", step5.get("tshirt_size"))
-    _fill("allergies", step5.get("allergies"))
-    _fill("dietary_restrictions", step5.get("dietary_restrictions"))
-    _fill("medical_notes", step5.get("medical_notes"))
+    _fill_missing_student_field("tshirt_size", step5.get("tshirt_size"))
+    _fill_missing_student_field("allergies", step5.get("allergies"))
+    _fill_missing_student_field(
+        "dietary_restrictions", step5.get("dietary_restrictions")
+    )
+    _fill_missing_student_field("medical_notes", step5.get("medical_notes"))
 
     # Experience / qualitative questions (from step6)
-    step6 = data.get("step6-experience")
+    step6 = wizard_data.get("step6-experience")
     if not isinstance(step6, dict):
         step6 = {}
-    _fill("interest_reason", step6.get("interest_reason"))
-    _fill("hoped_gains", step6.get("hoped_gains"))
-    _fill("prior_robotics_experience", step6.get("prior_robotics_experience"))
-    _fill("referral_source", step6.get("referral_source"))
+    _fill_missing_student_field("interest_reason", step6.get("interest_reason"))
+    _fill_missing_student_field("hoped_gains", step6.get("hoped_gains"))
+    _fill_missing_student_field(
+        "prior_robotics_experience", step6.get("prior_robotics_experience")
+    )
+    _fill_missing_student_field("referral_source", step6.get("referral_source"))
 
     # School: free-text -> lookup-or-create. If the applicant said their
     # school isn't listed, leave the field blank so Lead Mentors can follow up.
@@ -1507,9 +1535,9 @@ def convert_application_to_student(application: Application, request=None):
             except ValueError as exc:
                 raise ApplicationConversionError(str(exc)) from exc
         application.normalize_step_data(save=True)
-        data = application.data or {}
+        wizard_data = application.data or {}
         if application.applicant_type == Application.Type.MENTOR:
-            mentor_data = (data.get("mentor_info") or {}).copy()
+            mentor_data = (wizard_data.get("mentor_info") or {}).copy()
             # Ensure the verified email is used as personal_email if none provided in the form
             if not mentor_data.get("email"):
                 mentor_data["email"] = application.email
@@ -1546,10 +1574,10 @@ def convert_application_to_student(application: Application, request=None):
             return adult
 
         primary = _adult_from_data(
-            data.get("step7-primaryparent") or {}, organization=organization
+            wizard_data.get("step7-primaryparent") or {}, organization=organization
         )
         secondary = _adult_from_data(
-            data.get("step8-secondaryparent") or {}, organization=organization
+            wizard_data.get("step8-secondaryparent") or {}, organization=organization
         )
 
         student = _student_from_application(application)
@@ -1579,7 +1607,7 @@ def convert_application_to_student(application: Application, request=None):
         # Ensure bi-directional M2M relationship is also established with correct relationship type.
         from programs.models import AdultStudentRelationship
 
-        def link_guardian(adult, rel_data):
+        def link_guardian(adult, guardian_data):
             if adult.organization_id != organization_id:
                 raise ApplicationConversionError(
                     "Student contacts must belong to this organization."
@@ -1598,17 +1626,17 @@ def convert_application_to_student(application: Application, request=None):
                 student=student,
                 defaults={
                     "relationship_to_student": (
-                        rel_data.get("relationship_to_student") or "parent"
+                        guardian_data.get("relationship_to_student") or "parent"
                     )[:20],
                     "specific_relationship": (
-                        rel_data.get("specific_relationship") or ""
+                        guardian_data.get("specific_relationship") or ""
                     )[:100],
                 },
             )
 
         if primary:
-            rel_data = data.get("step7-primaryparent") or {}
-            _, created = link_guardian(primary, rel_data)
+            guardian_data = wizard_data.get("step7-primaryparent") or {}
+            _, created = link_guardian(primary, guardian_data)
             if created:
                 log_event(
                     request=request,
@@ -1616,14 +1644,14 @@ def convert_application_to_student(application: Application, request=None):
                     resource=student,
                     after={
                         "guardian": str(primary),
-                        "relationship": rel_data.get("relationship_to_student"),
+                        "relationship": guardian_data.get("relationship_to_student"),
                     },
                     notes="Primary guardian added via application conversion.",
                 )
 
         if secondary:
-            rel_data = data.get("step8-secondaryparent") or {}
-            _, created = link_guardian(secondary, rel_data)
+            guardian_data = wizard_data.get("step8-secondaryparent") or {}
+            _, created = link_guardian(secondary, guardian_data)
             if created:
                 log_event(
                     request=request,
@@ -1631,7 +1659,7 @@ def convert_application_to_student(application: Application, request=None):
                     resource=student,
                     after={
                         "guardian": str(secondary),
-                        "relationship": rel_data.get("relationship_to_student"),
+                        "relationship": guardian_data.get("relationship_to_student"),
                     },
                     notes="Secondary guardian added via application conversion.",
                 )
@@ -1696,14 +1724,18 @@ def send_lead_notification_email(application: Application, request=None) -> None
     )
     if not recipients:
         return
-    ctx = _build_app_email_ctx(
+    email_context = _build_application_email_context(
         application,
         {
             "applicant_data": application.data or {},
         },
     )
-    text_body = render_to_string("applications/email/lead_notification.txt", ctx)
-    html_body = render_to_string("applications/email/lead_notification.html", ctx)
+    text_body = render_to_string(
+        "applications/email/lead_notification.txt", email_context
+    )
+    html_body = render_to_string(
+        "applications/email/lead_notification.html", email_context
+    )
     _send_html_email(
         subject=f"New application: {application.application_id}",
         text_body=text_body,

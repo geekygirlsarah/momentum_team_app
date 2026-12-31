@@ -3,8 +3,8 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from organizations.login_email_policy import (
-    login_email_policy_problem,
-    organization_login_email_allowed,
+    login_email_policy_error_message,
+    user_roles_allow_login_email,
 )
 from organizations.models import (
     AccountOwnership,
@@ -36,7 +36,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         )
 
     def allowed(self, email):
-        return organization_login_email_allowed(self.user, self.organization, email)
+        return user_roles_allow_login_email(self.user, self.organization, email)
 
     def test_student_may_use_either_address_when_not_restricted(self):
         self.assertTrue(self.allowed("person@example.test"))
@@ -66,9 +66,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         )
         self.assertTrue(self.allowed("person@example.test"))
         self.assertFalse(
-            organization_login_email_allowed(
-                self.user, self.other, "person@example.test"
-            )
+            user_roles_allow_login_email(self.user, self.other, "person@example.test")
         )
 
     def test_inactive_accounts_memberships_and_organizations_fail_closed(self):
@@ -102,12 +100,12 @@ class StagedLoginEmailPolicyTests(TestCase):
             user=other_user, organization=self.organization, role="Student"
         )
         self.assertFalse(
-            organization_login_email_allowed(
+            user_roles_allow_login_email(
                 other_user, self.organization, "person@example.test"
             )
         )
         with self.assertRaises(ValueError):
-            organization_login_email_allowed(self.user, None, "person@example.test")
+            user_roles_allow_login_email(self.user, None, "person@example.test")
 
     def test_required_org_email_fails_closed_when_configuration_is_incomplete(self):
         self.membership.role = "Mentor"
@@ -140,16 +138,16 @@ class StagedLoginEmailPolicyTests(TestCase):
         stale = Organization.objects.get(pk=self.organization.pk)
         self.organization.set_setting("force_mentor_org_email", False)
         self.assertTrue(
-            organization_login_email_allowed(self.user, stale, "person@example.test")
+            user_roles_allow_login_email(self.user, stale, "person@example.test")
         )
 
     def test_policy_problem_names_strictest_role_and_domain_without_address(self):
         self.assertIsNone(
-            login_email_policy_problem(
+            login_email_policy_error_message(
                 self.organization, ["Mentor", "Parent"], "person@school.example"
             )
         )
-        problem = login_email_policy_problem(
+        problem = login_email_policy_error_message(
             self.organization, ["Mentor", "Parent"], "person@example.test"
         )
         self.assertIn("School requires Mentors to sign in", problem)
@@ -166,7 +164,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         ):
             with self.subTest(role=role):
                 self.organization.set_setting(setting, True)
-                problem = login_email_policy_problem(
+                problem = login_email_policy_error_message(
                     self.organization, [role], "person@example.test"
                 )
                 self.assertIn(f"requires {label} to sign in", problem)
@@ -174,7 +172,7 @@ class StagedLoginEmailPolicyTests(TestCase):
 
     def test_policy_problem_explains_unconfigured_organization_email(self):
         self.organization.set_setting("org_account_enabled", False)
-        problem = login_email_policy_problem(
+        problem = login_email_policy_error_message(
             self.organization, ["Mentor"], "person@school.example"
         )
         self.assertIn("organization email accounts are not set up", problem)

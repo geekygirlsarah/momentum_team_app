@@ -12,7 +12,7 @@ from django.db.models import Exists, F, OuterRef
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from organizations.login_email_policy import organization_login_email_allowed
+from organizations.login_email_policy import user_roles_allow_login_email
 from organizations.login_identity import (
     find_organization_identity,
     find_platform_identity,
@@ -85,9 +85,7 @@ def issue_challenge(request, email, *, client_ip):
     if (
         owner is not None
         and organization is not None
-        and not (
-            organization_login_email_allowed(user, organization, owner.login_email)
-        )
+        and not (user_roles_allow_login_email(user, organization, owner.login_email))
     ):
         logger.info("Scoped login identity denied by organization email policy.")
         owner = None
@@ -147,7 +145,7 @@ def _verify_challenge(request, challenge_id, code):
         return None
     if not constant_time_compare(challenge.identity_digest, _identity_digest(owner)):
         return None
-    if organization is not None and not organization_login_email_allowed(
+    if organization is not None and not user_roles_allow_login_email(
         owner.user, organization, owner.login_email
     ):
         ScopedLoginChallenge.objects.filter(

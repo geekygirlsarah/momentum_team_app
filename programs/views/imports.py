@@ -78,14 +78,14 @@ class _CompatImportView(LoginRequiredMixin, View):
         overwrite = request.POST.get("overwrite") == "1"
         policy = POLICY_OVERWRITE if overwrite else POLICY_ADD_ONLY
         dry_run = request.POST.get("dry_run") in ("1", "on", "true", "True")
-        options = {"match_mode": spec.default_match}
+        import_options = {"match_mode": spec.default_match}
         if spec.key == "enrollments":
-            options["program_id"] = request.POST.get("program_id")
-        ctx = ImportContext(
+            import_options["program_id"] = request.POST.get("program_id")
+        import_context = ImportContext(
             organization=organization,
             user=request.user,
             request=request,
-            options=options,
+            options=import_options,
         )
 
         try:
@@ -97,23 +97,27 @@ class _CompatImportView(LoginRequiredMixin, View):
 
         mapping = guess_mapping(headers, spec.fields)
         created = updated = skipped = errors = unchanged = 0
-        for raw in rows:
-            if not any(str(v).strip() for v in raw.values() if v is not None):
+        for raw_row in rows:
+            if not any(
+                str(value).strip() for value in raw_row.values() if value is not None
+            ):
                 skipped += 1
                 continue
-            parsed, errs = parse_mapped_row(raw, mapping, spec)
+            parsed, errs = parse_mapped_row(raw_row, mapping, spec)
             if errs:
                 errors += 1
                 continue
             try:
                 with transaction.atomic():
-                    res = spec.commit_row(parsed, ctx, policy, dry_run=dry_run)
+                    row_result = spec.commit_row(
+                        parsed, import_context, policy, dry_run=dry_run
+                    )
                     if dry_run:
                         transaction.set_rollback(True)
             except Exception:
                 errors += 1
                 continue
-            action = getattr(res, "action", "error")
+            action = getattr(row_result, "action", "error")
             if action == "create":
                 created += 1
             elif action == "update":

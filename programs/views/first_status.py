@@ -78,11 +78,11 @@ def _registered_team_ids(enrollment, teams):
 
     if registered_teams:
         selected_ids = set()
-        for value in (part.strip() for part in registered_teams.split(",")):
+        for team_reference in (entry.strip() for entry in registered_teams.split(",")):
             matches = [
                 team
                 for team in teams
-                if value
+                if team_reference
                 in {
                     str(team.number),
                     f"{team.team_type} {team.number}",

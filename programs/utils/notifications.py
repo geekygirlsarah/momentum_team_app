@@ -241,33 +241,33 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
             getattr(settings, "EMAIL_SENDER_ACCOUNTS", []) or []
         )
 
-    acc = None
+    sender_account = None
     if accounts and from_account and from_account not in ("DEFAULT", "MOMENTUM"):
         for a in accounts:
             if (a.get("key") or a.get("email")) == from_account:
-                acc = a
+                sender_account = a
                 break
 
     if (
         for_messaging
         and from_account not in (None, "", "DEFAULT", "MOMENTUM")
-        and acc is None
+        and sender_account is None
     ):
         raise SenderUnavailableError("The selected sender is no longer available.")
 
     if from_account == "MOMENTUM":
         raise SenderUnavailableError("The Momentum sender is no longer available.")
-    if acc:
-        alias = f"sender_{acc.get('key') or acc.get('email')}"
+    if sender_account:
+        alias = f"sender_{sender_account.get('key') or sender_account.get('email')}"
         raw_email = (
-            acc.get("email")
+            sender_account.get("email")
             or org_cfg.get("notification_from_email")
             or settings.DEFAULT_FROM_EMAIL
         )
-        display_name = acc.get("display_name")
+        display_name = sender_account.get("display_name")
         from_email = f'"{display_name}" <{raw_email}>' if display_name else raw_email
         reply_to = (
-            acc.get("reply_to")
+            sender_account.get("reply_to")
             or raw_email
             or org_cfg.get("reply_to_email")
             or getattr(settings, "DEFAULT_REPLY_TO_EMAIL", None)
@@ -342,13 +342,13 @@ def send_templated_notification(
     else:
         reply_to_list = list(reply_to)
 
-    ctx = dict(context) if context else {}
-    if "org_email_settings" not in ctx:
-        ctx["org_email_settings"] = org_cfg
-    if "organization" not in ctx:
-        ctx["organization"] = organization
+    email_context = dict(context) if context else {}
+    if "org_email_settings" not in email_context:
+        email_context["org_email_settings"] = org_cfg
+    if "organization" not in email_context:
+        email_context["organization"] = organization
 
-    html_message = render_to_string(template_name, ctx)
+    html_message = render_to_string(template_name, email_context)
     try:
         from premailer import transform
 

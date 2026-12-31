@@ -32,11 +32,12 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step4", kwargs={"app_id": app.application_id})
+            reverse("apply_step4", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(
-            response, reverse("apply_step2", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
         )
 
     def test_accessing_step3_while_verified_redirects_forward(self):
@@ -48,10 +49,11 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step3", kwargs={"app_id": app.application_id})
+            reverse("apply_step3", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
-            response, reverse("apply_step4", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
         )
 
     def test_back_button_from_step5_leads_to_step4(self):
@@ -64,14 +66,16 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(
-            response, reverse("apply_step4", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
         )
         self.assertNotContains(
-            response, reverse("apply_step3", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
         )
 
     def test_back_button_from_mentor_info_leads_to_step2_if_verified(self):
@@ -83,14 +87,16 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id})
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(
-            response, reverse("apply_step2", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
         )
         self.assertNotContains(
-            response, reverse("apply_step4", kwargs={"app_id": app.application_id})
+            response,
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
         )
 
     def test_student_progress_shows_current_page_without_claiming_completion(self):
@@ -103,7 +109,7 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertContains(response, 'aria-label="Application steps"')
         self.assertContains(response, 'aria-current="step"', count=1)
@@ -120,7 +126,7 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id})
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id})
         )
         self.assertContains(response, 'class="wizard-step-marker', count=6)
         self.assertContains(response, 'aria-label="Current step: 3"')
@@ -137,7 +143,7 @@ class WizardBackNavigationReproductionTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertNotContains(response, 'aria-label="Application steps"')
         self.assertNotContains(response, "Step 10 of 10")
@@ -155,7 +161,7 @@ class WizardBackNavigationReproductionTests(TestCase):
         verify_application_browser(self.client, app)
         grant_applicant_document_access(self.client, app)
         response = self.client.get(
-            reverse("apply_step10", kwargs={"app_id": app.application_id})
+            reverse("apply_step10", kwargs={"application_id": app.application_id})
         )
         self.assertContains(response, 'class="wizard-step-marker', count=10)
         self.assertContains(response, 'aria-label="Current step: 10"')
@@ -165,8 +171,8 @@ class WizardBackNavigationReproductionTests(TestCase):
 class Step2LabelReproductionTest(TestCase):
     def test_step2_labels_not_duplicated(self):
         start_response = self.client.post(reverse("apply_start"))
-        app_id = resolve(start_response.url).kwargs["app_id"]
-        url = reverse("apply_step2", kwargs={"app_id": app_id})
+        app_id = resolve(start_response.url).kwargs["application_id"]
+        url = reverse("apply_step2", kwargs={"application_id": app_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
@@ -195,7 +201,7 @@ class Step2LabelReproductionTest(TestCase):
             email_verified_at=timezone.now(),
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step4", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step4", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()

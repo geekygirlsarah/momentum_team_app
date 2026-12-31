@@ -25,7 +25,7 @@ from organizations.login_challenge import (
     _scope,
     _verify_challenge,
 )
-from organizations.login_email_policy import login_email_policy_problem
+from organizations.login_email_policy import login_email_policy_error_message
 from organizations.login_identity import normalize_login_email
 from organizations.login_rate_limit import consume_login_issue_limits
 from organizations.models import (
@@ -229,7 +229,7 @@ def _login_email_problem_for_owner(owner, email):
         organization_id=owner.organization_id,
         is_active=True,
     ).values_list("role", flat=True)
-    return login_email_policy_problem(owner.organization, roles, email)
+    return login_email_policy_error_message(owner.organization, roles, email)
 
 
 def _owner_identity_digest(owner):

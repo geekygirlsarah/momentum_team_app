@@ -623,14 +623,14 @@ def _transfer_parent_agreements(keep: Any, source: Any) -> None:
         MentorAgreementSubmission,
     )
 
-    for acc in list(MentorAgreementAcceptance.objects.filter(adult=source)):
+    for acceptance in list(MentorAgreementAcceptance.objects.filter(adult=source)):
         if not MentorAgreementAcceptance.objects.filter(
-            adult=keep, agreement=acc.agreement
+            adult=keep, agreement=acceptance.agreement
         ).exists():
-            acc.adult = keep
-            acc.save(update_fields=["adult"])
+            acceptance.adult = keep
+            acceptance.save(update_fields=["adult"])
         else:
-            acc.delete()
+            acceptance.delete()
 
     for sub in list(MentorAgreementSubmission.objects.filter(adult=source)):
         if not MentorAgreementSubmission.objects.filter(
@@ -860,17 +860,19 @@ def _transfer_student_relationships(keep: Any, source: Any) -> bool:
 def _transfer_student_enrollments(keep: Any, source: Any) -> None:
     from programs.models import Enrollment
 
-    for enr in list(Enrollment.objects.filter(student=source)):
-        existing = Enrollment.objects.filter(student=keep, program=enr.program).first()
+    for enrollment in list(Enrollment.objects.filter(student=source)):
+        existing = Enrollment.objects.filter(
+            student=keep, program=enrollment.program
+        ).first()
         if existing:
             updated = False
-            if not existing.team_id and enr.team_id:
-                existing.team = enr.team
+            if not existing.team_id and enrollment.team_id:
+                existing.team = enrollment.team
                 updated = True
-            if not existing.active and enr.active:
+            if not existing.active and enrollment.active:
                 existing.active = True
                 updated = True
-            if not existing.clearance_due and enr.clearance_due:
+            if not existing.clearance_due and enrollment.clearance_due:
                 existing.clearance_due = True
                 updated = True
             for field in (
@@ -878,19 +880,22 @@ def _transfer_student_enrollments(keep: Any, source: Any) -> None:
                 "first_attached_to_parent_account",
                 "first_signed_cr",
             ):
-                if not getattr(existing, field) and getattr(enr, field):
+                if not getattr(existing, field) and getattr(enrollment, field):
                     setattr(existing, field, True)
                     updated = True
-            if not existing.first_registered_teams and enr.first_registered_teams:
-                existing.first_registered_teams = enr.first_registered_teams
+            if (
+                not existing.first_registered_teams
+                and enrollment.first_registered_teams
+            ):
+                existing.first_registered_teams = enrollment.first_registered_teams
                 updated = True
             if updated:
                 existing.save()
-            existing.groups.add(*enr.groups.all())
-            enr.delete()
+            existing.groups.add(*enrollment.groups.all())
+            enrollment.delete()
         else:
-            enr.student = keep
-            enr.save(update_fields=["student"])
+            enrollment.student = keep
+            enrollment.save(update_fields=["student"])
 
 
 def _transfer_student_financials(keep: Any, source: Any) -> None:

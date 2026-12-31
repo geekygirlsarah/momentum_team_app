@@ -59,7 +59,10 @@ class SupersededApplicationGuardTests(TestCase):
         ):
             with self.subTest(route_name=route_name):
                 response = self.client.get(
-                    reverse(route_name, kwargs={"app_id": application.application_id}),
+                    reverse(
+                        route_name,
+                        kwargs={"application_id": application.application_id},
+                    ),
                     HTTP_HOST=self.host,
                 )
                 self.assertEqual(response.status_code, 302)
@@ -110,7 +113,7 @@ class SupersededApplicationGuardTests(TestCase):
         detail_response = self.client.get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             ),
             HTTP_HOST=self.host,
         )

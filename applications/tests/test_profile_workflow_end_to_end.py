@@ -145,15 +145,21 @@ class ProfileWorkflowEndToEndTests(TestCase):
         return payload
 
     def _submit_step5(self, application, **overrides):
-        url = reverse("apply_step5", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_step5", kwargs={"application_id": application.application_id}
+        )
         return self.client.post(url, self._student_payload(**overrides))
 
     def _submit_step7(self, application, **overrides):
-        url = reverse("apply_step7", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_step7", kwargs={"application_id": application.application_id}
+        )
         return self.client.post(url, self._guardian_payload(**overrides))
 
     def _submit_step9(self, application):
-        url = reverse("apply_step9", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_step9", kwargs={"application_id": application.application_id}
+        )
         return self.client.post(url, {"confirm": "on"})
 
     def _complete_through_submission(
@@ -162,10 +168,12 @@ class ProfileWorkflowEndToEndTests(TestCase):
         response = self._submit_step5(application, **(student_overrides or {}))
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step6", kwargs={"application_id": application.application_id}
+            ),
         )
         step6_url = reverse(
-            "apply_step6", kwargs={"app_id": application.application_id}
+            "apply_step6", kwargs={"application_id": application.application_id}
         )
         step6_get = self.client.get(step6_url)
         token = step6_get.context["form"].initial["experience_version"]
@@ -181,15 +189,19 @@ class ProfileWorkflowEndToEndTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            ),
         )
         response = self._submit_step7(application, email=guardian_email)
         self.assertRedirects(
             response,
-            reverse("apply_step8", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step8", kwargs={"application_id": application.application_id}
+            ),
         )
         step8_url = reverse(
-            "apply_step8", kwargs={"app_id": application.application_id}
+            "apply_step8", kwargs={"application_id": application.application_id}
         )
         response = self.client.post(
             step8_url,
@@ -208,7 +220,9 @@ class ProfileWorkflowEndToEndTests(TestCase):
         if response.status_code == 302:
             self.assertRedirects(
                 response,
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
             )
         response = self._submit_step9(application)
         application.refresh_from_db()
@@ -217,7 +231,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
     def _verify_document_access(self, application, recipient):
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         mail.outbox.clear()
         self.client.post(access_url, {"action": "send"})
@@ -226,12 +240,14 @@ class ProfileWorkflowEndToEndTests(TestCase):
         response = self.client.post(access_url, {"code": code})
         self.assertRedirects(
             response,
-            reverse("apply_step10", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step10", kwargs={"application_id": application.application_id}
+            ),
         )
 
     def _upload_required_document(self, application):
         upload_url = reverse(
-            "apply_step10", kwargs={"app_id": application.application_id}
+            "apply_step10", kwargs={"application_id": application.application_id}
         )
         upload = SimpleUploadedFile(
             "permission-slip.pdf", b"%PDF-1.4 fake", content_type="application/pdf"
@@ -258,7 +274,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             url = reverse(
                 "application_review_identity_decision",
                 kwargs={
-                    "app_id": application.application_id,
+                    "application_id": application.application_id,
                     "proposal_id": proposal.pk,
                 },
             )
@@ -270,7 +286,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             url = reverse(
                 "application_review_relationship_decision",
                 kwargs={
-                    "app_id": application.application_id,
+                    "application_id": application.application_id,
                     "proposal_id": proposal.pk,
                 },
             )
@@ -279,7 +295,8 @@ class ProfileWorkflowEndToEndTests(TestCase):
 
     def _approve(self, application):
         url = reverse(
-            "application_review_approve", kwargs={"app_id": application.application_id}
+            "application_review_approve",
+            kwargs={"application_id": application.application_id},
         )
         return self.client.post(url)
 
@@ -431,7 +448,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
         )
         upload_url = reverse(
             "application_review_upload_document",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         self.client.post(
             upload_url,
@@ -491,7 +508,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             url = reverse(
                 "application_review_identity_decision",
                 kwargs={
-                    "app_id": application.application_id,
+                    "application_id": application.application_id,
                     "proposal_id": proposal.pk,
                 },
             )
@@ -502,7 +519,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             url = reverse(
                 "application_review_relationship_decision",
                 kwargs={
-                    "app_id": application.application_id,
+                    "application_id": application.application_id,
                     "proposal_id": proposal.pk,
                 },
             )
@@ -538,7 +555,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
         response = other_client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
         # A Lead Mentor bound to Beta cannot resolve Alpha's application; the
@@ -564,7 +581,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
         )
         upload_url = reverse(
             "application_review_upload_document",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         upload = SimpleUploadedFile(
             "staff-permission-slip.pdf",

@@ -69,20 +69,22 @@ class Step5StudentInfoTests(TestCase):
 
     def test_step5_redirects_to_step3_if_email_not_verified(self):
         start_response = self.client.post(reverse("apply_start"))
-        app_id = resolve(start_response.url).kwargs["app_id"]
+        app_id = resolve(start_response.url).kwargs["application_id"]
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app_id}),
+            reverse("apply_step2", kwargs={"application_id": app_id}),
             {"applicant_type": "parent", "email": "parent@example.com"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app_id}),
+            reverse("apply_step3", kwargs={"application_id": app_id}),
             fetch_redirect_response=False,
         )
-        response = self.client.get(reverse("apply_step5", kwargs={"app_id": app_id}))
+        response = self.client.get(
+            reverse("apply_step5", kwargs={"application_id": app_id})
+        )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app_id}),
+            reverse("apply_step3", kwargs={"application_id": app_id}),
             fetch_redirect_response=False,
         )
         app = Application.objects.get(application_id=app_id)
@@ -103,7 +105,7 @@ class Step5StudentInfoTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="Ada"')
@@ -128,7 +130,7 @@ class Step5StudentInfoTests(TestCase):
         )
 
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -154,7 +156,7 @@ class Step5StudentInfoTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -180,7 +182,7 @@ class Step5StudentInfoTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -209,7 +211,7 @@ class Step5StudentInfoTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -236,7 +238,7 @@ class Step5StudentInfoTests(TestCase):
         )
 
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -288,7 +290,7 @@ class Step5StudentInfoTests(TestCase):
             side_effect=add_ambiguous_identity_then_save,
         ):
             response = self.client.post(
-                reverse("apply_step5", kwargs={"app_id": app.application_id}),
+                reverse("apply_step5", kwargs={"application_id": app.application_id}),
                 payload,
             )
 
@@ -300,7 +302,7 @@ class Step5StudentInfoTests(TestCase):
         app = _verified()
         verify_application_browser(self.client, app)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "preferred_first_name": "",
@@ -324,7 +326,7 @@ class Step5StudentInfoTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -353,13 +355,13 @@ class Step5StudentInfoTests(TestCase):
         app = _verified(email="parent@example.com")
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Anna")
         self.assertContains(response, "Bea")
         response2 = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": app.application_id}),
             {"student": str(student_a.pk), "_pick_student": "1"},
         )
         self.assertEqual(response2.status_code, 200)
@@ -373,14 +375,14 @@ class Step6ExperienceTests(TestCase):
 
     def test_step6_get_renders(self):
         response = self.client.get(
-            reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Experience and interest")
 
     def test_step6_post_saves_and_advances(self):
         response = self.client.post(
-            reverse("apply_step6", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id}),
             {
                 "interest_reason": "I love robots",
                 "hoped_gains": "Knowledge",
@@ -390,7 +392,7 @@ class Step6ExperienceTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": self.app.application_id}),
             fetch_redirect_response=False,
         )
         self.app.refresh_from_db()
@@ -412,7 +414,7 @@ class Step7PrimaryParentTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             _parent_info_payload("GUARDIAN@example.com"),
         )
 
@@ -430,7 +432,7 @@ class Step7PrimaryParentTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             {"parent_email": "GUARDIAN@example.com"},
         )
 
@@ -449,7 +451,7 @@ class Step7PrimaryParentTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Email my adult contact")
@@ -462,7 +464,7 @@ class Step7PrimaryParentTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             {"parent_email": "guardian@example.com"},
         )
         self.assertRedirects(
@@ -490,7 +492,7 @@ class Step7PrimaryParentTests(TestCase):
         app = _verified(email="parent@example.com", current_step=7)
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="Pat"')
@@ -501,7 +503,7 @@ class Step7PrimaryParentTests(TestCase):
         app = _verified()
         verify_application_browser(self.client, app)
         response = self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Pat",
                 "last_name": "Parent",
@@ -517,7 +519,7 @@ class Step7PrimaryParentTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -532,7 +534,7 @@ class Step8SecondaryParentTests(TestCase):
         app = _verified(current_step=8)
         verify_application_browser(self.client, app)
         response = self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             {"skip": "1"},
         )
         self.assertEqual(response.status_code, 200)
@@ -543,7 +545,7 @@ class Step8SecondaryParentTests(TestCase):
         app = _verified(current_step=8)
         verify_application_browser(self.client, app)
         response = self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Sam",
                 "last_name": "Spouse",
@@ -559,7 +561,7 @@ class Step8SecondaryParentTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -575,7 +577,7 @@ class Step8SecondaryParentTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             _parent_info_payload("guardian@example.com"),
         )
 
@@ -604,7 +606,7 @@ class Step6CustomQuestionTests(TestCase):
         )
 
         response = self.client.get(
-            reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -641,7 +643,7 @@ class Step6CustomQuestionTests(TestCase):
             program=program,
             text="Optional question?",
         )
-        url = reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+        url = reverse("apply_step6", kwargs={"application_id": self.app.application_id})
         get_response = self.client.get(url)
         version = get_response.context["form"].initial["experience_version"]
 
@@ -657,7 +659,7 @@ class Step6CustomQuestionTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": self.app.application_id}),
             fetch_redirect_response=False,
         )
         self.app.refresh_from_db()
@@ -682,7 +684,7 @@ class Step6CustomQuestionTests(TestCase):
             text="Question?",
             is_required=True,
         )
-        url = reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+        url = reverse("apply_step6", kwargs={"application_id": self.app.application_id})
         get_response = self.client.get(url)
         stale_version = get_response.context["form"].initial["experience_version"]
         self.app.refresh_from_db()
@@ -744,7 +746,7 @@ class Step9ConfirmTests(TestCase):
     def test_get_renders_review_with_collected_data(self):
         app = self._verified_with_data()
         response = self.client.get(
-            reverse("apply_step9", kwargs={"app_id": app.application_id})
+            reverse("apply_step9", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Grace")
@@ -754,7 +756,7 @@ class Step9ConfirmTests(TestCase):
     def test_post_without_confirm_stays_on_page(self):
         app = self._verified_with_data()
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {},
         )
         self.assertEqual(response.status_code, 200)
@@ -781,12 +783,12 @@ class Step9ConfirmTests(TestCase):
             personal_email="step9-contact@example.test",
         )
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": app.application_id}),
+            reverse("apply_submitted", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -826,7 +828,7 @@ class Step9ConfirmTests(TestCase):
         app.save(update_fields=["data"])
 
         response = self.client.get(
-            reverse("apply_step9", kwargs={"app_id": app.application_id})
+            reverse("apply_step9", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -843,13 +845,13 @@ class Step9ConfirmTests(TestCase):
         )
 
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
 
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -875,7 +877,7 @@ class Step9ConfirmTests(TestCase):
         app.save(update_fields=["data"])
 
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
 
@@ -906,7 +908,7 @@ class Step9ConfirmTests(TestCase):
         )
         verify_application_browser(self.client, app)
         self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
         confirm_msgs = [
@@ -922,7 +924,7 @@ class Step9ConfirmTests(TestCase):
         app.current_step = 10
         app.save()
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, app.application_id)
@@ -944,7 +946,7 @@ class Step5ValidationTests(TestCase):
 
     def test_birthdate_required(self):
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -963,7 +965,7 @@ class Step5ValidationTests(TestCase):
     def test_birthdate_future_date_invalid(self):
         future_date = timezone.localdate() + datetime.timedelta(days=1)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -983,7 +985,7 @@ class Step5ValidationTests(TestCase):
     def test_birthdate_19_older_invalid(self):
         dob = timezone.localdate() - datetime.timedelta(days=20 * 365)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1003,7 +1005,7 @@ class Step5ValidationTests(TestCase):
     def test_birthdate_young_allowed_with_confirmation(self):
         dob = timezone.localdate() - datetime.timedelta(days=4 * 365)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1022,7 +1024,7 @@ class Step5ValidationTests(TestCase):
         self.assertContains(response, "I confirm this birthdate is correct")
 
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1039,12 +1041,13 @@ class Step5ValidationTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            response, reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+            response,
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id}),
         )
 
     def test_step5_shows_not_listed_school_option(self):
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id})
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="__not_listed__"')
@@ -1052,7 +1055,7 @@ class Step5ValidationTests(TestCase):
 
     def test_step5_not_listed_school_is_saved_as_flag(self):
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1068,7 +1071,7 @@ class Step5ValidationTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id}),
             fetch_redirect_response=False,
         )
         self.app.refresh_from_db()
@@ -1078,7 +1081,7 @@ class Step5ValidationTests(TestCase):
 
     def test_step5_rejects_school_name_not_on_file(self):
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1119,7 +1122,7 @@ class GradeValidationTests(TestCase):
     def test_grade_within_range_no_warning(self):
         dob = timezone.localdate() - datetime.timedelta(days=10 * 365)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1137,13 +1140,14 @@ class GradeValidationTests(TestCase):
             response, "seems to be outside the recommended grade range"
         )
         self.assertRedirects(
-            response, reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+            response,
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id}),
         )
 
     def test_grade_outside_range_requires_confirmation(self):
         dob = timezone.localdate() - datetime.timedelta(days=13 * 365)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1161,7 +1165,7 @@ class GradeValidationTests(TestCase):
         self.assertContains(response, "I confirm this grade is correct")
 
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": self.app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": self.app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1177,7 +1181,8 @@ class GradeValidationTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            response, reverse("apply_step6", kwargs={"app_id": self.app.application_id})
+            response,
+            reverse("apply_step6", kwargs={"application_id": self.app.application_id}),
         )
 
 
@@ -1210,7 +1215,7 @@ class RenumberingTests(TestCase):
         verify_application_browser(self.client, app)
         date_of_birth_year_string = str(datetime.date.today().year - 12)
         response = self.client.post(
-            reverse("apply_step5", kwargs={"app_id": app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Grace",
                 "last_name": "Hopper",
@@ -1227,7 +1232,7 @@ class RenumberingTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -1235,19 +1240,19 @@ class RenumberingTests(TestCase):
         app = _verified()
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Primary adult contact")
 
         response = self.client.get(
-            reverse("apply_step8", kwargs={"app_id": app.application_id})
+            reverse("apply_step8", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Secondary adult contact")
 
         response = self.client.get(
-            reverse("apply_step9", kwargs={"app_id": app.application_id})
+            reverse("apply_step9", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Review and submit")
@@ -1269,7 +1274,7 @@ class Step8RepopulationTests(TestCase):
         app.save()
 
         self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Secondary",
                 "last_name": "Parent",
@@ -1289,7 +1294,7 @@ class Step8RepopulationTests(TestCase):
         self.assertIn("step8-secondaryparent", app.data)
 
         response = self.client.get(
-            reverse("apply_step8", kwargs={"app_id": app.application_id})
+            reverse("apply_step8", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="Secondary"')
@@ -1300,7 +1305,7 @@ class SwapParentsViewTests(TestCase):
 
     def _create_application(self, **fields):
         response = self.client.post(reverse("apply_start"))
-        application_id = resolve(response.url).kwargs["app_id"]
+        application_id = resolve(response.url).kwargs["application_id"]
         application = Application.objects.get(application_id=application_id)
         for field, value in fields.items():
             setattr(application, field, value)
@@ -1311,7 +1316,7 @@ class SwapParentsViewTests(TestCase):
     def _verify_browser_access(self, application):
         access_url = reverse(
             "apply_browser_verification",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         with patch(
             "applications.views.browser.generate_otp_code", return_value="123456"
@@ -1350,7 +1355,9 @@ class SwapParentsViewTests(TestCase):
     def test_swap_exchanges_step7_and_step8_data(self):
         app = self._app_with_both_parents()
         self.client.post(
-            reverse("apply_swap_parents", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_swap_parents", kwargs={"application_id": app.application_id}
+            ),
             {"next": "7"},
         )
         app.refresh_from_db()
@@ -1360,30 +1367,36 @@ class SwapParentsViewTests(TestCase):
     def test_swap_redirects_to_step7_by_default(self):
         app = self._app_with_both_parents()
         response = self.client.post(
-            reverse("apply_swap_parents", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_swap_parents", kwargs={"application_id": app.application_id}
+            ),
             {"next": "7"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
     def test_swap_redirects_to_step8_when_requested(self):
         app = self._app_with_both_parents()
         response = self.client.post(
-            reverse("apply_swap_parents", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_swap_parents", kwargs={"application_id": app.application_id}
+            ),
             {"next": "8"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
     def test_swap_twice_restores_original_data(self):
         app = self._app_with_both_parents()
-        url = reverse("apply_swap_parents", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "apply_swap_parents", kwargs={"application_id": app.application_id}
+        )
         self.client.post(url, {"next": "7"})
         self.client.post(url, {"next": "7"})
         app.refresh_from_db()
@@ -1417,7 +1430,9 @@ class SwapParentsViewTests(TestCase):
         )
         self._verify_browser_access(app)
         self.client.post(
-            reverse("apply_swap_parents", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_swap_parents", kwargs={"application_id": app.application_id}
+            ),
             {"next": "7"},
         )
         app.refresh_from_db()
@@ -1435,12 +1450,14 @@ class SwapParentsViewTests(TestCase):
             },
         )
         response = self.client.post(
-            reverse("apply_swap_parents", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_swap_parents", kwargs={"application_id": app.application_id}
+            ),
             {"next": "7"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -1493,7 +1510,7 @@ class Step7SwapBoxVisibilityTests(TestCase):
     def test_swap_box_shown_when_secondary_contact_exists_but_step8_not_saved(self):
         app = self._app_with_existing_student()
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Swap primary")
@@ -1505,7 +1522,7 @@ class Step7SwapBoxVisibilityTests(TestCase):
         self.student.save()
         app = self._app_with_existing_student()
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Swap primary")
@@ -1528,7 +1545,7 @@ class Step7SwapBoxVisibilityTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Swap primary")
@@ -1545,7 +1562,7 @@ class ResumeRedirectsToCurrentStepTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step5", kwargs={"app_id": app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -1557,7 +1574,7 @@ class ResumeRedirectsToCurrentStepTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step6", kwargs={"app_id": app.application_id}),
+            reverse("apply_step6", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -1569,7 +1586,7 @@ class ResumeRedirectsToCurrentStepTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -1592,7 +1609,7 @@ class Step7AddressCopyTests(TestCase):
             },
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context.get("student_address"), "123 Main St")
@@ -1617,7 +1634,7 @@ class Step7AddressCopyTests(TestCase):
             },
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step8", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step8", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context.get("student_address"), "123 Main St")
@@ -1650,7 +1667,7 @@ class Step7AddressCopyTests(TestCase):
             data={"step5-student": {"_existing_student_id": student.pk}},
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context.get("student_address"), "456 Elm St")
@@ -1673,7 +1690,7 @@ class Step7AddressCopyTests(TestCase):
             },
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context.get("student_address"), "789 Pine St")
@@ -1689,7 +1706,7 @@ class Step7AddressCopyTests(TestCase):
             data={},
         )
         verify_application_browser(self.client, app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Copy address from student")

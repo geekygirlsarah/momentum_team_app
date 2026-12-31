@@ -29,11 +29,11 @@ def organization_login_email_allowed_for_roles(organization, roles, email):
     if roles.difference(ROLE_SETTINGS):
         logger.warning("Unknown local membership role; login policy denied.")
         return False
-    requires_org_email = any(
+    role_requires_org_email = any(
         key and organization.get_setting(key, False)
         for key in (ROLE_SETTINGS[role] for role in roles)
     )
-    return not requires_org_email or organization.is_org_email(normalized)
+    return not role_requires_org_email or organization.is_org_email(normalized)
 
 
 ROLE_LABELS = {
@@ -55,7 +55,7 @@ def roles_requiring_org_email(organization, roles):
     )
 
 
-def org_email_domains(organization):
+def organization_email_domains(organization):
     """Return the configured org email domains, or [] if org accounts are off."""
     if not organization.get_setting("org_account_enabled", False):
         return []
@@ -67,7 +67,7 @@ def org_email_domains(organization):
     ]
 
 
-def login_email_policy_problem(organization, roles, email):
+def login_email_policy_error_message(organization, roles, email):
     """Explain why ``email`` fails the role policy, or return None if allowed.
 
     The decision always comes from ``organization_login_email_allowed_for_roles``;
@@ -90,7 +90,7 @@ def login_email_policy_problem(organization, roles, email):
         )
     strict = roles_requiring_org_email(organization, roles)
     who = " and ".join(ROLE_LABELS.get(role, role) for role in strict)
-    domains = org_email_domains(organization)
+    domains = organization_email_domains(organization)
     if not domains:
         return (
             f"{organization.name} requires {who} to sign in with an organization "
@@ -108,7 +108,7 @@ def login_email_policy_problem(organization, roles, email):
     )
 
 
-def organization_login_email_allowed(user, organization, email):
+def user_roles_allow_login_email(user, organization, email):
     """Evaluate local role policy, not address ownership or verification.
 
     The caller must separately select and verify a scoped login identity, and

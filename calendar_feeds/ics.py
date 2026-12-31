@@ -29,13 +29,13 @@ def _escape(text):
     )
 
 
-def _to_localtime(dt, event_timezone=None):
-    if dt is None:
+def _to_localtime(event_datetime, event_timezone=None):
+    if event_datetime is None:
         return None
     event_timezone = event_timezone or timezone.get_current_timezone()
-    if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, event_timezone)
-    return timezone.localtime(dt, event_timezone)
+    if timezone.is_naive(event_datetime):
+        event_datetime = timezone.make_aware(event_datetime, event_timezone)
+    return timezone.localtime(event_datetime, event_timezone)
 
 
 def _event_owned_exceptions(event):
@@ -44,7 +44,7 @@ def _event_owned_exceptions(event):
     return event.exceptions.filter(organization_id=event.organization_id)
 
 
-def _dt_lines(start, end, event_timezone=None):
+def _datetime_lines(start, end, event_timezone=None):
     event_timezone = event_timezone or timezone.get_current_timezone()
     tz_name = getattr(event_timezone, "key", settings.TIME_ZONE)
     local_start = _to_localtime(start, event_timezone)
@@ -118,7 +118,7 @@ def _exception_lines(event, exc):
         lines.append(f"DTSTART;VALUE=DATE:{start_date:%Y%m%d}")
         lines.append(f"DTEND;VALUE=DATE:{end_date:%Y%m%d}")
     else:
-        lines.extend(_dt_lines(start, end, event_timezone))
+        lines.extend(_datetime_lines(start, end, event_timezone))
     lines.append(f"SUMMARY:{_escape(exc.new_title or event.title)}")
     if exc.new_description or event.description:
         lines.append(f"DESCRIPTION:{_escape(exc.new_description or event.description)}")
@@ -141,11 +141,11 @@ def _vevent_lines(event, exdates):
         lines.append(f"DTEND;VALUE=DATE:{dtend}")
     elif event.rrule_ical:
         lines.extend(
-            _dt_lines(event.start_datetime, event.end_datetime, event_timezone)
+            _datetime_lines(event.start_datetime, event.end_datetime, event_timezone)
         )
     else:
         lines.extend(
-            _dt_lines(event.start_datetime, event.end_datetime, event_timezone)
+            _datetime_lines(event.start_datetime, event.end_datetime, event_timezone)
         )
 
     lines.append(f"SUMMARY:{_escape(event.title)}")
@@ -232,8 +232,8 @@ class PublicICSFeedView(View):
         all_events = []
         for feed in feeds:
             instances = feed.get_events_for_date_range(start, end)
-            for inst in instances:
-                all_events.append(inst["event"])
+            for occurrence in instances:
+                all_events.append(occurrence["event"])
 
         # Deduplicate by PK (recurring events may appear multiple times)
         seen_pks = set()
@@ -296,11 +296,11 @@ class FeedICSView(View):
         instances = feed.get_events_for_date_range(start, end)
         seen_pks = set()
         events = []
-        for inst in instances:
-            ev = inst["event"]
-            if ev.pk not in seen_pks:
-                seen_pks.add(ev.pk)
-                events.append(ev)
+        for occurrence in instances:
+            event = occurrence["event"]
+            if event.pk not in seen_pks:
+                seen_pks.add(event.pk)
+                events.append(event)
 
         return _build_ics_response(events, feed_name=feed.name)
 
@@ -346,8 +346,8 @@ class PersonalICSFeedView(View):
             if not feed.user_can_read(user):
                 continue
             instances = feed.get_events_for_date_range(start, end)
-            for inst in instances:
-                all_events.append(inst["event"])
+            for occurrence in instances:
+                all_events.append(occurrence["event"])
 
         # Deduplicate by PK
         seen_pks = set()

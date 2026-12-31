@@ -304,7 +304,7 @@ class AuditLogTest(TestCase):
 
         _scoped_test_login(self.client, self.lead_user)
         url = reverse(
-            "application_review_approve", kwargs={"app_id": app.application_id}
+            "application_review_approve", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -1087,7 +1087,7 @@ class ApplicationDeleteAuditTests(TestCase):
         app_pk = self.app.pk
         app_id = self.app.application_id
         response = self.client.post(
-            reverse("application_review_delete", kwargs={"app_id": app_id})
+            reverse("application_review_delete", kwargs={"application_id": app_id})
         )
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Application.objects.filter(pk=app_pk).exists())

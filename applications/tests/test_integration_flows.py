@@ -115,7 +115,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "application_review_identity_decision",
-                    kwargs={"app_id": app_id, "proposal_id": proposal.pk},
+                    kwargs={"application_id": app_id, "proposal_id": proposal.pk},
                 ),
                 decision_payload,
             )
@@ -126,7 +126,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "application_review_relationship_decision",
-                    kwargs={"app_id": app_id, "proposal_id": proposal.pk},
+                    kwargs={"application_id": app_id, "proposal_id": proposal.pk},
                 ),
                 {"decision": "approved"},
             )

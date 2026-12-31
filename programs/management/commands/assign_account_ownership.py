@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 
 from audit.events import AuditEvent
 from audit.service import log_event
-from organizations.login_email_policy import login_email_policy_problem
+from organizations.login_email_policy import login_email_policy_error_message
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
     AccountOwnership,
@@ -99,7 +99,7 @@ class Command(BaseCommand):
                 user=user, organization=organization, is_active=True
             ).values_list("role", flat=True)
             if login_email_key is not None:
-                problem = login_email_policy_problem(
+                problem = login_email_policy_error_message(
                     organization, membership_roles, login_email
                 )
                 if problem:

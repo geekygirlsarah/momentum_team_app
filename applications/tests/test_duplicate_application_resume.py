@@ -55,7 +55,7 @@ class DuplicateApplicationTests(TestCase):
 
         # 3. Set email to the same as old_app
         self.client.post(
-            reverse("apply_step2", kwargs={"app_id": new_app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": new_app.application_id}),
             {"applicant_type": Application.Type.PARENT, "email": "test@example.com"},
         )
         new_app.refresh_from_db()
@@ -63,28 +63,37 @@ class DuplicateApplicationTests(TestCase):
         # 4. Verify email (Step 3)
         code = new_app.issue_otp()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": new_app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": new_app.application_id}),
             {"code": code},
         )
 
         # NEW BEHAVIOR: it should redirect to duplicate-found page
         self.assertRedirects(
             response,
-            reverse("apply_duplicate_found", kwargs={"app_id": new_app.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": new_app.application_id},
+            ),
             fetch_redirect_response=False,
         )
         verify_application_browser(self.client, new_app)
 
         # 5. Check the duplicate found page
         response = self.client.get(
-            reverse("apply_duplicate_found", kwargs={"app_id": new_app.application_id})
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": new_app.application_id},
+            )
         )
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, old_app.application_id)
 
         # 6. Choose "resume"
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": new_app.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": new_app.application_id},
+            ),
             {"action": "resume"},
         )
 
@@ -94,7 +103,7 @@ class DuplicateApplicationTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": old_app.application_id},
+                kwargs={"application_id": old_app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -122,14 +131,16 @@ class DuplicateApplicationTests(TestCase):
 
         # 3. Choose "start over"
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_duplicate_found", kwargs={"application_id": app.application_id}
+            ),
             {"action": "start_over"},
         )
 
         # Should continue to Step 4 of the NEW application
         self.assertRedirects(
             response,
-            reverse("apply_step4", kwargs={"app_id": app.application_id}),
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -141,7 +152,9 @@ class DuplicateApplicationTests(TestCase):
         self.assertTrue(Application.objects.filter(pk=app.pk).exists())
 
         self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_duplicate_found", kwargs={"application_id": app.application_id}
+            ),
             {"action": "start_over"},
         )
         old_app.refresh_from_db()
@@ -173,7 +186,10 @@ class DuplicateApplicationTests(TestCase):
 
         # 3. Resume
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": new_app.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": new_app.application_id},
+            ),
             {"action": "resume"},
         )
 
@@ -182,7 +198,7 @@ class DuplicateApplicationTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": old_app.application_id},
+                kwargs={"application_id": old_app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -205,14 +221,16 @@ class DuplicateApplicationTests(TestCase):
 
         # 2. Start over
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": app.application_id}),
+            reverse(
+                "apply_duplicate_found", kwargs={"application_id": app.application_id}
+            ),
             {"action": "start_over"},
         )
 
         # Should continue to mentor_info step (not step 4)
         self.assertRedirects(
             response,
-            reverse("apply_mentor_info", kwargs={"app_id": app.application_id}),
+            reverse("apply_mentor_info", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         old_app.refresh_from_db()
@@ -268,7 +286,7 @@ class NonDestructiveApplicationRestartTests(TestCase):
                 response = self.client.post(
                     reverse(
                         "apply_duplicate_found",
-                        kwargs={"app_id": current.application_id},
+                        kwargs={"application_id": current.application_id},
                     ),
                     {"action": "start_over"},
                 )
@@ -309,7 +327,10 @@ class NonDestructiveApplicationRestartTests(TestCase):
         verify_application_browser(self.client, current)
 
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "start_over"},
         )
 
@@ -339,7 +360,10 @@ class NonDestructiveApplicationRestartTests(TestCase):
         verify_application_browser(self.client, current)
 
         self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "start_over"},
         )
 
@@ -355,7 +379,10 @@ class NonDestructiveApplicationRestartTests(TestCase):
         verify_application_browser(self.client, current)
 
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "resume"},
         )
 
@@ -363,14 +390,15 @@ class NonDestructiveApplicationRestartTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": previous.application_id},
+                kwargs={"application_id": previous.application_id},
             ),
             fetch_redirect_response=False,
         )
         current.refresh_from_db()
         self.assertIsNone(current.superseded_at)
         verification_url = reverse(
-            "apply_browser_verification", kwargs={"app_id": previous.application_id}
+            "apply_browser_verification",
+            kwargs={"application_id": previous.application_id},
         )
         with patch(
             "applications.views.browser.generate_otp_code", return_value="123456"
@@ -381,7 +409,9 @@ class NonDestructiveApplicationRestartTests(TestCase):
         self.assertEqual(wrong_code_response.status_code, 200)
         self.assertRedirects(
             self.client.get(
-                reverse("apply_step5", kwargs={"app_id": previous.application_id})
+                reverse(
+                    "apply_step5", kwargs={"application_id": previous.application_id}
+                )
             ),
             verification_url,
             fetch_redirect_response=False,
@@ -398,7 +428,9 @@ class NonDestructiveApplicationRestartTests(TestCase):
         self.assertEqual(previous.data["step5-student"]["legal_first_name"], "Existing")
         self.assertEqual(
             self.client.get(
-                reverse("apply_step5", kwargs={"app_id": current.application_id})
+                reverse(
+                    "apply_step5", kwargs={"application_id": current.application_id}
+                )
             ).status_code,
             302,
         )
@@ -408,7 +440,10 @@ class NonDestructiveApplicationRestartTests(TestCase):
         current = self.make_application(current_step=4)
         verify_application_browser(self.client, current)
         self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "resume"},
         )
         previous.status = Application.Status.DECLINED
@@ -437,7 +472,10 @@ class NonDestructiveApplicationRestartTests(TestCase):
         verify_application_browser(self.client, current)
 
         self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "start_over"},
         )
 
@@ -458,14 +496,17 @@ class NonDestructiveApplicationRestartTests(TestCase):
         verify_application_browser(self.client, current)
 
         response = self.client.post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "resume"},
         )
         self.assertRedirects(
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": handoff.application_id},
+                kwargs={"application_id": handoff.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -479,7 +520,9 @@ class NonDestructiveApplicationRestartTests(TestCase):
         self.assertIsNotNone(current.superseded_at)
         self.assertEqual(
             self.client.get(
-                reverse("apply_step7", kwargs={"app_id": handoff.application_id})
+                reverse(
+                    "apply_step7", kwargs={"application_id": handoff.application_id}
+                )
             ).status_code,
             200,
         )

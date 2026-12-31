@@ -169,7 +169,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -211,7 +214,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -239,7 +245,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -262,7 +271,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 

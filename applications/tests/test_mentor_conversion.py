@@ -203,14 +203,20 @@ class MentorReviewToConversionStoryTest(TestCase):
         self._login_reviewer(app)
 
         approve = self.client.post(
-            reverse("application_review_approve", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_approve",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(approve.status_code, 302)
         app.refresh_from_db()
         self.assertEqual(app.status, Application.Status.APPROVED)
 
         convert = self.client.post(
-            reverse("application_review_convert", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_convert",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(convert.status_code, 302)
         app.refresh_from_db()
@@ -228,7 +234,10 @@ class MentorReviewToConversionStoryTest(TestCase):
         app = self._submitted_mentor_app()
         self._login_reviewer(app)
         response = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Convert to Mentor")

@@ -30,7 +30,7 @@ class BooleanRenderingReproductionTest(TestCase):
             },
         )
         url = reverse(
-            "application_review_detail", kwargs={"app_id": app.application_id}
+            "application_review_detail", kwargs={"application_id": app.application_id}
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -143,7 +143,7 @@ class ReviewListNameAndStatusLabelTest(TestCase):
             },
         )
         url = reverse(
-            "application_review_detail", kwargs={"app_id": app.application_id}
+            "application_review_detail", kwargs={"application_id": app.application_id}
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -193,13 +193,15 @@ class AdultToPrefillAttributeErrorTest(TestCase):
         self.assertEqual(data["legal_first_name"], "Volida")
 
     def test_view_no_longer_triggers_attribute_error(self):
-        url = reverse("apply_step8", kwargs={"app_id": self.application.application_id})
+        url = reverse(
+            "apply_step8", kwargs={"application_id": self.application.application_id}
+        )
         session = self.client.session
         session[f"handoff_{self.application.application_id}"] = True
         session.save()
         verification_url = reverse(
             "apply_browser_verification",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch(
             "applications.views.browser.generate_otp_code", return_value="123456"

@@ -90,31 +90,33 @@ def application_document_file_response(submission):
 class Step10DocumentsView(View):
     template_name = "applications/step10_documents.html"
 
-    def get(self, request, app_id: str):
+    def get(self, request, application_id: str):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if not application.program_id:
             raise Http404
-        guard = self._gate(application)
+        guard = self._document_access_redirect(application)
         if guard is not None:
             return guard
         if not _has_applicant_document_access(request, application):
             return redirect(
-                "apply_step10_document_access", app_id=application.application_id
+                "apply_step10_document_access",
+                application_id=application.application_id,
             )
         return self._render(request, application, DocumentSubmissionForm())
 
-    def post(self, request, app_id: str):
+    def post(self, request, application_id: str):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if not application.program_id:
             raise Http404
-        guard = self._gate(application)
+        guard = self._document_access_redirect(application)
         if guard is not None:
             return guard
         if not _has_applicant_document_access(request, application):
             return redirect(
-                "apply_step10_document_access", app_id=application.application_id
+                "apply_step10_document_access",
+                application_id=application.application_id,
             )
 
         doc_id = request.POST.get("document_id")
@@ -132,14 +134,15 @@ class Step10DocumentsView(View):
                     .filter(superseded_at__isnull=True),
                     pk=application.pk,
                 )
-                guard = self._gate(current)
+                guard = self._document_access_redirect(current)
                 if guard is not None:
                     return guard
                 if not current.program_id:
                     raise Http404
                 if not _has_applicant_document_access(request, current):
                     return redirect(
-                        "apply_step10_document_access", app_id=current.application_id
+                        "apply_step10_document_access",
+                        application_id=current.application_id,
                     )
 
                 document = (
@@ -156,7 +159,9 @@ class Step10DocumentsView(View):
                     messages.error(
                         request, "We couldn't find that document. Please try again."
                     )
-                    return redirect("apply_step10", app_id=current.application_id)
+                    return redirect(
+                        "apply_step10", application_id=current.application_id
+                    )
 
                 submission, created = (
                     ApplicationDocumentSubmission.objects.get_or_create(
@@ -170,7 +175,9 @@ class Step10DocumentsView(View):
                         request,
                         "This document submission has inconsistent organization ownership and cannot be changed.",
                     )
-                    return redirect("apply_step10", app_id=current.application_id)
+                    return redirect(
+                        "apply_step10", application_id=current.application_id
+                    )
                 submission.file = form.cleaned_data["file"]
                 submission.save()
 
@@ -201,9 +208,9 @@ class Step10DocumentsView(View):
             request,
             f"Uploaded signed copy of “{document.name}”. Thank you!",
         )
-        return redirect("apply_step10", app_id=application.application_id)
+        return redirect("apply_step10", application_id=application.application_id)
 
-    def _gate(self, application: Application):
+    def _document_access_redirect(self, application: Application):
         """Allow submitted student/parent applications and legacy approvals."""
         if not _document_status_allowed(application):
             # Send them somewhere sensible: their current step, or the
@@ -260,14 +267,15 @@ class Step10DocumentsView(View):
 
 @method_decorator(never_cache, name="dispatch")
 class Step10DocumentDownloadView(View):
-    def get(self, request, app_id: str, document_id: int):
+    def get(self, request, application_id: str, document_id: int):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if not application.program_id or not _document_status_allowed(application):
             raise Http404
         if not _has_applicant_document_access(request, application):
             return redirect(
-                "apply_step10_document_access", app_id=application.application_id
+                "apply_step10_document_access",
+                application_id=application.application_id,
             )
 
         document = get_object_or_404(
@@ -292,9 +300,9 @@ class Step10DocumentDownloadView(View):
 class Step10DocumentAccessView(View):
     template_name = "applications/document_access.html"
 
-    def get(self, request, app_id: str):
+    def get(self, request, application_id: str):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if not _document_status_allowed(application):
             raise Http404
         if not document_recipient(application):
@@ -302,12 +310,12 @@ class Step10DocumentAccessView(View):
                 request, application, OtpVerifyForm(), missing_email=True
             )
         if _has_applicant_document_access(request, application):
-            return redirect("apply_step10", app_id=application.application_id)
+            return redirect("apply_step10", application_id=application.application_id)
         return self._render(request, application, OtpVerifyForm())
 
-    def post(self, request, app_id: str):
+    def post(self, request, application_id: str):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if not _document_status_allowed(application):
             raise Http404
 
@@ -346,7 +354,8 @@ class Step10DocumentAccessView(View):
                 "A verification code was sent to the parent or guardian email on the application.",
             )
             return redirect(
-                "apply_step10_document_access", app_id=application.application_id
+                "apply_step10_document_access",
+                application_id=application.application_id,
             )
 
         pending = request.session.get(_document_challenge_session_key(application))
@@ -390,7 +399,7 @@ class Step10DocumentAccessView(View):
             "expires_at": int(time.time()) + OTP_TTL_SECONDS,
         }
         request.session.pop(_document_challenge_session_key(application), None)
-        return redirect("apply_step10", app_id=application.application_id)
+        return redirect("apply_step10", application_id=application.application_id)
 
     def _render(self, request, application, form, missing_email=False):
         return render(

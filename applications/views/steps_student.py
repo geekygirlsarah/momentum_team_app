@@ -225,9 +225,11 @@ def _guardian_draft_email(application, slot):
 
 def _application_student_for_prefill(application):
     """Return a saved student only when the verified applicant identifies it."""
-    data = application.data or {}
-    step5_data = data.get("step5-student") or data.get("step5") or {}
-    student_id = step5_data.get("_existing_student_id")
+    wizard_data = application.data or {}
+    student_profile_data = (
+        wizard_data.get("step5-student") or wizard_data.get("step5") or {}
+    )
+    student_id = student_profile_data.get("_existing_student_id")
     if isinstance(student_id, bool):
         return None
     if isinstance(student_id, str):
@@ -247,7 +249,7 @@ def _application_student_for_prefill(application):
 
     if application.applicant_type == Application.Type.STUDENT:
         if application.status == Application.Status.AWAITING_PARENT:
-            handoff_email = (data.get("step7_handoff") or {}).get("parent_email")
+            handoff_email = (wizard_data.get("step7_handoff") or {}).get("parent_email")
             adult = find_unique_adult_by_email(
                 handoff_email, organization=application.organization
             )
@@ -313,8 +315,8 @@ def _student_contact_relationship(student, slot, organization_id):
 class Step2ApplicantTypeView(View):
     template_name = "applications/step2_applicant_type.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -331,8 +333,8 @@ class Step2ApplicantTypeView(View):
         )
         return self._render(request, application, form)
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -365,7 +367,7 @@ class Step2ApplicantTypeView(View):
                 or (current.email or "").strip().lower() != initial_email
             ):
                 response = redirect(
-                    "apply_browser_verification", app_id=current.application_id
+                    "apply_browser_verification", application_id=current.application_id
                 )
             else:
                 guard = _require_browser_access(request, current, allow_bootstrap=True)
@@ -434,7 +436,7 @@ class Step2ApplicantTypeView(View):
 
         # Mentor applicants skip Step 4 (program selection) — they apply
         # to the organization, not to a specific program.
-        return redirect("apply_step3", app_id=application.application_id)
+        return redirect("apply_step3", application_id=application.application_id)
 
     def _render(self, request, application, form):
         if _is_mentor(application):
@@ -462,8 +464,8 @@ class Step2ApplicantTypeView(View):
 class Step4ProgramView(View):
     template_name = "applications/step4_program.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -476,8 +478,8 @@ class Step4ProgramView(View):
         )
         return self._render(request, application, form, future, current, past)
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -581,7 +583,7 @@ class Step4ProgramView(View):
             return response
         if render_args is not None:
             return self._render(request, *render_args)
-        return redirect("apply_continue", app_id=application.application_id)
+        return redirect("apply_continue", application_id=application.application_id)
 
     def _render(self, request, application, form, future, current, past):
         future_list = list(future)
@@ -611,8 +613,8 @@ class Step4ProgramView(View):
 class Step3VerifyEmailView(View):
     template_name = "applications/step3_verify_email.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -629,7 +631,7 @@ class Step3VerifyEmailView(View):
                 "We need an email address before we can verify it. "
                 "Please go back and fill in your email.",
             )
-            return redirect("apply_step2", app_id=application.application_id)
+            return redirect("apply_step2", application_id=application.application_id)
         # Issue a fresh OTP only when none is pending (e.g., resuming an
         # application that never received one). When a code is already
         # pending, the page just renders so a reload can't invalidate it.
@@ -645,8 +647,8 @@ class Step3VerifyEmailView(View):
                 )
         return self._render(request, application, OtpVerifyForm())
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -688,7 +690,9 @@ class Step3VerifyEmailView(View):
         existing_exists = Step3DuplicateFoundView._existing_query(application).exists()
 
         if existing_exists:
-            return redirect("apply_duplicate_found", app_id=application.application_id)
+            return redirect(
+                "apply_duplicate_found", application_id=application.application_id
+            )
 
         messages.success(request, "Email verified — thanks!")
         return _redirect_after_email_verified(application)
@@ -747,8 +751,8 @@ class Step3DuplicateFoundView(View):
             request, application
         )
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -767,8 +771,8 @@ class Step3DuplicateFoundView(View):
             },
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -791,7 +795,7 @@ class Step3DuplicateFoundView(View):
                     "before it can be resumed. It will remain active until verification succeeds.",
                 )
                 return redirect(
-                    "apply_browser_verification", app_id=target.application_id
+                    "apply_browser_verification", application_id=target.application_id
                 )
             return _redirect_after_email_verified(application)
 
@@ -889,15 +893,15 @@ class Step3DuplicateFoundView(View):
                 )
             return _redirect_after_email_verified(application)
 
-        return self.get(request, app_id)
+        return self.get(request, application_id)
 
 
 @method_decorator(never_cache, name="dispatch")
 class Step3ResendCodeView(View):
-    def post(self, request, app_id: str):
+    def post(self, request, application_id: str):
         from .. import services as _services
 
-        application = _get_application_or_404(app_id, request.organization)
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -905,7 +909,7 @@ class Step3ResendCodeView(View):
         if guard is not None:
             return guard
         if not application.email:
-            return redirect("apply_step2", app_id=application.application_id)
+            return redirect("apply_step2", application_id=application.application_id)
         rate_limited = check_otp_send_limit(request, application.email)
         if rate_limited is not None:
             return rate_limited
@@ -925,7 +929,7 @@ class Step3ResendCodeView(View):
                 request,
                 "Sorry, we couldn't send a new code right now. Please try again in a minute.",
             )
-        return redirect("apply_step3", app_id=application.application_id)
+        return redirect("apply_step3", application_id=application.application_id)
 
 
 # ---------------------------------------------------------------------------
@@ -938,8 +942,8 @@ class Step3ResendCodeView(View):
 class Step5StudentInfoView(View):
     template_name = "applications/step5_student_info.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -966,8 +970,8 @@ class Step5StudentInfoView(View):
             program_start_date=program_start_date,
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -1047,9 +1051,9 @@ class Step5StudentInfoView(View):
 
         if warnings:
             # If we have warnings, the user MUST confirm the relevant fields.
-            if any("birthdate" in w or "age" in w for w in warnings):
+            if any("birthdate" in warning or "age" in warning for warning in warnings):
                 form.fields["confirm_age"].required = True
-            if any("grade" in w for w in warnings):
+            if any("grade" in warning for warning in warnings):
                 form.fields["confirm_grade"].required = True
 
             form._errors = None  # Force re-validation
@@ -1175,7 +1179,7 @@ class Step5StudentInfoView(View):
         if response is not None:
             return response
 
-        return redirect("apply_step6", app_id=application.application_id)
+        return redirect("apply_step6", application_id=application.application_id)
 
     def _post_structured(
         self, request, application, form, picker, chosen_student, program_start_date
@@ -1301,7 +1305,7 @@ class Step5StudentInfoView(View):
                 update_fields=["current_step", "applicant_progress_at", "updated_at"],
             )
             touch_identity_proposal_baselines(current, using=using)
-        return redirect("apply_step6", app_id=application.application_id)
+        return redirect("apply_step6", application_id=application.application_id)
 
     def _existing_student_picker(self, application, post=None):
         """Return (chosen_student, picker_form_or_None)."""
@@ -1417,8 +1421,8 @@ class Step5StudentInfoView(View):
 class Step6ExperienceView(View):
     template_name = "applications/step6_experience.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -1448,8 +1452,8 @@ class Step6ExperienceView(View):
             form.add_error(None, error)
         return self._render(request, application, form)
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         locked_redirect = _locked_application_redirect(application)
         if locked_redirect is not None:
             return locked_redirect
@@ -1532,7 +1536,7 @@ class Step6ExperienceView(View):
             payload,
             next_step=7,
             validate_current=validate_current,
-            data_updates=(
+            wizard_data_updates=(
                 {
                     "step6-custom": answered_snapshot,
                     "_custom_question_program_id": application.program_id,
@@ -1543,7 +1547,7 @@ class Step6ExperienceView(View):
         )
         if response is not None:
             return response
-        return redirect("apply_step7", app_id=application.application_id)
+        return redirect("apply_step7", application_id=application.application_id)
 
     @staticmethod
     def _prepare_question_state(application, freeze_structured=True):
@@ -1695,7 +1699,7 @@ class Step6ExperienceView(View):
             current.save(
                 update_fields=["current_step", "applicant_progress_at", "updated_at"]
             )
-        return redirect("apply_step7", app_id=application.application_id)
+        return redirect("apply_step7", application_id=application.application_id)
 
     def _render(self, request, application, form):
         return render(
@@ -1720,8 +1724,8 @@ class Step6ExperienceView(View):
 class Step7PrimaryParentView(View):
     template_name = "applications/step7_primary_parent.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -1738,8 +1742,8 @@ class Step7PrimaryParentView(View):
             request, application, form, handoff_form, mode, existing_adult
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -1904,7 +1908,7 @@ class Step7PrimaryParentView(View):
         )
         if response is not None:
             return response
-        return redirect("apply_step8", app_id=application.application_id)
+        return redirect("apply_step8", application_id=application.application_id)
 
     def _post_structured(
         self, request, application, form, handoff_form, mode, existing_adult
@@ -1977,7 +1981,7 @@ class Step7PrimaryParentView(View):
                 update_fields=["current_step", "applicant_progress_at", "updated_at"],
             )
             touch_identity_proposal_baselines(current, using=using)
-        return redirect("apply_step8", app_id=application.application_id)
+        return redirect("apply_step8", application_id=application.application_id)
 
     def _build_forms(self, application, post=None):
         """Decide which form mode to show:
@@ -2136,11 +2140,13 @@ class Step7PrimaryParentView(View):
         # name so the template can show it in the swap prompt.
         has_secondary = False
         secondary_name = None
-        step8_data = (application.data or {}).get("step8-secondaryparent") or {}
-        if step8_data:
+        secondary_guardian_data = (application.data or {}).get(
+            "step8-secondaryparent"
+        ) or {}
+        if secondary_guardian_data:
             has_secondary = True
-            first = step8_data.get("legal_first_name") or ""
-            last = step8_data.get("last_name") or ""
+            first = secondary_guardian_data.get("legal_first_name") or ""
+            last = secondary_guardian_data.get("last_name") or ""
             secondary_name = " ".join(filter(None, [first, last])) or None
         if not has_secondary:
             student = _application_student_for_prefill(application)
@@ -2167,15 +2173,15 @@ class Step7PrimaryParentView(View):
                     or None
                 )
 
-        step5_data = (
+        student_profile_data = (
             (application.data or {}).get("step5-student")
             or (application.data or {}).get("step5")
             or {}
         )
-        student_address = step5_data.get("address")
-        student_city = step5_data.get("city")
-        student_state = step5_data.get("state")
-        student_zip_code = step5_data.get("zip_code")
+        student_address = student_profile_data.get("address")
+        student_city = student_profile_data.get("city")
+        student_state = student_profile_data.get("state")
+        student_zip_code = student_profile_data.get("zip_code")
 
         if not student_address:
             student = _application_student_for_prefill(application)
@@ -2221,8 +2227,8 @@ class SwapParentsView(View):
     query-param, defaulting to step 7).
     """
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -2301,8 +2307,8 @@ class SwapParentsView(View):
 
         next_step = request.POST.get("next", "7")
         if next_step == "8":
-            return redirect("apply_step8", app_id=application.application_id)
-        return redirect("apply_step7", app_id=application.application_id)
+            return redirect("apply_step8", application_id=application.application_id)
+        return redirect("apply_step7", application_id=application.application_id)
 
 
 # ---------------------------------------------------------------------------
@@ -2314,8 +2320,8 @@ class SwapParentsView(View):
 class Step8SecondaryParentView(View):
     template_name = "applications/step8_secondary_parent.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -2345,8 +2351,8 @@ class Step8SecondaryParentView(View):
         )
         return self._render(request, application, form)
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -2402,13 +2408,15 @@ class Step8SecondaryParentView(View):
                     "it again.",
                 )
             else:
-                step7_data = (current.data or {}).get("step7-primaryparent") or {}
-                if form.email_matches_other_parent(step7_data.get("email")):
+                primary_guardian_data = (current.data or {}).get(
+                    "step7-primaryparent"
+                ) or {}
+                if form.email_matches_other_parent(primary_guardian_data.get("email")):
                     form.add_error("email", ParentInfoForm.DUPLICATE_PARENT_EMAIL_ERROR)
                 else:
-                    p1_opt = step7_data.get("email_updates", False)
+                    p1_opt = primary_guardian_data.get("email_updates", False)
                     p2_opt = form.cleaned_data.get("email_updates", False)
-                    if not step7_data or p1_opt or p2_opt:
+                    if not primary_guardian_data or p1_opt or p2_opt:
                         return None
                     form.add_error(
                         None,
@@ -2428,7 +2436,7 @@ class Step8SecondaryParentView(View):
         )
         if response is not None:
             return response
-        return redirect("apply_step9", app_id=application.application_id)
+        return redirect("apply_step9", application_id=application.application_id)
 
     def _post_structured(self, request, application, form):
         using = application._state.db
@@ -2497,7 +2505,7 @@ class Step8SecondaryParentView(View):
                 update_fields=["current_step", "applicant_progress_at", "updated_at"],
             )
             touch_identity_proposal_baselines(current, using=using)
-        return redirect("apply_step9", app_id=application.application_id)
+        return redirect("apply_step9", application_id=application.application_id)
 
     def _initial(self, application):
         if application.profile_workflow_version == 1:
@@ -2528,12 +2536,14 @@ class Step8SecondaryParentView(View):
         return {}
 
     def _render(self, request, application, form):
-        data = application.data or {}
-        step5_data = data.get("step5-student") or data.get("step5") or {}
-        student_address = step5_data.get("address")
-        student_city = step5_data.get("city")
-        student_state = step5_data.get("state")
-        student_zip_code = step5_data.get("zip_code")
+        wizard_data = application.data or {}
+        student_profile_data = (
+            wizard_data.get("step5-student") or wizard_data.get("step5") or {}
+        )
+        student_address = student_profile_data.get("address")
+        student_city = student_profile_data.get("city")
+        student_state = student_profile_data.get("state")
+        student_zip_code = student_profile_data.get("zip_code")
 
         if not student_address:
             student = _application_student_for_prefill(application)
@@ -2568,8 +2578,8 @@ class Step8SecondaryParentView(View):
 class Step9ConfirmView(View):
     template_name = "applications/step9_confirm.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -2589,13 +2599,13 @@ class Step9ConfirmView(View):
             form.add_error(None, str(exc))
             return self._render(request, application, form, custom_snapshot=[])
         if needs_question_step:
-            return redirect("apply_step6", app_id=application.application_id)
+            return redirect("apply_step6", application_id=application.application_id)
         return self._render(
             request, application, ConfirmSubmitForm(), custom_snapshot=snapshot
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_verified_email(request, application)
         if guard is not None:
             return guard
@@ -2653,7 +2663,7 @@ class Step9ConfirmView(View):
                 form.add_error(None, str(exc))
                 return self._render(request, current, form, custom_snapshot=[])
             if needs_question_step:
-                return redirect("apply_step6", app_id=current.application_id)
+                return redirect("apply_step6", application_id=current.application_id)
             try:
                 if current.profile_workflow_version == 1:
                     validate_structured_application_answers(current, using=using)
@@ -2734,7 +2744,7 @@ class Step9ConfirmView(View):
                 application.application_id,
             )
 
-        return redirect("apply_submitted", app_id=application.application_id)
+        return redirect("apply_submitted", application_id=application.application_id)
 
     @staticmethod
     def _confirmation_snapshot(application):
@@ -2766,14 +2776,14 @@ class Step9ConfirmView(View):
         return snapshot, False
 
     def _render(self, request, application, form, custom_snapshot=None):
-        data = application.data if isinstance(application.data, dict) else {}
+        wizard_data = application.data if isinstance(application.data, dict) else {}
         custom_snapshot_error = None
-        step6_data = data.get("step6-experience") or {}
+        experience_answers = wizard_data.get("step6-experience") or {}
         if application.profile_workflow_version == 1:
             try:
-                step6_data = structured_fixed_experience_answers(application)
+                experience_answers = structured_fixed_experience_answers(application)
             except ValueError as exc:
-                step6_data = {}
+                experience_answers = {}
                 custom_snapshot_error = str(exc)
         if custom_snapshot is None:
             try:
@@ -2797,7 +2807,7 @@ class Step9ConfirmView(View):
             student_draft = ApplicationStudentDraft.objects.filter(
                 application=application
             ).first()
-            step5_data = (
+            student_profile_data = (
                 _student_draft_display_fields(student_draft)
                 if student_draft is not None
                 else {}
@@ -2805,19 +2815,21 @@ class Step9ConfirmView(View):
             step5_school_not_listed = bool(
                 student_draft is not None and student_draft.school_not_listed
             )
-            step7_data = _guardian_draft_initial(
+            primary_guardian_data = _guardian_draft_initial(
                 application, ApplicationGuardianDraft.Slot.PRIMARY
             )
-            step8_data = _guardian_draft_initial(
+            secondary_guardian_data = _guardian_draft_initial(
                 application, ApplicationGuardianDraft.Slot.SECONDARY
             )
-            step8_skipped = not step8_data
+            step8_skipped = not secondary_guardian_data
         else:
-            step5_data = data.get("step5-student") or {}
-            step5_school_not_listed = bool(step5_data.get("_school_not_listed"))
-            step7_data = data.get("step7-primaryparent") or {}
-            step8_data = data.get("step8-secondaryparent") or {}
-            step8_skipped = bool(step8_data.get("_skipped"))
+            student_profile_data = wizard_data.get("step5-student") or {}
+            step5_school_not_listed = bool(
+                student_profile_data.get("_school_not_listed")
+            )
+            primary_guardian_data = wizard_data.get("step7-primaryparent") or {}
+            secondary_guardian_data = wizard_data.get("step8-secondaryparent") or {}
+            step8_skipped = bool(secondary_guardian_data.get("_skipped"))
 
         return render(
             request,
@@ -2825,12 +2837,12 @@ class Step9ConfirmView(View):
             {
                 "application": application,
                 "form": form,
-                "step5_data": step5_data,
-                "step6_data": step6_data,
+                "step5_data": student_profile_data,
+                "step6_data": experience_answers,
                 "step6_custom_data": custom_snapshot,
                 "custom_snapshot_error": custom_snapshot_error,
-                "step7_data": step7_data,
-                "step8_data": step8_data,
+                "step7_data": primary_guardian_data,
+                "step8_data": secondary_guardian_data,
                 "step8_skipped": step8_skipped,
                 "step5_school_not_listed": step5_school_not_listed,
                 "current_step": 9,

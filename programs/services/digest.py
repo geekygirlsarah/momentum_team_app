@@ -221,16 +221,16 @@ def compute_attendance_stats(
     program_attendance = []
     organization_id = getattr(person_obj, "organization_id", None)
 
-    for prog in programs:
+    for program in programs:
         if (
             organization_id is None
-            or prog.organization_id != organization_id
-            or not prog.has_feature("attendance")
+            or program.organization_id != organization_id
+            or not program.has_feature("attendance")
         ):
             continue
         qs = AttendanceSession.objects.filter(
             organization_id=organization_id,
-            program=prog,
+            program=program,
             program__organization_id=organization_id,
         )
         if is_student:
@@ -242,8 +242,8 @@ def compute_attendance_stats(
         prog_total_hours = round(total_mins / 60.0, 1)
 
         # Weeks elapsed matching hours chart logic
-        if prog.start_date:
-            overall_start_date = prog.start_date
+        if program.start_date:
+            overall_start_date = program.start_date
         else:
             earliest = qs.order_by("check_in").first()
             overall_start_date = earliest.check_in.date() if earliest else None
@@ -272,7 +272,7 @@ def compute_attendance_stats(
 
         program_attendance.append(
             {
-                "program": prog,
+                "program": program,
                 "total_hours": prog_total_hours,
                 "avg_hours_per_week": prog_avg_per_week,
                 "recent_days": prog_recent_days,
@@ -384,8 +384,12 @@ def collect_student_digest_data(
 
         for sh in shifts:
             signups = list(sh.signups.all())
-            n_champions = sum(1 for su in signups if su.role == OutreachSignup.CHAMPION)
-            n_helpers = sum(1 for su in signups if su.role == OutreachSignup.HELPER)
+            n_champions = sum(
+                1 for signup in signups if signup.role == OutreachSignup.CHAMPION
+            )
+            n_helpers = sum(
+                1 for signup in signups if signup.role == OutreachSignup.HELPER
+            )
 
             needs_champ = n_champions < sh.max_champions
             needs_help = n_helpers < sh.max_helpers
@@ -493,18 +497,18 @@ def collect_student_digest_data(
     balance_calculator = TenantBalanceStatementCalculator(
         student.organization, [student], active_programs
     )
-    for prog in active_programs:
-        if prog.has_feature("finances") and not balance_unavailable:
+    for program in active_programs:
+        if program.has_feature("finances") and not balance_unavailable:
             try:
                 balance = balance_calculator.get_balance_data(
-                    student, prog, can_view_sliding=True
+                    student, program, can_view_sliding=True
                 )["balance"]
             except InconsistentBalanceStatementError:
                 balance_unavailable = True
                 break
             if balance > 0:
                 total_balance += balance
-                program_balances.append({"program": prog, "balance": float(balance)})
+                program_balances.append({"program": program, "balance": float(balance)})
 
     if balance_unavailable:
         program_balances = []
@@ -704,7 +708,7 @@ def collect_parent_digest_data(
         )
     )
     has_content = (
-        any(sd["has_content"] for sd in students_data)
+        any(student_data["has_content"] for student_data in students_data)
         or bool(calendar_events)
         or bool(chaperone_signups)
     )
@@ -849,8 +853,10 @@ def collect_mentor_digest_data(
     for sh in upcoming_shifts:
         signups = list(sh.signups.all())
         mentor_signups = list(sh.mentor_signups.all())
-        n_champions = sum(1 for su in signups if su.role == OutreachSignup.CHAMPION)
-        n_helpers = sum(1 for su in signups if su.role == OutreachSignup.HELPER)
+        n_champions = sum(
+            1 for signup in signups if signup.role == OutreachSignup.CHAMPION
+        )
+        n_helpers = sum(1 for signup in signups if signup.role == OutreachSignup.HELPER)
         n_mentors = len(mentor_signups)
 
         open_champion_slots = max(0, sh.max_champions - n_champions)
@@ -1024,7 +1030,7 @@ def get_weekly_digest_recipients(
         for st in active_student_qs:
             email = profile_contact_email(st)
             if email:
-                data = collect_student_digest_data(
+                student_digest_data = collect_student_digest_data(
                     st, days_ahead=days_ahead, reference_date=ref_date
                 )
                 targets.append(
@@ -1033,7 +1039,7 @@ def get_weekly_digest_recipients(
                         "user": st.user,
                         "recipient_obj": st,
                         "email": email,
-                        "data": data,
+                        "data": student_digest_data,
                     }
                 )
             else:
@@ -1076,7 +1082,7 @@ def get_weekly_digest_recipients(
                 )
 
         for adult_pk, (adult, email) in parent_candidates.items():
-            data = collect_parent_digest_data(
+            parent_digest_data = collect_parent_digest_data(
                 adult, days_ahead=days_ahead, reference_date=ref_date
             )
             targets.append(
@@ -1085,7 +1091,7 @@ def get_weekly_digest_recipients(
                     "user": adult.user,
                     "recipient_obj": adult,
                     "email": email,
-                    "data": data,
+                    "data": parent_digest_data,
                 }
             )
 
@@ -1122,7 +1128,7 @@ def get_weekly_digest_recipients(
             )
 
         for m, email in mentor_candidates:
-            data = collect_mentor_digest_data(
+            mentor_digest_data = collect_mentor_digest_data(
                 m,
                 days_ahead=days_ahead,
                 reference_date=ref_date,
@@ -1134,7 +1140,7 @@ def get_weekly_digest_recipients(
                     "user": m.user,
                     "recipient_obj": m,
                     "email": email,
-                    "data": data,
+                    "data": mentor_digest_data,
                 }
             )
 

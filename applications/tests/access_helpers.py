@@ -25,7 +25,8 @@ def verify_application_browser(
     """Verify browser access through the public OTP endpoints for a test client."""
     expected_recipient = expected_recipient or application.email
     url = reverse(
-        "apply_browser_verification", kwargs={"app_id": application.application_id}
+        "apply_browser_verification",
+        kwargs={"application_id": application.application_id},
     )
     with patch("applications.views.browser.generate_otp_code", return_value=code):
         with patch("applications.views.browser.send_otp_email") as send_email:

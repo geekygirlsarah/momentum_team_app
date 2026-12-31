@@ -161,14 +161,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        fix = options["fix"]
+        apply_fixes = options["fix"]
         selectors = (
             options["organization_id"],
             options["profile_type"],
             options["profile_id"],
             options["user_id"],
         )
-        if not fix and (
+        if not apply_fixes and (
             any(value is not None for value in selectors)
             or options["confirm_link"]
             or options["confirm_quiescent"]
@@ -178,7 +178,7 @@ class Command(BaseCommand):
             or options["expected_fingerprint"]
         ):
             raise CommandError("Recovery selectors require --fix.")
-        if fix:
+        if apply_fixes:
             missing = [
                 name
                 for name, value in zip(
@@ -219,7 +219,7 @@ class Command(BaseCommand):
             ambiguous,
         )
 
-        if fix:
+        if apply_fixes:
             self._apply_confirmed_link(
                 options["organization_id"],
                 options["profile_type"],

@@ -5,21 +5,25 @@ from audit.service import log_deletion, log_event
 from programs.permission_views import get_user_role
 
 
-def _build_scope_notes(user, obj):
+def _build_student_scope_notes(user, student):
     """Build program-scope context for SENSITIVE_DATA_VIEW audit notes.
 
     Uses prefetched data where available to avoid extra queries.
     """
     from programs.models import Student
 
-    if not isinstance(obj, Student):
+    if not isinstance(student, Student):
         return ""
 
     student_programs = sorted(
         {
-            e.program.name
-            for e in obj.enrollment_set.all()
-            if getattr(e, "active", True) and e.program_id and e.program
+            enrollment.program.name
+            for enrollment in student.enrollment_set.all()
+            if (
+                getattr(enrollment, "active", True)
+                and enrollment.program_id
+                and enrollment.program
+            )
         }
     )
     if not student_programs:
@@ -75,7 +79,7 @@ class SensitiveDataViewMixin:
                     obj = self.get_object()
 
             if obj:
-                scope_notes = _build_scope_notes(request.user, obj)
+                scope_notes = _build_student_scope_notes(request.user, obj)
                 audit_entry = log_event(
                     event=AuditEvent.SENSITIVE_DATA_VIEW,
                     resource=obj,

@@ -100,17 +100,23 @@ def student_hours_view(request, pk):
             )
             # Sum hours for sessions overlapping this week
             week_hours = 0.0
-            for s in chart_sessions:
-                if s.check_in >= week_end_dt or (
-                    s.check_out is not None and s.check_out < week_start_dt
+            for session in chart_sessions:
+                if session.check_in >= week_end_dt or (
+                    session.check_out is not None and session.check_out < week_start_dt
                 ):
                     continue
-                ci = s.check_in if s.check_in > week_start_dt else week_start_dt
-                co = s.check_out or now
-                if co > week_end_dt:
-                    co = week_end_dt
-                if co > ci:
-                    week_hours += (co - ci).total_seconds() / 3600.0
+                clipped_check_in = (
+                    session.check_in
+                    if session.check_in > week_start_dt
+                    else week_start_dt
+                )
+                clipped_check_out = session.check_out or now
+                if clipped_check_out > week_end_dt:
+                    clipped_check_out = week_end_dt
+                if clipped_check_out > clipped_check_in:
+                    week_hours += (
+                        clipped_check_out - clipped_check_in
+                    ).total_seconds() / 3600.0
             cumulative += week_hours
             chart_labels.append(week_start.strftime("%b %d"))
             chart_data.append(round(cumulative, 2))
@@ -123,9 +129,9 @@ def student_hours_view(request, pk):
             datetime.combine(overall_start_date, datetime.min.time()), tz
         )
         for s in sessions.filter(check_in__gte=start_dt):
-            co = s.check_out or now
-            if co > s.check_in:
-                total_hours += (co - s.check_in).total_seconds() / 3600.0
+            session_check_out = s.check_out or now
+            if session_check_out > s.check_in:
+                total_hours += (session_check_out - s.check_in).total_seconds() / 3600.0
         days = (now.date() - overall_start_date).days
         weeks_elapsed = max((days // 7) + 1, 1)
     else:
@@ -165,20 +171,20 @@ def student_hours_view(request, pk):
     for s in sessions.filter(check_in__lt=month_end).exclude(
         check_out__isnull=False, check_out__lt=month_start
     ):
-        ci = s.check_in if s.check_in > month_start else month_start
-        co = s.check_out or now
-        if co > month_end:
-            co = month_end
-        if co > ci:
-            session_date = timezone.localtime(ci).date()
-            total_secs = (co - ci).total_seconds()
+        clipped_check_in = s.check_in if s.check_in > month_start else month_start
+        clipped_check_out = s.check_out or now
+        if clipped_check_out > month_end:
+            clipped_check_out = month_end
+        if clipped_check_out > clipped_check_in:
+            session_date = timezone.localtime(clipped_check_in).date()
+            total_secs = (clipped_check_out - clipped_check_in).total_seconds()
             hours = int(total_secs // 3600)
             minutes = int((total_secs % 3600) // 60)
-            local_ci = timezone.localtime(ci)
-            local_co = timezone.localtime(co)
+            local_check_in = timezone.localtime(clipped_check_in)
+            local_check_out = timezone.localtime(clipped_check_out)
             entry = {
-                "check_in": local_ci.strftime("%I:%M %p").lstrip("0"),
-                "check_out": local_co.strftime("%I:%M %p").lstrip("0"),
+                "check_in": local_check_in.strftime("%I:%M %p").lstrip("0"),
+                "check_out": local_check_out.strftime("%I:%M %p").lstrip("0"),
                 "total_hrs": round(total_secs / 3600.0, 1),
                 "hours_part": hours,
                 "minutes_part": minutes,

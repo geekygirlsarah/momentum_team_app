@@ -28,7 +28,7 @@
         {% endif %}
     </fieldset>
     <div class="d-flex justify-content-between">
-        <a href="{% url 'apply_mentor_info' app_id=application.application_id %}" class="btn btn-link">
+        <a href="{% url 'apply_mentor_info' application_id=application.application_id %}" class="btn btn-link">
             Back
         </a>
         <button type="submit" class="btn btn-primary">Continue</button>

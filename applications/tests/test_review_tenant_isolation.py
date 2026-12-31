@@ -192,7 +192,9 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         for route in routes:
             with self.subTest(route=route):
                 response = self.tenant_get(
-                    reverse(route, kwargs={"app_id": application.application_id})
+                    reverse(
+                        route, kwargs={"application_id": application.application_id}
+                    )
                 )
                 self.assertNotEqual(response.status_code, 200)
                 self.assertNotIn(
@@ -216,7 +218,9 @@ class ApplicationReviewTenantIsolationTests(TestCase):
                 )
                 original_data = application.data
                 response = self.tenant_post(
-                    reverse(route, kwargs={"app_id": application.application_id}),
+                    reverse(
+                        route, kwargs={"application_id": application.application_id}
+                    ),
                     data,
                 )
                 self.assertNotEqual(response.status_code, 200)
@@ -289,7 +293,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         response = self.tenant_get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
 
@@ -315,7 +319,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         response = self.tenant_get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
         self.assertEqual(response.status_code, 200)
@@ -324,7 +328,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         self.tenant_post(
             reverse(
                 "application_review_delete",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
         self.assertTrue(Application.objects.filter(pk=application.pk).exists())

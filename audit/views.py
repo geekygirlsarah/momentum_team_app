@@ -17,7 +17,7 @@ from programs.permission_views import LeadMentorRequiredMixin
 
 from .forms import OrganizationAuditFilterForm
 from .models import AuditLog
-from .service import sanitize_audit_data
+from .service import sanitize_audit_payload
 
 _LOG_SECRET_KEY = re.compile(
     r"(pass(word)?|passwd|pwd|secret|token|api[_-]?key|authorization|session|cookie)",
@@ -99,8 +99,8 @@ class OrganizationAuditLogView(LeadMentorRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         for log in context["logs"]:
-            log.display_before = _sanitize_snapshot(sanitize_audit_data(log.before))
-            log.display_after = _sanitize_snapshot(sanitize_audit_data(log.after))
+            log.display_before = _sanitize_snapshot(sanitize_audit_payload(log.before))
+            log.display_after = _sanitize_snapshot(sanitize_audit_payload(log.after))
         context["filter_form"] = self.filter_form
         query = self.request.GET.copy()
         query.pop("page", None)

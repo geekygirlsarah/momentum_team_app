@@ -314,11 +314,14 @@ def calculate_org_launch_checklist(org, health, invitations):
         if allowed:
             verified_lead = True
             break
-    lead_invitations = [inv for inv in invitations if inv.role == "LeadMentor"]
+    lead_invitations = [
+        invitation for invitation in invitations if invitation.role == "LeadMentor"
+    ]
     accepted = any(
-        inv.status == OrganizationInvitation.STATUS_ACCEPTED for inv in lead_invitations
+        invitation.status == OrganizationInvitation.STATUS_ACCEPTED
+        for invitation in lead_invitations
     )
-    pending = any(inv.is_valid() for inv in lead_invitations)
+    pending = any(invitation.is_valid() for invitation in lead_invitations)
     edit_url = reverse("platform_admin:organization_update", args=[org.pk])
     invitation_url = (
         reverse("platform_admin:organization_detail", args=[org.pk]) + "#invitations"
@@ -1087,7 +1090,7 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
         # Organizations metrics
         org_metrics = []
         for org in Organization.objects.all().order_by("name"):
-            prog_count = Program.objects.filter(organization=org).count()
+            program_count = Program.objects.filter(organization=org).count()
             student_count = Student.objects.filter(organization=org).count()
             adult_count = Adult.objects.filter(organization=org).count()
             enroll_count = Enrollment.objects.filter(
@@ -1097,7 +1100,7 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
             org_metrics.append(
                 {
                     "org": org,
-                    "programs_count": prog_count,
+                    "programs_count": program_count,
                     "students_count": student_count,
                     "adults_count": adult_count,
                     "active_enrollments": enroll_count,

@@ -50,14 +50,14 @@ def _require_organization(request):
     return organization
 
 
-def _get_application_or_404(app_id: str, organization) -> Application:
+def _get_application_or_404(application_id: str, organization) -> Application:
     if organization is None:
         raise Http404
     application = get_object_or_404(
         Application.objects.for_organization(organization)
         .filter(superseded_at__isnull=True)
         .select_related("program"),
-        application_id=(app_id or "").upper(),
+        application_id=(application_id or "").upper(),
     )
     if (
         application.program_id
@@ -84,36 +84,42 @@ def _redirect_to_current_step(application: Application):
     """After resume, send the user to the step they were last on."""
     # Mentor branch: no Step 3 program, no Steps 5/6/7. Map differently.
     if _is_mentor(application):
-        step = application.current_step or 1
+        step_number = application.current_step or 1
         if application.status in (
             Application.Status.SUBMITTED,
             Application.Status.APPROVED,
             Application.Status.APPROVED_SIGNED,
             Application.Status.CONVERTED,
         ):
-            return redirect("apply_submitted", app_id=application.application_id)
-        if step <= 2:
-            return redirect("apply_step2", app_id=application.application_id)
+            return redirect(
+                "apply_submitted", application_id=application.application_id
+            )
+        if step_number <= 2:
+            return redirect("apply_step2", application_id=application.application_id)
         if not application.email_is_verified:
-            return redirect("apply_step3", app_id=application.application_id)
-        data = application.data or {}
-        if not data.get("mentor_info"):
-            return redirect("apply_mentor_info", app_id=application.application_id)
-        if not data.get("mentor_clearance_interest"):
+            return redirect("apply_step3", application_id=application.application_id)
+        wizard_data = application.data or {}
+        if not wizard_data.get("mentor_info"):
+            return redirect(
+                "apply_mentor_info", application_id=application.application_id
+            )
+        if not wizard_data.get("mentor_clearance_interest"):
             return redirect(
                 "apply_mentor_clearance_interest",
-                app_id=application.application_id,
+                application_id=application.application_id,
             )
-        if data.get("mentor_clearance_interest", {}).get(
+        if wizard_data.get("mentor_clearance_interest", {}).get(
             "interested"
-        ) == "yes" and not data.get("mentor_clearance_detail"):
+        ) == "yes" and not wizard_data.get("mentor_clearance_detail"):
             return redirect(
                 "apply_mentor_clearance_detail",
-                app_id=application.application_id,
+                application_id=application.application_id,
             )
-        return redirect("apply_mentor_confirm", app_id=application.application_id)
+        return redirect(
+            "apply_mentor_confirm", application_id=application.application_id
+        )
 
-    step = max(1, min(application.current_step, TOTAL_STEPS))
+    step_number = max(1, min(application.current_step, TOTAL_STEPS))
     name_map = {
         2: "apply_step2",
         3: "apply_step3",
@@ -124,17 +130,19 @@ def _redirect_to_current_step(application: Application):
         8: "apply_step8",
         9: "apply_step9",
     }
-    if step in name_map:
-        return redirect(name_map[step], app_id=application.application_id)
-    if step >= 10:
+    if step_number in name_map:
+        return redirect(
+            name_map[step_number], application_id=application.application_id
+        )
+    if step_number >= 10:
         # Approved applicants jump straight to the signed-documents page.
         # Everyone else lands on the post-submit confirmation page.
         if application.status in (
             Application.Status.APPROVED,
             Application.Status.APPROVED_SIGNED,
         ):
-            return redirect("apply_step10", app_id=application.application_id)
-        return redirect("apply_submitted", app_id=application.application_id)
+            return redirect("apply_step10", application_id=application.application_id)
+        return redirect("apply_submitted", application_id=application.application_id)
     return redirect("apply_start")
 
 
@@ -144,9 +152,11 @@ def _redirect_after_email_verified(application: Application):
         if find_existing_mentor_by_email(
             application.email, organization=application.organization
         ):
-            return redirect("apply_mentor_blocked", app_id=application.application_id)
-        return redirect("apply_mentor_info", app_id=application.application_id)
-    return redirect("apply_step4", app_id=application.application_id)
+            return redirect(
+                "apply_mentor_blocked", application_id=application.application_id
+            )
+        return redirect("apply_mentor_info", application_id=application.application_id)
+    return redirect("apply_step4", application_id=application.application_id)
 
 
 def _require_verified_email(request, application: Application):
@@ -159,7 +169,7 @@ def _require_verified_email(request, application: Application):
     if guard is not None:
         return guard
     if not application.email_is_verified:
-        return redirect("apply_step3", app_id=application.application_id)
+        return redirect("apply_step3", application_id=application.application_id)
     return None
 
 
@@ -169,14 +179,16 @@ def _locked_application_redirect(application: Application):
         Application.Status.APPROVED_SIGNED,
     ):
         if _is_mentor(application):
-            return redirect("apply_submitted", app_id=application.application_id)
-        return redirect("apply_step10", app_id=application.application_id)
+            return redirect(
+                "apply_submitted", application_id=application.application_id
+            )
+        return redirect("apply_step10", application_id=application.application_id)
     if application.status in (
         Application.Status.SUBMITTED,
         Application.Status.CONVERTED,
         Application.Status.DECLINED,
     ):
-        return redirect("apply_submitted", app_id=application.application_id)
+        return redirect("apply_submitted", application_id=application.application_id)
     return None
 
 
@@ -227,11 +239,11 @@ def _auto_authorize_handoff(request, application: Application) -> None:
     }
     if not adult_emails:
         return
-    data = application.data or {}
+    wizard_data = application.data or {}
     parent_emails = {
-        (data.get("step7_handoff") or {}).get("parent_email"),
-        (data.get("step7-primaryparent") or {}).get("email"),
-        (data.get("step8-secondaryparent") or {}).get("email"),
+        (wizard_data.get("step7_handoff") or {}).get("parent_email"),
+        (wizard_data.get("step7-primaryparent") or {}).get("email"),
+        (wizard_data.get("step8-secondaryparent") or {}).get("email"),
     }
     parent_emails = {e.strip().lower() for e in parent_emails if e}
     if adult_emails & parent_emails:
@@ -245,7 +257,7 @@ def _save_step_data(
     next_step: int,
     remove_keys=(),
     validate_current=None,
-    data_updates=None,
+    wizard_data_updates=None,
 ):
     """Persist a step's cleaned data into ``application.data`` and bump
     ``current_step`` if needed.
@@ -265,12 +277,12 @@ def _save_step_data(
             response = validate_current(current)
             if response is not None:
                 return response
-        data = dict(normalize_step_keys(current.data) or {})
+        wizard_data = dict(normalize_step_keys(current.data) or {})
         for remove_key in remove_keys:
-            data.pop(remove_key, None)
-        data[key] = payload
-        data.update(data_updates or {})
-        current.data = data
+            wizard_data.pop(remove_key, None)
+        wizard_data[key] = payload
+        wizard_data.update(wizard_data_updates or {})
+        current.data = wizard_data
         current.current_step = max(current.current_step, next_step)
         current.applicant_progress_at = timezone.now()
         current.save(
@@ -369,10 +381,12 @@ def _require_mentor_verified(request, application: Application):
     if guard is not None:
         return guard
     if not application.email_is_verified:
-        return redirect("apply_step3", app_id=application.application_id)
+        return redirect("apply_step3", application_id=application.application_id)
     # Block existing-mentor applicants from continuing past OTP.
     if find_existing_mentor_by_email(
         application.email, organization=application.organization
     ):
-        return redirect("apply_mentor_blocked", app_id=application.application_id)
+        return redirect(
+            "apply_mentor_blocked", application_id=application.application_id
+        )
     return None

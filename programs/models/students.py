@@ -505,9 +505,9 @@ class Student(models.Model):
                 and not adult.is_incomplete_application_profile
                 and adult.id not in seen_ids
             ):
-                rel_data = rels.get(adult.id, ("parent", ""))
-                adult.attached_rel = rel_data[0]
-                adult.specific_rel = rel_data[1]
+                relationship_data = rels.get(adult.id, ("parent", ""))
+                adult.attached_rel = relationship_data[0]
+                adult.specific_rel = relationship_data[1]
                 result.append(adult)
                 seen_ids.add(adult.id)
 
@@ -863,11 +863,11 @@ class Student(models.Model):
             hasattr(self, "_prefetched_objects_cache")
             and "enrollment_set" in self._prefetched_objects_cache
         ):
-            for enr in self.enrollment_set.all():
-                if enr.program and enr.program.start_date:
-                    years.append(enr.program.start_date.year)
-                elif enr.created_at:
-                    years.append(enr.created_at.year)
+            for enrollment in self.enrollment_set.all():
+                if enrollment.program and enrollment.program.start_date:
+                    years.append(enrollment.program.start_date.year)
+                elif enrollment.created_at:
+                    years.append(enrollment.created_at.year)
         elif self.pk:
             min_prog_date = (
                 self.programs.filter(start_date__isnull=False)

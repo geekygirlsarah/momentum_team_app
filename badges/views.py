@@ -97,17 +97,16 @@ class BadgeListView(LoginRequiredMixin, View):
         student_id = request.GET.get("student")
         if student_id:
             try:
-                s = Student.objects.for_organization(org).get(pk=student_id)
+                student = Student.objects.for_organization(org).get(pk=student_id)
             except (Student.DoesNotExist, ValueError, TypeError):
-                s = None
-            if s:
+                student = None
+            if student:
                 from programs.permission_views import can_user_read
 
-                if can_user_read(request.user, "badges", s, org=org):
-                    student = s
+                if can_user_read(request.user, "badges", student, org=org):
                     earned_ids = set(
                         StudentBadge.objects.for_organization(org)
-                        .filter(student=s)
+                        .filter(student=student)
                         .values_list("badge_id", flat=True)
                     )
         role = get_user_role(request.user, org=org)
@@ -171,14 +170,16 @@ class BadgeDetailView(LoginRequiredMixin, DetailView):
         )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         org = getattr(self.request, "organization", None)
         role = get_user_role(self.request.user, org=org)
-        ctx["show_how"] = role in ("LeadMentor", "Mentor")
-        ctx["is_lead_mentor"] = role == "LeadMentor"
-        ctx["can_award"] = can_user_write(self.request.user, "badge_award", org=org)
-        ctx["can_manage"] = can_user_write(self.request.user, "badge_manage", org=org)
-        ctx["awards"] = (
+        context["show_how"] = role in ("LeadMentor", "Mentor")
+        context["is_lead_mentor"] = role == "LeadMentor"
+        context["can_award"] = can_user_write(self.request.user, "badge_award", org=org)
+        context["can_manage"] = can_user_write(
+            self.request.user, "badge_manage", org=org
+        )
+        context["awards"] = (
             StudentBadge.objects.for_organization(org)
             .filter(badge=self.object)
             .select_related("student", "awarded_by", "awarded_by__adult_profile")
@@ -225,15 +226,15 @@ class BadgeDetailView(LoginRequiredMixin, DetailView):
         from django.db.models import Value
         from django.db.models.functions import Coalesce, Lower, NullIf
 
-        ctx["students"] = qs.annotate(
+        context["students"] = qs.annotate(
             sort_first=Lower(
                 Coalesce(NullIf("preferred_first_name", Value("")), "legal_first_name")
             ),
             sort_last=Lower("last_name"),
         ).order_by("sort_first", "sort_last")
         # pass program_id for form to preserve filter
-        ctx["filter_program_id"] = program_id
-        return ctx
+        context["filter_program_id"] = program_id
+        return context
 
 
 class BadgeCreateView(
@@ -324,7 +325,9 @@ class BadgeAwardView(LoginRequiredMixin, BadgeAwardPermissionMixin, View):
         student = get_object_or_404(
             Student.objects.for_organization(org), pk=student_id
         )
-        obj, created = StudentBadge.objects.for_organization(org).get_or_create(
+        student_badge, created = StudentBadge.objects.for_organization(
+            org
+        ).get_or_create(
             student=student,
             badge=badge,
             defaults={"awarded_by": request.user, "organization": org},
@@ -332,7 +335,7 @@ class BadgeAwardView(LoginRequiredMixin, BadgeAwardPermissionMixin, View):
         if created:
             log_event(
                 event=AuditEvent.BADGE_AWARDED,
-                resource=obj,
+                resource=student_badge,
                 request=request,
                 after={
                     "badge": str(badge),

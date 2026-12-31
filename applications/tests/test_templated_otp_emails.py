@@ -132,11 +132,14 @@ class CanonicalApplicationEmailTests(TestCase):
 
     def test_application_emails_use_own_active_domain_in_text_and_html(self):
         resume_path = reverse(
-            "apply_resume_link", kwargs={"app_id": self.app.application_id}
+            "apply_resume_link", kwargs={"application_id": self.app.application_id}
         )
         handoff_path = reverse(
             "apply_resume_link_with_token",
-            kwargs={"app_id": self.app.application_id, "token": self.app.handoff_token},
+            kwargs={
+                "application_id": self.app.application_id,
+                "token": self.app.handoff_token,
+            },
         )
         for send, path in (
             (lambda: send_app_otp_email(self.app, "123456", self.request), resume_path),

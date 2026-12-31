@@ -24,7 +24,7 @@
             {% endif %}
         </div>
         <div class="d-flex justify-content-between">
-            <a href="{% url 'apply_step6' app_id=application.application_id %}" class="btn btn-link">Back</a>
+            <a href="{% url 'apply_step6' application_id=application.application_id %}" class="btn btn-link">Back</a>
             <button type="submit" class="btn btn-primary">Email my adult contact</button>
         </div>
     </form>
@@ -64,7 +64,7 @@
     {% if has_secondary %}
     <div class="alert alert-secondary d-flex align-items-center justify-content-between gap-3" role="note">
         <span>Want to make {% if secondary_name %}<strong>{{ secondary_name }}</strong> (the secondary adult contact){% else %}the secondary adult contact{% endif %} the primary instead?</span>
-        <form method="post" action="{% url 'apply_swap_parents' app_id=application.application_id %}" class="d-inline">
+        <form method="post" action="{% url 'apply_swap_parents' application_id=application.application_id %}" class="d-inline">
             {% csrf_token %}
             <input type="hidden" name="next" value="7">
             <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">
@@ -113,7 +113,7 @@
             {% endfor %}
         </div>
         <div class="d-flex justify-content-between mt-4">
-        <a href="{% url 'apply_step6' app_id=application.application_id %}" class="btn btn-link">Back</a>
+        <a href="{% url 'apply_step6' application_id=application.application_id %}" class="btn btn-link">Back</a>
         <button type="submit" class="btn btn-primary">Save and continue</button>
     </div>
 </form>
