@@ -7,6 +7,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from applications.services import _from_email, _send_html_email
+from guest_forms.services import _send_html_email as send_guest_email
+from momentum.adapter import AccountAdapter
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
@@ -133,6 +135,61 @@ class SendingDomainTests(TestCase):
         self.config.save()
         with self.assertRaises(UnapprovedSenderError):
             get_sender_connection("other", self.org, for_messaging=True)
+
+    @mock.patch("guest_forms.services._should_send_async", return_value=False)
+    @mock.patch("guest_forms.services.send_messages_with_history")
+    def test_guest_sender_uses_only_own_approved_sender_and_reply_to(
+        self, send, _async
+    ):
+        self.config.data["email_settings"]["reply_to_email"] = "reply@alpha.test"
+        self.config.save()
+        with self.assertLogs("guest_forms.services", level="ERROR"):
+            send_guest_email("Subject", "Body", None, ["to@example.test"], self.org)
+        send.assert_not_called()
+
+        self.approve()
+        send_guest_email("Subject", "Body", None, ["to@example.test"], self.org)
+        message = send.call_args.args[0][0]
+        self.assertIn("sender@alpha.test", message.from_email)
+        self.assertEqual(message.reply_to, ["reply@alpha.test"])
+        self.assertEqual(message._momentum_organization_id, self.org.pk)
+
+        OrganizationSettings.objects.create(
+            organization=self.other,
+            data={"email_settings": {"notification_from_email": "sender@alpha.test"}},
+        )
+        send.reset_mock()
+        with self.assertLogs("guest_forms.services", level="ERROR"):
+            send_guest_email("Subject", "Body", None, ["to@example.test"], self.other)
+        send.assert_not_called()
+
+    @mock.patch("guest_forms.services._should_send_async", return_value=False)
+    @mock.patch("guest_forms.services.send_messages_with_history")
+    def test_guest_automated_sender_falls_back_to_platform_not_named_identity(
+        self, send, _async
+    ):
+        self.config.data["email_settings"] = {
+            "sender_accounts": [{"key": "team", "email": "sender@alpha.test"}],
+            "reply_to_email": "reply@alpha.test",
+        }
+        self.config.save()
+        send_guest_email("Subject", "Body", None, ["to@example.test"], self.org)
+        message = send.call_args.args[0][0]
+        self.assertIn("notify@platform.test", message.from_email)
+        self.assertEqual(message.reply_to, ["reply@alpha.test"])
+
+    def test_account_email_uses_own_approved_sender(self):
+        context = {"code": "123456", "organization": self.org}
+        with self.assertRaises(UnapprovedSenderError):
+            AccountAdapter().render_mail(
+                "account/email/login_code", "to@example.test", context
+            )
+        self.approve()
+        message = AccountAdapter().render_mail(
+            "account/email/login_code", "to@example.test", context
+        )
+        self.assertIn("sender@alpha.test", message.from_email)
+        self.assertEqual(message._momentum_organization_id, self.org.pk)
 
     def test_background_rechecks_revoked_sender_before_backend(self):
         self.approve()

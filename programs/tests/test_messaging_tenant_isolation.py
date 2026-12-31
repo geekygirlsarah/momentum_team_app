@@ -307,7 +307,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
                 self.assertEqual(mail.outbox, [])
 
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
-    def test_momentum_sender_requires_organization_opt_in(self):
+    def test_legacy_momentum_sender_is_not_offered_with_team_identity(self):
         data = {
             "test_email": "preview@example.test",
             "subject": "Preview",
@@ -333,19 +333,17 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         config.save(update_fields=["data"])
         response = self.client.get(reverse("program_messaging"), HTTP_HOST=self.host)
         field = response.context["form"].fields["from_account"]
-        self.assertEqual(field.initial, "MOMENTUM")
-        self.assertIn("momentum@example.test", dict(field.choices)["MOMENTUM"])
-        self.assertIn("reply@example.test", dict(field.choices)["MOMENTUM"])
+        self.assertEqual(field.initial, "")
+        self.assertNotIn("MOMENTUM", dict(field.choices))
+        self.assertIn("alpha-sender", dict(field.choices))
 
         response = self.client.post(
             reverse("program_messaging"),
             {**data, "from_account": "MOMENTUM"},
             HTTP_HOST=self.host,
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
-        self.assertEqual(mail.outbox[0].reply_to, ["reply@example.test"])
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
         mail.outbox = []
         with patch(
@@ -354,7 +352,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         ):
             response = self.client.post(
                 reverse("program_messaging"),
-                {**data, "from_account": "MOMENTUM"},
+                {**data, "from_account": "alpha-sender"},
                 HTTP_HOST=self.host,
             )
         self.assertIn("from_account", response.context["form"].errors)

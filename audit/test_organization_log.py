@@ -1,5 +1,6 @@
 from datetime import timedelta
 from importlib import import_module
+from secrets import token_urlsafe
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -321,18 +322,39 @@ class OrganizationAuditLogTests(TestCase):
         )
         self.assertIsNone(entry.organization_id)
 
-    def test_page_does_not_expose_session_or_snapshots(self):
+    def test_page_shows_local_snapshots_but_not_secrets_or_foreign_snapshots(self):
+        private_password = token_urlsafe(24)
         AuditLog.objects.create(
             organization=self.org,
             event=AuditEvent.ROLE_CHANGED,
             resource_type="User",
             resource_id="4",
             session_id="private-session-value",
-            before={"private_value": "private-snapshot-value"},
+            before={
+                "first_name": "<script>old name</script>",
+                "medical_notes": "private-medical-value",
+                "nested": {"session_id": "private-nested-session"},
+                "signature": "private-encrypted-signature",
+            },
+            after={"first_name": "New name", "password": private_password},
+        )
+        AuditLog.objects.create(
+            organization=self.other,
+            event=AuditEvent.ROLE_CHANGED,
+            resource_type="User",
+            resource_id="5",
+            before={"first_name": "foreign-snapshot-value"},
         )
         response = self.client.get(self.url)
+        self.assertContains(response, "&lt;script&gt;old name&lt;/script&gt;")
+        self.assertContains(response, "New name")
+        self.assertNotContains(response, "<script>old name</script>")
         self.assertNotContains(response, "private-session-value")
-        self.assertNotContains(response, "private-snapshot-value")
+        self.assertNotContains(response, "private-nested-session")
+        self.assertNotContains(response, "private-medical-value")
+        self.assertNotContains(response, "private-encrypted-signature")
+        self.assertNotContains(response, private_password)
+        self.assertNotContains(response, "foreign-snapshot-value")
 
 
 class AuditBackfillTests(TestCase):

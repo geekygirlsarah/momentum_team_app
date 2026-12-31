@@ -31,7 +31,16 @@
                     <td>{% if log.actor %}{{ log.actor.get_full_name|default:log.actor.username }}{% else %}System or unknown{% endif %}</td>
                     <td>{{ log.resource_repr|default:"Not available" }}</td>
                     <td>{{ log.get_outcome_display }}</td>
-                    <td>{{ log.notes|default:"—" }}</td>
+                    <td>
+                        {{ log.notes|default:"—" }}
+                        {% if log.display_before or log.display_after %}
+                        <details>
+                            <summary>View changes</summary>
+                            {% if log.display_before %}<strong>Before</strong><pre>{{ log.display_before|pprint }}</pre>{% endif %}
+                            {% if log.display_after %}<strong>After</strong><pre>{{ log.display_after|pprint }}</pre>{% endif %}
+                        </details>
+                        {% endif %}
+                    </td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="6">No activity matches these filters.</td></tr>

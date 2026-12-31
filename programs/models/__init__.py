@@ -34,7 +34,6 @@ from .fields import (
     EncryptedFileDescriptor,
     EncryptedFileField,
     EncryptedTextField,
-    _get_legacy_fernet,
     get_fernet,
     sync_linked_user,
 )
@@ -128,7 +127,6 @@ __all__ = [
     "UserNotificationStatus",
     "_agreement_submission_upload_to",
     "_adult_photo_upload_to",
-    "_get_legacy_fernet",
     "_mentor_agreement_upload_to",
     "_program_document_upload_to",
     "_student_document_upload_to",

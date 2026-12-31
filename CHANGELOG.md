@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-31
+
+### Changed
+- Guest form confirmations use the team's approved notification sender and reply-to, with the Momentum sender as fallback. Messaging no longer offers the Momentum sender alongside named team identities.
+- Form changes have tenant-attributed audit entries without exposing before-and-after values in application log output.
+- Team lead mentors can inspect redacted before-and-after audit snapshots for their organization.
+- Removed the one-time medical repair command and legacy secret-derived encryption recovery. Key rotation now reports unreadable records without replacing them with older application answers.
+
 ## 2026-12-30
 
 ### Changed

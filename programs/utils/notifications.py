@@ -101,14 +101,13 @@ def generate_otp(length=6):
     return "".join(secrets.choice(string.digits) for _ in range(length))
 
 
-def send_otp_email(email, otp, organization=None, *, expires_in=None):
-    from django.template.loader import render_to_string
-
+def get_notification_sender(organization, org_cfg=None):
     from organizations.utils import get_organization_email_settings
 
-    org_cfg = get_organization_email_settings(
-        organization, raise_database_errors=organization is not None
-    )
+    if org_cfg is None:
+        org_cfg = get_organization_email_settings(
+            organization, raise_database_errors=organization is not None
+        )
     from_email = (
         org_cfg.get("notification_from_email")
         or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
@@ -124,6 +123,18 @@ def send_otp_email(email, otp, organization=None, *, expires_in=None):
     reply_to = org_cfg.get("reply_to_email") or getattr(
         settings, "DEFAULT_REPLY_TO_EMAIL", None
     )
+    return from_email, reply_to
+
+
+def send_otp_email(email, otp, organization=None, *, expires_in=None):
+    from django.template.loader import render_to_string
+
+    from organizations.utils import get_organization_email_settings
+
+    org_cfg = get_organization_email_settings(
+        organization, raise_database_errors=organization is not None
+    )
+    from_email, reply_to = get_notification_sender(organization, org_cfg)
     reply_to_list = [reply_to] if reply_to else None
 
     context = {
@@ -173,15 +184,6 @@ def get_messaging_sender_choices(org_cfg):
             if reply_to and reply_to != email:
                 label += f" (replies to {reply_to})"
             choices.append((value, label))
-        if org_cfg.get("allow_momentum_sender"):
-            email = getattr(settings, "NOTIFICATION_FROM_EMAIL", None) or getattr(
-                settings, "DEFAULT_FROM_EMAIL", ""
-            )
-            reply_to = org_cfg.get("reply_to_email") or email
-            label = f"Momentum sender ({email})"
-            if reply_to and reply_to != email:
-                label += f" (replies to {reply_to})"
-            choices.append(("MOMENTUM", label))
         initial = org_cfg.get("default_sender_account") or ""
         if initial not in dict(choices):
             initial = ""
@@ -197,7 +199,11 @@ def get_messaging_sender_choices(org_cfg):
         sender = (
             f"{name} <{email}>" if name and email else email or name or "unavailable"
         )
-        label = f"Default sender ({sender})"
+        label = (
+            f"Default sender ({sender})"
+            if org_cfg.get("notification_from_override")
+            else f"Momentum sender ({sender})"
+        )
         reply_to = org_cfg.get("reply_to_email")
         if reply_to and reply_to != email:
             label += f" (replies to {reply_to})"
@@ -209,10 +215,8 @@ def get_messaging_sender_choices(org_cfg):
 def get_sender_connection(from_account, organization=None, *, for_messaging=False):
     """Return an ``(email_backend, from_email, reply_to)`` tuple for the messaging UI.
 
-    ``DEFAULT`` selects the organization fallback. ``MOMENTUM`` selects the
-    deployment sender when the organization enables it. Other values match a
-    configured sender account by key or email. Messaging selections are
-    checked against current organization settings and never fall back.
+    ``DEFAULT`` selects the organization notification sender or platform fallback.
+    Other values match a configured sender account by key or email.
     """
     from organizations.utils import get_organization_email_settings
 
@@ -252,25 +256,8 @@ def get_sender_connection(from_account, organization=None, *, for_messaging=Fals
         raise SenderUnavailableError("The selected sender is no longer available.")
 
     if from_account == "MOMENTUM":
-        if not org_cfg.get("sender_accounts") or not org_cfg.get(
-            "allow_momentum_sender"
-        ):
-            raise SenderUnavailableError(
-                "Momentum sender is not enabled for this organization."
-            )
-        alias = "default"
-        raw_email = (
-            getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
-            or settings.DEFAULT_FROM_EMAIL
-        )
-        name = org_cfg.get("sender_display_name") or getattr(
-            settings, "DEFAULT_FROM_NAME", None
-        )
-        from_email = (
-            f'"{name}" <{raw_email}>' if name and "<" not in raw_email else raw_email
-        )
-        reply_to = org_cfg.get("reply_to_email") or raw_email
-    elif acc:
+        raise SenderUnavailableError("The Momentum sender is no longer available.")
+    if acc:
         alias = f"sender_{acc.get('key') or acc.get('email')}"
         raw_email = (
             acc.get("email")
@@ -341,18 +328,9 @@ def send_templated_notification(
     )
 
     if from_email is None:
-        from_email = (
-            org_cfg.get("notification_from_email")
-            or getattr(settings, "NOTIFICATION_FROM_EMAIL", None)
-            or settings.DEFAULT_FROM_EMAIL
-        )
-        name = org_cfg.get("sender_display_name") or getattr(
-            settings, "DEFAULT_FROM_NAME", None
-        )
-        if name and "<" not in from_email:
-            from_email = f'"{name}" <{from_email}>'
-
-    require_approved_sender(organization, from_email)
+        from_email, _ = get_notification_sender(organization, org_cfg)
+    else:
+        require_approved_sender(organization, from_email)
 
     if reply_to is None:
         default_reply_to = org_cfg.get("reply_to_email") or getattr(

@@ -55,6 +55,13 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
             )
             self.assertEqual(email_cfg["sender_accounts"], [])
 
+    @override_settings(NOTIFICATION_FROM_EMAIL="notifications@platform.example")
+    def test_unconfigured_team_uses_momentum_messaging_fallback(self):
+        field = ProgramEmailForm(organization=self.org).fields["from_account"]
+        self.assertEqual(field.initial, "DEFAULT")
+        self.assertIn("Momentum sender", dict(field.choices)["DEFAULT"])
+        self.assertIn("notifications@platform.example", dict(field.choices)["DEFAULT"])
+
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@example.test")
     def test_organization_names_are_used_for_each_organizations_outgoing_email(self):
         update_organization_email_settings(
@@ -877,7 +884,7 @@ class PortalEmailSettingsViewTests(TestCase):
         NOTIFICATION_FROM_EMAIL="momentum@example.test",
         DEFAULT_FROM_EMAIL="other@example.test",
     )
-    def test_sender_preferences_and_momentum_identity(self):
+    def test_momentum_identity_is_unavailable_when_team_senders_exist(self):
         from applications.views.review import ApplicationEmailForm
 
         self.login_as_member(self.lead_user)
@@ -899,11 +906,10 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.org_settings.refresh_from_db()
         config = self.org_settings.data["email_settings"]
-        self.assertTrue(config["allow_momentum_sender"])
-        self.assertEqual(config["default_sender_account"], "MOMENTUM")
+        self.assertNotIn("default_sender_account", config)
         page = self.client.get(reverse("portal_settings"), {"tab": "email"})
-        self.assertContains(page, 'value="MOMENTUM" selected')
-        self.assertContains(page, "Allow Momentum sender (momentum@example.test)")
+        self.assertNotContains(page, 'value="MOMENTUM"')
+        self.assertNotContains(page, "Allow Momentum sender")
 
         for form in (
             ProgramEmailForm(organization=self.org),
@@ -911,13 +917,13 @@ class PortalEmailSettingsViewTests(TestCase):
             ApplicationEmailForm(organization=self.org),
         ):
             field = form.fields["from_account"]
-            self.assertEqual(field.initial, "MOMENTUM")
-            self.assertIn("momentum@example.test", dict(field.choices)["MOMENTUM"])
+            self.assertEqual(field.initial, "")
+            self.assertNotIn("MOMENTUM", dict(field.choices))
+            self.assertIn("team", dict(field.choices))
             self.assertNotIn("DEFAULT", dict(field.choices))
 
-        _, from_email, _ = get_sender_connection("MOMENTUM", organization=self.org)
-        self.assertIn("momentum@example.test", from_email)
-        self.assertNotIn("org@example.test", from_email)
+        with self.assertRaises(SenderUnavailableError):
+            get_sender_connection("MOMENTUM", organization=self.org)
 
     def test_sender_preferences_reject_unknown_or_disabled_default(self):
         self.login_as_member(self.lead_user)
@@ -964,7 +970,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(field.initial, "")
         self.assertIn("other", dict(field.choices))
 
-    def test_disabling_momentum_cannot_leave_it_as_default(self):
+    def test_selecting_team_sender_replaces_legacy_momentum_default(self):
         self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
@@ -981,7 +987,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.org_settings.refresh_from_db()
         config = self.org_settings.data["email_settings"]
-        self.assertFalse(config["allow_momentum_sender"])
+        self.assertTrue(config["allow_momentum_sender"])
         self.assertEqual(config["default_sender_account"], "team")
         self.assertNotIn(
             "MOMENTUM",
@@ -1026,7 +1032,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(
             other_settings.data["email_settings"]["default_sender_account"], "other"
         )
-        self.assertTrue(other_settings.data["email_settings"]["allow_momentum_sender"])
+        self.assertNotIn("allow_momentum_sender", other_settings.data["email_settings"])
         self.assertNotIn(
             "default_sender_account", self.org_settings.data["email_settings"]
         )

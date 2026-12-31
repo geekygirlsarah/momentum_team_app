@@ -573,6 +573,7 @@ def get_organization_email_settings(
         "sender_display_name": sender_display_name,
         "reply_to_email": reply_to_email,
         "notification_from_email": notification_from_email,
+        "notification_from_override": raw_cfg.get("notification_from_email") or "",
         "sender_accounts": sender_accounts,
         "default_sender_account": raw_cfg.get("default_sender_account", ""),
         "allow_momentum_sender": raw_cfg.get("allow_momentum_sender", False),
@@ -689,7 +690,7 @@ def update_organization_sender_account(
 
 
 def update_organization_sender_preferences(
-    organization: Organization, *, default_sender: str, allow_momentum: bool
+    organization: Organization, *, default_sender: str
 ) -> bool:
     """Save messaging sender preferences against the current locked identities."""
     with transaction.atomic():
@@ -703,12 +704,9 @@ def update_organization_sender_preferences(
             for item in accounts
             if isinstance(item, dict)
         }
-        if allow_momentum and accounts:
-            available.add("MOMENTUM")
         if default_sender and default_sender not in available:
             return False
         email_cfg["default_sender_account"] = default_sender
-        email_cfg["allow_momentum_sender"] = allow_momentum
         org_settings.data["email_settings"] = email_cfg
         org_settings.save(update_fields=["data", "updated_at"])
     return True

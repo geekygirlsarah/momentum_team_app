@@ -254,7 +254,10 @@ class AccountAdapter(DefaultAccountAdapter):
             return
 
         context = dict(context)
-        if "organization" not in context:
+        application = context.get("application")
+        if application is not None and getattr(application, "organization_id", None):
+            context["organization"] = application.organization
+        elif "organization" not in context:
             from allauth.core import context as allauth_context
 
             request = getattr(allauth_context, "request", None) or getattr(
@@ -268,40 +271,45 @@ class AccountAdapter(DefaultAccountAdapter):
 
             history_message = None
             organization = context.get("organization")
-            if organization is not None:
-                from django.core.mail import EmailMultiAlternatives
-
-                from programs.utils.email_history import (
-                    complete_email_history,
-                    mark_email_history_attempted,
-                    queue_email_history,
-                )
-                from programs.utils.notifications import _mark_delivery_tracking
-
-                history_message = EmailMultiAlternatives(
-                    subject="",
-                    body="",
-                    from_email=self.get_from_email(),
-                    to=[email],
-                )
-                history_category = (
-                    "otp"
-                    if template_prefix.startswith("account/email/login_code")
-                    else "account_notification"
-                )
-                _mark_delivery_tracking(
-                    history_message,
-                    organization,
-                    history_category=history_category,
-                    retain_history_body=False,
-                )
-                queue_email_history([history_message])
-                mark_email_history_attempted([history_message])
-
             try:
+                if organization is not None:
+                    from django.core.mail import EmailMultiAlternatives
+
+                    from programs.utils.email_history import (
+                        mark_email_history_attempted,
+                        queue_email_history,
+                    )
+                    from programs.utils.notifications import (
+                        _mark_delivery_tracking,
+                        get_notification_sender,
+                    )
+
+                    from_email, _ = get_notification_sender(organization)
+                    history_message = EmailMultiAlternatives(
+                        subject="",
+                        body="",
+                        from_email=from_email,
+                        to=[email],
+                    )
+                    history_category = (
+                        "otp"
+                        if template_prefix.startswith("account/email/login_code")
+                        else "account_notification"
+                    )
+                    _mark_delivery_tracking(
+                        history_message,
+                        organization,
+                        history_category=history_category,
+                        retain_history_body=False,
+                    )
+                    queue_email_history([history_message])
+                    mark_email_history_attempted([history_message])
+
                 super(AccountAdapter, self).send_mail(template_prefix, email, context)
             except Exception as e:
                 if history_message is not None:
+                    from programs.utils.email_history import complete_email_history
+
                     complete_email_history([history_message], 0, e)
                 logger.error(
                     "Failed to send account email (template=%s, error=%s).",
@@ -310,6 +318,8 @@ class AccountAdapter(DefaultAccountAdapter):
                 )
             else:
                 if history_message is not None:
+                    from programs.utils.email_history import complete_email_history
+
                     complete_email_history([history_message], 0)
             finally:
                 # Only close connections from a background thread. The thread-local
@@ -355,10 +365,19 @@ class AccountAdapter(DefaultAccountAdapter):
         else:
             org = getattr(request, "organization", None)
         context["organization"] = org
-        if "org_email_settings" not in context:
-            context["org_email_settings"] = get_organization_email_settings(org)
+        if org is not None or "org_email_settings" not in context:
+            context["org_email_settings"] = get_organization_email_settings(
+                org, raise_database_errors=org is not None
+            )
 
         msg = super().render_mail(template_prefix, email, context, headers=headers)
+        if org is not None:
+            from programs.utils.notifications import get_notification_sender
+
+            msg.from_email, _ = get_notification_sender(
+                org, context["org_email_settings"]
+            )
+            msg._momentum_organization_id = org.pk
         reply_to = context["org_email_settings"].get("reply_to_email") or getattr(
             settings, "DEFAULT_REPLY_TO_EMAIL", None
         )

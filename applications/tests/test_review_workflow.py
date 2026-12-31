@@ -869,9 +869,11 @@ class ApplicationMessagingTests(TestCase):
         config = OrganizationSettings.objects.get(organization=organization)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
-        self._post(test_email="preview@example.test", from_account="MOMENTUM")
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+        response = self._post(
+            test_email="preview@example.test", from_account="MOMENTUM"
+        )
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_applicant_message(self):
         organization = Organization.objects.get(subdomain="gos")

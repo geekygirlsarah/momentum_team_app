@@ -338,16 +338,17 @@ class BalanceEmailTenantIsolationTests(TestCase):
                 self.post_statement(from_account=sender)
                 self.assertEqual(mail.outbox, [])
 
-    def test_enabled_momentum_sender_uses_platform_address_not_override(self):
+    def test_legacy_momentum_sender_is_rejected_when_team_sender_exists(self):
         config = OrganizationSettings.objects.get(organization=self.alpha)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
 
-        self.post_statement(from_account="MOMENTUM", test_email="preview@example.test")
+        response = self.post_statement(
+            from_account="MOMENTUM", test_email="preview@example.test"
+        )
 
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("platform@example.test", mail.outbox[0].from_email)
-        self.assertEqual(mail.outbox[0].reply_to, ["alpha-sender-reply@example.test"])
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_balance_statement(self):
         config = OrganizationSettings.objects.get(organization=self.alpha)

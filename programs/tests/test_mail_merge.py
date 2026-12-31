@@ -782,15 +782,15 @@ class ProgramMailMergeViewTests(TestCase):
         config = OrganizationSettings.objects.get(organization=self.organization)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
-        self.post_merge(
+        response = self.post_merge(
             rows,
             action="test_send",
             subject="Hello",
             body="<p>{{ note }}</p>",
             from_account="MOMENTUM",
         )
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+        self.assertContains(response, "Choose an option from the Send from list")
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_mail_merge(self):
         self.allow_mail_merge()

@@ -284,6 +284,28 @@ class EmailHistoryTests(TestCase):
             EmailHistoryAddress.objects.filter(history=record, kind="to").exists()
         )
 
+    @override_settings(EMAIL_ASYNC=False)
+    def test_account_adapter_history_uses_application_organization(self):
+        request = RequestFactory().get("/")
+        request.organization = self.alpha
+        request.user = self.alpha_lead
+        application = Application.objects.create(
+            organization=self.beta, email="applicant@example.test"
+        )
+
+        with request_context(request):
+            AccountAdapter().send_mail(
+                "account/email/login_code",
+                "applicant@example.test",
+                {"code": "654321", "application": application},
+            )
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0]._momentum_organization_id, self.beta.pk)
+        record = EmailHistory.objects.get()
+        self.assertEqual(record.organization, self.beta)
+        self.assertEqual(record.batch.organization, self.beta)
+
     def test_ambiguous_dispatch_outcome_is_not_reported_as_accepted(self):
         message = EmailMultiAlternatives(
             subject="Ambiguous",

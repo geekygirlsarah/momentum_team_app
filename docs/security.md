@@ -27,8 +27,13 @@ types, or access patterns.
 ### Encryption Settings
 
 - `FILE_ENCRYPTION_KEY`: The active Fernet encryption key for encrypted files.
-- `SECRET_KEY_FALLBACKS`: Populated only when `OLD_SECRET_KEY` is configured.
-  It remains empty otherwise so Django security checks pass.
+- `SECRET_KEY_FALLBACKS`: An optional JSON array of previous signing keys.
+  `OLD_SECRET_KEY` and the old secret-derived encryption recovery path are no
+  longer used. Before deployment, securely include any needed old signing key
+  in the array and retain recovery keys separately.
+
+For local development only, `DEBUG=True` still derives a temporary encryption
+key from the current `SECRET_KEY` when `FILE_ENCRYPTION_KEY` is absent.
 
 Encryption keys and prior keys are secrets. They must never be committed to
 source control or included in application logs, audit events, test fixtures,
@@ -59,11 +64,9 @@ python manage.py reencrypt_encrypted_data --old-file-key "<old_key>"
 - Rotation covers Student medical fields, `TaxForm.file`,
   `StudentDocument.file`, `DigitalSignout.signature`, and all
   `Encrypted*Field` subclasses.
-- A targeted command exists for Student medical data:
-
-```bash
-python manage.py reencrypt_student_medical
-```
+- The rotation command reports values it cannot decrypt and leaves them
+  unchanged; it does not restore old application answers. The one-time
+  `reencrypt_student_medical` command and secret-derived recovery were removed.
 
 Key rotation is a security-sensitive production operation. Do not alter,
 replace, or retire keys without an approved recovery plan.
@@ -323,9 +326,11 @@ with `organization=None` are platform-wide messages and remain supported.
 The global Django Admin audit view and CSV exports are restricted to active
 platform superusers. Tenant Lead Mentors can use Menu > Admin > Audit Logs to
 search and filter their organization's attributed activity. The page shows
-the person, activity, affected record, result, and notes, but not raw snapshots,
-IP addresses, or session identifiers. It is not a complete record of every
-action.
+the person, activity, affected record, result, notes, and redacted before/after
+snapshots where available. Values for encrypted fields and sensitive keys, IP
+addresses, and session identifiers are not displayed. Snapshots can contain personal
+information and are limited to the owning organization. It is not a complete
+record of every action.
 
 Audit records carry an optional organization identifier. Tenant pages require
 an explicit organization and filter on that identifier; unassigned and

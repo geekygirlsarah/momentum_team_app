@@ -1736,9 +1736,8 @@ class PortalEmailSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View)
 
         elif action == "update_sender_preferences":
             default_sender = request.POST.get("default_sender_account", "")
-            allow_momentum = request.POST.get("allow_momentum_sender") == "on"
             if not update_organization_sender_preferences(
-                org, default_sender=default_sender, allow_momentum=allow_momentum
+                org, default_sender=default_sender
             ):
                 messages.error(request, "Choose an available sender identity.")
             else:

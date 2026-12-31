@@ -17,6 +17,7 @@ from pathlib import Path
 
 import dj_database_url
 from django.contrib.messages import constants as message_constants
+from django.core.exceptions import ImproperlyConfigured
 from django.utils.csp import CSP
 from dotenv import load_dotenv
 
@@ -41,13 +42,22 @@ SECRET_KEY = os.getenv(
 # MUST be set in production. If rotated, all encrypted data must be re-encrypted.
 FILE_ENCRYPTION_KEY = os.getenv("FILE_ENCRYPTION_KEY")
 
-# Legacy: SECRET_KEY_FALLBACKS is kept for backwards compatibility with old signed data (e.g., sessions, tokens).
-# Do NOT use for file encryption. File encryption uses FILE_ENCRYPTION_KEY exclusively.
-# Only include an entry when OLD_SECRET_KEY is set; otherwise Django's
-# security.W021 check flags the insecure dev default. OLD_SECRET_KEY should be
-# the SECRET_KEY that was in use before the most recent rotation.
-_old_secret_key = os.environ.get("OLD_SECRET_KEY")
-SECRET_KEY_FALLBACKS = [_old_secret_key] if _old_secret_key else []
+# Signing fallbacks do not apply to file encryption.
+_secret_key_fallbacks = os.getenv("SECRET_KEY_FALLBACKS", "").strip()
+try:
+    SECRET_KEY_FALLBACKS = (
+        json.loads(_secret_key_fallbacks) if _secret_key_fallbacks else []
+    )
+except json.JSONDecodeError:
+    raise ImproperlyConfigured(
+        "SECRET_KEY_FALLBACKS must be a JSON array of nonempty strings."
+    ) from None
+if not isinstance(SECRET_KEY_FALLBACKS, list) or not all(
+    isinstance(key, str) and key.strip() for key in SECRET_KEY_FALLBACKS
+):
+    raise ImproperlyConfigured(
+        "SECRET_KEY_FALLBACKS must be a JSON array of nonempty strings."
+    )
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "True").lower() in ["1", "true", "yes"]
@@ -59,8 +69,6 @@ LOCAL_LOGIN_IP_ENABLED = os.getenv("LOCAL_LOGIN_IP_ENABLED", "").lower() in [
 if LOCAL_LOGIN_IP_ENABLED and (
     not DEBUG or os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")
 ):
-    from django.core.exceptions import ImproperlyConfigured
-
     raise ImproperlyConfigured(
         "LOCAL_LOGIN_IP_ENABLED is only available for local development."
     )
@@ -79,8 +87,6 @@ INGRESS_IP_PROBE_ENABLED = os.getenv("INGRESS_IP_PROBE_ENABLED", "False").lower(
 # https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 if not DEBUG:
-    from django.core.exceptions import ImproperlyConfigured
-
     # SECURITY: Fail fast on critical production misconfigurations
     if not os.getenv("FILE_ENCRYPTION_KEY"):
         raise ImproperlyConfigured(
@@ -90,7 +96,7 @@ if not DEBUG:
 
     # SECURITY: SECRET_KEY must not use the insecure default in production
     default_secret = "django-insecure-1oqwv49tbxn_x5f=mvb^)_r7g#l!@#*3r1sijxyvpv^424%5qd"  # nosec B105
-    if os.getenv("SECRET_KEY") == default_secret:
+    if not os.getenv("SECRET_KEY", "").strip() or SECRET_KEY == default_secret:
         raise ImproperlyConfigured(
             "SECRET_KEY is using the insecure default value. "
             "Set SECRET_KEY environment variable to a strong random string in production."
@@ -102,18 +108,6 @@ if not DEBUG:
         raise ImproperlyConfigured(
             "ALLOWED_HOSTS environment variable must be set in production. "
             "Set to comma-separated list of your domain(s), e.g., 'example.com,www.example.com'"
-        )
-
-    # SECURITY: Email is required for OTP login (ACCOUNT_LOGIN_BY_CODE_ENABLED=True)
-    if not os.getenv("EMAIL_HOST_USER"):
-        raise ImproperlyConfigured(
-            "EMAIL_HOST_USER environment variable must be set in production. "
-            "Required for email OTP login functionality."
-        )
-    if not os.getenv("EMAIL_HOST_PASSWORD"):
-        raise ImproperlyConfigured(
-            "EMAIL_HOST_PASSWORD environment variable must be set in production. "
-            "Required for email OTP login functionality."
         )
 
     SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "True").lower() in [
@@ -397,8 +391,8 @@ ACCOUNT_FORMS = {
 #   `django.core.mail.backends.console.EmailBackend` so no emails are sent over
 #   the network and all outgoing emails (including login OTP codes) are printed
 #   directly to the terminal console.
-# - In DEBUG=False (production), EMAIL_BACKEND defaults to
-#   `django.core.mail.backends.smtp.EmailBackend` and connects to the SMTP server.
+# - In DEBUG=False (production), toSend is selected when its key is present;
+#   otherwise the SMTP backend is selected.
 #
 # Customization options via environment variables:
 # - EMAIL_BACKEND: Full class path or friendly alias ('console', 'smtp', 'dummy',
@@ -490,6 +484,25 @@ elif _mail_backend == "django.core.mail.backends.filebased.EmailBackend":
     _backend_options = {"file_path": _email_file_path}
 else:
     _backend_options = {}
+
+if not DEBUG:
+    _delivery_backend = _mail_backend
+    if _mail_backend == "momentum.mail_backends.RedirectEmailBackend":
+        _delivery_backend = _backend_options["backend"]
+    if _delivery_backend == "django.core.mail.backends.smtp.EmailBackend":
+        if not _smtp_options["username"].strip():
+            raise ImproperlyConfigured(
+                "EMAIL_HOST_USER environment variable must be set for SMTP in production."
+            )
+        if not _smtp_options["password"].strip():
+            raise ImproperlyConfigured(
+                "EMAIL_HOST_PASSWORD environment variable must be set for SMTP in production."
+            )
+    elif _delivery_backend == "momentum.mail_backends.ToSendEmailBackend":
+        if not TOSEND_API_KEY:
+            raise ImproperlyConfigured(
+                "TOSEND_API_KEY environment variable must be set for toSend in production."
+            )
 
 MAILERS = {
     "default": {

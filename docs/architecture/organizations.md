@@ -254,8 +254,9 @@ foreign profiles, agreements, acceptance records, and clearance records/types;
 agreement compliance is not required when the team has no active agreements.
 
 Tenant Lead Mentors use `/audit/` for the organization's attributed audit
-activity. The page excludes platform-wide and unassigned records; audit
-attribution and the historical backfill are described in `docs/security.md`.
+activity, including redacted before/after snapshots where available. The page
+excludes platform-wide and unassigned records; audit attribution and the
+historical backfill are described in `docs/security.md`.
 
 ---
 
