@@ -663,13 +663,16 @@ class AttendanceImportPermissionTests(TestCase):
     def test_lead_mentor_can_post(self):
         scoped_test_login(self.client, self.lead_mentor_user)
         response = self._post()
-        self.assertEqual(response.redirect_chain[-1][0], reverse("import_dashboard"))
+        self.assertEqual(
+            response.redirect_chain[-1][0],
+            reverse("portal_settings") + "?tab=imports",
+        )
         self.assertNotIn(self.DENIED_MESSAGE, self._messages(response))
 
     def test_mentor_can_post(self):
         scoped_test_login(self.client, self.mentor_user)
         response = self._post()
-        self.assertEqual(response.redirect_chain[-1][0], reverse("import_dashboard"))
+        self.assertEqual(response.redirect_chain[-1][0], reverse("profile_dashboard"))
         self.assertNotIn(self.DENIED_MESSAGE, self._messages(response))
 
     def test_parent_cannot_post(self):

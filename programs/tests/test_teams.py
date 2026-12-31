@@ -143,7 +143,7 @@ class TeamSettingsTests(TestCase):
         enrollment.refresh_from_db()
         self.assertEqual(enrollment.team, team)
 
-    def test_attendance_import_program_option_includes_date_range(self):
+    def test_attendance_import_wizard_lists_enabled_program(self):
         attendance_feature, _ = ProgramFeature.objects.get_or_create(
             key="attendance", defaults={"name": "Attendance"}
         )
@@ -153,11 +153,19 @@ class TeamSettingsTests(TestCase):
             end_date="2026-04-20",
         )
         program.features.add(attendance_feature)
-        resp = self.client.get(reverse("portal_settings") + "?tab=imports")
+        other_program = Program.objects.create(name="No Attendance")
+        resp = self.client.get(
+            reverse("import_wizard", kwargs={"spec_key": "attendance"})
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertContains(
             resp,
-            f'<option value="{program.id}">Build Season (2026-01-10 - 2026-04-20)</option>',
+            f'<option value="{program.id}">Build Season</option>',
+            html=True,
+        )
+        self.assertNotContains(
+            resp,
+            f'<option value="{other_program.id}">No Attendance</option>',
             html=True,
         )
 

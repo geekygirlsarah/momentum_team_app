@@ -1789,6 +1789,7 @@ class NotificationTests(TestCase):
         self.assertEqual(reverse("program_list"), "/programs/")
         self.assertEqual(reverse("student_list"), "/programs/students/")
         self.assertEqual(
-            reverse("students_sample_csv"), "/programs/imports/samples/students.csv"
+            reverse("import_wizard", kwargs={"spec_key": "students"}),
+            "/programs/imports/wizard/students/",
         )
         self.assertEqual(reverse("notification_list"), "/programs/announcements/")

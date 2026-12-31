@@ -154,7 +154,7 @@ class SettingsUIImprovementsTests(TestCase):
             "permissions": "Parents and Students are restricted to their own linked records",
             "profile_access": "directory browsing and authorized exports are not included",
             "kiosk_configs": "The link is public",
-            "imports": "Some imports also accept Excel files",
+            "imports": "No template download is required",
             "onboarding": "they do not restrict mentoring or change portal access",
             "agreements": "all its versions and acceptance records",
             "background_checks": "which roles or student ages they apply to",

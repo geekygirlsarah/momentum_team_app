@@ -53,6 +53,12 @@ def parse_mapped_row(
     for field_def in spec.fields:
         if field_def.required:
             val = data.get(field_def.key)
+            if (
+                spec.key == "students"
+                and field_def.key == "legal_first_name"
+                and val in ("", None)
+            ):
+                val = data.get("preferred_first_name")
             if val in ("", None):
                 errors.append(f"{field_def.label} is required.")
     return data, errors

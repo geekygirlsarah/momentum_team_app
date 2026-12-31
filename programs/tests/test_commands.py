@@ -338,16 +338,27 @@ class SeedDbCommandTest(TestCase):
                 for model in models_to_count
             )
 
-        call_command(
-            "seed_db", "--organization", self.organization.subdomain, stdout=StringIO()
-        )
-        first_counts = counts()
-        next_date = date.today() + timedelta(days=1)
+        first_date = date(date.today().year, 6, 1)
+        next_date = first_date + timedelta(days=1)
+
+        class FirstDay(date):
+            @classmethod
+            def today(cls):
+                return first_date
 
         class Tomorrow(date):
             @classmethod
             def today(cls):
                 return next_date
+
+        with patch("programs.management.commands.seed_db.date", FirstDay):
+            call_command(
+                "seed_db",
+                "--organization",
+                self.organization.subdomain,
+                stdout=StringIO(),
+            )
+        first_counts = counts()
 
         with patch("programs.management.commands.seed_db.date", Tomorrow):
             call_command(
