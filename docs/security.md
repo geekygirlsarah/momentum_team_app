@@ -82,9 +82,10 @@ and platform scope, account eligibility, host-bound sessions, and the audited
 login-address recovery flow are described in
 [`architecture/scoped-auth.md`](architecture/scoped-auth.md).
 
-Django admin pages are globally restricted to active superusers, including
-built-in user and group management. Custom admin models also enforce the same
-policy; audit and travel admin retain their stricter root-host checks.
+Django admin pages, including login and built-in user and group management, are
+available only on the configured `MOMENTUM_ROOT_DOMAIN` host and are restricted
+to active superusers. Tenant, custom, and `www` hosts cannot serve Django admin.
+Custom admin models also enforce superuser access.
 
 ### Tenant Email and Branding
 

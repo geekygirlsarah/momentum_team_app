@@ -7,6 +7,7 @@ from django.http import (
     HttpResponseForbidden,
     HttpResponseNotFound,
 )
+from django.http.request import split_domain_port
 from django.shortcuts import redirect
 from django.template.loader import render_to_string
 from django.urls import Resolver404, resolve, reverse, set_urlconf
@@ -432,7 +433,7 @@ class LegacyAuthenticationLockdownMiddleware:
 
 
 class AdminSuperuserOnlyMiddleware:
-    """Deny every Django admin page to users other than active superusers."""
+    """Restrict Django admin to active superusers on the configured root host."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -440,6 +441,10 @@ class AdminSuperuserOnlyMiddleware:
     def __call__(self, request):
         path = request.path_info
         if path == "/admin" or path.startswith("/admin/"):
+            host, _ = split_domain_port(request.get_host())
+            root_host, _ = split_domain_port(settings.MOMENTUM_ROOT_DOMAIN.strip())
+            if not root_host or host != root_host:
+                return HttpResponseNotFound("Not Found")
             user = request.user
             if not user.is_authenticated:
                 return self.get_response(request)

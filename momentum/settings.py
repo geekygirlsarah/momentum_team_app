@@ -206,9 +206,9 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     # After MessageMiddleware: the custom 404 handler posts a message.
     "momentum.middleware.RootDomainGuardMiddleware",
+    "momentum.middleware.AdminSuperuserOnlyMiddleware",
     "momentum.middleware.ScopedAuthenticationRoutingMiddleware",
     "momentum.middleware.LegacyAuthenticationLockdownMiddleware",
-    "momentum.middleware.AdminSuperuserOnlyMiddleware",
     # Enforce host/account binding only when the staged auth routes are enabled.
     "organizations.scoped_auth_session.ScopedSessionGuardMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
