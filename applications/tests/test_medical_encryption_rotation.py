@@ -70,6 +70,17 @@ class MedicalEncryptionRotationTests(TestCase):
             },
         )
 
+    def assert_unrecoverable_failure_summary(self, output, student, fields):
+        output_text = output.getvalue()
+        for field in fields:
+            self.assertIn(
+                f"Could not decrypt Student#{student.pk} field {field}", output_text
+            )
+        reported_count = int(
+            output_text.rsplit("Failed (unrecoverable): ", 1)[1].splitlines()[0]
+        )
+        self.assertEqual(reported_count, output_text.count("Could not decrypt "))
+
     # -- basic behaviour ---------------------------------------------------
 
     def test_legacy_ciphertext_is_not_replaced_by_application_data(self):
@@ -99,7 +110,11 @@ class MedicalEncryptionRotationTests(TestCase):
             legacy.decrypt(self.student.medical_notes.encode()).decode(),
             "Asthma inhaler needed",
         )
-        self.assertIn("Failed (unrecoverable): 3", out.getvalue())
+        self.assert_unrecoverable_failure_summary(
+            out,
+            self.student,
+            ["allergies", "dietary_restrictions", "medical_notes"],
+        )
 
     def test_unknown_key_fields_are_not_replaced_by_app_data(self):
         unknown_key = Fernet.generate_key()
@@ -131,7 +146,11 @@ class MedicalEncryptionRotationTests(TestCase):
             Fernet(unknown_key).decrypt(self.student.medical_notes.encode()).decode(),
             "Asthma inhaler needed",
         )
-        self.assertIn("Failed (unrecoverable): 3", out.getvalue())
+        self.assert_unrecoverable_failure_summary(
+            out,
+            self.student,
+            ["allergies", "dietary_restrictions", "medical_notes"],
+        )
 
     def test_already_correct_fields_are_skipped(self):
         """Fields correctly encrypted with the current key should be skipped."""
@@ -187,7 +206,11 @@ class MedicalEncryptionRotationTests(TestCase):
             Fernet(unknown_key).decrypt(self.student.allergies.encode()).decode(),
             "Peanuts",
         )
-        self.assertIn("Failed (unrecoverable): 3", out.getvalue())
+        self.assert_unrecoverable_failure_summary(
+            out,
+            self.student,
+            ["allergies", "dietary_restrictions", "medical_notes"],
+        )
 
     # -- skip conditions ---------------------------------------------------
 
@@ -208,7 +231,7 @@ class MedicalEncryptionRotationTests(TestCase):
         self.student.refresh_from_db()
         raw = self.student.__dict__.get("allergies")
         self.assertEqual(Fernet(unknown_key).decrypt(raw.encode()).decode(), "Peanuts")
-        self.assertIn("Failed (unrecoverable): 1", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, self.student, ["allergies"])
 
     def test_application_without_student_does_not_prevent_rotation(self):
         self.app.converted_student = None
@@ -230,7 +253,7 @@ class MedicalEncryptionRotationTests(TestCase):
 
         out = StringIO()
         call_command("reencrypt_encrypted_data", stdout=out)
-        self.assertIn("Failed (unrecoverable): 1", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, self.student, ["allergies"])
 
     def test_no_converted_applications(self):
         """Command should succeed when there are no converted applications."""

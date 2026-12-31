@@ -112,6 +112,17 @@ class ReencryptEncryptedDataTextTest(TestCase):
             "medical_notes": "Asthma inhaler needed",
         }
 
+    def assert_unrecoverable_failure_summary(self, output, student, fields):
+        output_text = output.getvalue()
+        for field in fields:
+            self.assertIn(
+                f"Could not decrypt Student#{student.pk} field {field}", output_text
+            )
+        reported_count = int(
+            output_text.rsplit("Failed (unrecoverable): ", 1)[1].splitlines()[0]
+        )
+        self.assertEqual(reported_count, output_text.count("Could not decrypt "))
+
     def test_legacy_ciphertext_is_unchanged_even_with_application_data(self):
         _write_encrypted(self.student, self.medical, _legacy_fernet())
         original = {
@@ -123,7 +134,7 @@ class ReencryptEncryptedDataTextTest(TestCase):
 
         for field in self.medical:
             self.assertEqual(_read_raw_text(self.student, field), original[field])
-        self.assertIn("Failed (unrecoverable): 3", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, self.student, self.medical)
 
     def test_legacy_fields_without_app_are_reported_and_unchanged(self):
         orphan = Student.objects.create(
@@ -140,7 +151,7 @@ class ReencryptEncryptedDataTextTest(TestCase):
         call_command("reencrypt_encrypted_data", stdout=out)
 
         self.assertEqual(_read_raw_text(orphan, "allergies"), original)
-        self.assertIn("Failed (unrecoverable): 1", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, orphan, ["allergies"])
 
     def test_reencrypts_old_file_key_via_cli(self):
         """A rotated-away FILE_ENCRYPTION_KEY can be supplied via CLI and its
@@ -194,7 +205,7 @@ class ReencryptEncryptedDataTextTest(TestCase):
             call_command("reencrypt_encrypted_data", stdout=out)
 
         self.assertEqual(_read_raw_text(self.student, "allergies"), original)
-        self.assertIn("Failed (unrecoverable): 1", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, self.student, ["allergies"])
 
     def test_new_file_key_cli_targets_different_key(self):
         """``--new-file-key`` re-encrypts with a key different from the current
@@ -228,7 +239,7 @@ class ReencryptEncryptedDataTextTest(TestCase):
 
         for field in self.medical:
             self.assertEqual(_read_raw_text(self.student, field), original[field])
-        self.assertIn("Failed (unrecoverable): 3", out.getvalue())
+        self.assert_unrecoverable_failure_summary(out, self.student, self.medical)
 
     def test_already_correct_fields_are_skipped(self):
         """Fields correctly encrypted with the current key should be skipped."""

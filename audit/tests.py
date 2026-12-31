@@ -2,12 +2,13 @@ import json
 import logging
 from pathlib import Path
 
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.forms import modelform_factory
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -190,6 +191,7 @@ class FormAuditCoverageTests(TestCase):
         self.assertNotIn("private old value", " ".join(logs.output))
         self.assertNotIn("private new value", " ".join(logs.output))
 
+    @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
     def test_profile_edit_redacts_encrypted_medical_values(self):
         organization = get_default_organization()
         student = Student.objects.create(
