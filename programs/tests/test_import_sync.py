@@ -227,8 +227,8 @@ class ImportSyncTests(TestCase):
 
         csv_text = "\n".join(
             [
-                "First Name,Last Name,Personal Email,Andrew Email,Role",
-                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,volunteer",
+                "First Name,Last Name,Personal Email,Andrew Email",
+                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu",
             ]
         )
 
@@ -401,8 +401,8 @@ class ImportEmailCoordinationTests(TestCase):
     def test_mentor_import_claims_personal_and_org_email(self):
         csv_text = "\n".join(
             [
-                "First Name,Last Name,Personal Email,Andrew Email,Role",
-                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,mentor",
+                "First Name,Last Name,Personal Email,Andrew Email",
+                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu",
             ]
         )
         response = self._upload_csv("mentor_import", csv_text)
