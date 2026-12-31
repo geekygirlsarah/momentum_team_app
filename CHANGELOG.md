@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-31
 
 ### Changed
+- Application student grades now determine graduation year on the server, including when JavaScript is unavailable. Changing a grade in typed application review also recalculates the year.
 - Django admin is available only on the configured root hostname, including its login route; it remains restricted to active superusers.
 - Guest form confirmations use the team's approved notification sender and reply-to, with the Momentum sender as fallback. Messaging no longer offers the Momentum sender alongside named team identities.
 - Form changes have tenant-attributed audit entries without exposing before-and-after values in application log output.

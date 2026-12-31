@@ -43,6 +43,7 @@ from programs.models import (
     Student,
     StudentDocument,
 )
+from programs.utils.grades import calculate_graduation_year
 
 _MEDIA_ROOT = tempfile.mkdtemp(prefix="application-proposal-review-")
 _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
@@ -1777,7 +1778,9 @@ class ApplicationProposalReviewTests(TestCase):
         self.assertEqual(student.legal_first_name, "Student")
 
     def test_typed_profile_editor_preserves_existing_graduation_year(self):
-        self.add_new_profile_workflow(student_draft_values={"graduation_year": 2024})
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 8, "graduation_year": 2024}
+        )
         response = self.client.get(self.typed_profile_editor_url())
         data = self.valid_typed_profile_post_data(response)
         data["student-graduation_year"] = "2024"
@@ -1794,6 +1797,54 @@ class ApplicationProposalReviewTests(TestCase):
             application=self.application
         )
         self.assertEqual(student_draft.graduation_year, 2024)
+
+    def test_typed_profile_editor_recalculates_year_when_grade_changes(self):
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 9, "graduation_year": 2024}
+        )
+        response = self.client.get(self.typed_profile_editor_url())
+        data = self.valid_typed_profile_post_data(response)
+        data["student-graduation_year"] = "2024"
+
+        response = self.client.post(self.typed_profile_editor_url(), data)
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "application_review_detail", args=[self.application.application_id]
+            ),
+        )
+        student_draft = ApplicationStudentDraft.objects.get(
+            application=self.application
+        )
+        self.assertEqual(student_draft.grade, 8)
+        self.assertEqual(
+            student_draft.graduation_year,
+            calculate_graduation_year(8, self.program.start_date),
+        )
+
+    def test_typed_profile_editor_ignores_changed_hidden_year(self):
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 8, "graduation_year": 2024}
+        )
+        response = self.client.get(self.typed_profile_editor_url())
+        data = self.valid_typed_profile_post_data(response)
+        data["student-graduation_year"] = "2038"
+
+        response = self.client.post(self.typed_profile_editor_url(), data)
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "application_review_detail", args=[self.application.application_id]
+            ),
+        )
+        self.assertEqual(
+            ApplicationStudentDraft.objects.get(
+                application=self.application
+            ).graduation_year,
+            2024,
+        )
 
     def test_typed_profile_editor_rejects_new_duplicate_family_email(self):
         self.add_new_profile_workflow()

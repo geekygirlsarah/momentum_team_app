@@ -22,6 +22,7 @@ from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Program, RaceEthnicity, School, Student
+from programs.utils.grades import calculate_graduation_year
 
 
 def _student_dob():
@@ -324,6 +325,10 @@ class ApplicationIntegrationFlowTests(TestCase):
         self.assertEqual(app.status, Application.Status.APPROVED)
         student = Student.objects.get(pk=app.student_profile_id)
         self.assertEqual(student.legal_first_name, "Ada")
+        self.assertEqual(
+            student.graduation_year,
+            calculate_graduation_year(10, self.program.start_date),
+        )
         self.assertFalse(student.is_incomplete_application_profile)
         self.assertTrue(
             Enrollment.objects.filter(student=student, program=self.program).exists()

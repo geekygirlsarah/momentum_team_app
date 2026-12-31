@@ -102,6 +102,16 @@ updates opt-in. The status transition is saved once, and applicant/lead notices
 are sent only after the transaction, so stale or repeated confirmation posts
 do not reset submission time or resend notifications.
 
+On the student-information step, the server derives graduation year from the
+selected grade and the program's school year, with a July 1 rollover. A missing
+program start date uses the current school year. The displayed year is only a
+preview; submitted hidden values are ignored, including when JavaScript is
+unavailable. The step requires resubmission if a changed program start date is
+observed at the locked application recheck; the program row itself is not
+locked. In the typed staff editor, changing the grade recalculates the year;
+otherwise the existing year is preserved, including historical values. These
+rules do not retroactively update existing applications or profiles.
+
 Application JSON writers outside these coordinated paths may not all use the
 same locking protocol, so this is not a complete concurrency guarantee; SQLite
 does not provide row-level `select_for_update` locking. Step 6 freezes the

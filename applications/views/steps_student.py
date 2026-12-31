@@ -15,7 +15,6 @@ from django.views.decorators.cache import never_cache
 from programs.models import AdultStudentRelationship, Program, Student
 from programs.utils import (
     calculate_grade,
-    calculate_graduation_year,
     format_grade,
     get_academic_year_ending,
 )
@@ -955,6 +954,7 @@ class Step5StudentInfoView(View):
         form = StudentInfoForm(
             initial=self._initial(application, chosen_student),
             program_start_date=program_start_date,
+            derive_graduation_year=True,
             tshirt_enabled=(
                 application.program.has_feature("tshirt-size")
                 if application.program
@@ -988,6 +988,7 @@ class Step5StudentInfoView(View):
             form = StudentInfoForm(
                 initial=self._initial(application, chosen_student),
                 program_start_date=program_start_date,
+                derive_graduation_year=True,
                 tshirt_enabled=(
                     application.program.has_feature("tshirt-size")
                     if application.program
@@ -1006,6 +1007,7 @@ class Step5StudentInfoView(View):
         form = StudentInfoForm(
             request.POST,
             program_start_date=program_start_date,
+            derive_graduation_year=True,
             tshirt_enabled=(
                 application.program.has_feature("tshirt-size")
                 if application.program
@@ -1079,15 +1081,6 @@ class Step5StudentInfoView(View):
         if payload.get("school_name") == NOT_LISTED_SCHOOL:
             payload["_school_not_listed"] = True
             payload["school_name"] = ""
-        # Convert grade to graduation_year if not already present
-        if "grade" in payload:
-            ref_date = application.program.start_date if application.program else None
-            # If graduation_year not provided by the form, calculate it from grade
-            if not payload.get("graduation_year"):
-                payload["graduation_year"] = calculate_graduation_year(
-                    payload["grade"], ref_date
-                )
-
         if chosen_student is not None:
             payload["_existing_student_id"] = chosen_student.pk
         matched_student = None
@@ -1107,7 +1100,9 @@ class Step5StudentInfoView(View):
             guard = _step_write_guard(request, current, application)
             if guard is not None:
                 return guard
-            if current.program_id != application.program_id:
+            if current.program_id != application.program_id or (
+                current.program_id and current.program.start_date != program_start_date
+            ):
                 form.add_error(
                     None,
                     "The selected program changed while this form was being saved. "
@@ -1195,7 +1190,9 @@ class Step5StudentInfoView(View):
             guard = _step_write_guard(request, current, application)
             if guard is not None:
                 return guard
-            if current.program_id != application.program_id:
+            if current.program_id != application.program_id or (
+                current.program_id and current.program.start_date != program_start_date
+            ):
                 form.add_error(
                     None,
                     "The selected program changed while this form was being saved. "
@@ -1236,10 +1233,7 @@ class Step5StudentInfoView(View):
             school_name = cleaned.get("school_name") or ""
             school_not_listed = school_name == NOT_LISTED_SCHOOL
             grade = cleaned.get("grade")
-            ref_date = current.program.start_date if current.program else None
-            graduation_year = cleaned.get("graduation_year") or (
-                calculate_graduation_year(grade, ref_date) if grade else None
-            )
+            graduation_year = cleaned["graduation_year"]
             draft, _created = ApplicationStudentDraft.objects.using(
                 using
             ).update_or_create(

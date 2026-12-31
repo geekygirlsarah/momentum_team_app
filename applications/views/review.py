@@ -2080,8 +2080,13 @@ def _typed_profile_editor_forms(
         initial=student_initial,
         program_start_date=program.start_date if program else None,
         tshirt_enabled=bool(program and program.has_feature("tshirt-size")),
+        derive_graduation_year=(
+            data is not None
+            and data.get("student-grade", "") != str(student_draft.grade)
+        ),
         prefix="student",
     )
+    student_form.fields["graduation_year"].disabled = True
     for field_name, label in nullable_student_fields.items():
         student_form.fields[field_name] = _nullable_bool_editor_field(
             label, getattr(student_draft, field_name)
