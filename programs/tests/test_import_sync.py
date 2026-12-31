@@ -187,15 +187,36 @@ class ImportSyncTests(TestCase):
         self.assertIn("skipped=0", log)
 
     def test_rejected_imports_are_logged_without_filename(self):
+        cases = (
+            ("missing_file", None, "No file uploaded."),
+            (
+                "unsupported_file",
+                "private.pdf",
+                "Unsupported file type. Please upload CSV.",
+            ),
+        )
         with self.assertLogs("programs.imports", level="INFO") as captured:
-            self.client.post(reverse("student_import"), {}, follow=True)
-            self._upload_csv("parent_import", "private", filename="private.pdf")
+            for case, filename, message in cases:
+                with self.subTest(case=case):
+                    if filename is None:
+                        response = self.client.post(
+                            reverse("student_import"), {}, follow=True
+                        )
+                    else:
+                        response = self._upload_csv(
+                            "student_import", "private", filename=filename
+                        )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, message)
+                    self.assertFalse(
+                        Student.objects.filter(organization=self.org).exists()
+                    )
         log = "\n".join(captured.output)
         self.assertIn("error_type=NoFile", log)
         self.assertIn("error_type=UnsupportedFileType", log)
         self.assertNotIn("private", log)
 
-    def test_student_import_accepts_current_template_headers(self):
+    def test_student_import_accepts_supported_csv_headers(self):
         csv_text = "\n".join(
             [
                 "First Name,Legal First Name,Last Name,Date of Birth,School,Graduation Year,Active",
@@ -472,21 +493,6 @@ class ImportCompatibilityCsvTests(TestCase):
             )
         }
         return self.client.post(reverse(import_url_name), payload, follow=True)
-
-    def test_student_import_no_file_uploaded_returns_error(self):
-        response = self.client.post(reverse("student_import"), {}, follow=True)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Student.objects.count(), 0)
-
-    def test_student_import_unsupported_file_type_rejected(self):
-        payload = {
-            "file": SimpleUploadedFile(
-                "students.pdf", b"%PDF-1.4...", content_type="application/pdf"
-            )
-        }
-        response = self.client.post(reverse("student_import"), payload, follow=True)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Student.objects.count(), 0)
 
     def test_student_import_invalid_date_fails_gracefully_with_message(self):
         csv_text = "\n".join(
