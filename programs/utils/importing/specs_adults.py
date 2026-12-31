@@ -63,17 +63,6 @@ def commit_alumni_row(data, ctx, policy, dry_run=False):
     )
 
 
-def commit_volunteer_row(data, ctx, policy, dry_run=False):
-    match_mode = (ctx.options or {}).get("match_mode") or "email"
-    return _upsert_adult(
-        ctx.organization,
-        data,
-        role_flag="is_volunteer",
-        policy=policy,
-        match_mode=match_mode,
-    )
-
-
 def parent_spec():
     return ImportSpec(
         key="parents",
@@ -96,7 +85,7 @@ def mentor_spec():
     return ImportSpec(
         key="mentors",
         label="Mentors",
-        description="Create or update mentor/volunteer profiles.",
+        description="Create or update mentor profiles.",
         permission="programs.add_adult",
         model_label="Adult",
         fields=_adult_fields(include_mentor_fields=True),
@@ -125,22 +114,4 @@ def alumni_spec():
         default_match="email",
         commit_row=commit_alumni_row,
         preview_row=commit_alumni_row,
-    )
-
-
-def volunteer_spec():
-    return ImportSpec(
-        key="volunteers",
-        label="Volunteers",
-        description="Create or update volunteer profiles (Adult records marked as volunteer).",
-        permission="programs.add_adult",
-        model_label="Adult",
-        fields=_adult_fields(),
-        match_fields=[
-            ("email", "Email address (recommended)"),
-            ("name", "First + last name"),
-        ],
-        default_match="email",
-        commit_row=commit_volunteer_row,
-        preview_row=commit_volunteer_row,
     )

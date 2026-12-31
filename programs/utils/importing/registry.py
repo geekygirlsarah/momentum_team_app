@@ -1,6 +1,6 @@
 ﻿from __future__ import annotations
 
-from .specs_adults import alumni_spec, mentor_spec, parent_spec, volunteer_spec
+from .specs_adults import alumni_spec, mentor_spec, parent_spec
 from .specs_attendance import attendance_spec
 from .specs_background_checks import background_check_spec
 from .specs_enrollments import enrollment_spec
@@ -16,7 +16,6 @@ def get_import_specs():
         parent_spec(),
         mentor_spec(),
         alumni_spec(),
-        volunteer_spec(),
         relationship_spec(),
         school_spec(),
         team_spec(),
