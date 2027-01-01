@@ -8,7 +8,10 @@ from django.urls import reverse
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import update_organization_settings
+from organizations.utils import (
+    get_organization_url,
+    update_organization_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -165,6 +168,12 @@ class BulkEmailSendingTests(TestCase):
         self.assertGreaterEqual(len(messages_sent), 1)
         recipient_tos = [msg.to for msg in messages_sent]
         self.assertIn(["carol@example.com"], recipient_tos)
+        parent_payments_url = get_organization_url(self.organization) + reverse(
+            "parent_payments"
+        )
+        self.assertIn(
+            f'href="{parent_payments_url}"', messages_sent[0].alternatives[0][0]
+        )
         self.assertTrue(all(msg._momentum_delivery_tracking for msg in messages_sent))
         self.assertTrue(
             all(

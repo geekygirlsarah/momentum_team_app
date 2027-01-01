@@ -9,9 +9,13 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from organizations.utils import update_organization_payment_settings
+from organizations.utils import (
+    get_organization_url,
+    update_organization_payment_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -452,6 +456,11 @@ class SendMonthlyBalancesCommandTests(TestCase):
         message = mail.outbox[0]
         self.assertIn("Include the student name with your payment.", message.body)
         self.assertIn("https://pay.example.test/monthly", message.alternatives[0][0])
+        parent_payments_url = (
+            f"{get_organization_url(self.student1.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', message.alternatives[0][0])
 
     def test_delivery_failure_log_omits_exception_details(self):
         with (

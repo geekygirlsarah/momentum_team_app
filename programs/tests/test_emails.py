@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import update_organization_settings
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import (
     Adult,
     Enrollment,
@@ -332,6 +332,11 @@ class AutoEmailNotificationsTest(TestCase):
         self.assertEqual(mimetype, "text/html")
         self.assertIn("A new fee has been added", html_content)
         self.assertIn("$50.00", html_content)
+        parent_payments_url = (
+            f"{get_organization_url(self.program.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', html_content)
 
     def test_payment_added_sends_email(self):
         Fee.objects.create(
@@ -358,6 +363,11 @@ class AutoEmailNotificationsTest(TestCase):
         self.assertIn("$40.00", html_content)
         self.assertIn("Initial payment", html_content)
         self.assertIn("$60.00", html_content)
+        parent_payments_url = (
+            f"{get_organization_url(self.program.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', html_content)
 
     def test_payment_notification_does_not_disclose_foreign_fee(self):
         from organizations.models import Organization

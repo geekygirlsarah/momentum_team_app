@@ -1,6 +1,7 @@
 """Branding and sender defaults for tenant-safe balance statements."""
 
 from django.conf import settings
+from django.urls import reverse
 
 from organizations.models import OrganizationSettings
 from organizations.utils import get_organization_email_settings
@@ -44,6 +45,11 @@ def get_balance_email_settings(organization):
         or ""
     )
     config["portal_url"] = str(config.get("portal_url") or "")
+    config["parent_payments_url"] = (
+        f"{config['portal_url'].rstrip('/')}{reverse('parent_payments')}"
+        if config["portal_url"]
+        else ""
+    )
     return config
 
 
