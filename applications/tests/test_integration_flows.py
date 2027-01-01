@@ -18,9 +18,11 @@ from applications.models import (
     ApplicationStudentDraft,
 )
 from applications.tests.access_helpers import verify_application_browser
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Program, RaceEthnicity, School, Student
+from programs.utils.grades import calculate_graduation_year
 
 
 def _student_dob():
@@ -114,7 +116,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "application_review_identity_decision",
-                    kwargs={"app_id": app_id, "proposal_id": proposal.pk},
+                    kwargs={"application_id": app_id, "proposal_id": proposal.pk},
                 ),
                 decision_payload,
             )
@@ -125,7 +127,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             response = self.client.post(
                 reverse(
                     "application_review_relationship_decision",
-                    kwargs={"app_id": app_id, "proposal_id": proposal.pk},
+                    kwargs={"application_id": app_id, "proposal_id": proposal.pk},
                 ),
                 {"decision": "approved"},
             )
@@ -133,13 +135,10 @@ class ApplicationIntegrationFlowTests(TestCase):
 
     def _login_reviewer(self):
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.reviewer,
@@ -326,6 +325,10 @@ class ApplicationIntegrationFlowTests(TestCase):
         self.assertEqual(app.status, Application.Status.APPROVED)
         student = Student.objects.get(pk=app.student_profile_id)
         self.assertEqual(student.legal_first_name, "Ada")
+        self.assertEqual(
+            student.graduation_year,
+            calculate_graduation_year(10, self.program.start_date),
+        )
         self.assertFalse(student.is_incomplete_application_profile)
         self.assertTrue(
             Enrollment.objects.filter(student=student, program=self.program).exists()

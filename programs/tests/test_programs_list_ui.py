@@ -4,7 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, ProgramFeature, Student
 
@@ -13,7 +13,7 @@ class ProgramListViewUITests(TestCase):
     """Test suite for the updated `/programs` list view UI, metrics, and permissions."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor", password="password123"  # nosec B106
         )

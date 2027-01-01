@@ -65,7 +65,7 @@ def _reviewer_user(username="lead"):
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -77,7 +77,8 @@ class ReviewEditFormTests(TestCase):
         self.app = _make_application()
         _scoped_test_login(self.client, _reviewer_user())
         self.url = reverse(
-            "application_review_edit", kwargs={"app_id": self.app.application_id}
+            "application_review_edit",
+            kwargs={"application_id": self.app.application_id},
         )
 
     def _application_version(self):
@@ -186,7 +187,7 @@ class ReviewEditFormTests(TestCase):
             data={"mentor_info": {"last_name": "Ride"}},
         )
         url = reverse(
-            "application_review_edit", kwargs={"app_id": mentor.application_id}
+            "application_review_edit", kwargs={"application_id": mentor.application_id}
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)

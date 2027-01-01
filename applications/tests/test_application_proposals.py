@@ -21,7 +21,7 @@ from applications.services import (
     resolve_application_person_identity,
 )
 from applications.tests.access_helpers import verify_application_browser
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, AdultStudentRelationship, Student
 
@@ -30,12 +30,10 @@ class ApplicationProposalModelTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Proposal Organization",
-            slug="proposal-org",
             subdomain="proposal-org",
         )
         self.other_organization = Organization.objects.create(
             name="Other Proposal Organization",
-            slug="other-proposal-org",
             subdomain="other-proposal-org",
         )
         self.application = Application.objects.create(
@@ -560,7 +558,6 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Authorization Organization",
-            slug="authorization-org",
             subdomain="authorization-org",
         )
         self.student = Student.objects.create(
@@ -665,7 +662,6 @@ class ApplicationProfileEditAuthorizationTests(TestCase):
         foreign_student = Student.objects.create(
             organization=Organization.objects.create(
                 name="Foreign Authorization Organization",
-                slug="foreign-authorization-org",
                 subdomain="foreign-authorization-org",
             ),
             legal_first_name="Foreign",

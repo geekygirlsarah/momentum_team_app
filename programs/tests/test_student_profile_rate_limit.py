@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import MentorAgreement, Student
 from programs.utils.profile_rate_limit import check_profile_rate_limit
@@ -28,7 +28,7 @@ RATE_LIMIT_SETTINGS = {
 class StudentProfileRateLimitViewTests(TestCase):
     def setUp(self):
         caches["security"].clear()
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.mentor = self._create_user("mentor", "Mentor")
         self.students = [
             Student.objects.create(
@@ -130,7 +130,7 @@ class StudentProfileRateLimitViewTests(TestCase):
         )
 
     def test_profile_limit_links_only_to_this_organizations_active_policy(self):
-        foreign_org = Organization.objects.create(name="Foreign", slug="foreign")
+        foreign_org = Organization.objects.create(name="Foreign", subdomain="foreign")
         MentorAgreement.objects.create(
             organization=foreign_org,
             slug="data-access-policy",

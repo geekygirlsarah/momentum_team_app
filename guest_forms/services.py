@@ -12,16 +12,9 @@ from django.db import close_old_connections
 from django.template.loader import render_to_string
 
 from programs.utils.email_history import mark_email_history, send_messages_with_history
+from programs.utils.notifications import get_notification_sender
 
 logger = logging.getLogger(__name__)
-
-
-def _from_email() -> str:
-    email = getattr(settings, "DEFAULT_FROM_EMAIL", "") or "noreply@example.com"
-    name = getattr(settings, "DEFAULT_FROM_NAME", None)
-    if name:
-        return f'"{name}" <{email}>'
-    return email
 
 
 def _should_send_async() -> bool:
@@ -48,21 +41,25 @@ def _send_html_email(
         return
 
     def _do_send(close_connections: bool = False):
-        msg = EmailMultiAlternatives(
-            subject=subject,
-            body=text_body,
-            from_email=_from_email(),
-            to=recipients,
-        )
-        if html_body:
-            msg.attach_alternative(html_body, "text/html")
-        mark_email_history(
-            msg,
-            history_organization,
-            category="guest_form_confirmation",
-            retain_body=True,
-        )
         try:
+            from_email, reply_to = get_notification_sender(history_organization)
+            msg = EmailMultiAlternatives(
+                subject=subject,
+                body=text_body,
+                from_email=from_email,
+                to=recipients,
+                reply_to=[reply_to] if reply_to else None,
+            )
+            if history_organization is not None:
+                msg._momentum_organization_id = history_organization.pk
+            if html_body:
+                msg.attach_alternative(html_body, "text/html")
+            mark_email_history(
+                msg,
+                history_organization,
+                category="guest_form_confirmation",
+                retain_body=True,
+            )
             send_messages_with_history([msg])
         except Exception as exc:  # pragma: no cover - defensive
             logger.error(

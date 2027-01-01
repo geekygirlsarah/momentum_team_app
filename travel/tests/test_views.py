@@ -15,9 +15,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_organization_url
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -59,14 +59,11 @@ class TravelViewTest(TestCase):
         self.program.features.add(self.feature)
         self.other_program = Program.objects.create(name="No Travel Program")
 
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead = User.objects.create_user(
             username="lead", email="lead@example.com", password="password"
         )  # nosec B106
@@ -271,8 +268,9 @@ class TravelViewTest(TestCase):
         )
 
     def test_last_reminder_shows_latest_confirmed_manual_or_automatic_delivery(self):
-        self.organization.settings = {"time_zone": "America/New_York"}
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization, {"time_zone": "America/New_York"}
+        )
         signup = TravelSignup.objects.create(
             event=self.event, student=self.student, status=TravelSignup.INTERESTED
         )
@@ -307,7 +305,6 @@ class TravelViewTest(TestCase):
         )
         foreign = Organization.objects.create(
             name="Foreign reminder",
-            slug="foreign-reminder",
             subdomain="foreign-reminder",
         )
         inconsistent = delivery(
@@ -414,7 +411,6 @@ class TravelViewTest(TestCase):
     def test_manual_reminder_rejects_event_from_another_organization(self):
         foreign = Organization.objects.create(
             name="Foreign reminders",
-            slug="foreign-reminders",
             subdomain="foreign-reminders",
         )
         foreign_program = Program.objects.create(organization=foreign, name="Foreign")
@@ -455,7 +451,6 @@ class TravelViewTest(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Travel",
-            slug="foreign-travel",
             subdomain="foreign-travel",
         )
         foreign_departure = TravelDeparture.objects.create(
@@ -695,7 +690,6 @@ class TravelViewTest(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Finance",
-            slug="foreign-finance",
             subdomain="foreign-finance",
         )
         Payment.objects.create(
@@ -1263,7 +1257,11 @@ class TravelViewTest(TestCase):
                 response = self.client.get(url)
                 self.assertNotContains(response, f'id="{departure_id}"')
                 self.assertNotContains(response, f'id="{cost_id}"')
-                self.assertContains(response, "ask your student or a lead mentor")
+                self.assertContains(response, "Update existing travel choices below")
+                self.assertContains(
+                    response,
+                    f'action="{reverse("travel:signup_edit", args=[self.program.pk, signup.pk])}"',
+                )
 
         signup.status = TravelSignup.WITHDRAWN
         signup.save(update_fields=["status"])
@@ -1376,6 +1374,396 @@ class TravelViewTest(TestCase):
             TravelSignup.objects.filter(student=self.student, event=self.event).exists()
         )
 
+    def test_parent_can_sign_up_child_without_student_account_or_approval(self):
+        self.student.user = None
+        self.student.personal_email = ""
+        self.student.save(update_fields=["user", "personal_email"])
+        self.event.requires_departure = True
+        self.event.save(update_fields=["requires_departure"])
+        self.van.default_selected = True
+        self.van.save(update_fields=["default_selected"])
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{url}"')
+        self.assertContains(page, f'name="student" value="{self.student.pk}"')
+        self.assertContains(page, "Sign up Test Student")
+        self.assertContains(
+            page, "Approval and any signed permission form are separate"
+        )
+        self.assertRegex(
+            page.content.decode(),
+            rf'id="parent_signup_cost_{self.event.pk}_{self.student.pk}_{self.van.pk}" checked',
+        )
+        self.event.permission_form = "test-only-permission-form.pdf"
+        self.event.save(update_fields=["permission_form"])
+        with (
+            patch("travel.views.notify_signup_created", return_value=True) as notice,
+            patch("travel.views.notify_signup_approved") as approval_notice,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            response = self.client.post(
+                url,
+                {
+                    "student": self.student.pk,
+                    "departure": self.departure.pk,
+                    "cost_items": [self.van.pk],
+                },
+            )
+        self.assertEqual(response.status_code, 302)
+        signup = TravelSignup.objects.get(student=self.student, event=self.event)
+        self.assertEqual(signup.organization, self.organization)
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(signup.departure, self.departure)
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel, self.van})
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approved_total)
+        self.assertIsNone(signup.balance_amount)
+        self.assertFalse(signup.permission_acknowledged)
+        self.assertTrue(signup.needs_permission_acknowledgment)
+        self.assertFalse(signup.signed_permission_forms.exists())
+        notice.assert_called_once()
+        approval_notice.assert_not_called()
+
+    def test_parent_cannot_sign_up_unrelated_inactive_or_foreign_student(self):
+        unrelated = Student.objects.create(
+            legal_first_name="Unrelated", last_name="Student"
+        )
+        Enrollment.objects.create(student=unrelated, program=self.program)
+        inactive = Student.objects.create(
+            legal_first_name="Inactive", last_name="Child"
+        )
+        AdultStudentRelationship.objects.create(
+            adult=self.parent_adult, student=inactive
+        )
+        Enrollment.objects.create(student=inactive, program=self.program, active=False)
+        foreign_org = Organization.objects.create(
+            name="Foreign Travel", subdomain="foreign-parent-signup"
+        )
+        foreign = Student.objects.create(
+            organization=foreign_org, legal_first_name="Foreign", last_name="Child"
+        )
+        AdultStudentRelationship.objects.create(
+            organization=foreign_org, adult=self.parent_adult, student=foreign
+        )
+        self.login_as_member(
+            self.parent_user, host=f"{self.organization.subdomain}.localhost"
+        )
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertNotContains(page, "Sign up Unrelated Student")
+        self.assertNotContains(page, "Sign up Inactive Child")
+        self.assertNotContains(page, "Sign up Foreign Child")
+        for student_id in (
+            unrelated.pk,
+            inactive.pk,
+            foreign.pk,
+            "not-a-number",
+            "9" * 100,
+            "",
+        ):
+            with self.subTest(student_id=student_id):
+                self.client.post(
+                    url, {"student": student_id, "cost_items": [self.hotel.pk]}
+                )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_signup_requires_local_relationship_and_enrollment(self):
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        foreign_org = Organization.objects.create(
+            name="Other ownership", subdomain="foreign-travel-ownership"
+        )
+        relationship = AdultStudentRelationship.objects.get(
+            adult=self.parent_adult, student=self.student
+        )
+        AdultStudentRelationship.objects.filter(pk=relationship.pk).update(
+            organization=foreign_org
+        )
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Existing signup",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        signup = TravelSignup.objects.create(event=other_event, student=self.student)
+        self.client.post(
+            reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        AdultStudentRelationship.objects.filter(pk=relationship.pk).update(
+            organization=self.organization
+        )
+        Enrollment.objects.filter(student=self.student, program=self.program).update(
+            organization=foreign_org
+        )
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_cannot_act_for_incomplete_student_profile(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        self.login_as_member(self.parent_user)
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        Student.objects.filter(pk=self.student.pk).update(
+            user=None, is_incomplete_application_profile=True
+        )
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, other_event.pk]),
+            {"student": self.student.pk},
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=other_event).exists())
+        self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+    def test_parent_signup_respects_deadline_and_trip_options(self):
+        self.event.requires_departure = True
+        self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
+        self.event.save(update_fields=["requires_departure", "signup_deadline"])
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertNotContains(page, "Sign up Test Student")
+        self.client.post(
+            url, {"student": self.student.pk, "departure": self.departure.pk}
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+        self.event.signup_deadline = None
+        self.event.save(update_fields=["signup_deadline"])
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        foreign_departure = TravelDeparture.objects.create(
+            event=other_event, label="Other bus", leave_date=other_event.start_date
+        )
+        self.client.post(
+            url, {"student": self.student.pk, "departure": foreign_departure.pk}
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        foreign_cost = TravelCostOption.objects.create(
+            event=other_event, name="Other activity", amount="20.00"
+        )
+        self.client.post(
+            url,
+            {
+                "student": self.student.pk,
+                "departure": self.departure.pk,
+                "cost_items": [foreign_cost.pk],
+            },
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_signup_rejects_graduated_child_and_conflicting_foreign_signup(self):
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        self.student.graduated = True
+        self.student.save(update_fields=["graduated"])
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        self.student.graduated = False
+        self.student.save(update_fields=["graduated"])
+        foreign_org = Organization.objects.create(
+            name="Conflicting signup", subdomain="foreign-travel-signup"
+        )
+        signup = TravelSignup.objects.create(
+            organization=foreign_org, event=self.event, student=self.student
+        )
+        with patch("travel.views.notify_signup_created") as notice:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {"student": self.student.pk})
+        signup.refresh_from_db()
+        self.assertEqual(signup.organization, foreign_org)
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(TravelSignup.objects.filter(event=self.event).count(), 1)
+        notice.assert_not_called()
+
+    def test_nonparent_cannot_sign_up_another_student(self):
+        self.login_as_member(self.mentor_user)
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, self.event.pk]),
+            {"student": self.student.pk},
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_cannot_edit_or_rejoin_after_deadline(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        signup.cost_items.set([self.hotel])
+        self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
+        self.event.save(update_fields=["signup_deadline"])
+        self.login_as_member(self.parent_user)
+        self.client.post(
+            reverse("travel:signup_edit", args=[self.program.pk, signup.pk]),
+            {"cost_items": [self.van.pk]},
+        )
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel})
+        signup.withdraw()
+        signup.save()
+        self.client.post(
+            reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_parent_can_edit_withdraw_and_rejoin_without_approving(self):
+        signup = TravelSignup.objects.create(
+            student=self.student, event=self.event, departure=self.departure
+        )
+        signup.cost_items.set([self.hotel])
+        signup.approve(self.parent_adult)
+        signup.save()
+        self.login_as_member(self.parent_user)
+        edit = reverse("travel:signup_edit", args=[self.program.pk, signup.pk])
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{edit}"')
+        self.assertContains(page, f'action="{withdraw}"')
+        with (
+            patch(
+                "travel.views.notify_signup_choices_updated", return_value=True
+            ) as notice,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            self.client.post(
+                edit, {"departure": self.departure.pk, "cost_items": [self.van.pk]}
+            )
+        notice.assert_called_once()
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_total)
+        self.assertEqual(signup.balance_amount, Decimal("350.00"))
+        self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        self.assertIsNone(signup.balance_amount)
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{rejoin}"')
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approved_total)
+
+    def test_parent_cannot_manage_unrelated_child_signup(self):
+        other = Student.objects.create(legal_first_name="Other", last_name="Student")
+        Enrollment.objects.create(student=other, program=self.program)
+        signup = TravelSignup.objects.create(event=self.event, student=other)
+        signup.cost_items.set([self.hotel])
+        self.login_as_member(self.parent_user)
+        edit = reverse("travel:signup_edit", args=[self.program.pk, signup.pk])
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        response = self.client.post(edit, {"cost_items": [self.van.pk]})
+        self.assertIn(response.status_code, (302, 404))
+        with patch("travel.views.notify_signup_withdrawn") as notice:
+            self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel})
+        notice.assert_not_called()
+        signup.withdraw()
+        signup.save()
+        with patch("travel.views.notify_signup_created") as notice:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        notice.assert_not_called()
+
+    def test_parent_withdrawal_remains_available_after_enrollment_ends(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        signup.cost_items.set([self.hotel])
+        signup.approve(self.parent_adult)
+        signup.save()
+        Enrollment.objects.filter(student=self.student, program=self.program).update(
+            active=False
+        )
+        self.login_as_member(self.parent_user)
+        self.client.post(
+            reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        self.assertIsNone(signup.balance_amount)
+        self.client.post(
+            reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_parent_cannot_rejoin_declined_or_past_signup(self):
+        signup = TravelSignup.objects.create(
+            event=self.event, student=self.student, status=TravelSignup.DECLINED
+        )
+        self.login_as_member(self.parent_user)
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.DECLINED)
+        signup.status = TravelSignup.WITHDRAWN
+        signup.save()
+        self.event.start_date = timezone.localdate() - timedelta(days=3)
+        self.event.end_date = timezone.localdate() - timedelta(days=1)
+        self.event.save(update_fields=["start_date", "end_date"])
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_mentor_parent_can_sign_up_each_linked_child(self):
+        self.parent_adult.is_mentor = True
+        self.parent_adult.mentor_active = True
+        self.parent_adult.save(update_fields=["is_mentor", "mentor_active"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.parent_user,
+            organization=self.organization,
+            role="Mentor",
+            defaults={"is_active": True},
+        )
+        second = Student.objects.create(legal_first_name="Second", last_name="Child")
+        Enrollment.objects.create(student=second, program=self.program)
+        AdultStudentRelationship.objects.create(adult=self.parent_adult, student=second)
+        self.login_as_member(self.parent_user)
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, "Sign up Test Student")
+        self.assertContains(page, "Sign up Second Child")
+        ids = re.findall(r'id="(parent_signup_cost_[^"]+)"', page.content.decode())
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, self.event.pk]),
+            {"student": second.pk, "cost_items": [self.van.pk]},
+        )
+        self.assertTrue(
+            TravelSignup.objects.filter(event=self.event, student=second).exists()
+        )
+
     def test_default_selected_optional_activity_is_checked_for_new_signup(self):
         self.van.default_selected = True
         self.van.save(update_fields=["default_selected"])
@@ -1475,7 +1863,6 @@ class TravelViewTest(TestCase):
 
         foreign_organization = Organization.objects.create(
             name="Foreign Competition RSVP",
-            slug="foreign-competition-rsvp",
             subdomain="foreign-competition-rsvp",
         )
         self.event.is_competition = True
@@ -2254,7 +2641,7 @@ class TravelViewTest(TestCase):
         TravelSignup.objects.create(student=self.student, event=self.event)
 
         foreign_organization = Organization.objects.create(
-            name="Foreign Dashboard Travel", slug="foreign-dashboard-travel"
+            name="Foreign Dashboard Travel", subdomain="foreign-dashboard-travel"
         )
         foreign_event = TravelEvent.objects.create(
             organization=foreign_organization,
@@ -2365,7 +2752,6 @@ class TravelViewTest(TestCase):
     def test_mentor_trip_roster_omits_inconsistent_organization_links(self):
         other_organization = Organization.objects.create(
             name="Travel Beta",
-            slug="travel-beta",
             subdomain="travel-beta",
         )
         foreign_event = TravelEvent.objects.create(
@@ -3085,7 +3471,6 @@ class TravelViewTest(TestCase):
     def test_trip_edit_does_not_reprice_cross_organization_signups(self):
         other_organization = Organization.objects.create(
             name="Travel Other",
-            slug="travel-other",
             subdomain="travel-other",
         )
         foreign_student = Student.objects.create(
@@ -3263,7 +3648,6 @@ class TravelViewTest(TestCase):
     def test_edit_excludes_ineligible_or_foreign_adult_signups(self):
         foreign_org = Organization.objects.create(
             name="Foreign Trip Attendees",
-            slug="foreign-trip-attendees",
             subdomain="foreign-trip-attendees",
         )
         foreign_departure = TravelDeparture.objects.create(
@@ -3428,7 +3812,6 @@ class TravelViewTest(TestCase):
     def test_edit_does_not_notify_guardians_from_another_organization(self):
         foreign_organization = Organization.objects.create(
             name="Foreign Travel Notification Organization",
-            slug="foreign-travel-notification",
             subdomain="foreign-travel-notification",
         )
         foreign_parent = Adult.objects.create(
@@ -3472,7 +3855,7 @@ class TravelViewTest(TestCase):
 
     def test_lead_role_is_scoped_to_the_current_organization(self):
         other = Organization.objects.create(
-            name="Other Organization", slug="other", subdomain="other"
+            name="Other Organization", subdomain="other"
         )
         UserOrganizationMembership.objects.create(
             user=self.lead,
@@ -3543,7 +3926,7 @@ class TravelViewTest(TestCase):
         )
 
     def test_foreign_organization_program_is_not_accessible(self):
-        other = Organization.objects.create(name="Other", slug="other")
+        other = Organization.objects.create(name="Other", subdomain="other")
         program = Program.objects.create(name="Foreign Program", organization=other)
         program.features.add(self.feature)
         self.login_as_member(self.lead)
@@ -3772,7 +4155,7 @@ class TravelViewTest(TestCase):
 
     def test_invalid_departure_choice_is_not_replaced_with_local_default(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Travel", slug="foreign-travel", subdomain="foreign-travel"
+            name="Foreign Travel", subdomain="foreign-travel"
         )
         foreign_departure = TravelDeparture.objects.create(
             organization=foreign_organization,
@@ -3794,7 +4177,6 @@ class TravelViewTest(TestCase):
     def test_foreign_cost_choice_is_rejected(self):
         foreign_organization = Organization.objects.create(
             name="Foreign Cost Org",
-            slug="foreign-cost-org",
             subdomain="foreign-cost-org",
         )
         foreign_cost = TravelCostOption.objects.create(
@@ -4170,7 +4552,6 @@ class TravelViewTest(TestCase):
         )
         foreign_org = Organization.objects.create(
             name="Foreign Bulk Travel",
-            slug="foreign-bulk-travel",
             subdomain="foreign-bulk-travel",
         )
         foreign_program = Program.objects.create(
@@ -4272,7 +4653,6 @@ class TravelViewTest(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Travel Costs",
-            slug="foreign-travel-costs",
             subdomain="foreign-travel-costs",
         )
         foreign_cost = TravelCostOption.objects.create(
@@ -4394,7 +4774,7 @@ class TravelViewTest(TestCase):
 
     def test_student_with_foreign_profile_cannot_sign_up(self):
         other_org = Organization.objects.create(
-            name="Other Organization", slug="other-travel", subdomain="other-travel"
+            name="Other Organization", subdomain="other-travel"
         )
         user = User.objects.create_user(
             username="foreign-profile-student", password="password"
@@ -4823,7 +5203,6 @@ class TravelViewTest(TestCase):
     def test_bulk_parent_decision_rejects_an_unlinked_foreign_parent(self):
         foreign_org = Organization.objects.create(
             name="Foreign Bulk Organization",
-            slug="foreign-bulk-organization",
             subdomain="foreign-bulk-organization",
         )
         foreign_parent = Adult.objects.create(
@@ -4886,7 +5265,6 @@ class TravelViewTest(TestCase):
     def test_staff_approval_rejects_an_unlinked_foreign_parent(self):
         foreign_org = Organization.objects.create(
             name="Foreign Travel Organization",
-            slug="foreign-travel-approval",
             subdomain="foreign-travel-approval",
         )
         foreign_parent = Adult.objects.create(
@@ -4917,7 +5295,6 @@ class TravelViewTest(TestCase):
 
         foreign_org = Organization.objects.create(
             name="Foreign Signup Organization",
-            slug="foreign-travel-signup",
             subdomain="foreign-travel-signup",
         )
         foreign_program = Program.objects.create(
@@ -5288,7 +5665,6 @@ class TravelViewTest(TestCase):
     def test_signup_actions_reject_a_local_signup_linked_to_foreign_student(self):
         foreign_organization = Organization.objects.create(
             name="Travel Action Foreign",
-            slug="travel-action-foreign",
             subdomain="travel-action-foreign",
         )
         foreign_student = Student.objects.create(
@@ -5367,7 +5743,6 @@ class TravelViewTest(TestCase):
 
         foreign_organization = Organization.objects.create(
             name="Travel Notice Foreign",
-            slug="travel-notice-foreign",
             subdomain="travel-notice-foreign",
         )
         signup = TravelSignup.objects.create(
@@ -6078,7 +6453,7 @@ class TravelOrganizationCreationTests(TestCase):
     def tearDownClass(cls):
         try:
             if cls._default_org_hook_models:
-                from GoSAdminPortal.test_runner import install_default_test_org_hook
+                from momentum.test_runner import install_default_test_org_hook
 
                 install_default_test_org_hook()
         finally:
@@ -6087,7 +6462,6 @@ class TravelOrganizationCreationTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Travel Ownership Org",
-            slug="travel-ownership",
             subdomain="travel-ownership",
         )
         self.host = "travel-ownership.localhost"
@@ -6200,7 +6574,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_mentor_remove_rejects_foreign_and_inconsistent_signups(self):
         foreign_organization = Organization.objects.create(
             name="Travel Remove Foreign",
-            slug="travel-remove-foreign",
             subdomain="travel-remove-foreign",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
@@ -6268,7 +6641,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_mentor_departure_edit_rejects_foreign_and_inconsistent_signups(self):
         foreign_organization = Organization.objects.create(
             name="Travel Departure Foreign",
-            slug="travel-departure-foreign",
             subdomain="travel-departure-foreign",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
@@ -6336,7 +6708,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_signup_mutation_views_reject_foreign_owned_signup(self):
         foreign_organization = Organization.objects.create(
             name="Travel Mutation Beta",
-            slug="travel-mutation-beta",
             subdomain="travel-mutation-beta",
         )
         foreign_program = Program.objects.create(organization=foreign_organization)
@@ -6403,7 +6774,6 @@ class TravelOrganizationCreationTests(TestCase):
     def create_foreign_event_children(self):
         foreign_organization = Organization.objects.create(
             name="Travel Child Beta",
-            slug="travel-child-beta",
             subdomain="travel-child-beta",
         )
         departure = TravelDeparture.objects.create(
@@ -6425,7 +6795,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_event_delete_refuses_foreign_cascades_and_related_link_changes(self):
         foreign_organization = Organization.objects.create(
             name="Travel Delete Beta",
-            slug="travel-delete-beta",
             subdomain="travel-delete-beta",
         )
         foreign_departure, foreign_cost = self.create_foreign_event_children()
@@ -6584,7 +6953,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_mentor_signup_rejects_foreign_adult_profile(self):
         foreign_organization = Organization.objects.create(
             name="Travel Mentor Profile Beta",
-            slug="travel-mentor-profile-beta",
             subdomain="travel-mentor-profile-beta",
         )
         foreign_mentor = User.objects.create_user(
@@ -6618,7 +6986,6 @@ class TravelOrganizationCreationTests(TestCase):
     def create_foreign_parent_linked_to_local_student(self):
         foreign_organization = Organization.objects.create(
             name="Travel Parent Profile Beta",
-            slug="travel-parent-profile-beta",
             subdomain="travel-parent-profile-beta",
         )
         foreign_parent = Adult.objects.create(
@@ -6658,7 +7025,6 @@ class TravelOrganizationCreationTests(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Mentor Organization",
-            slug="foreign-mentor-organization",
             subdomain="foreign-mentor-organization",
         )
         foreign_mentor = Adult.objects.create(
@@ -6724,7 +7090,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_lead_cannot_add_foreign_mentor_to_trip(self):
         foreign_organization = Organization.objects.create(
             name="Foreign Mentor Organization",
-            slug="foreign-mentor-organization",
             subdomain="foreign-mentor-organization",
         )
         foreign_mentor = Adult.objects.create(
@@ -6804,7 +7169,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_cancel_views_do_not_mutate_mismatched_adult_signups(self):
         foreign_organization = Organization.objects.create(
             name="Travel Cancel Beta",
-            slug="travel-cancel-beta",
             subdomain="travel-cancel-beta",
         )
         foreign_parent_user = User.objects.create_user(
@@ -6877,7 +7241,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_lead_actions_ignore_mismatched_adult_signups(self):
         foreign_organization = Organization.objects.create(
             name="Travel Lead Action Beta",
-            slug="travel-lead-action-beta",
             subdomain="travel-lead-action-beta",
         )
         foreign_mentor = Adult.objects.create(
@@ -6925,7 +7288,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_mentor_signup_refuses_foreign_ownership_collision(self):
         foreign_organization = Organization.objects.create(
             name="Travel Mentor Collision Beta",
-            slug="travel-mentor-collision-beta",
             subdomain="travel-mentor-collision-beta",
         )
         foreign_signup = TravelMentorSignup.objects.create(
@@ -6950,7 +7312,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_parent_signup_refuses_foreign_ownership_collision(self):
         foreign_organization = Organization.objects.create(
             name="Travel Parent Collision Beta",
-            slug="travel-parent-collision-beta",
             subdomain="travel-parent-collision-beta",
         )
         foreign_signup = TravelParentChaperoneSignup.objects.create(
@@ -6976,7 +7337,6 @@ class TravelOrganizationCreationTests(TestCase):
     def test_signup_paths_do_not_attach_foreign_departure(self):
         foreign_organization = Organization.objects.create(
             name="Travel Departure Beta",
-            slug="travel-departure-beta",
             subdomain="travel-departure-beta",
         )
         foreign_departure = TravelDeparture.objects.create(

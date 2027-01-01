@@ -12,8 +12,9 @@ from applications.services import (
     ApplicationConversionError,
     convert_application_to_student,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 
 
@@ -152,13 +153,10 @@ class MentorReviewToConversionStoryTest(TestCase):
 
     def _login_reviewer(self, app):
         reviewer = self._reviewer(app.organization)
-        organization_settings = dict(app.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            app.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        app.organization.settings = organization_settings
-        app.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             reviewer,
@@ -205,14 +203,20 @@ class MentorReviewToConversionStoryTest(TestCase):
         self._login_reviewer(app)
 
         approve = self.client.post(
-            reverse("application_review_approve", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_approve",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(approve.status_code, 302)
         app.refresh_from_db()
         self.assertEqual(app.status, Application.Status.APPROVED)
 
         convert = self.client.post(
-            reverse("application_review_convert", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_convert",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(convert.status_code, 302)
         app.refresh_from_db()
@@ -230,7 +234,10 @@ class MentorReviewToConversionStoryTest(TestCase):
         app = self._submitted_mentor_app()
         self._login_reviewer(app)
         response = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Convert to Mentor")

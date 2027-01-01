@@ -2,31 +2,47 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from programs.models import Enrollment, Program, ProgramDocument, Student
+from organizations.utils import update_organization_settings
+from programs.models import (
+    Enrollment,
+    Program,
+    ProgramDocument,
+    ProgramFeature,
+    Student,
+)
 
 
 class ProgramAdminLeadPermissionTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Admin Alpha", slug="admin-alpha", subdomain="admin-alpha"
+            name="Admin Alpha", subdomain="admin-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Admin Beta", slug="admin-beta", subdomain="admin-beta"
+            name="Admin Beta", subdomain="admin-beta"
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program"
         )
         self.beta_program = Program.objects.create(
             organization=self.beta, name="Beta Program"
         )
+        self.alpha_feature = ProgramFeature.objects.create(
+            organization=self.alpha, key="outreach", name="Alpha Outreach"
+        )
+        self.beta_feature = ProgramFeature.objects.create(
+            organization=self.beta, key="outreach", name="Beta Outreach"
+        )
+        self.alpha_program.features.add(self.alpha_feature)
+        self.beta_program.features.add(self.beta_feature)
         self.beta_document = ProgramDocument.objects.create(
             program=self.beta_program,
             name="Beta Private Document",
@@ -63,6 +79,127 @@ class ProgramAdminLeadPermissionTests(TestCase):
 
         self.assertEqual(create_response.status_code, 200)
         self.assertEqual(edit_response.status_code, 200)
+
+    def test_program_create_and_edit_offer_only_the_current_teams_features(self):
+        for path in (
+            reverse("program_create"),
+            reverse("program_edit", args=[self.alpha_program.pk]),
+        ):
+            with self.subTest(path=path):
+                response = self.tenant_get(path)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "Alpha Outreach")
+                self.assertNotContains(response, "Beta Outreach")
+                self.assertQuerySetEqual(
+                    response.context["form"].fields["features"].queryset,
+                    [self.alpha_feature],
+                )
+
+    def test_program_create_and_edit_accept_local_features(self):
+        response = self.tenant_post(
+            reverse("program_create"),
+            {
+                "name": "New Alpha Program",
+                "active": "on",
+                "features": [self.alpha_feature.pk],
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        created = Program.objects.get(organization=self.alpha, name="New Alpha Program")
+        self.assertQuerySetEqual(created.features.all(), [self.alpha_feature])
+        response = self.tenant_post(
+            reverse("program_edit", args=[created.pk]),
+            {
+                "name": "Edited Alpha Program",
+                "active": "on",
+                "features": [self.alpha_feature.pk],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        created.refresh_from_db()
+        self.assertEqual(created.name, "Edited Alpha Program")
+        self.assertEqual(created.organization_id, self.alpha.pk)
+        self.assertQuerySetEqual(created.features.all(), [self.alpha_feature])
+        self.assertQuerySetEqual(self.beta_program.features.all(), [self.beta_feature])
+
+    def test_program_create_and_edit_reject_foreign_feature_ids_atomically(self):
+        for path in (
+            reverse("program_create"),
+            reverse("program_edit", args=[self.alpha_program.pk]),
+        ):
+            with self.subTest(path=path):
+                response = self.tenant_post(
+                    path,
+                    {
+                        "name": "Forged Feature Program",
+                        "active": "on",
+                        "features": [self.alpha_feature.pk, self.beta_feature.pk],
+                    },
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("features", response.context["form"].errors)
+                self.assertNotContains(response, "Beta Outreach")
+                self.assertFalse(
+                    Program.objects.filter(name="Forged Feature Program").exists()
+                )
+                self.alpha_program.refresh_from_db()
+                self.assertEqual(self.alpha_program.name, "Alpha Program")
+                self.assertQuerySetEqual(
+                    self.alpha_program.features.all(), [self.alpha_feature]
+                )
+                self.assertQuerySetEqual(
+                    self.beta_program.features.all(), [self.beta_feature]
+                )
+
+    def test_program_create_and_edit_deny_non_lead_and_foreign_host(self):
+        membership = UserOrganizationMembership.objects.get(
+            user=self.lead, organization=self.alpha
+        )
+        membership.role = "Mentor"
+        membership.save(update_fields=["role"])
+        for path in (
+            reverse("program_create"),
+            reverse("program_edit", args=[self.alpha_program.pk]),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.tenant_get(path).status_code, 403)
+                self.assertEqual(
+                    self.tenant_post(
+                        path, {"name": "Unauthorized Program", "active": "on"}
+                    ).status_code,
+                    403,
+                )
+        membership.role = "LeadMentor"
+        membership.save(update_fields=["role"])
+        response = self.client.post(
+            reverse("program_create"),
+            {"name": "Foreign Host Program", "active": "on"},
+            HTTP_HOST="admin-beta.localhost",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(
+            Program.objects.filter(
+                name__in=["Unauthorized Program", "Foreign Host Program"]
+            ).exists()
+        )
+
+    def test_foreign_program_cannot_be_edited_with_local_feature_ids(self):
+        response = self.tenant_post(
+            reverse("program_edit", args=[self.beta_program.pk]),
+            {
+                "name": "Changed Foreign Program",
+                "active": "on",
+                "features": [self.alpha_feature.pk],
+            },
+        )
+
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.beta_program.refresh_from_db()
+        self.assertEqual(self.beta_program.name, "Beta Program")
+        self.assertQuerySetEqual(self.beta_program.features.all(), [self.beta_feature])
 
     def test_membership_only_lead_can_open_local_document_create_form(self):
         response = self.tenant_get(

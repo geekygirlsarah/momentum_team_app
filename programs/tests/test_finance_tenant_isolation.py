@@ -10,8 +10,9 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import FeeAssignmentEditForm, FeeForm
 from programs.models import (
     Enrollment,
@@ -45,17 +46,16 @@ class FinanceTenantIsolationTests(TestCase):
         self.addCleanup(self.media_dir.cleanup)
 
         self.alpha = Organization.objects.create(
-            name="Finance Alpha", slug="finance-alpha", subdomain="finance-alpha"
+            name="Finance Alpha", subdomain="finance-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Finance Beta", slug="finance-beta", subdomain="finance-beta"
+            name="Finance Beta", subdomain="finance-beta"
         )
         self.alpha_host = "finance-alpha.localhost"
         self.beta_host = "finance-beta.localhost"
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
 
         self.user = User.objects.create_user(
             username="finance-lead", email="finance-lead@example.test"

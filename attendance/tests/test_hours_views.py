@@ -1,17 +1,22 @@
+import csv
 from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
+from io import StringIO
 from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import Group, User
+from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.test import Client, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from attendance.views.hours_chart import student_attendance_export_view
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Enrollment, Program, RolePermission, Student
 
 from .base import (
@@ -22,6 +27,123 @@ from .base import (
     make_student,
     scoped_test_login,
 )
+
+
+class StudentAttendanceExportTests(TestCase):
+    def setUp(self):
+        self.program = make_program(name="Current")
+        self.org = self.program.organization
+        update_organization_settings(self.org, {"time_zone": "America/New_York"})
+        self.past = make_program(
+            name="Past",
+            active=False,
+            start_date=timezone.now().date() - timedelta(days=800),
+            end_date=timezone.now().date() - timedelta(days=400),
+        )
+        self.user = User.objects.create_user(username="own_attendance")
+        self.student = make_student(
+            user=self.user, legal_first_name="Legal", preferred_first_name="Alice"
+        )
+        for program in (self.program, self.past):
+            Enrollment.objects.create(
+                student=self.student, program=program, active=True
+            )
+        self.other = make_student(preferred_first_name="Other", last_name="Person")
+        self.start = datetime(2025, 3, 9, 6, 30, tzinfo=datetime_timezone.utc)
+        self.end = datetime(2025, 3, 9, 7, 30, tzinfo=datetime_timezone.utc)
+        for program, student in (
+            (self.program, self.student),
+            (self.past, self.student),
+            (self.program, self.other),
+        ):
+            AttendanceSession.objects.create(
+                organization=self.org,
+                program=program,
+                student=student,
+                check_in=self.start,
+                check_out=self.end,
+            )
+        AttendanceSession.objects.create(
+            organization=self.org,
+            program=self.past,
+            student=self.student,
+            check_in=self.end,
+        )
+        self.url = reverse("student_attendance_export")
+        scoped_test_login(
+            self.client, self.user, host=f"{self.org.subdomain}.localhost"
+        )
+
+    def test_self_export_includes_past_programs_and_respects_selection(self):
+        foreign_org = Organization.objects.create(
+            name="Other export org", subdomain="other-student-export"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org, name="Foreign"
+        )
+        for organization, program in (
+            (foreign_org, self.program),
+            (self.org, foreign_program),
+        ):
+            AttendanceSession.objects.create(
+                organization=organization,
+                program=program,
+                student=self.student,
+                check_in=self.start,
+                check_out=self.end,
+            )
+        response = self.client.get(self.url, {"student_id": self.other.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        rows = list(csv.reader(StringIO(response.content.decode())))
+        self.assertEqual(
+            rows[0],
+            ["First name", "Last name", "Check-in", "Check-out", "Duration (minutes)"],
+        )
+        self.assertEqual(
+            rows[1:],
+            [
+                ["Alice", "Student", "2025-03-09 01:30", "2025-03-09 03:30", "60"],
+                ["Alice", "Student", "2025-03-09 01:30", "2025-03-09 03:30", "60"],
+                ["Alice", "Student", "2025-03-09 03:30", "", ""],
+            ],
+        )
+        selected = self.client.get(self.url, {"program_id": self.past.pk})
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(len(list(csv.reader(StringIO(selected.content.decode())))), 3)
+        self.assertRedirects(
+            self.client.get(self.url, {"program_id": foreign_program.pk}),
+            reverse("home"),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(
+            self.client.get(self.url, {"program_id": "9" * 30}).status_code, 400
+        )
+        page = self.client.get(
+            reverse("student_hours", args=[self.student.pk]),
+            {"program_id": self.past.pk},
+        )
+        self.assertContains(page, f"{self.url}?program_id={self.past.pk}")
+
+    def test_only_the_student_can_download_their_own_records(self):
+        page_url = reverse("student_hours", args=[self.student.pk])
+        parent = make_parent_user()
+        parent.adult_profile.students.add(self.student)
+        scoped_test_login(self.client, parent)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertNotContains(self.client.get(page_url), self.url)
+        scoped_test_login(self.client, make_lead_mentor_user())
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertNotContains(self.client.get(page_url), self.url)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_self_export_requires_organization_context(self):
+        request = RequestFactory().get(self.url)
+        request.user = self.user
+        request.organization = None
+        with self.assertRaises(PermissionDenied):
+            student_attendance_export_view(request)
 
 
 class StudentHoursViewTests(TestCase):
@@ -114,7 +236,7 @@ class StudentHoursViewTests(TestCase):
             student=self.student, program=other_program, active=True
         )
         foreign_org = Organization.objects.create(
-            name="Foreign", slug="hours-foreign", subdomain="hours-foreign"
+            name="Foreign", subdomain="hours-foreign"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign"

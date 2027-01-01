@@ -10,7 +10,9 @@ class Command(BaseCommand):
     help = "Report approved student applications whose answers need manual review."
 
     def add_arguments(self, parser):
-        parser.add_argument("--organization", required=True, help="Organization slug")
+        parser.add_argument(
+            "--organization", required=True, help="Organization subdomain"
+        )
         parser.add_argument(
             "--check-copied",
             action="store_true",
@@ -18,7 +20,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        organization = Organization.objects.filter(slug=options["organization"]).first()
+        organization = Organization.objects.filter(
+            subdomain=options["organization"]
+        ).first()
         if organization is None:
             raise CommandError("Organization not found.")
         # This report's "no linked student" / "malformed answer data" checks

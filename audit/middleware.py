@@ -2,7 +2,7 @@ import pghistory.middleware
 from django.conf import settings
 from django.db import connection
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 
 class AuditContextMiddleware:

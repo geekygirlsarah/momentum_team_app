@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
     AccountOwnership,
@@ -26,7 +26,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.services import send_invitation_email
-from organizations.utils import get_organization_url
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import Adult
 from programs.permission_views import (
     get_user_role,
@@ -48,13 +48,9 @@ def create_verified_ownership(user, organization, email):
 
 
 def _login_org_member(client, user, organization, *, login_email=None):
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.com",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     if login_email is None:
         try:
             login_email = user.account_ownership.login_email or None
@@ -73,9 +69,9 @@ class OrganizationInvitationTests(TestCase):
     """Tests for organization invitation creation and management."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", subdomain="other"
         )
 
         # Standard non-superuser, non-staff user
@@ -359,7 +355,7 @@ class OrganizationInvitationCRUDTests(TestCase):
     """Tests for organization invitation CRUD operations."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="lead_coach",
             email="lead@example.com",
@@ -727,7 +723,7 @@ class OrganizationInvitationCRUDTests(TestCase):
         sent_email = mail.outbox[0]
         self.assertIn("newlead@example.com", sent_email.to)
         self.assertIn(
-            "Invitation to join Girls of Steel as Lead Mentor", sent_email.subject
+            f"Invitation to join {self.gos.name} as Lead Mentor", sent_email.subject
         )
         self.assertIn(invite.token, sent_email.body)
 
@@ -1066,7 +1062,7 @@ class OrganizationInvitationCRUDTests(TestCase):
 class InvitationEmailServiceTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotigers", slug="robotigers", subdomain="robotigers-team"
+            name="Robotigers", subdomain="robotigers"
         )
         self.invitation = OrganizationInvitation.objects.create(
             organization=self.organization,
@@ -1123,7 +1119,7 @@ class InvitationEmailServiceTests(TestCase):
         self.assertTrue(send_invitation_email(self.invitation))
 
         self.assert_invitation_sent_to(
-            send_notification, "https://robotigers-team.momentumteam.app"
+            send_notification, "https://robotigers.momentumteam.app"
         )
 
     @override_settings(SCOPED_AUTH_ROUTES_ENABLED=True)
@@ -1158,12 +1154,8 @@ class InvitationEmailServiceTests(TestCase):
 
     @patch("organizations.services.send_templated_notification")
     def test_missing_safe_tenant_url_never_sends(self, send_notification):
-        Organization.objects.create(
-            name="Collision Team", slug="robotigers-team", subdomain="robotigers"
-        )
-        other = Organization.objects.create(
-            name="Another Team", slug="another", subdomain="another"
-        )
+        Organization.objects.create(name="Collision Team", subdomain="ROBOTIGERS")
+        other = Organization.objects.create(name="Another Team", subdomain="another")
         self.assertEqual(get_organization_url(self.organization), "")
         self.assertEqual(
             get_organization_url(other), "https://another.momentumteam.app"

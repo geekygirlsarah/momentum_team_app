@@ -10,7 +10,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import LoginRequiredMiddleware, OrganizationMiddleware
+from momentum.middleware import LoginRequiredMiddleware, OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.models import (
     AccountOwnership,
@@ -23,6 +23,7 @@ from organizations.scoped_auth_session import (
     bind_authenticated_session,
 )
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -34,11 +35,9 @@ class ScopedAuthSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="session-alpha", subdomain="session-alpha"
+            name="Alpha", subdomain="session-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="session-beta", subdomain="session-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="session-beta")
         User = get_user_model()
         self.user = User.objects.create_user(username="session-alpha-user")
         self.owner = AccountOwnership.objects.create(
@@ -92,11 +91,11 @@ class ScopedAuthSessionTests(TransactionTestCase):
             middleware.index("django.contrib.auth.middleware.AuthenticationMiddleware"),
         )
         self.assertGreater(
-            guard, middleware.index("GoSAdminPortal.middleware.OrganizationMiddleware")
+            guard, middleware.index("momentum.middleware.OrganizationMiddleware")
         )
         self.assertGreater(
             guard,
-            middleware.index("GoSAdminPortal.middleware.RootDomainGuardMiddleware"),
+            middleware.index("momentum.middleware.RootDomainGuardMiddleware"),
         )
 
     def test_bound_session_is_valid_only_for_its_exact_host(self):
@@ -147,12 +146,14 @@ class ScopedAuthSessionTests(TransactionTestCase):
             bind_authenticated_session(self.request())
 
     def test_session_binding_rechecks_forced_organization_email_policy(self):
-        self.alpha.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaises(PermissionDenied):
             bind_authenticated_session(self.request())

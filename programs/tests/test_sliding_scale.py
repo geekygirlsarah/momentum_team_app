@@ -14,8 +14,9 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import SlidingScaleForm
 from programs.models import (
     Adult,
@@ -31,16 +32,13 @@ from programs.views.finances import SlidingScaleReviewDecideView
 
 
 def _gos():
-    return Organization.objects.get(slug="gos")
+    return Organization.objects.get(subdomain="gos")
 
 
 def _scoped_lead_login(client, user, organization):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -138,12 +136,9 @@ class SlidingScaleApplicationTests(TestCase):
 
     def _login_as(self, user, host=None):
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -304,7 +299,6 @@ class SlidingScaleApplicationTests(TestCase):
     def test_sliding_scale_create_rejects_foreign_student_choice(self):
         foreign_org = Organization.objects.create(
             name="Sliding Scale Beta",
-            slug="sliding-scale-beta",
             subdomain="sliding-scale-beta",
         )
         foreign_student = Student.objects.create(
@@ -603,7 +597,6 @@ class SlidingScaleApplicationTests(TestCase):
     def test_foreign_pending_application_cannot_be_viewed_or_decided(self):
         foreign_org = Organization.objects.create(
             name="Review Beta",
-            slug="sliding-review-beta",
             subdomain="sliding-review-beta",
         )
         foreign_student = Student.objects.create(
@@ -640,7 +633,6 @@ class SlidingScaleApplicationTests(TestCase):
     def test_scale_with_foreign_student_cannot_be_edited(self):
         foreign_org = Organization.objects.create(
             name="Scale Student Beta",
-            slug="scale-student-beta",
             subdomain="scale-student-beta",
         )
         foreign_student = Student.objects.create(
@@ -766,12 +758,9 @@ class SlidingScaleReviewDatePreservationTests(TestCase):
     def setUp(self):
         self.program = Program.objects.create(name="Test Program", active=True)
         organization = self.program.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         self.student = Student.objects.create(
             legal_first_name="Test",
             last_name="Student",

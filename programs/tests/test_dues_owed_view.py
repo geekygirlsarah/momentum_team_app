@@ -6,8 +6,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils.crypto import get_random_string
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Enrollment,
     Fee,
@@ -38,12 +39,10 @@ class ProgramDuesOwedViewTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.user,
@@ -214,7 +213,7 @@ class ProgramDuesOwedViewTests(TestCase):
 
     def test_foreign_program_dues_are_not_returned(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Dues Org", slug="foreign-dues-org"
+            name="Foreign Dues Org", subdomain="foreign-dues-org"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,

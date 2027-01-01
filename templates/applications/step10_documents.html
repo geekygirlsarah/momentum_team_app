@@ -64,7 +64,7 @@
                                         ✓ Signed copy uploaded
                                     </span>
                                     <div class="small">
-                                        <a href="{% url 'apply_step10_document_download' app_id=application.application_id document_id=doc.pk %}"
+                                        <a href="{% url 'apply_step10_document_download' application_id=application.application_id document_id=doc.pk %}"
                                            target="_blank"
                                            rel="noopener">
                                             View your upload
@@ -87,7 +87,7 @@
 
                         <form method="post"
                               enctype="multipart/form-data"
-                              action="{% url 'apply_step10' app_id=application.application_id %}"
+                              action="{% url 'apply_step10' application_id=application.application_id %}"
                               class="row g-2 align-items-end">
                             {% csrf_token %}
                             <input type="hidden" name="document_id" value="{{ doc.pk }}">

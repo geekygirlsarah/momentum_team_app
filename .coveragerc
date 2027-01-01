@@ -4,8 +4,8 @@ omit =
     */migrations/*
     */tests/*
     manage.py
-    GoSAdminPortal/wsgi.py
-    GoSAdminPortal/asgi.py
+    momentum/wsgi.py
+    momentum/asgi.py
 parallel = True
 concurrency = multiprocessing
 

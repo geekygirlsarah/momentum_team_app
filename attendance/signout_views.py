@@ -45,7 +45,7 @@ def _active_students(program):
                     adult__organization=organization,
                     adult__is_parent=True,
                 ).select_related("adult"),
-                to_attr="_signout_parent_relationships",
+                to_attr="_parent_relationships",
             )
         )
         .filter(
@@ -72,19 +72,19 @@ def _decode_signature(data_url):
     Returns raw bytes, or raises ``ValidationError`` if the payload isn't a
     valid PNG data URL.
     """
-    prefix = "data:image/png;base64,"
-    if not data_url or not data_url.startswith(prefix):
+    png_data_url_prefix = "data:image/png;base64,"
+    if not data_url or not data_url.startswith(png_data_url_prefix):
         raise ValidationError("Invalid signature image format.")
-    b64 = data_url.removeprefix(prefix)
+    encoded_signature = data_url.removeprefix(png_data_url_prefix)
     try:
-        raw = base64.b64decode(b64, validate=True)
+        png_bytes = base64.b64decode(encoded_signature, validate=True)
     except (binascii.Error, ValueError):
         raise ValidationError("Invalid signature image data.")
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+    if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValidationError("Signature must be a PNG image.")
-    if len(raw) < 64:
+    if len(png_bytes) < 64:
         raise ValidationError("Signature appears to be empty.")
-    return raw
+    return png_bytes
 
 
 def _station_url(config_id, query=""):
@@ -98,12 +98,12 @@ def _confirmation_url(request, config_id, signout_pk):
     return request.build_absolute_uri(_station_url(config_id, f"done={signout_pk}"))
 
 
-def _upload_signature_bytes(instance, raw, ext="png"):
+def _upload_signature_bytes(signout, png_bytes, ext="png"):
     """Write decoded PNG bytes to the model's FileField."""
     from django.core.files.base import ContentFile
 
     filename = f"signature_{timezone.now():%Y%m%d_%H%M%S%f}.{ext}"
-    instance.signature.save(filename, ContentFile(raw), save=False)
+    signout.signature.save(filename, ContentFile(png_bytes), save=False)
 
 
 @ensure_csrf_cookie
@@ -131,7 +131,11 @@ def digital_signout(request, config_id):
             status=StudentPresence.PRESENT,
         ).values_list("student_id", flat=True)
     )
-    students = [s for s in _active_students(program) if s.pk in today_present_ids]
+    students = [
+        student
+        for student in _active_students(program)
+        if student.pk in today_present_ids
+    ]
     is_unlocked = _is_unlocked(request, config)
 
     can_direct_unlock = False
@@ -183,20 +187,23 @@ def digital_signout(request, config_id):
     # Parent/guardian display names per student, so the form can offer a
     # dropdown of who is signing out (from the student's linked accounts).
     parents_by_student = {
-        s.pk: [rel.adult.display_name for rel in s._signout_parent_relationships]
-        for s in students
+        student.pk: [
+            relationship.adult.display_name
+            for relationship in student._parent_relationships
+        ]
+        for student in students
     }
 
     def form_context(**extra):
-        ctx = {
+        context = {
             "config": config,
             "program": program,
             "students": students,
             "parents_by_student": parents_by_student,
             "is_unlocked": True,
         }
-        ctx.update(extra)
-        return ctx
+        context.update(extra)
+        return context
 
     if request.method == "POST":
         if request.POST.get("action") == "undo":
@@ -272,17 +279,24 @@ def _handle_signout_submit(request, config, students, form_context):
     if not student_id:
         error = "Please select one of your students to sign out."
     else:
-        student = next((s for s in students if str(s.pk) == str(student_id)), None)
+        student = next(
+            (
+                candidate_student
+                for candidate_student in students
+                if str(candidate_student.pk) == str(student_id)
+            ),
+            None,
+        )
         if student is None:
             error = "Please select one of your students to sign out."
 
     if not error and not signed_by_name:
         error = "Please enter your name."
 
-    raw = None
+    png_bytes = None
     if not error:
         try:
-            raw = _decode_signature(signature_payload)
+            png_bytes = _decode_signature(signature_payload)
         except ValidationError as exc:
             error = exc.messages[0]
 
@@ -312,7 +326,7 @@ def _handle_signout_submit(request, config, students, form_context):
         signed_by_name=signed_by_name,
         signed_at=timezone.now(),
     )
-    _upload_signature_bytes(signout, raw)
+    _upload_signature_bytes(signout, png_bytes)
     signout.save()
 
     # PRG: redirect to a GET confirmation page (never re-render a POST).

@@ -8,13 +8,14 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
+    OrganizationSettings,
     UserOrganizationMembership,
 )
-from organizations.utils import get_organization_url
+from organizations.utils import get_organization_url, update_organization_settings
 
 
 @override_settings(
@@ -35,10 +36,9 @@ from organizations.utils import get_organization_url
 )
 class MarketingHomePageTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
             name="RoboTigers",
-            slug="robotigers",
             subdomain="robotigers",
             is_active=True,
         )
@@ -60,10 +60,9 @@ class MarketingHomePageTests(TestCase):
             return scoped_login(
                 self.client, self.platform_admin, platform=True, host=host
             )
-        settings = dict(organization.settings or {})
-        settings.update(org_account_enabled=True, org_email_domain="example.com")
-        organization.settings = settings
-        organization.save(update_fields=["settings"])
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
+        )
         return scoped_login(
             self.client,
             self.user,
@@ -74,12 +73,15 @@ class MarketingHomePageTests(TestCase):
 
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_get_organization_url_uses_only_active_registry_domains(self):
-        self.other_org.settings = {
-            "custom_domain": {
-                "enabled": True,
-                "domain": "robotigers.example.org",
-            }
-        }
+        update_organization_settings(
+            self.other_org,
+            {
+                "custom_domain": {
+                    "enabled": True,
+                    "domain": "robotigers.example.org",
+                }
+            },
+        )
         self.assertEqual(
             get_organization_url(self.other_org), "https://robotigers.momentumteam.app"
         )
@@ -97,7 +99,7 @@ class MarketingHomePageTests(TestCase):
             get_organization_url(self.other_org), "https://team.example.org"
         )
 
-        self.other_org.settings = {}
+        update_organization_settings(self.other_org, {})
         self.other_org.subdomain = "robotigers-team"
         self.other_org.save(update_fields=["subdomain"])
         OrganizationDomain.objects.filter(organization=self.other_org).update(
@@ -110,22 +112,21 @@ class MarketingHomePageTests(TestCase):
 
         self.other_org.subdomain = ""
         self.other_org.save(update_fields=["subdomain"])
-        self.assertEqual(
-            get_organization_url(self.other_org),
-            "https://robotigers.momentumteam.app",
-        )
+        self.assertEqual(get_organization_url(self.other_org), "")
 
     def test_marketing_team_links_use_active_organization_urls(self):
-        self.gos.settings = {"custom_domain": "gos.example.org"}
-        self.gos.save(update_fields=["settings"])
+        update_organization_settings(self.gos, {"custom_domain": "gos.example.org"})
         self.other_org.subdomain = "robotigers-team"
-        self.other_org.settings = {
-            "custom_domain": {
-                "enabled": True,
-                "domain": "robotigers.example.org",
-            }
-        }
-        self.other_org.save(update_fields=["subdomain", "settings"])
+        update_organization_settings(
+            self.other_org,
+            {
+                "custom_domain": {
+                    "enabled": True,
+                    "domain": "robotigers.example.org",
+                }
+            },
+        )
+        self.other_org.save(update_fields=["subdomain", "updated_at"])
         now = timezone.now()
         for org, hostname in (
             (self.gos, "gos.example.org"),
@@ -141,7 +142,6 @@ class MarketingHomePageTests(TestCase):
             )
         Organization.objects.create(
             name="Inactive Team",
-            slug="inactive-team",
             subdomain="inactive-team",
             is_active=False,
         )
@@ -160,13 +160,15 @@ class MarketingHomePageTests(TestCase):
                 self.assertNotContains(response, "Inactive Team")
 
     def test_custom_domain_host_resolves_to_its_organization(self):
-        self.other_org.settings = {
-            "custom_domain": {
-                "enabled": True,
-                "domain": "robotigers.example.org",
-            }
-        }
-        self.other_org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.other_org,
+            {
+                "custom_domain": {
+                    "enabled": True,
+                    "domain": "robotigers.example.org",
+                }
+            },
+        )
 
         response = self.client.get("/", HTTP_HOST="robotigers.example.org")
 
@@ -193,7 +195,7 @@ class MarketingHomePageTests(TestCase):
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_reserved_subdomain_label_cannot_resolve_to_an_organization(self):
-        Organization.objects.create(name="Admin Team", slug="admin", subdomain="admin")
+        Organization.objects.create(name="Admin Team", subdomain="admin")
 
         response = self.client.get(
             reverse("tenant_login"), HTTP_HOST="admin.momentumteam.app"
@@ -208,7 +210,6 @@ class MarketingHomePageTests(TestCase):
         session.save()
         Organization.objects.create(
             name="Inactive Team",
-            slug="inactive-team",
             subdomain="inactive-team",
             is_active=False,
         )
@@ -238,17 +239,19 @@ class MarketingHomePageTests(TestCase):
         self.assertIsNone(response.wsgi_request.organization)
 
     def test_cached_host_mapping_is_revalidated_against_organization_settings(self):
-        self.other_org.settings = {
-            "custom_domain": {
-                "enabled": True,
-                "domain": "robotigers.example.org",
-            }
-        }
-        self.other_org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.other_org,
+            {
+                "custom_domain": {
+                    "enabled": True,
+                    "domain": "robotigers.example.org",
+                }
+            },
+        )
         cache.set(
             "org_resolve:host:robotigers.example.org", self.other_org.pk, timeout=300
         )
-        Organization.objects.filter(pk=self.other_org.pk).update(settings={})
+        OrganizationSettings.objects.filter(organization=self.other_org).update(data={})
 
         response = self.client.get(
             reverse("tenant_login"), HTTP_HOST="robotigers.example.org"
@@ -374,7 +377,15 @@ class MarketingHomePageTests(TestCase):
         self.assertEqual(response.url, reverse("profile_dashboard"))
 
     def test_gos_legacy_cname_redirects_to_login_for_anonymous(self):
-        """Anonymous request to portal.girlsofsteelrobotics.org acts as GoS tenant site."""
+        """A registered custom hostname acts as its owner's tenant site."""
+        OrganizationDomain.objects.create(
+            organization=self.gos,
+            hostname="portal.girlsofsteelrobotics.org",
+            status=OrganizationDomain.STATUS_ACTIVE,
+            dns_verified_at=timezone.now(),
+            activated_at=timezone.now(),
+            activated_by=self.platform_admin,
+        )
         response = self.client.get("/", HTTP_HOST="portal.girlsofsteelrobotics.org")
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith(reverse("tenant_login")))
@@ -397,7 +408,7 @@ class MarketingHomePageTests(TestCase):
             reverse("profile_dashboard"), HTTP_HOST="gos.momentumteam.app"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Girls of Steel Portal")
+        self.assertContains(response, f"{self.gos.name} Portal")
 
     def test_marketing_pages_are_public_on_root_and_tenant_hosts(self):
         for authenticated in (False, True):
@@ -522,16 +533,18 @@ class MarketingHomePageTests(TestCase):
                             self.assertNotIn("aria-label=", link)
 
     @override_settings(SITE_URL="https://momentumteam.app")
-    def test_organization_footer_uses_portal_title_and_links_to_momentum(self):
-        self.gos.settings["portal_title"] = "Girls of Steel Portal"
-        self.gos.settings["footer_tagline"] = "Legacy footer tagline"
-        self.gos.save(update_fields=["settings"])
+    def test_organization_footer_uses_shared_name_and_links_to_momentum(self):
+        self.gos.name = "Updated Team"
+        self.gos.set_setting("portal_title", "Retired Portal Title")
+        self.gos.set_setting("footer_tagline", "Legacy footer tagline")
+        self.gos.save(update_fields=["name", "updated_at"])
 
         response = self.client.get("/features/", HTTP_HOST="gos.momentumteam.app")
 
         self.assertEqual(response.status_code, 200)
         footer = response.content.decode().split("<footer", 1)[1]
-        self.assertIn("Girls of Steel Portal", footer)
+        self.assertIn("Updated Team Portal", footer)
+        self.assertNotIn("Retired Portal Title", footer)
         self.assertIn('href="https://momentumteam.app"', footer)
         self.assertIn('target="_blank"', footer)
         self.assertIn('rel="noopener"', footer)

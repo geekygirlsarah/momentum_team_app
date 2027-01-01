@@ -9,9 +9,13 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from organizations.utils import update_organization_payment_settings
+from organizations.utils import (
+    get_organization_url,
+    update_organization_payment_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -255,7 +259,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_monthly_balances", stdout=self.out)
         self.assertEqual(dispatch.call_count, 2)
         completion = logs.records[-1].getMessage()
@@ -270,7 +274,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "get_monthly_balance_recipients",
             return_value=[],
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_monthly_balances",
                     dry_run=True,
@@ -290,7 +294,7 @@ class SendMonthlyBalancesCommandTests(TestCase):
             "send_templated_notification",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_monthly_balances", stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         self.assertIn("planned=2", messages[-1])
@@ -452,6 +456,11 @@ class SendMonthlyBalancesCommandTests(TestCase):
         message = mail.outbox[0]
         self.assertIn("Include the student name with your payment.", message.body)
         self.assertIn("https://pay.example.test/monthly", message.alternatives[0][0])
+        parent_payments_url = (
+            f"{get_organization_url(self.student1.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', message.alternatives[0][0])
 
     def test_delivery_failure_log_omits_exception_details(self):
         with (

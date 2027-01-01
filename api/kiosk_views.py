@@ -27,28 +27,30 @@ from attendance.kiosk_utils import (
     _rate_limit_cache_key,
     _unlock_cookie_options,
 )
-from attendance.models import AttendanceEvent, RFIDCard
+from attendance.models import AttendanceEvent
 from attendance.services import (
     attendance_sessions_for_program,
     get_attendance_stats,
     record_tap,
 )
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 from programs.models import Adult, Enrollment, Student
 from programs.utils import active_mentors, active_students_in_program
 
 logger = logging.getLogger(__name__)
 
 
-def _active_students_for_kiosk(config):
+def _active_students_for_kiosk(kiosk_config):
     tenant_enrollment = Enrollment.objects.filter(
-        organization=config.organization,
-        program=config.program,
+        organization=kiosk_config.organization,
+        program=kiosk_config.program,
         student_id=OuterRef("pk"),
         active=True,
     )
     return (
-        active_students_in_program(config.program, organization=config.organization)
+        active_students_in_program(
+            kiosk_config.program, organization=kiosk_config.organization
+        )
         .filter(Exists(tenant_enrollment))
         .distinct()
     )

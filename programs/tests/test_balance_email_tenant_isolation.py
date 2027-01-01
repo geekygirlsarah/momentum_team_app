@@ -11,13 +11,14 @@ from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -46,12 +47,12 @@ from programs.views.finances import ProgramEmailBalancesView
 )
 class BalanceEmailTenantIsolationTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.alpha = Organization.objects.create(
-            name="Balance Alpha", slug="balance-alpha", subdomain="balance-alpha"
+            name="Balance Alpha", subdomain="balance-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Balance Beta", slug="balance-beta", subdomain="balance-beta"
+            name="Balance Beta", subdomain="balance-beta"
         )
         self.host = "balance-alpha.localhost"
         self.beta_host = "balance-beta.localhost"
@@ -74,10 +75,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
             UserOrganizationMembership.objects.create(
                 organization=org, user=self.user, role="LeadMentor", is_active=True
             )
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         scoped_login(
             self.client,
             self.user,
@@ -214,10 +214,9 @@ class BalanceEmailTenantIsolationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        beta_settings = dict(self.beta.settings or {})
-        beta_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.beta.settings = beta_settings
-        self.beta.save(update_fields=["settings"])
+        update_organization_settings(
+            self.beta, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         beta_client = Client()
         scoped_login(
             beta_client,
@@ -339,16 +338,17 @@ class BalanceEmailTenantIsolationTests(TestCase):
                 self.post_statement(from_account=sender)
                 self.assertEqual(mail.outbox, [])
 
-    def test_enabled_momentum_sender_uses_platform_address_not_override(self):
+    def test_legacy_momentum_sender_is_rejected_when_team_sender_exists(self):
         config = OrganizationSettings.objects.get(organization=self.alpha)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
 
-        self.post_statement(from_account="MOMENTUM", test_email="preview@example.test")
+        response = self.post_statement(
+            from_account="MOMENTUM", test_email="preview@example.test"
+        )
 
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("platform@example.test", mail.outbox[0].from_email)
-        self.assertEqual(mail.outbox[0].reply_to, ["alpha-sender-reply@example.test"])
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_balance_statement(self):
         config = OrganizationSettings.objects.get(organization=self.alpha)

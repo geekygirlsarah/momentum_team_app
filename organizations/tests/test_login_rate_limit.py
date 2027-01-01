@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError
 from django.test import RequestFactory, TestCase, override_settings
 
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_challenge import issue_challenge
 from organizations.login_client_ip import ClientIPError, resolve_login_client_ip
 from organizations.login_rate_limit import (
@@ -30,7 +30,7 @@ from organizations.models import (
 class LoginIssueRateLimitTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Alpha", slug="rate-alpha", subdomain="rate-alpha"
+            name="Alpha", subdomain="rate-alpha"
         )
         self.factory = RequestFactory()
         self.session = SessionStore()

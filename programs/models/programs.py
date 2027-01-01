@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from organizations.models import OrganizationManager, OrganizationQuerySet
@@ -36,6 +36,87 @@ class ProgramFeature(models.Model):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def initialize_for_organization(cls, organization):
+        """Add standard choices without replacing customizations or enabling them."""
+        defaults = (
+            (
+                "attendance",
+                "Attendance",
+                "Enable attendance tracking (RFID/visitor taps, sessions, and reports) for this program.",
+                10,
+            ),
+            (
+                "discord",
+                "Discord",
+                "Show and collect Discord fields for students and mentors.",
+                10,
+            ),
+            (
+                "background-checks",
+                "Background Checks",
+                "Enable background clearance fields and related UI/logic.",
+                20,
+            ),
+            (
+                "cmu-andrew",
+                "CMU Andrew ID",
+                "Show CMU Andrew ID and email fields.",
+                30,
+            ),
+            (
+                "signout-sheet",
+                "Parent sign-outs",
+                "Enable parent sign-outs: the printable sign-out sheet on the "
+                "Program page and the digital sign-out station on the tablet.",
+                40,
+            ),
+            (
+                "tshirt-size",
+                "T-shirt Sizes",
+                "Collect T-shirt size for students during the application process.",
+                50,
+            ),
+            (
+                "outreach",
+                "Outreach",
+                "Enable community outreach events and student signups for this program.",
+                50,
+            ),
+            (
+                "badges",
+                "Badges",
+                "Enable student badges for this program. "
+                "Students earn badges that follow them across programs.",
+                60,
+            ),
+            (
+                "orders",
+                "Order Requests",
+                "Enable students to request parts/tools/supplies through the "
+                "order request system. Mentors can always access it.",
+                70,
+            ),
+            (
+                "travel",
+                "Travel",
+                "Enable the Travel section: trip info, student signups with "
+                "parent approval, mentor signups, and cost check-lists.",
+                90,
+            ),
+        )
+        with transaction.atomic():
+            for key, name, description, display_order in defaults:
+                cls.objects.get_or_create(
+                    organization=organization,
+                    key=key,
+                    defaults={
+                        "name": name,
+                        "description": description,
+                        "display_order": display_order,
+                    },
+                )
 
 
 class ProgramQuerySet(OrganizationQuerySet):

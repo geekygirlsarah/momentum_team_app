@@ -74,7 +74,9 @@ class FileUploadTests(TestCase):
 
         # A very long filename that will exceed 100 chars when combined with path
         long_name = "a" * 250 + ".pdf"
-        url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
+        url = reverse(
+            "apply_step10", kwargs={"application_id": self.app.application_id}
+        )
 
         upload = SimpleUploadedFile(
             name=long_name,
@@ -106,7 +108,9 @@ class FileUploadTests(TestCase):
     def test_applicant_document_upload_rejects_invalid_and_oversized_files(self):
         from applications.models import ApplicationDocumentSubmission
 
-        url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
+        url = reverse(
+            "apply_step10", kwargs={"application_id": self.app.application_id}
+        )
         invalid_uploads = (
             SimpleUploadedFile("payload.svg", b"<svg onload='alert(1)'></svg>"),
             SimpleUploadedFile("payload.pdf", b"<html>not a PDF</html>"),
@@ -145,7 +149,9 @@ class FileUploadTests(TestCase):
     def test_catch_suspicious_file_operation(self):
         from applications.models import ApplicationDocumentSubmission
 
-        url = reverse("apply_step10", kwargs={"app_id": self.app.application_id})
+        url = reverse(
+            "apply_step10", kwargs={"application_id": self.app.application_id}
+        )
         upload = SimpleUploadedFile(
             name="test.pdf",
             content=b"%PDF-1.4 content",

@@ -250,7 +250,7 @@ class LogFormSaveMixin:
         model_name = getattr(model, "__name__", form.__class__.__name__)
         user = getattr(getattr(self, "request", None), "user", None)
         user_repr = (
-            f"{getattr(user, 'pk', 'anon')}:{getattr(user, 'username', 'anonymous')}"
+            f"{getattr(user, 'pk', 'anon')}"
             if getattr(user, "is_authenticated", False)
             else "anonymous"
         )
@@ -297,7 +297,10 @@ class LogFormSaveMixin:
                     else AuditEvent.CONTACT_INFO_UPDATED
                 ),
             }
-            event = event_map.get(str(model_name))
+            event = event_map.get(
+                str(model_name),
+                AuditEvent.RECORD_CREATED if is_create else AuditEvent.RECORD_UPDATED,
+            )
             if event:
                 try:
                     before_dict = {
@@ -322,14 +325,12 @@ class LogFormSaveMixin:
 
             for f, old, new in changes:
                 forms_logger.info(
-                    "FormSave: %s[%s] %s by %s | field=%s | from=%s | to=%s",
+                    "FormSave: %s[%s] %s by %s | field=%s",
                     model_name,
                     obj_id,
                     action,
                     user_repr,
                     f,
-                    self._fmt_val(old),
-                    self._fmt_val(new),
                 )
         else:
             forms_logger.info(

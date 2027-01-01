@@ -24,8 +24,8 @@ BACKEND_CATEGORIES = {
     "django.core.mail.backends.locmem.EmailBackend": "locmem",
     "django.core.mail.backends.filebased.EmailBackend": "file",
     "django.core.mail.backends.smtp.EmailBackend": "smtp",
-    "GoSAdminPortal.mail_backends.RedirectEmailBackend": "redirect",
-    "GoSAdminPortal.mail_backends.ToSendEmailBackend": "tosend",
+    "momentum.mail_backends.RedirectEmailBackend": "redirect",
+    "momentum.mail_backends.ToSendEmailBackend": "tosend",
 }
 
 

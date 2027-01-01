@@ -11,7 +11,6 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.service import log_event
 from organizations.domain_utils import (
-    LEGACY_ORGANIZATION_HOSTNAMES,
     get_legacy_custom_hostname,
     is_momentum_hostname,
     normalize_domain_hostname,
@@ -22,6 +21,7 @@ from organizations.models import (
     OrganizationDomain,
     OrganizationDomainRecovery,
 )
+from organizations.utils import get_organization_settings
 
 
 class RecoveryError(Exception):
@@ -68,7 +68,9 @@ def _lock_legacy_claims():
     if connection.vendor == "postgresql":
         table = connection.ops.quote_name(Organization._meta.db_table)
         with connection.cursor() as cursor:
-            cursor.execute(f"LOCK TABLE {table} IN SHARE MODE")
+            # Canonical settings writers lock organization rows first.
+            # Block those locks while checking claims across all organizations.
+            cursor.execute(f"LOCK TABLE {table} IN EXCLUSIVE MODE")
     elif connection.vendor != "sqlite":
         raise RecoveryError(
             "Recovery approval is unavailable for this database backend."
@@ -82,7 +84,6 @@ def _eligible(domain, organization, recovery=None, *, lock_organizations=False):
         or domain.dns_verified_at is not None
         or domain.activated_at is not None
         or domain.activated_by_id is not None
-        or domain.hostname in LEGACY_ORGANIZATION_HOSTNAMES
         or is_momentum_hostname(domain.hostname)
     ):
         return False
@@ -98,12 +99,13 @@ def _eligible(domain, organization, recovery=None, *, lock_organizations=False):
     organizations = Organization.objects.order_by("pk")
     if lock_organizations:
         _lock_legacy_claims()
-        organizations = organizations.select_for_update()
-    organizations = list(organizations.only("pk", "settings", "is_active"))
+        organizations = organizations.select_for_update(of=("self",))
+    organizations = list(organizations.select_related("organization_settings"))
     if not any(org.pk == organization.pk and org.is_active for org in organizations):
         return False
     return not any(
-        domain.hostname in _legacy_hostnames(org.settings) for org in organizations
+        domain.hostname in _legacy_hostnames(get_organization_settings(org))
+        for org in organizations
     )
 
 

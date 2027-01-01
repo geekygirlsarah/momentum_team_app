@@ -16,7 +16,6 @@ from .views import (
     DistrictDeleteView,
     DistrictListView,
     DistrictUpdateView,
-    ImportDashboardView,
     MentorCreateView,
     MentorImportView,
     MentorListView,
@@ -132,6 +131,7 @@ from .views.email_issues import (
     tosend_webhook_view,
 )
 from .views.first_status import first_status_management_view
+from .views.import_wizard import ImportDashboardView, ImportWizardView
 from .views.notifications import (
     NotificationBadgeView,
     NotificationCreateView,
@@ -364,72 +364,21 @@ urlpatterns = [
         login_required(ProgramDigitalSignoutSignatureView.as_view()),
         name="program_digital_signout_signature",
     ),
-    # List pages
+    # Data import wizard
     path(
         "imports/",
         login_required(ImportDashboardView.as_view()),
         name="import_dashboard",
     ),
     path(
+        "imports/wizard/<str:spec_key>/",
+        login_required(ImportWizardView.as_view()),
+        name="import_wizard",
+    ),
+    path(
         "attendance/import/",
         login_required(AttendanceImportView.as_view()),
         name="attendance_import",
-    ),
-    # CSV template downloads served via templates to avoid static collection issues
-    path(
-        "imports/samples/students.csv",
-        permission_required("programs.add_student")(
-            TemplateView.as_view(
-                template_name="samples/students_sample.csv", content_type="text/csv"
-            )
-        ),
-        name="students_sample_csv",
-    ),
-    path(
-        "imports/samples/parents.csv",
-        permission_required("programs.add_adult")(
-            TemplateView.as_view(
-                template_name="samples/parents_sample.csv", content_type="text/csv"
-            )
-        ),
-        name="parents_sample_csv",
-    ),
-    path(
-        "imports/samples/mentors.csv",
-        permission_required("programs.add_adult")(
-            TemplateView.as_view(
-                template_name="samples/mentors_sample.csv", content_type="text/csv"
-            )
-        ),
-        name="mentors_sample_csv",
-    ),
-    path(
-        "imports/samples/schools.csv",
-        permission_required("programs.add_school")(
-            TemplateView.as_view(
-                template_name="samples/schools_sample.csv", content_type="text/csv"
-            )
-        ),
-        name="schools_sample_csv",
-    ),
-    path(
-        "imports/samples/relationships.csv",
-        permission_required("programs.change_student")(
-            TemplateView.as_view(
-                template_name="samples/relationships_sample.csv",
-                content_type="text/csv",
-            )
-        ),
-        name="relationships_sample_csv",
-    ),
-    path(
-        "imports/samples/attendance.csv",
-        permission_required("programs.change_student")(
-            TemplateView.as_view(
-                template_name="samples/attendance_sample.csv", content_type="text/csv"
-            )
-        ),
-        name="attendance_sample_csv",
     ),
     path("students/", login_required(StudentListView.as_view()), name="student_list"),
     path(

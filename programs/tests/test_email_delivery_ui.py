@@ -7,8 +7,9 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     EmailDeliveryEvent,
@@ -23,13 +24,11 @@ _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=_FILE_ENCRYPTION_KEY)
 class EmailDeliveryUITests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
             username="lead_mentor",

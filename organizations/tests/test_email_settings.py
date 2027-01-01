@@ -10,7 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -22,6 +22,7 @@ from organizations.utils import (
     get_organization_email_settings,
     get_sender_accounts,
     update_organization_email_settings,
+    update_organization_settings,
 )
 from programs.forms import ProgramEmailBalancesForm, ProgramEmailForm
 from programs.models import Adult, Program
@@ -34,7 +35,9 @@ from programs.utils.notifications import (
 
 class OrganizationEmailSettingsUtilsTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Test Robotics", slug="test-org")
+        self.org = Organization.objects.create(
+            name="Test Robotics", subdomain="test-org"
+        )
         self.org_settings = OrganizationSettings.objects.create(organization=self.org)
 
     def test_get_organization_email_settings_defaults(self):
@@ -52,32 +55,38 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
             )
             self.assertEqual(email_cfg["sender_accounts"], [])
 
+    @override_settings(NOTIFICATION_FROM_EMAIL="notifications@platform.example")
+    def test_unconfigured_team_uses_momentum_messaging_fallback(self):
+        field = ProgramEmailForm(organization=self.org).fields["from_account"]
+        self.assertEqual(field.initial, "DEFAULT")
+        self.assertIn("Momentum sender", dict(field.choices)["DEFAULT"])
+        self.assertIn("notifications@platform.example", dict(field.choices)["DEFAULT"])
+
     @override_settings(NOTIFICATION_FROM_EMAIL="notifications@example.test")
-    def test_portal_titles_are_used_for_each_organizations_outgoing_email(self):
-        self.org.settings["portal_title"] = "First Portal"
-        self.org.save(update_fields=["settings"])
+    def test_organization_names_are_used_for_each_organizations_outgoing_email(self):
+        update_organization_email_settings(
+            self.org, {"organization_name": "First Team"}
+        )
         other = Organization.objects.create(
-            name="Other Robotics",
-            slug="other-robotics",
-            settings={"portal_title": "Second Portal"},
+            name="Second Team",
+            subdomain="other-robotics",
         )
 
         send_otp_email("first@example.test", "123456", organization=self.org)
         send_otp_email("second@example.test", "123456", organization=other)
 
         self.assertEqual(
-            mail.outbox[0].from_email, '"First Portal" <notifications@example.test>'
+            mail.outbox[0].from_email, '"First Team" <notifications@example.test>'
         )
         self.assertEqual(
-            mail.outbox[1].from_email, '"Second Portal" <notifications@example.test>'
+            mail.outbox[1].from_email, '"Second Team" <notifications@example.test>'
         )
         self.assertEqual(
             get_sender_connection("DEFAULT", organization=self.org)[1],
-            '"First Portal" <notifications@example.test>',
+            '"First Team" <notifications@example.test>',
         )
 
-    def test_explicit_sender_display_name_takes_precedence_over_portal_title(self):
-        self.org.settings["portal_title"] = "Team Portal"
+    def test_explicit_sender_display_name_takes_precedence_over_organization_name(self):
         self.org_settings.data = {
             "email_settings": {"sender_display_name": "Team Leads"}
         }
@@ -210,7 +219,7 @@ class OrganizationEmailSettingsUtilsTests(TestCase):
                 username="sender-operator", email="operator@example.test"
             ),
         )
-        other_org = Organization.objects.create(name="Other", slug="other-sender")
+        other_org = Organization.objects.create(name="Other", subdomain="other-sender")
         OrganizationSettings.objects.create(
             organization=other_org,
             data={
@@ -288,7 +297,7 @@ class PortalEmailSettingsViewTests(TestCase):
         )
 
         self.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
         UserOrganizationMembership.objects.get_or_create(
             user=self.lead_user,
@@ -305,13 +314,9 @@ class PortalEmailSettingsViewTests(TestCase):
         self.org_settings, _ = OrganizationSettings.objects.get_or_create(
             organization=self.org
         )
-        org_settings = dict(self.org.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.org.settings = org_settings
-        self.org.save(update_fields=["settings"])
         now = timezone.now()
         OrganizationDomain.objects.update_or_create(
             organization=self.org,
@@ -336,13 +341,9 @@ class PortalEmailSettingsViewTests(TestCase):
 
     def login_as_member(self, user, organization=None, host="testserver"):
         organization = organization or self.org
-        org_settings = dict(organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = org_settings
-        organization.save(update_fields=["settings"])
         return scoped_login(
             self.client,
             user,
@@ -364,8 +365,9 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(resp.url, reverse("home"))
 
     def test_non_lead_cannot_update_separate_email_forms(self):
-        original_data = deepcopy(self.org_settings.data)
         self.login_as_member(self.mentor_user)
+        self.org_settings.refresh_from_db()
+        original_data = deepcopy(self.org_settings.data)
         for data in (
             {
                 "action": "update_general_email_settings",
@@ -640,9 +642,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="initial@momentum.example")
     def test_clearing_sender_override_is_organization_scoped(self):
-        other = Organization.objects.create(
-            name="Other Team", slug="sender-other", subdomain="sender-other"
-        )
+        other = Organization.objects.create(name="Other Team", subdomain="sender-other")
         other_settings = OrganizationSettings.objects.create(
             organization=other,
             data={"email_settings": {"notification_from_email": "other@example.test"}},
@@ -693,7 +693,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     def test_separate_email_forms_update_only_current_organization(self):
         other = Organization.objects.create(
-            name="Other Team", slug="other-email-forms", subdomain="other-email-forms"
+            name="Other Team", subdomain="other-email-forms"
         )
         other_settings = OrganizationSettings.objects.create(
             organization=other,
@@ -884,7 +884,7 @@ class PortalEmailSettingsViewTests(TestCase):
         NOTIFICATION_FROM_EMAIL="momentum@example.test",
         DEFAULT_FROM_EMAIL="other@example.test",
     )
-    def test_sender_preferences_and_momentum_identity(self):
+    def test_momentum_identity_is_unavailable_when_team_senders_exist(self):
         from applications.views.review import ApplicationEmailForm
 
         self.login_as_member(self.lead_user)
@@ -906,11 +906,10 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.org_settings.refresh_from_db()
         config = self.org_settings.data["email_settings"]
-        self.assertTrue(config["allow_momentum_sender"])
-        self.assertEqual(config["default_sender_account"], "MOMENTUM")
+        self.assertNotIn("default_sender_account", config)
         page = self.client.get(reverse("portal_settings"), {"tab": "email"})
-        self.assertContains(page, 'value="MOMENTUM" selected')
-        self.assertContains(page, "Allow Momentum sender (momentum@example.test)")
+        self.assertNotContains(page, 'value="MOMENTUM"')
+        self.assertNotContains(page, "Allow Momentum sender")
 
         for form in (
             ProgramEmailForm(organization=self.org),
@@ -918,13 +917,13 @@ class PortalEmailSettingsViewTests(TestCase):
             ApplicationEmailForm(organization=self.org),
         ):
             field = form.fields["from_account"]
-            self.assertEqual(field.initial, "MOMENTUM")
-            self.assertIn("momentum@example.test", dict(field.choices)["MOMENTUM"])
+            self.assertEqual(field.initial, "")
+            self.assertNotIn("MOMENTUM", dict(field.choices))
+            self.assertIn("team", dict(field.choices))
             self.assertNotIn("DEFAULT", dict(field.choices))
 
-        _, from_email, _ = get_sender_connection("MOMENTUM", organization=self.org)
-        self.assertIn("momentum@example.test", from_email)
-        self.assertNotIn("org@example.test", from_email)
+        with self.assertRaises(SenderUnavailableError):
+            get_sender_connection("MOMENTUM", organization=self.org)
 
     def test_sender_preferences_reject_unknown_or_disabled_default(self):
         self.login_as_member(self.lead_user)
@@ -971,7 +970,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(field.initial, "")
         self.assertIn("other", dict(field.choices))
 
-    def test_disabling_momentum_cannot_leave_it_as_default(self):
+    def test_selecting_team_sender_replaces_legacy_momentum_default(self):
         self.login_as_member(self.lead_user)
         self.org_settings.data = {
             "email_settings": {
@@ -988,7 +987,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.org_settings.refresh_from_db()
         config = self.org_settings.data["email_settings"]
-        self.assertFalse(config["allow_momentum_sender"])
+        self.assertTrue(config["allow_momentum_sender"])
         self.assertEqual(config["default_sender_account"], "team")
         self.assertNotIn(
             "MOMENTUM",
@@ -999,7 +998,7 @@ class PortalEmailSettingsViewTests(TestCase):
 
     def test_sender_preferences_are_scoped_to_request_organization(self):
         other = Organization.objects.create(
-            name="Other Team", slug="sender-pref-other", subdomain="sender-pref-other"
+            name="Other Team", subdomain="sender-pref-other"
         )
         UserOrganizationMembership.objects.create(
             user=self.lead_user, organization=other, role="LeadMentor", is_active=True
@@ -1033,7 +1032,7 @@ class PortalEmailSettingsViewTests(TestCase):
         self.assertEqual(
             other_settings.data["email_settings"]["default_sender_account"], "other"
         )
-        self.assertTrue(other_settings.data["email_settings"]["allow_momentum_sender"])
+        self.assertNotIn("allow_momentum_sender", other_settings.data["email_settings"])
         self.assertNotIn(
             "default_sender_account", self.org_settings.data["email_settings"]
         )

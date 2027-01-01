@@ -17,6 +17,7 @@ from applications.models import (
     OtpVerifyResult,
 )
 from applications.tests.access_helpers import verify_application_browser
+from organizations.models import Organization
 from programs.models import Program
 
 
@@ -62,12 +63,12 @@ class WizardFlowTests(TestCase):
     ):
         app = self.start_application()
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": applicant_type, "email": email},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -146,7 +147,7 @@ class WizardFlowTests(TestCase):
         self.assertEqual(len(app.application_id), APP_ID_LENGTH)
         self.assertEqual(
             response["Location"],
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
         )
 
     def test_step1_resume_with_unknown_id_shows_error(self):
@@ -165,18 +166,18 @@ class WizardFlowTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
     def test_resume_link_view_redirects_to_current_step(self):
         app = Application.objects.create(current_step=2)
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -185,7 +186,7 @@ class WizardFlowTests(TestCase):
     def test_step2_parent_requires_email(self):
         app = self.start_application()
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": "parent", "email": ""},
         )
         self.assertEqual(response.status_code, 200)
@@ -194,12 +195,12 @@ class WizardFlowTests(TestCase):
     def test_step2_student_with_email_advances(self):
         app = self.start_application()
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": "student", "email": "kid@example.com"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -214,7 +215,7 @@ class WizardFlowTests(TestCase):
     def test_step2_student_without_email_redirects_to_start_with_message(self):
         app = self.start_application()
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": "student", "email": ""},
         )
         self.assertRedirects(
@@ -232,7 +233,7 @@ class WizardFlowTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
         )
         response = self.client.get(
-            reverse("apply_step4", kwargs={"app_id": app.application_id})
+            reverse("apply_step4", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.future_program.name)
@@ -252,7 +253,7 @@ class WizardFlowTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
         )
         response = self.client.get(
-            reverse("apply_step4", kwargs={"app_id": app.application_id})
+            reverse("apply_step4", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         # Contains an accordion/collapse control to reveal details
@@ -272,7 +273,7 @@ class WizardFlowTests(TestCase):
         )
         # Trying to pick a current (closed) program must fail validation.
         response = self.client.post(
-            reverse("apply_step4", kwargs={"app_id": app.application_id}),
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
             {"program": self.current_program.pk},
         )
         self.assertEqual(response.status_code, 200)
@@ -289,12 +290,12 @@ class WizardFlowTests(TestCase):
         )
         previous_progress = app.applicant_progress_at
         response = self.client.post(
-            reverse("apply_step4", kwargs={"app_id": app.application_id}),
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
             {"program": self.future_program.pk},
         )
         self.assertRedirects(
             response,
-            reverse("apply_continue", kwargs={"app_id": app.application_id}),
+            reverse("apply_continue", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -314,7 +315,7 @@ class WizardFlowTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
         )
         response = self.client.get(
-            reverse("apply_step4", kwargs={"app_id": app.application_id})
+            reverse("apply_step4", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         # UI updated: grade range is shown in a badge and may use an en-dash or hyphen
@@ -333,7 +334,7 @@ class WizardFlowTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
         )
         response = self.client.get(
-            reverse("apply_step4", kwargs={"app_id": app.application_id})
+            reverse("apply_step4", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         expected = date_format(self.future_program.applications_close, "F j, Y")
@@ -344,7 +345,7 @@ class WizardFlowTests(TestCase):
     def test_step3_get_issues_otp_and_emails_it(self):
         app = self.start_application_with_email()
         response = self.client.get(
-            reverse("apply_step3", kwargs={"app_id": app.application_id})
+            reverse("apply_step3", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         app.refresh_from_db()
@@ -366,12 +367,12 @@ class WizardFlowTests(TestCase):
         self.assertIsNotNone(match)
         code = match.group(1)
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": code},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step4", kwargs={"app_id": app.application_id}),
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -381,7 +382,7 @@ class WizardFlowTests(TestCase):
     def test_step3_post_with_wrong_code_stays_on_page(self):
         app = self.start_application_with_email()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": "000000"},
         )
         self.assertEqual(response.status_code, 200)
@@ -395,7 +396,7 @@ class WizardFlowTests(TestCase):
         old_hash = Application.objects.get(pk=app.pk).otp_hash
         mail.outbox = []
         response = self.client.post(
-            reverse("apply_step3_resend", kwargs={"app_id": app.application_id})
+            reverse("apply_step3_resend", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 302)
         app.refresh_from_db()
@@ -414,11 +415,11 @@ class WizardFlowTests(TestCase):
         app.current_step = 5
         app.save(update_fields=["applicant_type", "email", "program", "current_step"])
         response = self.client.get(
-            reverse("apply_continue", kwargs={"app_id": app.application_id})
+            reverse("apply_continue", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step4", kwargs={"app_id": app.application_id}),
+            reverse("apply_step4", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -432,11 +433,11 @@ class WizardFlowTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
         )
         response = self.client.get(
-            reverse("apply_continue", kwargs={"app_id": app.application_id})
+            reverse("apply_continue", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step5", kwargs={"app_id": app.application_id}),
+            reverse("apply_step5", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
@@ -445,7 +446,8 @@ class WelcomePageTests(TestCase):
     def test_step1_shows_welcome_message(self):
         response = self.client.get(reverse("apply_start"))
         self.assertContains(
-            response, "Welcome to the Girls of Steel application system!"
+            response,
+            f"Welcome to the {Organization.objects.get(subdomain='gos').name} application system!",
         )
         self.assertContains(response, "Start a new application")
         self.assertContains(response, "Resume an application")

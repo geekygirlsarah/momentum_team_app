@@ -3,8 +3,8 @@ from django.contrib.auth.models import Group
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.context_processors import organization_context
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.context_processors import organization_context
+from momentum.tests.scoped_auth import scoped_login
 from organizations.login_email_policy import organization_login_email_allowed_for_roles
 from organizations.models import (
     Organization,
@@ -12,8 +12,9 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.platform_forms import PlatformOrganizationForm
+from organizations.tests.factories import create_organization
 from organizations.utils import (
-    get_default_organization,
+    get_organization_settings,
     update_organization_email_settings,
     update_organization_payment_settings,
     update_organization_settings,
@@ -26,7 +27,7 @@ User = get_user_model()
 class OrganizationAccountModelMethodTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Sciencey Robotics", slug="sciencey"
+            name="Sciencey Robotics", subdomain="sciencey"
         )
 
     def test_default_organization_settings(self):
@@ -82,20 +83,20 @@ class OrganizationAccountModelMethodTests(TestCase):
         self.assertEqual(self.org.get_setting("org_email_domain"), "sciencey.org")
         self.assertTrue(self.org.get_setting("force_student_org_email"))
 
-    def test_shared_setting_precedence_and_model_setters_keep_stores_in_sync(self):
+    def test_model_setters_update_the_same_settings_document(self):
         org_settings = OrganizationSettings.objects.create(
             organization=self.org, data={"org_account_enabled": True}
         )
         self.assertTrue(org_settings.get_setting("org_account_enabled"))
 
-        self.org.settings["org_account_enabled"] = False
-        self.org.save(update_fields=["settings", "updated_at"])
+        self.org.set_setting("org_account_enabled", False)
+        org_settings.refresh_from_db()
         self.assertFalse(org_settings.get_setting("org_account_enabled"))
 
         org_settings.set_setting("org_account_enabled", True)
         self.org.refresh_from_db()
         org_settings.refresh_from_db()
-        self.assertTrue(self.org.settings["org_account_enabled"])
+        self.assertTrue(get_organization_settings(self.org)["org_account_enabled"])
         self.assertTrue(org_settings.data["org_account_enabled"])
 
         self.org.set_setting("org_account_enabled", False)
@@ -103,38 +104,38 @@ class OrganizationAccountModelMethodTests(TestCase):
         self.assertFalse(org_settings.data["org_account_enabled"])
 
     def test_platform_form_preserves_structured_settings_and_syncs_shared_fields(self):
-        self.org.settings = {
-            "portal_title": "Legacy Portal",
-            "theme_color": "#123456",
-            "custom_legacy_setting": "keep legacy value",
-        }
-        self.org.save(update_fields=["settings", "updated_at"])
-        org_settings = OrganizationSettings.objects.create(
-            organization=self.org,
-            data={
-                "portal_title": "Structured Portal",
-                "footer_tagline": "Structured footer",
-                "email_settings": {"logo_url": "https://example.test/logo.png"},
+        update_organization_settings(
+            self.org,
+            {
+                "custom_legacy_setting": "keep legacy value",
+            },
+        )
+        org_settings = update_organization_settings(
+            self.org,
+            {
+                "email_settings": {
+                    "primary_color": "#123456",
+                    "footer_text": "Structured footer",
+                    "logo_url": "https://example.test/logo.png",
+                },
                 "payment_settings": {"instructions": "Pay by check"},
                 "custom_structured_setting": "keep structured value",
             },
         )
 
         initial_form = PlatformOrganizationForm(instance=self.org)
-        self.assertEqual(initial_form["portal_title"].value(), "Legacy Portal")
-        self.assertEqual(initial_form["footer_tagline"].value(), "Structured footer")
+        self.assertEqual(initial_form["primary_color"].value(), "#123456")
+        self.assertEqual(initial_form["footer_text"].value(), "Structured footer")
 
         form_data = {
-            "name": self.org.name,
-            "slug": self.org.slug,
-            "subdomain": "",
+            "name": "Updated Team",
+            "subdomain": self.org.subdomain,
             "is_active": "on",
-            "portal_title": "Updated Portal",
-            "footer_tagline": "Structured footer",
+            "footer_text": "Structured footer",
             "contact_email": "",
             "phone": "",
             "time_zone": "America/New_York",
-            "theme_color": "#abcdef",
+            "primary_color": "#abcdef",
             "allowed_domains": "",
             "org_account_name": "",
             "org_email_domain": "",
@@ -154,13 +155,17 @@ class OrganizationAccountModelMethodTests(TestCase):
 
         saved_org.refresh_from_db()
         org_settings.refresh_from_db()
-        self.assertEqual(saved_org.settings["portal_title"], "Updated Portal")
-        self.assertEqual(saved_org.settings["theme_color"], "#abcdef")
+        self.assertEqual(saved_org.name, "Updated Team")
         self.assertEqual(
-            saved_org.settings["custom_legacy_setting"], "keep legacy value"
+            org_settings.data["email_settings"]["primary_color"], "#abcdef"
         )
-        self.assertEqual(org_settings.data["portal_title"], "Updated Portal")
-        self.assertEqual(org_settings.data["footer_tagline"], "Structured footer")
+        self.assertEqual(
+            get_organization_settings(saved_org)["custom_legacy_setting"],
+            "keep legacy value",
+        )
+        self.assertEqual(
+            org_settings.data["email_settings"]["footer_text"], "Structured footer"
+        )
         self.assertEqual(
             org_settings.data["custom_structured_setting"], "keep structured value"
         )
@@ -179,9 +184,9 @@ class OrganizationAccountModelMethodTests(TestCase):
 
 class ScopedOrganizationLoginPolicyTests(TestCase):
     def setUp(self):
-        self.custom_org = Organization.objects.create(
+        self.custom_org = create_organization(
             name="Somewhere High School",
-            slug="somewhere-hs",
+            subdomain="somewhere-hs",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "School Account",
@@ -286,9 +291,9 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
         )
 
     def test_personal_only_organization_allows_personal_email_for_all(self):
-        personal_org = Organization.objects.create(
+        personal_org = create_organization(
             name="Community Robotics",
-            slug="community-robotics",
+            subdomain="community-robotics",
             settings={
                 "org_account_enabled": False,
                 "org_email_domain": "",
@@ -313,9 +318,7 @@ class ScopedOrganizationLoginPolicyTests(TestCase):
 class PortalOrgAccountSettingsViewTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.org = Organization.objects.create(
-            name="Apex Robotics", slug="apex", subdomain="apex"
-        )
+        self.org = Organization.objects.create(name="Apex Robotics", subdomain="apex")
         self.lead_group, _ = Group.objects.get_or_create(name="Lead Mentors")
 
         self.lead_mentor_user = User.objects.create_user(
@@ -402,11 +405,10 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
     def test_platform_admin_form_saves_account_settings(self):
         form_data = {
             "name": "Sciencey Robotics",
-            "slug": "sciencey-team",
-            "subdomain": "sciencey",
+            "subdomain": "sciencey-team",
             "is_active": True,
             "time_zone": "America/New_York",
-            "theme_color": "#0056b3",
+            "primary_color": "#0056b3",
             "org_account_enabled": True,
             "org_account_name": "Sciencey ID",
             "org_email_domain": "scienceyrobotics.org",
@@ -428,10 +430,9 @@ class PlatformOrganizationFormAccountSettingsTests(TestCase):
 class AndrewIdManagementViewTenantTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.org = Organization.objects.create(
+        self.org = create_organization(
             name="Somewhere HS",
-            slug="somewhere-hs",
-            subdomain="somewhere",
+            subdomain="somewhere-hs",
             settings={
                 "org_account_name": "School ID",
                 "org_email_domain": "somewhere.pa.k12.us",
@@ -501,10 +502,9 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
         ALLOWED_HOSTS=[".localhost", "testserver"],
     )
     def test_login_page_renders_custom_login_hint(self):
-        org = Organization.objects.create(
+        org = create_organization(
             name="Sciencey Org",
-            slug="sciencey-org",
-            subdomain="sciencey",
+            subdomain="sciencey-org",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Sciencey SSO",
@@ -513,23 +513,20 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "force_student_org_email": True,
             },
         )
-        OrganizationSettings.objects.create(
-            organization=org,
-            data={
-                "email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}
-            },
+        update_organization_settings(
+            org,
+            {"email_settings": {"logo_url": "https://example.test/sciencey-logo.png"}},
         )
-        response = self.client.get("/login/", HTTP_HOST="sciencey.localhost")
+        response = self.client.get("/login/", HTTP_HOST="sciencey-org.localhost")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sciencey Org Portal")
         self.assertContains(response, 'src="https://example.test/sciencey-logo.png"')
         self.assertContains(response, "@scienceyrobotics.org")
         self.assertContains(response, "Sciencey SSO")
 
-        other = Organization.objects.create(
+        other = create_organization(
             name="Other Org",
-            slug="other-org",
-            subdomain="other",
+            subdomain="other-org",
             settings={
                 "org_account_enabled": True,
                 "org_account_name": "Other SSO",
@@ -537,13 +534,11 @@ class OrganizationContextProcessorAndLoginTemplateTests(TestCase):
                 "force_mentor_org_email": True,
             },
         )
-        OrganizationSettings.objects.create(
-            organization=other,
-            data={
-                "email_settings": {"logo_url": "https://example.test/other-logo.png"}
-            },
+        update_organization_settings(
+            other,
+            {"email_settings": {"logo_url": "https://example.test/other-logo.png"}},
         )
-        other_response = self.client.get("/login/", HTTP_HOST="other.localhost")
+        other_response = self.client.get("/login/", HTTP_HOST="other-org.localhost")
         self.assertEqual(other_response.status_code, 200)
         self.assertContains(other_response, "Other Org Portal")
         self.assertContains(other_response, "@other.example.test")

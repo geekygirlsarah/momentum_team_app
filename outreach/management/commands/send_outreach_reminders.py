@@ -15,7 +15,7 @@ from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from outreach.models import OutreachMentorSignup, OutreachShift, OutreachSignup
 from outreach.services import (
     adult_recipient_email,

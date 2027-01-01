@@ -17,10 +17,9 @@ from travel.models import TravelDeparture, TravelEvent
 
 class CalendarSourceTenantIsolationTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.get(slug="gos")
+        self.alpha = Organization.objects.get(subdomain="gos")
         self.beta = Organization.objects.create(
             name="Calendar Sync Other Organization",
-            slug="calendar-sync-other",
             subdomain="calendar-sync-other",
         )
         self.alpha_program = Program.objects.create(

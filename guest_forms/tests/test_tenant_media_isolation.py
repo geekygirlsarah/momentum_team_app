@@ -12,15 +12,16 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import (
-    _assign_default_test_org,
-    install_default_test_org_hook,
-)
-from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.public import GuestFormIndexView
 from guest_forms.views.review import GuestFormSubmissionDownloadView
+from momentum.test_runner import (
+    _assign_default_test_org,
+    install_default_test_org_hook,
+)
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -45,14 +46,12 @@ class GuestFormTenantMediaIsolationTests(TestCase):
                 dispatch_uid=f"default-test-org-{model._meta.label}",
             )
 
-        self.alpha = Organization.objects.get(slug="gos")
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        self.alpha = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         self.beta = Organization.objects.create(
             name="Guest Files Beta",
-            slug="guest-files-beta",
             subdomain="guest-files-beta",
         )
         self.lead = get_user_model().objects.create_user(
@@ -73,12 +72,10 @@ class GuestFormTenantMediaIsolationTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.alpha
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

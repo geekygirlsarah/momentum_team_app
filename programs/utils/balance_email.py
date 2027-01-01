@@ -1,6 +1,7 @@
 """Branding and sender defaults for tenant-safe balance statements."""
 
 from django.conf import settings
+from django.urls import reverse
 
 from organizations.models import OrganizationSettings
 from organizations.utils import get_organization_email_settings
@@ -13,29 +14,42 @@ def get_balance_email_settings(organization):
     config = get_organization_email_settings(
         organization, raise_database_errors=True
     ).copy()
-    data = (
+    settings_data = (
         OrganizationSettings.objects.filter(organization=organization)
         .values_list("data", flat=True)
         .first()
         or {}
     )
-    raw = data.get("email_settings", {}) if isinstance(data, dict) else {}
-    if not isinstance(raw, dict):
-        raw = {}
-
-    config["organization_name"] = raw.get("organization_name") or "Momentum"
-    config["sender_display_name"] = (
-        raw.get("sender_display_name") or raw.get("organization_name") or "Momentum"
+    email_settings = (
+        settings_data.get("email_settings", {})
+        if isinstance(settings_data, dict)
+        else {}
     )
-    config["primary_color"] = raw.get("primary_color") or "#1e293b"
-    config["secondary_color"] = raw.get("secondary_color") or "#f8f9fa"
-    config["header_text_color"] = raw.get("header_text_color") or "#ffffff"
+    if not isinstance(email_settings, dict):
+        email_settings = {}
+
+    config["organization_name"] = email_settings.get("organization_name") or "Momentum"
+    config["sender_display_name"] = (
+        email_settings.get("sender_display_name")
+        or email_settings.get("organization_name")
+        or "Momentum"
+    )
+    config["primary_color"] = email_settings.get("primary_color") or "#1e293b"
+    config["secondary_color"] = email_settings.get("secondary_color") or "#f8f9fa"
+    config["header_text_color"] = email_settings.get("header_text_color") or "#ffffff"
     for field in ("address_line1", "address_line2", "contact_name", "footer_text"):
-        config[field] = raw.get(field) or ""
+        config[field] = email_settings.get(field) or ""
     config["contact_email"] = (
-        raw.get("contact_email") or raw.get("reply_to_email") or ""
+        email_settings.get("contact_email")
+        or email_settings.get("reply_to_email")
+        or ""
     )
     config["portal_url"] = str(config.get("portal_url") or "")
+    config["parent_payments_url"] = (
+        f"{config['portal_url'].rstrip('/')}{reverse('parent_payments')}"
+        if config["portal_url"]
+        else ""
+    )
     return config
 
 

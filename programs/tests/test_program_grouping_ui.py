@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.views.review import ApplicationEmailForm
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.forms import OrderForm
 from organizations.models import Organization, UserOrganizationMembership
 from programs.forms import ProgramEmailBalancesForm, ProgramEmailForm
@@ -115,7 +115,7 @@ class ProgramGroupingFormAndViewsTests(TestCase):
             password="password",  # nosec B106
         )
         self.mentor_user.groups.add(self.mentor_group)
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
             organization=organization,

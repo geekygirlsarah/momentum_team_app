@@ -2,24 +2,22 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import OrderItem
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Group, Program, RolePermission, Student
 from programs.permission_views import can_user_delete
 
 
 class ProgramGroupsManagementTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.org.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.org = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.org.settings = organization_settings
-        self.org.save(update_fields=["settings"])
         self.other_org = Organization.objects.create(
-            name="Other", slug="other-groups-ui"
+            name="Other", subdomain="other-groups-ui"
         )
         self.program = Program.objects.create(name="Robotics", organization=self.org)
         self.other_program = Program.objects.create(

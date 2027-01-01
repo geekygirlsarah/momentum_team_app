@@ -1,0 +1,198 @@
+﻿{% extends "base.html" %}
+{% block title %}Import {{ spec.label }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h1 class="h3 mb-1 fw-bold">Import {{ spec.label }}</h1>
+    <div class="text-muted small">{{ spec.description }}</div>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'portal_settings' %}?tab=imports"><i class="bi bi-arrow-left me-1"></i>Back to Imports</a>
+</div>
+
+{% if step == "upload" %}
+  <div class="card shadow-sm border-0 rounded-3">
+    <div class="card-body p-4">
+      <h2 class="h5 fw-bold">Step 1 of 3: Upload CSV</h2>
+      <p class="text-muted small">Upload a CSV file. On the next step you’ll match your columns to Momentum fields (you can ignore columns like Middle Name).</p>
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="upload">
+        {% for opt in spec.extra_options %}
+          {% if opt.type == "program" %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">{{ opt.label|default:"Program" }}</label>
+            <select name="{{ opt.name }}" class="form-select" required>
+              <option value="">Select a program...</option>
+              {% for p in programs %}
+                {% if spec.key == 'attendance' %}
+                  {% if p in attendance_programs %}<option value="{{ p.id }}">{{ p.name }}</option>{% endif %}
+                {% else %}
+                  <option value="{{ p.id }}">{{ p.name }}</option>
+                {% endif %}
+              {% endfor %}
+            </select>
+            <div class="form-text">This import will be applied to the selected program.</div>
+          </div>
+          {% endif %}
+        {% endfor %}
+        <div class="mb-3">
+          <label class="form-label fw-semibold">CSV file</label>
+          <input type="file" name="file" class="form-control" accept=".csv" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Upload and map columns</button>
+      </form>
+    </div>
+  </div>
+
+{% elif step == "map" %}
+  <div class="card shadow-sm border-0 rounded-3 mb-3">
+    <div class="card-body p-4">
+      <h2 class="h5 fw-bold">Step 2 of 3: Match columns</h2>
+      <p class="text-muted small">File: <strong>{{ filename }}</strong> ({{ row_count }} data row{{ row_count|pluralize }}). For each column in your file, choose the Momentum field it should fill. Choose “Ignore this column” for anything you don’t want imported.</p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="map">
+        <input type="hidden" name="token" value="{{ token }}">
+
+        <div class="table-responsive">
+          <table class="table table-sm align-middle">
+            <thead><tr><th>Your CSV column</th><th>Example values</th><th>Import as</th></tr></thead>
+            <tbody>
+              {% for col in columns %}
+                <tr>
+                  <td class="fw-semibold">{{ col.header }}</td>
+                  <td class="text-muted small">{% for s in col.samples %}<div>{{ s }}</div>{% empty %}<span class="fst-italic">blank</span>{% endfor %}</td>
+                  <td>
+                    <select name="map__{{ col.header }}" class="form-select form-select-sm">
+                      {% for value,label in field_choices %}
+                        <option value="{{ value }}" {% if col.selected == value %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="row g-3 mt-2">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Match existing records by</label>
+            <select name="match_mode" class="form-select">
+              {% for value,label in spec.match_fields %}
+                <option value="{{ value }}" {% if match_mode == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text">If multiple records match, the row is skipped (not guessed) to avoid updating the wrong person.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">When a matching record already exists</label>
+            {% for value,label,desc in policies %}
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="policy" id="policy-{{ value }}" value="{{ value }}" {% if policy == value %}checked{% endif %}>
+                <label class="form-check-label" for="policy-{{ value }}"><strong>{{ label }}</strong><div class="text-muted small">{{ desc }}</div></label>
+              </div>
+            {% endfor %}
+            <div class="form-text">Blank cells in your file never erase existing non-empty values.</div>
+          </div>
+        </div>
+
+        {% for opt in spec.extra_options %}
+          {% if opt.type == "program" %}
+            <input type="hidden" name="{{ opt.name }}" value="{{ options.program_id|default:'' }}">
+          {% endif %}
+        {% endfor %}
+
+        <div class="d-flex gap-2 mt-4">
+          <button type="submit" class="btn btn-primary">Preview import</button>
+          <button type="submit" name="action" value="cancel" class="btn btn-outline-secondary">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+{% elif step == "preview" %}
+  <div class="card shadow-sm border-0 rounded-3 mb-3">
+    <div class="card-body p-4">
+      <h2 class="h5 fw-bold">Step 3 of 3: Preview</h2>
+      <p class="text-muted small">Previewing first {{ shown_rows }} of {{ total_rows }} row{{ total_rows|pluralize }} from <strong>{{ filename }}</strong>. Nothing has been imported yet.</p>
+
+      <div class="row g-2 mb-3">
+        <div class="col-auto"><span class="badge text-bg-success">Create: {{ counts.create|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-primary">Update: {{ counts.update|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-secondary">Unchanged: {{ counts.unchanged|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-warning">Skip: {{ counts.skip|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-danger">Errors: {{ counts.error|default:0 }}</span></div>
+      </div>
+
+      <div class="alert alert-info small">
+        <strong>Selected update policy:</strong>
+        {% for value,label,desc in policies %}{% if value == policy %}{{ label }} — {{ desc }}{% endif %}{% endfor %}
+      </div>
+
+      <h3 class="h6 fw-bold">Row preview</h3>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <thead><tr><th>Row</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody>
+            {% for r in preview_results %}
+              <tr>
+                <td>{{ r.row_number }}</td>
+                <td>
+                  {% if r.action == "create" %}<span class="badge text-bg-success">Will create</span>
+                  {% elif r.action == "update" %}<span class="badge text-bg-primary">Will update</span>
+                  {% elif r.action == "unchanged" %}<span class="badge text-bg-secondary">No change</span>
+                  {% elif r.action == "skip" %}<span class="badge text-bg-warning">Skip</span>
+                  {% else %}<span class="badge text-bg-danger">Error</span>{% endif %}
+                </td>
+                <td class="small">{{ r.message }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <form method="post" class="mt-3">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="commit">
+        <input type="hidden" name="token" value="{{ token }}">
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-success">Confirm import</button>
+          <a class="btn btn-outline-secondary" href="{% url 'import_wizard' spec.key %}">Start over</a>
+        </div>
+        <div class="form-text mt-2">Each row is saved in its own transaction. Rows with errors are skipped and reported after import.</div>
+      </form>
+    </div>
+  </div>
+
+{% elif step == "done" %}
+  <div class="card shadow-sm border-0 rounded-3">
+    <div class="card-body p-4">
+      <h2 class="h5 fw-bold">Import complete</h2>
+      <p class="text-muted small">File: <strong>{{ filename }}</strong>. Processed {{ total_rows }} row{{ total_rows|pluralize }}.</p>
+      <div class="row g-2 mb-3">
+        <div class="col-auto"><span class="badge text-bg-success">Created: {{ counts.create|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-primary">Updated: {{ counts.update|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-secondary">Unchanged: {{ counts.unchanged|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-warning">Skipped: {{ counts.skip|default:0 }}</span></div>
+        <div class="col-auto"><span class="badge text-bg-danger">Errors: {{ counts.error|default:0 }}</span></div>
+      </div>
+      {% if error_rows %}
+        <h3 class="h6 fw-bold">Rows with errors / skips to review</h3>
+        <div class="table-responsive">
+          <table class="table table-sm"><thead><tr><th>Row</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody>
+            {% for r in results %}{% if r.action == 'error' or r.action == 'skip' %}
+              <tr><td>{{ r.row_number }}</td><td>{{ r.action }}</td><td class="small">{{ r.message }}</td></tr>
+            {% endif %}{% endfor %}
+          </tbody></table>
+        </div>
+      {% endif %}
+      <div class="d-flex gap-2 mt-3">
+        <a class="btn btn-primary" href="{% url 'portal_settings' %}?tab=imports">Back to Imports</a>
+        <a class="btn btn-outline-secondary" href="{% url 'import_wizard' spec.key %}">Import another {{ spec.label }} file</a>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

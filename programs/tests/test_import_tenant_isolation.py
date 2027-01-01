@@ -9,12 +9,13 @@ from django.urls import reverse
 from django.views import View
 
 from attendance.models import AttendanceEvent, AttendanceSession
-from GoSAdminPortal.test_runner import (
+from momentum.test_runner import (
     _assign_default_test_org,
     install_default_test_org_hook,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -54,18 +55,18 @@ class TenantImportIsolationTests(TestCase):
                 dispatch_uid=f"default-test-org-{model._meta.label}",
             )
 
-        self.alpha = Organization.objects.get(slug="gos")
+        self.alpha = Organization.objects.get(subdomain="gos")
         self.beta = Organization.objects.create(
             name="Import Beta",
-            slug="import-beta",
             subdomain="import-beta",
         )
-        self.beta.settings = {
-            **(self.beta.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.beta.save(update_fields=["settings"])
+        update_organization_settings(
+            self.beta,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.user = get_user_model().objects.create_user(
             username="import-beta-lead",
             password="password123",
@@ -115,21 +116,30 @@ class TenantImportIsolationTests(TestCase):
             reverse(url_name), data, HTTP_HOST="import-beta.localhost", follow=True
         )
 
-    def test_import_dashboard_lists_only_current_organization_programs(self):
-        alpha_program = Program.objects.create(
-            organization=self.alpha, name="Alpha Private Program"
-        )
-        beta_program = Program.objects.create(
-            organization=self.beta, name="Beta Local Program"
-        )
-
+    def test_import_dashboard_redirects_to_portal_settings_imports(self):
         response = self.client.get(
             reverse("import_dashboard"), HTTP_HOST="import-beta.localhost"
         )
+        self.assertRedirects(
+            response,
+            reverse("portal_settings") + "?tab=imports",
+            fetch_redirect_response=False,
+        )
+
+    def test_portal_settings_imports_tab_is_org_scoped_and_shows_import_types(self):
+        # Org-specific program names should not leak into the generic import center.
+        Program.objects.create(organization=self.alpha, name="Alpha Private Program")
+        Program.objects.create(organization=self.beta, name="Beta Local Program")
+
+        response = self.client.get(
+            reverse("portal_settings") + "?tab=imports",
+            HTTP_HOST="import-beta.localhost",
+        )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.context["programs"]), [beta_program])
-        self.assertNotIn(alpha_program, response.context["programs"])
+        self.assertContains(response, "Data Import Center")
+        self.assertContains(response, "Students")
+        self.assertNotContains(response, "Alpha Private Program")
 
     def test_platform_superuser_cannot_open_tenant_import_dashboard_without_org_context(
         self,

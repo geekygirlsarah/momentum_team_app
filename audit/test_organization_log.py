@@ -1,5 +1,6 @@
 from datetime import timedelta
 from importlib import import_module
+from secrets import token_urlsafe
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -14,24 +15,19 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.service import log_event
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, AdultStudentRelationship, Student
 
 
 class OrganizationAuditLogTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(
-            name="Other", slug="audit-other", subdomain="audit-other"
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Other", subdomain="audit-other")
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.test")
         )
-        org_settings = dict(self.org.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
-        )
-        self.org.settings = org_settings
-        self.org.save(update_fields=["settings"])
         self.lead = get_user_model().objects.create_user("audit-lead", is_staff=True)
         UserOrganizationMembership.objects.create(
             user=self.lead, organization=self.org, role="LeadMentor", is_active=True
@@ -326,23 +322,44 @@ class OrganizationAuditLogTests(TestCase):
         )
         self.assertIsNone(entry.organization_id)
 
-    def test_page_does_not_expose_session_or_snapshots(self):
+    def test_page_shows_local_snapshots_but_not_secrets_or_foreign_snapshots(self):
+        private_password = token_urlsafe(24)
         AuditLog.objects.create(
             organization=self.org,
             event=AuditEvent.ROLE_CHANGED,
             resource_type="User",
             resource_id="4",
             session_id="private-session-value",
-            before={"private_value": "private-snapshot-value"},
+            before={
+                "first_name": "<script>old name</script>",
+                "medical_notes": "private-medical-value",
+                "nested": {"session_id": "private-nested-session"},
+                "signature": "private-encrypted-signature",
+            },
+            after={"first_name": "New name", "password": private_password},
+        )
+        AuditLog.objects.create(
+            organization=self.other,
+            event=AuditEvent.ROLE_CHANGED,
+            resource_type="User",
+            resource_id="5",
+            before={"first_name": "foreign-snapshot-value"},
         )
         response = self.client.get(self.url)
+        self.assertContains(response, "&lt;script&gt;old name&lt;/script&gt;")
+        self.assertContains(response, "New name")
+        self.assertNotContains(response, "<script>old name</script>")
         self.assertNotContains(response, "private-session-value")
-        self.assertNotContains(response, "private-snapshot-value")
+        self.assertNotContains(response, "private-nested-session")
+        self.assertNotContains(response, "private-medical-value")
+        self.assertNotContains(response, "private-encrypted-signature")
+        self.assertNotContains(response, private_password)
+        self.assertNotContains(response, "foreign-snapshot-value")
 
 
 class AuditBackfillTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
+        self.org = Organization.objects.get(subdomain="gos")
         self.user = get_user_model().objects.create_user("historical-member")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=self.org, role="Mentor", is_active=True
@@ -357,11 +374,13 @@ class AuditBackfillTests(TestCase):
         )
 
     def backfill(self):
-        historical_apps = (
-            MigrationExecutor(connection)
-            .loader.project_state([("audit", "0011_backfill_gos_audit_organization")])
-            .apps
-        )
+        executor = MigrationExecutor(connection)
+        historical_apps = executor.loader.project_state(
+            [
+                ("audit", "0011_backfill_gos_audit_organization"),
+                *executor.loader.graph.leaf_nodes("organizations"),
+            ]
+        ).apps
         self.migration.backfill_first_organization(
             historical_apps, SimpleNamespace(connection=connection)
         )
@@ -391,15 +410,15 @@ class AuditBackfillTests(TestCase):
             entry.refresh_from_db()
             self.assertIsNone(entry.organization_id)
 
-    def test_single_organization_does_not_require_gos_slug(self):
-        Organization.objects.filter(pk=self.org.pk).update(slug="another-team")
+    def test_single_organization_does_not_require_gos_subdomain(self):
+        Organization.objects.filter(pk=self.org.pk).update(subdomain="another-team")
         entry = self.create_log(AuditEvent.USER_LOGIN)
         self.backfill()
         entry.refresh_from_db()
         self.assertEqual(entry.organization_id, self.org.pk)
 
     def test_multiple_organizations_are_never_guessed(self):
-        Organization.objects.create(name="Other", slug="backfill-other")
+        Organization.objects.create(name="Other", subdomain="backfill-other")
         entry = self.create_log(AuditEvent.USER_LOGIN)
         with self.assertLogs(self.migration.logger, level="WARNING") as logs:
             self.backfill()

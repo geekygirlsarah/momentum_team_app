@@ -16,7 +16,7 @@ class BrowserVerifiedApplicationTestCase(TestCase):
     def verify_browser_access(self, application):
         access_url = reverse(
             "apply_browser_verification",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         with patch(
             "applications.views.browser.generate_otp_code", return_value="123456"
@@ -39,13 +39,13 @@ class HandoffSecurityReproductionTests(BrowserVerifiedApplicationTestCase):
         previous_progress = app.applicant_progress_at
         self.verify_browser_access(app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertContains(
             response, "Now an adult contact needs to finish the application"
         )
         response = self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             {"parent_email": "parent@example.com"},
         )
         app.refresh_from_db()
@@ -56,11 +56,13 @@ class HandoffSecurityReproductionTests(BrowserVerifiedApplicationTestCase):
         response = self.client.post(
             reverse("apply_resume"), {"application_id": app.application_id}
         )
-        step7_url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        step7_url = reverse(
+            "apply_step7", kwargs={"application_id": app.application_id}
+        )
         self.assertRedirects(response, step7_url, fetch_redirect_response=False)
         response = self.client.get(step7_url)
         access_url = reverse(
-            "apply_browser_verification", kwargs={"app_id": app.application_id}
+            "apply_browser_verification", kwargs={"application_id": app.application_id}
         )
         self.assertRedirects(response, access_url, fetch_redirect_response=False)
         self.client.get(access_url)
@@ -83,7 +85,7 @@ class HandoffSecurityReproductionTests(BrowserVerifiedApplicationTestCase):
         )
         self.verify_browser_access(app)
         self.client.post(
-            reverse("apply_step7", kwargs={"app_id": app.application_id}),
+            reverse("apply_step7", kwargs={"application_id": app.application_id}),
             {"parent_email": "parent@example.com"},
         )
         app.refresh_from_db()
@@ -92,16 +94,19 @@ class HandoffSecurityReproductionTests(BrowserVerifiedApplicationTestCase):
         response = self.client.get(
             reverse(
                 "apply_resume_link_with_token",
-                kwargs={"app_id": app.application_id, "token": token},
+                kwargs={"application_id": app.application_id, "token": token},
             )
         )
-        step7_url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        step7_url = reverse(
+            "apply_step7", kwargs={"application_id": app.application_id}
+        )
         self.assertRedirects(response, step7_url, fetch_redirect_response=False)
         response = self.client.get(step7_url)
         self.assertRedirects(
             response,
             reverse(
-                "apply_browser_verification", kwargs={"app_id": app.application_id}
+                "apply_browser_verification",
+                kwargs={"application_id": app.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -128,7 +133,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.verify_browser_access(app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="id_email_updates" checked', html=False)
@@ -143,7 +148,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.verify_browser_access(app)
         response = self.client.get(
-            reverse("apply_step8", kwargs={"app_id": app.application_id})
+            reverse("apply_step8", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="id_email_updates"', html=False)
@@ -169,7 +174,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.verify_browser_access(app)
         response = self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Sam",
                 "last_name": "Spouse",
@@ -210,7 +215,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.verify_browser_access(app)
         response = self.client.post(
-            reverse("apply_step8", kwargs={"app_id": app.application_id}),
+            reverse("apply_step8", kwargs={"application_id": app.application_id}),
             {
                 "legal_first_name": "Sam",
                 "last_name": "Spouse",
@@ -225,7 +230,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.assertRedirects(
             response,
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
         )
 
     def test_cannot_submit_without_at_least_one_parent_opting_in(self):
@@ -254,7 +259,7 @@ class ParentNotificationOptInReproductionTests(BrowserVerifiedApplicationTestCas
         )
         self.verify_browser_access(app)
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
         self.assertEqual(response.status_code, 200)
@@ -275,7 +280,7 @@ class Step7PrefillEmailReproductionTests(BrowserVerifiedApplicationTestCase):
             current_step=4,
         )
         self.verify_browser_access(app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -297,7 +302,7 @@ class Step7PrefillEmailReproductionTests(BrowserVerifiedApplicationTestCase):
         session[f"handoff_token_{app.application_id}"] = app.handoff_token
         session.save()
         self.verify_browser_access(app)
-        url = reverse("apply_step7", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step7", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(

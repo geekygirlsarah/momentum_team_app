@@ -31,12 +31,12 @@ class LeadMentorRolePermissionTests(TestCase):
     """Tests for Lead Mentor role detection and multi-organization role separation."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", subdomain="other"
         )
         self.momentum = Organization.objects.get_or_create(
-            slug="momentum", defaults={"name": "Momentum", "subdomain": "momentum"}
+            subdomain="momentum", defaults={"name": "Momentum"}
         )[0]
 
         # Standard non-superuser, non-staff user
@@ -255,12 +255,12 @@ class CrossOrgIsolationTests(TestCase):
     """Tests that ensure one organization cannot see another organization's data."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", subdomain="other"
         )
         self.momentum = Organization.objects.get_or_create(
-            slug="momentum", defaults={"name": "Momentum", "subdomain": "momentum"}
+            subdomain="momentum", defaults={"name": "Momentum"}
         )[0]
 
         # GoS user
@@ -441,10 +441,10 @@ class CrossOrgIsolationTests(TestCase):
 
         def make_signup(org):
             student = Student.objects.create(
-                legal_first_name="T", last_name=org.slug, organization=org
+                legal_first_name="T", last_name=org.subdomain, organization=org
             )
             event = TravelEvent.objects.create(
-                name=f"Trip {org.slug}",
+                name=f"Trip {org.subdomain}",
                 start_date=date.today(),
                 end_date=date.today(),
                 organization=org,

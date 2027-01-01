@@ -45,8 +45,12 @@ from travel.models import TravelEvent, TravelSignup
 class MonthlyBalancesTenantIsolationTests(TestCase):
     def setUp(self):
         self.today = timezone.localdate()
-        self.alpha = Organization.objects.create(name="Monthly Alpha", slug="monthly-a")
-        self.beta = Organization.objects.create(name="Monthly Beta", slug="monthly-b")
+        self.alpha = Organization.objects.create(
+            name="Monthly Alpha", subdomain="monthly-a"
+        )
+        self.beta = Organization.objects.create(
+            name="Monthly Beta", subdomain="monthly-b"
+        )
         operator = User.objects.create_superuser(
             username="monthly-operator", email="operator@example.test"
         )

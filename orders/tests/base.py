@@ -1,9 +1,10 @@
 from django.contrib.auth.models import Group, User
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import get_default_organization
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, ShippingCarrier, Vendor
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     Enrollment,
@@ -25,10 +26,9 @@ def _add_membership(user, role):
 
 def scoped_test_login(client, user):
     organization = get_default_organization()
-    settings = dict(organization.settings or {})
-    settings.update(org_account_enabled=True, org_email_domain="example.com")
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
+    )
     return scoped_login(
         client,
         user,

@@ -2,25 +2,27 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 
 class OrganizationAccountTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Account Alpha", slug="account-alpha", subdomain="account-alpha"
+            name="Account Alpha", subdomain="account-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Account Beta", slug="account-beta", subdomain="account-beta"
+            name="Account Beta", subdomain="account-beta"
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.lead = get_user_model().objects.create_user(
             username="account-alpha-lead",
             password="password123",

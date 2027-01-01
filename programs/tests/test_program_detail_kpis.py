@@ -7,12 +7,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import StudentPresence
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import OrderItem
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
+    BackgroundCheck,
+    BackgroundCheckType,
     Enrollment,
 )
 from programs.models import Group as ProgramGroup
@@ -27,13 +30,11 @@ from programs.models import (
 @override_settings(FILE_ENCRYPTION_KEY="ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 class ProgramDetailKPITests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         password = "password123"  # nosec B105
         # Lead Mentor
         self.lead_user = User.objects.create_user(
@@ -138,6 +139,42 @@ class ProgramDetailKPITests(TestCase):
             organization=self.organization,
             login_email=user.email,
         )
+
+    def test_program_detail_renders_kpi_cards_and_action_dropdowns(self):
+        self._login_as(self.lead_user, "LeadMentor")
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Manage Roster")
+        self.assertContains(response, "Views")
+        self.assertContains(response, "Finances")
+        self.assertEqual(response.context["active_enrollments_count"], 1)
+        self.assertContains(response, "Active Students")
+        self.assertContains(response, "Jane Doe")
+        self.assertContains(response, "FRC 3504")
+
+    def test_program_detail_shows_bg_check_needed_until_required_checks_are_cleared(
+        self,
+    ):
+        self._login_as(self.lead_user, "LeadMentor")
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "BG Check Needed")
+
+        active_types = BackgroundCheckType.objects.filter(
+            is_active=True, applies_to_students=True
+        )
+        for check_type in active_types:
+            BackgroundCheck.objects.create(
+                student=self.student,
+                check_type=check_type,
+                cleared=True,
+                obtained_date=datetime.date.today() - datetime.timedelta(days=365),
+            )
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "BG Check Needed")
 
     def test_health_warning_callout_rendered_when_medical_info_exists(self):
         # Set allergies on student

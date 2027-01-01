@@ -806,7 +806,12 @@ class StudentMergeForm(_RecordMergeConfirmationForm):
         return cleaned
 
 
-class ProgramForm(forms.ModelForm):
+class ProgramForm(OrganizationFormMixin, forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.organization is None:
+            self.fields["features"].queryset = self.fields["features"].queryset.none()
+
     class Meta:
         model = Program
         fields = [
@@ -954,12 +959,12 @@ class ProgramEmailForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        prog = cleaned.get("program")
+        program = cleaned.get("program")
         test_email = cleaned.get("test_email")
         groups = cleaned.get("recipient_groups")
 
         if not test_email:
-            if not prog:
+            if not program:
                 self.add_error(
                     "program", "Program is required when sending a broadcast."
                 )
@@ -978,13 +983,12 @@ class StudentBalanceModelChoiceField(forms.ModelChoiceField):
         self.can_view_sliding = True
         super().__init__(*args, **kwargs)
 
-    def label_from_instance(self, obj):
+    def label_from_instance(self, student):
         from .utils.balances import (
             InconsistentBalanceStatementError,
             TenantBalanceStatementCalculator,
         )
 
-        student = obj
         program = self.program
         name = f"{student.preferred_first_name or student.legal_first_name} {student.last_name}"
         if program is None:
@@ -1102,8 +1106,8 @@ class ProgramEmailBalancesForm(forms.Form):
         cleaned = super().clean()
         if self.organization is None:
             raise forms.ValidationError("Organization context is required.")
-        prog = cleaned.get("program")
-        if self.fields["program"].widget.__class__ is forms.HiddenInput and not prog:
+        program = cleaned.get("program")
+        if self.fields["program"].widget.__class__ is forms.HiddenInput and not program:
             raise forms.ValidationError("Program is required.")
         if (
             cleaned.get("recipient_filter") == "individual"
@@ -1266,16 +1270,18 @@ class FeeForm(forms.ModelForm):
         if program is not None:
             self.fields["program"].initial = program
             self.fields["program"].required = True
-        prog = self.instance.program if self.instance and self.instance.pk else program
-        if prog is not None:
+        program = (
+            self.instance.program if self.instance and self.instance.pk else program
+        )
+        if program is not None:
             self.fields["program"].queryset = Program.objects.for_organization(
-                prog.organization
-            ).filter(pk=prog.pk)
+                program.organization
+            ).filter(pk=program.pk)
             self.fields["students"].queryset = (
-                active_students_in_program(prog, organization=prog.organization)
+                active_students_in_program(program, organization=program.organization)
                 .filter(
-                    enrollment__organization=prog.organization,
-                    enrollment__program__organization=prog.organization,
+                    enrollment__organization=program.organization,
+                    enrollment__program__organization=program.organization,
                 )
                 .distinct()
                 .order_by(
@@ -1291,8 +1297,8 @@ class FeeForm(forms.ModelForm):
             if self.instance and self.instance.pk:
                 self.fields["students"].initial = FeeAssignment.objects.filter(
                     fee=self.instance,
-                    organization=prog.organization,
-                    student__organization=prog.organization,
+                    organization=program.organization,
+                    student__organization=program.organization,
                 ).values_list("student_id", flat=True)
 
     def clean(self):

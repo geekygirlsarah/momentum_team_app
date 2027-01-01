@@ -28,14 +28,14 @@
     </div>
 
     <div class="d-flex justify-content-between">
-        <a href="{% url 'apply_step2' app_id=application.application_id %}" class="btn btn-link">
+        <a href="{% url 'apply_step2' application_id=application.application_id %}" class="btn btn-link">
             Change email
         </a>
         <button type="submit" class="btn btn-primary">Verify</button>
     </div>
 </form>
 
-<form method="post" action="{% url 'apply_step3_resend' app_id=application.application_id %}">
+<form method="post" action="{% url 'apply_step3_resend' application_id=application.application_id %}">
     {% csrf_token %}
     <button type="submit" class="btn btn-link p-0">
         Didn't get a code? Send a new one.

@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from orders.forms import OrderItemForm
 from orders.models import Order, OrderItem, ShippingCarrier
 from organizations.models import Organization, UserOrganizationMembership
@@ -19,10 +19,10 @@ from programs.models import Group, Program, ProgramFeature
 class OrderTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Orders Alpha", slug="orders-alpha", subdomain="orders-alpha"
+            name="Orders Alpha", subdomain="orders-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Orders Beta", slug="orders-beta", subdomain="orders-beta"
+            name="Orders Beta", subdomain="orders-beta"
         )
         self.orders_feature, _ = ProgramFeature.objects.get_or_create(
             key="orders", defaults={"name": "Order Requests"}

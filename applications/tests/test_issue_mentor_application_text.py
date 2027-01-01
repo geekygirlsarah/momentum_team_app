@@ -67,7 +67,7 @@ class MentorApplicationTextReproductionTests(TestCase):
         app = self._mentor_app()
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         # Must NOT talk about "student" / "primary adult contact" for a mentor.
@@ -81,7 +81,7 @@ class MentorApplicationTextReproductionTests(TestCase):
         app = self._student_app()
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Jane Doe")  # student

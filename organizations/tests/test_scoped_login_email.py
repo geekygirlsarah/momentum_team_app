@@ -19,8 +19,12 @@ from organizations.tests.identity_migration_helpers import legacy_identity_colli
 
 class ScopedLoginEmailTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="login-email-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="login-email-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="login-email-alpha"
+        )
+        self.beta = Organization.objects.create(
+            name="Beta", subdomain="login-email-beta"
+        )
 
     def ownership(self, username, organization, email):
         user = get_user_model().objects.create_user(username=username)

@@ -14,8 +14,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event, record_full_attendance
 from outreach.utils import get_student_outreach_stats
@@ -51,13 +52,10 @@ class CheckinBase(TestCase):
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
         self.organization = self.program.organization
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"

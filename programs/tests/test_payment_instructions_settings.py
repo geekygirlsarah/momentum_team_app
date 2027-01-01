@@ -6,13 +6,14 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Adult, AdultStudentRelationship, Student
 from programs.views.portal_settings import PortalPaymentInstructionsView
 
@@ -37,10 +38,10 @@ class PaymentInstructionsTenantTests(TestCase):
 
         User = get_user_model()
         self.alpha = Organization.objects.create(
-            name="Payment Alpha", slug="payment-alpha", subdomain="payment-alpha"
+            name="Payment Alpha", subdomain="payment-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Payment Beta", slug="payment-beta", subdomain="payment-beta"
+            name="Payment Beta", subdomain="payment-beta"
         )
         self.alpha_host = "payment-alpha.localhost"
         self.beta_host = "payment-beta.localhost"
@@ -121,12 +122,10 @@ class PaymentInstructionsTenantTests(TestCase):
         if not user.email:
             user.email = f"{user.username}@example.test"
             user.save(update_fields=["email"])
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,

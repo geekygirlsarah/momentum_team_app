@@ -15,8 +15,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
 
-from GoSAdminPortal.test_runner import install_default_test_org_hook
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import install_default_test_org_hook
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Notification, Student, UserNotificationStatus
 from programs.notification_forms import NotificationForm
@@ -45,10 +45,10 @@ class NotificationTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one", subdomain="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two", subdomain="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.lead = User.objects.create_user(
             username="lead", password="password"
@@ -837,7 +837,7 @@ class NotificationTests(TestCase):
             post_data,
             method="post",
         )
-        request.META["HTTP_X_ORG_SLUG"] = self.organization.slug
+        request.META["HTTP_X_ORG_SLUG"] = self.organization.subdomain
         with self.assertRaises(Http404):
             PlatformNotificationCreateView.as_view()(request)
 
@@ -989,8 +989,6 @@ class NotificationTests(TestCase):
                 )
 
     def test_legacy_tenant_announcement_actions_still_accept_posts(self):
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
         read_notice = Notification.objects.create(
             organization=self.organization,
             title="Read announcement",
@@ -1009,7 +1007,7 @@ class NotificationTests(TestCase):
             message="Withdraw through the legacy URL.",
             target_roles=[],
         )
-        host = f"{self.organization.slug}.localhost"
+        host = f"{self.organization.subdomain}.localhost"
 
         self._login_as(self.student)
         response = self.client.post(
@@ -1087,8 +1085,6 @@ class NotificationTests(TestCase):
         self.assertContains(response, "bi-bell me-1")
 
     def test_tenant_notification_url_remains_organization_scoped(self):
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
         organization_notice = Notification.objects.create(
             organization=self.organization,
             title="Organization notice",
@@ -1106,7 +1102,7 @@ class NotificationTests(TestCase):
             with self.subTest(route=route_name):
                 response = self.client.get(
                     reverse(route_name),
-                    HTTP_HOST=f"{self.organization.slug}.localhost",
+                    HTTP_HOST=f"{self.organization.subdomain}.localhost",
                 )
 
                 self.assertEqual(response.status_code, 200)
@@ -1169,7 +1165,7 @@ class NotificationTests(TestCase):
 
     def test_platform_announcement_routes_reject_tenant_hosts(self):
         self._login_as(self.staff, platform=True)
-        tenant_host = f"{self.organization.slug}.localhost"
+        tenant_host = f"{self.organization.subdomain}.localhost"
 
         response = self.client.get(
             reverse("platform_admin:notification_list"), HTTP_HOST=tenant_host
@@ -1357,7 +1353,7 @@ class NotificationTests(TestCase):
         )
         scoped_login_pages = (
             ("/platform-admin/login/", "localhost"),
-            ("/login/", f"{self.organization.slug}.localhost"),
+            ("/login/", f"{self.organization.subdomain}.localhost"),
         )
         for path, host in scoped_login_pages:
             with self.subTest(host=host):
@@ -1374,7 +1370,7 @@ class NotificationTests(TestCase):
         self._login_as(self.student)
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
         self.assertContains(response, "Maintenance &lt;script&gt;unsafe&lt;/script&gt;")
         self.assertNotContains(response, "Private announcement body")
@@ -1690,7 +1686,7 @@ class NotificationTests(TestCase):
 
         response = self.client.post(
             reverse("notification_withdraw", kwargs={"pk": notice.pk}),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1753,7 +1749,7 @@ class NotificationTests(TestCase):
             self.staff,
             self.organization,
         )
-        tenant_request.META["HTTP_HOST"] = f"{self.organization.slug}.localhost"
+        tenant_request.META["HTTP_HOST"] = f"{self.organization.subdomain}.localhost"
         with self.assertRaises(Http404):
             PlatformNotificationManagementListView.as_view()(tenant_request)
 
@@ -1768,7 +1764,7 @@ class NotificationTests(TestCase):
 
         response = self.client.get(
             reverse("notification_badge"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1781,7 +1777,7 @@ class NotificationTests(TestCase):
 
         response = self.client.get(
             reverse("notification_create"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1793,6 +1789,7 @@ class NotificationTests(TestCase):
         self.assertEqual(reverse("program_list"), "/programs/")
         self.assertEqual(reverse("student_list"), "/programs/students/")
         self.assertEqual(
-            reverse("students_sample_csv"), "/programs/imports/samples/students.csv"
+            reverse("import_wizard", kwargs={"spec_key": "students"}),
+            "/programs/imports/wizard/students/",
         )
         self.assertEqual(reverse("notification_list"), "/programs/announcements/")

@@ -19,7 +19,7 @@ acceptances, and uploads are scoped to that organization.
 - `Adult.has_accepted_current_agreement()` evaluates active agreements and
   acceptances for the adult's organization only.
 - Controlled globally by `MENTOR_AGREEMENT_ENABLED` (defaults to `not TESTING`).
-- Seed agreements via `python manage.py seed_mentor_agreement`.
+- Seed an agreement with `python manage.py seed_mentor_agreement --organization <subdomain> --file <policy.md>`. The command requires an explicit organization and policy file; `--deactivate` affects only that organization's matching slug.
 
 The agreement page remains publicly readable on a tenant hostname, including
 its agreement content and linked documents. Authenticated users without an

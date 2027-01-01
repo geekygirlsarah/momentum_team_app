@@ -6,8 +6,9 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     MentorAgreement,
@@ -20,15 +21,13 @@ from programs.views.portal_settings import PortalAgreementView, PortalSettingsVi
 @override_settings(ALLOWED_HOSTS=["testserver", "other.localhost"])
 class TenantAgreementSettingsTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         for organization in (self.org, self.other_org):
-            organization_settings = dict(organization.settings or {})
-            organization_settings.update(
-                org_account_enabled=True, org_email_domain="example.test"
+            update_organization_settings(
+                organization,
+                dict(org_account_enabled=True, org_email_domain="example.test"),
             )
-            organization.settings = organization_settings
-            organization.save(update_fields=["settings"])
         self.lead = get_user_model().objects.create_user(
             username="tenant-lead", email="tenant-lead@example.test"
         )

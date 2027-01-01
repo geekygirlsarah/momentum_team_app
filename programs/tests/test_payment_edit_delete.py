@@ -8,14 +8,14 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Payment, Program, Student
 
 
 class PaymentEditDeleteTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         # Create Lead Mentor
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor",
@@ -309,7 +309,7 @@ class PaymentEditDeleteTests(TestCase):
     @override_settings(MENTOR_AGREEMENT_ENABLED=False)
     def test_foreign_organization_payment_detail_and_print_are_not_found(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Finance Organization", slug="foreign-finance-org"
+            name="Foreign Finance Organization", subdomain="foreign-finance-org"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign Finance Program", active=True

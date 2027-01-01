@@ -3,10 +3,8 @@
 Verifies:
 1. Default constants (org name, Champion label, Lead Mentor label, clearance types,
    sliding scale config, email settings, feature flags) fall back properly.
-2. Custom settings can be stored via key-value or typed properties on OrganizationSettings
-   and Organization.settings.
-3. request.organization.settings provides dictionary and dot-attribute access in Python
-   and Django templates.
+2. Custom settings are stored on OrganizationSettings and read through shared helpers.
+3. Resolved settings support dictionary and dot-attribute access in Python and templates.
 4. Templates and views read organization settings and name dynamically.
 """
 
@@ -16,12 +14,14 @@ from django.contrib.auth import get_user_model
 from django.template import Context, Template
 from django.test import RequestFactory, TestCase
 
+from momentum.context_processors import organization_context
 from organizations.models import (
     DEFAULT_ORGANIZATION_SETTINGS,
     Organization,
     OrganizationSettings,
     SettingsDict,
 )
+from organizations.tests.factories import create_organization
 from organizations.utils import (
     get_organization_email_settings,
     get_organization_setting,
@@ -33,10 +33,10 @@ class OrganizationSettingsModelTests(TestCase):
     """Tests for OrganizationSettings model and default constants fallback."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.rival = Organization.objects.create(
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.rival = create_organization(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",
@@ -48,7 +48,7 @@ class OrganizationSettingsModelTests(TestCase):
 
     def test_default_constants_fallback(self):
         """Unset settings fall back to DEFAULT_ORGANIZATION_SETTINGS."""
-        settings = self.gos.settings
+        settings = get_organization_settings(self.gos)
         self.assertEqual(settings.get("champion_label"), "Champion")
         self.assertEqual(settings.get("lead_mentor_label"), "Lead Mentor")
         self.assertEqual(settings.get("helper_label"), "Helper")
@@ -61,7 +61,7 @@ class OrganizationSettingsModelTests(TestCase):
 
     def test_custom_settings_override(self):
         """Custom settings override defaults."""
-        settings = self.rival.settings
+        settings = get_organization_settings(self.rival)
         self.assertEqual(settings.get("champion_label"), "Lead Student")
         self.assertEqual(settings.get("lead_mentor_label"), "Head Coach")
         # Unset keys still fall back
@@ -69,10 +69,16 @@ class OrganizationSettingsModelTests(TestCase):
 
     def test_dot_attribute_access_on_settings_dict(self):
         """SettingsDict supports dot-attribute access for templates and Python."""
-        self.assertEqual(self.gos.settings.champion_label, "Champion")
-        self.assertEqual(self.gos.settings.lead_mentor_label, "Lead Mentor")
-        self.assertEqual(self.rival.settings.champion_label, "Lead Student")
-        self.assertEqual(self.rival.settings.lead_mentor_label, "Head Coach")
+        self.assertEqual(get_organization_settings(self.gos).champion_label, "Champion")
+        self.assertEqual(
+            get_organization_settings(self.gos).lead_mentor_label, "Lead Mentor"
+        )
+        self.assertEqual(
+            get_organization_settings(self.rival).champion_label, "Lead Student"
+        )
+        self.assertEqual(
+            get_organization_settings(self.rival).lead_mentor_label, "Head Coach"
+        )
 
     def test_typed_properties_on_organization_settings_model(self):
         """OrganizationSettings model provides typed properties and methods."""
@@ -125,10 +131,10 @@ class TemplateSettingsAccessTests(TestCase):
     """Tests that templates can access organization settings dynamically."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.rival = Organization.objects.create(
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.rival = create_organization(
             name="Rival Robotics",
-            slug="rival",
+            subdomain="rival",
             settings={
                 "champion_label": "Lead Student",
                 "lead_mentor_label": "Head Coach",
@@ -137,23 +143,27 @@ class TemplateSettingsAccessTests(TestCase):
         self.rf = RequestFactory()
 
     def test_template_rendering_with_organization_settings(self):
-        """Templates can access request.organization.settings.<key> and request.organization.name."""
+        """Templates receive resolved settings and the organization's name."""
         template = Template(
             "Portal: {{ request.organization.name }} | "
-            "Champion: {{ request.organization.settings.champion_label }} | "
-            "Lead: {{ request.organization.settings.lead_mentor_label }}"
+            "Champion: {{ organization_settings.champion_label }} | "
+            "Lead: {{ organization_settings.lead_mentor_label }}"
         )
 
         req_gos = self.rf.get("/")
         req_gos.organization = self.gos
-        rendered_gos = template.render(Context({"request": req_gos}))
+        rendered_gos = template.render(
+            Context({"request": req_gos, **organization_context(req_gos)})
+        )
         self.assertIn("Portal: Girls of Steel", rendered_gos)
         self.assertIn("Champion: Champion", rendered_gos)
         self.assertIn("Lead: Lead Mentor", rendered_gos)
 
         req_rival = self.rf.get("/")
         req_rival.organization = self.rival
-        rendered_rival = template.render(Context({"request": req_rival}))
+        rendered_rival = template.render(
+            Context({"request": req_rival, **organization_context(req_rival)})
+        )
         self.assertIn("Portal: Rival Robotics", rendered_rival)
         self.assertIn("Champion: Lead Student", rendered_rival)
         self.assertIn("Lead: Head Coach", rendered_rival)

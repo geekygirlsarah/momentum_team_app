@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Student
 
@@ -11,7 +11,7 @@ class PreferredNameDisplayTest(TestCase):
     """Preferred names should be shown instead of legal names on list/detail pages."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = get_user_model().objects.create_user(
             username="leadmentor",
         )

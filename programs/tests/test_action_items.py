@@ -31,7 +31,9 @@ from programs.utils.notice_email import send_notice_email
 
 class LocalContactSelectionTests(TestCase):
     def test_only_graduated_alumni_pair_prefers_local_adult(self):
-        organization = Organization.objects.create(name="Local", slug="local-contact")
+        organization = Organization.objects.create(
+            name="Local", subdomain="local-contact"
+        )
         user = get_user_model().objects.create_user(username="alumni-contact")
         student = Student.objects.create(
             organization=organization,
@@ -69,10 +71,10 @@ class LocalContactSelectionTests(TestCase):
 class ActionItemModelTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Season"
@@ -199,10 +201,10 @@ class ActionItemModelTests(TestCase):
 class ActionItemCompletionModelTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.student = Student.objects.create(
             organization=self.organization,
@@ -298,7 +300,7 @@ class ActionItemCompletionModelTests(TestCase):
 class ActionItemRecipientResolutionTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.program = Program.objects.create(
             organization=self.organization, name="Season"
@@ -483,10 +485,10 @@ class ActionItemRecipientResolutionTests(TestCase):
 class ActionItemEmailRecipientTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.student = Student.objects.create(
             organization=self.organization,
@@ -1038,7 +1040,7 @@ class ActionItemEmailRecipientTests(TestCase):
 class VisibleActionItemsForUserTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         User = get_user_model()
         self.student_user = User.objects.create_user(username="student-user")
@@ -1126,7 +1128,7 @@ class SendNoticeEmailTests(TestCase):
     def setUp(self):
         mail.outbox = []
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.action_item = ActionItem.objects.create(
             organization=self.organization,

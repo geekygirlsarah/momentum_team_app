@@ -102,7 +102,7 @@ class ScopedLoginEmailRecoveryView(ScopedAuthScopeMixin, View):
         owner_filter = (
             Q(user__username__icontains=owner_search)
             | Q(organization__name__icontains=owner_search)
-            | Q(organization__slug__icontains=owner_search)
+            | Q(organization__subdomain__icontains=owner_search)
         )
         if owner_search.isdecimal() and len(owner_search) <= 19:
             owner_id = int(owner_search)

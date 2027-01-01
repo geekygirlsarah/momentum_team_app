@@ -25,7 +25,7 @@ from applications.tests.access_helpers import (
     grant_applicant_document_access,
     verify_application_browser,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -87,7 +87,6 @@ class Step9DocumentsTests(TestCase):
         today = timezone.localdate()
         self.organization = Organization.objects.create(
             name="Document Tests",
-            slug="document-tests",
             subdomain="document-tests",
         )
         self.program = Program.objects.create(
@@ -126,13 +125,14 @@ class Step9DocumentsTests(TestCase):
             status=Application.Status.SUBMITTED,
             current_step=10,
         )
-        url = reverse("apply_step10", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step10", kwargs={"application_id": app.application_id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
             response.url,
             reverse(
-                "apply_step10_document_access", kwargs={"app_id": app.application_id}
+                "apply_step10_document_access",
+                kwargs={"application_id": app.application_id},
             ),
         )
 
@@ -145,7 +145,7 @@ class Step9DocumentsTests(TestCase):
         self.authorize_document_access(app)
 
         response = self.client.get(
-            reverse("apply_step10", kwargs={"app_id": app.application_id})
+            reverse("apply_step10", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)
@@ -168,7 +168,8 @@ class Step9DocumentsTests(TestCase):
         self.assertIn("Photo release form", mail.outbox[0].body)
         self.assertIn(
             reverse(
-                "apply_step10_document_access", kwargs={"app_id": app.application_id}
+                "apply_step10_document_access",
+                kwargs={"application_id": app.application_id},
             ),
             mail.outbox[0].body,
         )
@@ -197,7 +198,7 @@ class Step9DocumentsTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": app.application_id}),
+            reverse("apply_step9", kwargs={"application_id": app.application_id}),
             {"confirm": "on"},
         )
 
@@ -216,7 +217,7 @@ class Step9DocumentsTests(TestCase):
         app = _approved_application(self.program)
         self.authorize_document_access(app)
         response = self.client.get(
-            reverse("apply_step10", kwargs={"app_id": app.application_id})
+            reverse("apply_step10", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Photo release form")
@@ -235,7 +236,7 @@ class Step9DocumentsTests(TestCase):
         """
         app = _approved_application(self.program)
         self.authorize_document_access(app)
-        url = reverse("apply_step10", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step10", kwargs={"application_id": app.application_id})
 
         logger = logging.getLogger("django.template")
         seen = []
@@ -267,7 +268,7 @@ class Step9DocumentsTests(TestCase):
         app = _approved_application(self.program)
         self.authorize_document_access(app)
         response = self.client.post(
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             {
                 "document_id": self.doc_required.pk,
                 "file": _make_signed_upload("photo_release_signed.pdf"),
@@ -275,7 +276,7 @@ class Step9DocumentsTests(TestCase):
         )
         self.assertRedirects(
             response,
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         subs = ApplicationDocumentSubmission.objects.filter(application=app)
@@ -293,7 +294,7 @@ class Step9DocumentsTests(TestCase):
         self.authorize_document_access(app)
 
         response = self.client.post(
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             {
                 "document_id": self.doc_required.pk,
                 "file": _make_signed_upload("preapproval_release.pdf"),
@@ -339,7 +340,7 @@ class Step9DocumentsTests(TestCase):
         approval_response = self.client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": app.application_id},
+                kwargs={"application_id": app.application_id},
             )
         )
         self.assertEqual(approval_response.status_code, 302)
@@ -352,7 +353,7 @@ class Step9DocumentsTests(TestCase):
     def test_reupload_replaces_existing_submission(self):
         app = _approved_application(self.program)
         self.authorize_document_access(app)
-        url = reverse("apply_step10", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step10", kwargs={"application_id": app.application_id})
         self.client.post(
             url,
             {
@@ -389,7 +390,7 @@ class Step9DocumentsTests(TestCase):
             file=_make_blank_pdf("foreign.pdf"),
         )
         response = self.client.post(
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             {
                 "document_id": foreign_doc.pk,
                 "file": _make_signed_upload(),
@@ -405,7 +406,7 @@ class Step9DocumentsTests(TestCase):
         app = _approved_application(self.program)
         self.authorize_document_access(app)
         response = self.client.post(
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             {"document_id": self.doc_required.pk},
         )
         # Form invalid → re-render page (200), no submission row created.
@@ -420,22 +421,22 @@ class Step9DocumentsTests(TestCase):
     def test_resume_link_for_approved_application_goes_to_step10(self):
         app = _approved_application(self.program)
         response = self.client.get(
-            reverse("apply_resume_link", kwargs={"app_id": app.application_id})
+            reverse("apply_resume_link", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 
     def test_submitted_view_redirects_approved_application_to_step10(self):
         app = _approved_application(self.program)
         response = self.client.get(
-            reverse("apply_submitted", kwargs={"app_id": app.application_id})
+            reverse("apply_submitted", kwargs={"application_id": app.application_id})
         )
         self.assertRedirects(
             response,
-            reverse("apply_step10", kwargs={"app_id": app.application_id}),
+            reverse("apply_step10", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
 

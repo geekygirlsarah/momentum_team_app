@@ -9,7 +9,7 @@ from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge, verify_challenge
 from organizations.login_identity import normalize_login_email
@@ -20,6 +20,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
+from organizations.utils import get_organization_settings, update_organization_settings
 
 
 @override_settings(
@@ -30,11 +31,9 @@ class ScopedLoginChallengeTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="challenge-alpha", subdomain="challenge-alpha"
+            name="Alpha", subdomain="challenge-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="challenge-beta", subdomain="challenge-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="challenge-beta")
         self.user = get_user_model().objects.create_user(username="challenge-user")
         self.owner = AccountOwnership.objects.create(
             user=self.user,
@@ -226,7 +225,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
         self.alpha.set_setting("org_account_enabled", True, save=False)
         self.alpha.set_setting("org_email_domain", "school.example", save=False)
         self.alpha.set_setting("force_mentor_org_email", True, save=False)
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(self.alpha, get_organization_settings(self.alpha))
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
 
@@ -242,7 +241,7 @@ class ScopedLoginChallengeTests(TransactionTestCase):
         self.alpha.set_setting("org_account_enabled", True, save=False)
         self.alpha.set_setting("org_email_domain", "school.example", save=False)
         self.alpha.set_setting("force_mentor_org_email", True, save=False)
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(self.alpha, get_organization_settings(self.alpha))
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
 

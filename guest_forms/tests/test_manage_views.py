@@ -8,10 +8,11 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.views.review import GuestFormReviewListView
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -30,17 +31,17 @@ class GuestFormManageViewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel"}
+            subdomain="gos", defaults={"name": "Girls of Steel"}
         )
-        cls.org.settings = {
-            **(cls.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        cls.org.save(update_fields=["settings"])
+        update_organization_settings(
+            cls.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         cls.beta = Organization.objects.create(
             name="Guest Review Beta",
-            slug="guest-review-beta",
             subdomain="guest-review-beta",
         )
         cls.user = User.objects.create_user(
@@ -64,12 +65,10 @@ class GuestFormManageViewTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.org
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -110,6 +109,21 @@ class GuestFormManageViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'name="legal_notices_url"')
         self.assertContains(resp, 'name="safety_guidelines_url"')
+
+    def test_review_uses_generic_legal_notice_label(self):
+        guest_form = GuestForm.objects.create(
+            name="Guest Form",
+            file=self._pdf(),
+            organization=self.org,
+        )
+        submission = self._submission(guest_form, self.org)
+
+        response = self.client.get(
+            reverse("guest_form_review_detail", args=[submission.pk])
+        )
+
+        self.assertContains(response, "Legal Notices")
+        self.assertNotContains(response, "CMU Legal Notices")
 
     @override_settings(MAX_DOCUMENT_UPLOAD_BYTES=64)
     def test_create_rejects_unapproved_blank_form_file(self):

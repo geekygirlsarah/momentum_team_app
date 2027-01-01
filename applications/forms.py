@@ -18,12 +18,11 @@ from programs.constants import (
     TSHIRT_SIZE_CHOICES,
 )
 from programs.models import Program, ProgramDocument, RaceEthnicity, School, Student
-from programs.utils import get_academic_year_ending
+from programs.utils import calculate_graduation_year, get_academic_year_ending
 from programs.utils.uploads import validate_upload
 from programs.validators import validate_phone_number, validate_zip_code
 
 from .models import Application
-from .services import normalize_email
 
 # Sentinel value used when an applicant can't find their school in the list.
 NOT_LISTED_SCHOOL = "__not_listed__"
@@ -333,6 +332,12 @@ class StudentInfoForm(forms.Form):
 
         if not cleaned.get("grade"):
             self.add_error("grade", "Please select a grade.")
+        elif self.derive_graduation_year:
+            year = calculate_graduation_year(cleaned["grade"], self.program_start_date)
+            try:
+                cleaned["graduation_year"] = self.fields["graduation_year"].clean(year)
+            except forms.ValidationError as exc:
+                self.add_error("grade", exc)
 
         if not cleaned.get("school_name"):
             self.add_error("school_name", "Please select a school.")
@@ -342,8 +347,19 @@ class StudentInfoForm(forms.Form):
 
         return cleaned
 
-    def __init__(self, *args, program_start_date=None, tshirt_enabled=True, **kwargs):
+    def __init__(
+        self,
+        *args,
+        program_start_date=None,
+        tshirt_enabled=True,
+        derive_graduation_year=False,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
+        self.program_start_date = program_start_date
+        self.derive_graduation_year = derive_graduation_year
+        if derive_graduation_year:
+            self.fields["graduation_year"].disabled = True
         self.tshirt_enabled = tshirt_enabled
         if not tshirt_enabled:
             self.fields.pop("tshirt_size", None)

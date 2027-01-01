@@ -102,12 +102,8 @@ class TemplatedOtpEmailsTests(TestCase):
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app", EMAIL_ASYNC=False)
 class CanonicalApplicationEmailTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Robots", slug="robots", subdomain="robots"
-        )
-        self.other = Organization.objects.create(
-            name="Other", slug="other", subdomain="other"
-        )
+        self.org = Organization.objects.create(name="Robots", subdomain="robots")
+        self.other = Organization.objects.create(name="Other", subdomain="other")
         OrganizationSettings.objects.update_or_create(
             organization=self.org,
             defaults={
@@ -136,11 +132,14 @@ class CanonicalApplicationEmailTests(TestCase):
 
     def test_application_emails_use_own_active_domain_in_text_and_html(self):
         resume_path = reverse(
-            "apply_resume_link", kwargs={"app_id": self.app.application_id}
+            "apply_resume_link", kwargs={"application_id": self.app.application_id}
         )
         handoff_path = reverse(
             "apply_resume_link_with_token",
-            kwargs={"app_id": self.app.application_id, "token": self.app.handoff_token},
+            kwargs={
+                "application_id": self.app.application_id,
+                "token": self.app.handoff_token,
+            },
         )
         for send, path in (
             (lambda: send_app_otp_email(self.app, "123456", self.request), resume_path),

@@ -18,8 +18,9 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     MentorAgreement,
@@ -33,7 +34,7 @@ from programs.views.mentor_agreement import (
 
 
 def _grant_memberships(user, *roles):
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     for role in roles:
         UserOrganizationMembership.objects.update_or_create(
             user=user,
@@ -44,17 +45,14 @@ def _grant_memberships(user, *roles):
 
 
 def _scoped_test_login(client, user, host=None, platform=False):
-    organization = None if platform else Organization.objects.get(slug="gos")
+    organization = None if platform else Organization.objects.get(subdomain="gos")
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
     if organization:
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,
@@ -157,7 +155,7 @@ class MentorAgreementModelTests(TestCase):
 
     def test_version_unique_per_slug(self):
         # Uniqueness is per organization; NULL organizations never collide.
-        org = Organization.objects.get(slug="gos")
+        org = Organization.objects.get(subdomain="gos")
         MentorAgreement.objects.filter(pk=self.agreement.pk).update(organization=org)
         with self.assertRaises(IntegrityError), transaction.atomic():
             MentorAgreement.objects.create(
@@ -563,6 +561,7 @@ class MentorAgreementViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Version 1")
         self.assertContains(response, "I Agree")
+        self.assertContains(response, "<title>Mentor Agreements | Momentum</title>")
 
     def test_data_access_policy_can_be_read_after_acceptance(self):
         MentorAgreementAcceptance.objects.create(
@@ -597,7 +596,7 @@ class MentorAgreementViewTests(TestCase):
 
     def test_data_access_policy_view_does_not_cross_organization_boundary(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Policy Org", slug="foreign-policy-org"
+            name="Foreign Policy Org", subdomain="foreign-policy-org"
         )
         foreign_mentor = User.objects.create_user(username="foreign_policy_mentor")
         Adult.objects.create(
@@ -971,7 +970,7 @@ class MentorAgreementSubmissionTests(TestCase):
 
     def test_unique_together_constraint(self):
         # Uniqueness is per organization; NULL organizations never collide.
-        org = Organization.objects.get(slug="gos")
+        org = Organization.objects.get(subdomain="gos")
         MentorAgreementSubmission.objects.create(
             organization=org,
             adult=self.adult,
@@ -1027,7 +1026,7 @@ class MentorAgreementSubmissionTests(TestCase):
 )
 class MentorAgreementUploadViewTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.pdf_agreement = MentorAgreement.objects.create(
             organization=self.organization,
             slug="data-access-policy",
@@ -1170,7 +1169,6 @@ class MentorAgreementUploadViewTests(TestCase):
     def test_foreign_organization_submission_is_not_downloadable(self):
         foreign_organization = Organization.objects.create(
             name="Agreement Beta",
-            slug="agreement-beta",
             subdomain="agreement-beta",
         )
         foreign_adult = Adult.objects.create(
@@ -1205,7 +1203,6 @@ class MentorAgreementUploadViewTests(TestCase):
     def test_submission_with_foreign_adult_is_not_downloadable(self):
         foreign_organization = Organization.objects.create(
             name="Agreement Adult Beta",
-            slug="agreement-adult-beta",
             subdomain="agreement-adult-beta",
         )
         foreign_adult = Adult.objects.create(
@@ -1232,7 +1229,6 @@ class MentorAgreementUploadViewTests(TestCase):
     def test_submission_with_foreign_agreement_is_not_downloadable(self):
         foreign_organization = Organization.objects.create(
             name="Agreement Owner Beta",
-            slug="agreement-owner-beta",
             subdomain="agreement-owner-beta",
         )
         foreign_agreement = MentorAgreement.objects.create(

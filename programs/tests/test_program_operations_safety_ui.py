@@ -5,7 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -27,7 +27,7 @@ TEST_FILE_KEY = Fernet.generate_key().decode()
 @override_settings(FILE_ENCRYPTION_KEY=TEST_FILE_KEY)
 class ProgramOperationsSafetyUITests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor", password="password123"
         )  # nosec B106

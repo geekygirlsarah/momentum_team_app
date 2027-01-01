@@ -6,14 +6,14 @@ from django.test import TestCase
 from django.urls import reverse
 
 from attendance.models import AttendanceEvent, AttendanceSession
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
     Program,
     ProgramFeature,
-    School,
     Student,
 )
 from programs.models.email_claims import ProfileEmailClaim
@@ -21,13 +21,14 @@ from programs.models.email_claims import ProfileEmailClaim
 
 class ImportSyncTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        self.org = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.password = "password123"  # nosec B105
         self.user = User.objects.create_user(
             username="admin",
@@ -121,9 +122,10 @@ class ImportSyncTests(TestCase):
         self.assertIn("import_type=relationship", log)
         self.assertIn(f"organization_id={self.org.pk}", log)
         self.assertIn("dry_run=True", log)
-        self.assertIn("would_create_parents=1", log)
-        self.assertIn("missing_or_ambiguous_students=1", log)
+        self.assertIn("created=1", log)
+        self.assertIn("skipped=1", log)
         self.assertNotIn("PrivateParent", log)
+        self.assertFalse(Adult.objects.filter(organization=self.org).exists())
 
     def test_import_failure_logs_only_sanitized_error_and_keeps_message(self):
         for kind in ("student", "parent", "mentor", "school", "relationship"):
@@ -149,11 +151,12 @@ class ImportSyncTests(TestCase):
 
     def test_student_race_matching_failure_never_logs_exception_text(self):
         content = (
-            "First Name,Last Name,Date of Birth\n" "PrivateStudent,Secret,2008-01-01\n"
+            "First Name,Last Name,Date of Birth,Race/Ethnicity\n"
+            "PrivateStudent,Secret,2008-01-01,Private Race\n"
         )
         with (
             patch(
-                "programs.views.imports.RaceEthnicity.match_from_text",
+                "programs.utils.importing.specs_students.RaceEthnicity.match_from_text",
                 side_effect=RuntimeError("private race data"),
             ),
             self.assertLogs("programs.imports", level="INFO") as captured,
@@ -161,8 +164,8 @@ class ImportSyncTests(TestCase):
             response = self._upload_csv("student_import", content)
         self.assertEqual(response.status_code, 200)
         log = "\n".join(captured.output)
-        self.assertIn("status=race_matching_failed error_type=OtherError", log)
         self.assertIn("status=completed", log)
+        self.assertIn("errors=1", log)
         self.assertNotIn("private", log.lower())
         self.assertTrue(all(record.exc_info is None for record in captured.records))
 
@@ -178,18 +181,42 @@ class ImportSyncTests(TestCase):
                 "parent_import", "First Name,Last Name\nAda,Example\n"
             )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("created=0 updated=1 skipped=0", "\n".join(captured.output))
+        log = "\n".join(captured.output)
+        self.assertIn("created=0", log)
+        self.assertIn("updated=1", log)
+        self.assertIn("skipped=0", log)
 
     def test_rejected_imports_are_logged_without_filename(self):
+        cases = (
+            ("missing_file", None, "No file uploaded."),
+            (
+                "unsupported_file",
+                "private.pdf",
+                "Unsupported file type. Please upload CSV.",
+            ),
+        )
         with self.assertLogs("programs.imports", level="INFO") as captured:
-            self.client.post(reverse("student_import"), {}, follow=True)
-            self._upload_csv("parent_import", "private", filename="private.pdf")
+            for case, filename, message in cases:
+                with self.subTest(case=case):
+                    if filename is None:
+                        response = self.client.post(
+                            reverse("student_import"), {}, follow=True
+                        )
+                    else:
+                        response = self._upload_csv(
+                            "student_import", "private", filename=filename
+                        )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, message)
+                    self.assertFalse(
+                        Student.objects.filter(organization=self.org).exists()
+                    )
         log = "\n".join(captured.output)
         self.assertIn("error_type=NoFile", log)
         self.assertIn("error_type=UnsupportedFileType", log)
         self.assertNotIn("private", log)
 
-    def test_student_import_accepts_current_template_headers(self):
+    def test_student_import_accepts_supported_csv_headers(self):
         csv_text = "\n".join(
             [
                 "First Name,Legal First Name,Last Name,Date of Birth,School,Graduation Year,Active",
@@ -225,8 +252,8 @@ class ImportSyncTests(TestCase):
 
         csv_text = "\n".join(
             [
-                "First Name,Last Name,Personal Email,Andrew Email,Role",
-                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,volunteer",
+                "First Name,Last Name,Personal Email,Andrew Email",
+                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu",
             ]
         )
 
@@ -294,13 +321,14 @@ class ImportEmailCoordinationTests(TestCase):
     application wizard) can't race it for the same organization/email."""
 
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        self.org = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.password = "password123"  # nosec B105
         self.user = User.objects.create_user(
             username="admin",
@@ -364,6 +392,11 @@ class ImportEmailCoordinationTests(TestCase):
         )
         response = self._upload_csv("student_import", csv_text)
         self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            Student.objects.filter(
+                legal_first_name="Ada", last_name="Lovelace"
+            ).exists()
+        )
         self.assertTrue(self._claimed("ada@example.com"))
         self.assertTrue(self._claimed("anne.byron@example.com"))
 
@@ -398,8 +431,8 @@ class ImportEmailCoordinationTests(TestCase):
     def test_mentor_import_claims_personal_and_org_email(self):
         csv_text = "\n".join(
             [
-                "First Name,Last Name,Personal Email,Andrew Email,Role",
-                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu,mentor",
+                "First Name,Last Name,Personal Email,Andrew Email",
+                "Grace,Hopper,grace.hopper@example.com,ghopper@andrew.cmu.edu",
             ]
         )
         response = self._upload_csv("mentor_import", csv_text)
@@ -409,16 +442,17 @@ class ImportEmailCoordinationTests(TestCase):
         self.assertTrue(self._claimed("ghopper@andrew.cmu.edu"))
 
 
-class ImportSampleCsvIntegrationTests(TestCase):
+class ImportCompatibilityCsvTests(TestCase):
     def setUp(self):
         self.password = "password123"  # nosec B105
-        self.org = Organization.objects.get(slug="gos")
-        self.org.settings = {
-            **(self.org.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.com",
-        }
-        self.org.save(update_fields=["settings"])
+        self.org = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.com",
+            },
+        )
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
@@ -452,153 +486,13 @@ class ImportSampleCsvIntegrationTests(TestCase):
             login_email=self.user.email,
         )
 
-    def _download_csv(self, sample_url_name):
-        response = self.client.get(reverse(sample_url_name))
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("text/csv", response["Content-Type"])
-        return response.content.decode("utf-8")
-
-    def _post_csv(self, import_url_name, csv_text, extra_data=None):
+    def _post_csv(self, import_url_name, csv_text):
         payload = {
             "file": SimpleUploadedFile(
-                "sample.csv", csv_text.encode("utf-8"), content_type="text/csv"
+                "import.csv", csv_text.encode("utf-8"), content_type="text/csv"
             )
         }
-        if extra_data:
-            payload.update(extra_data)
         return self.client.post(reverse(import_url_name), payload, follow=True)
-
-    def test_all_sample_csv_downloads_return_non_empty_csv(self):
-        sample_urls = [
-            "students_sample_csv",
-            "parents_sample_csv",
-            "relationships_sample_csv",
-            "mentors_sample_csv",
-            "schools_sample_csv",
-            "attendance_sample_csv",
-        ]
-
-        for url_name in sample_urls:
-            response = self.client.get(reverse(url_name))
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("text/csv", response["Content-Type"])
-            body = response.content.decode("utf-8").strip()
-            self.assertTrue(body)
-            # Guard that each sample still includes a header row.
-            self.assertIn(
-                ",", body.splitlines()[0], msg=f"Missing CSV header for {url_name}"
-            )
-
-    def test_students_sample_csv_round_trips_through_student_import(self):
-        csv_text = self._download_csv("students_sample_csv")
-
-        response = self._post_csv("student_import", csv_text)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Student.objects.count(), 2)
-        self.assertTrue(Student.objects.filter(last_name="Lovelace").exists())
-        self.assertTrue(Student.objects.filter(last_name="Johnson").exists())
-
-    def test_parents_sample_csv_round_trips_through_parent_import(self):
-        csv_text = self._download_csv("parents_sample_csv")
-
-        response = self._post_csv("parent_import", csv_text)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Adult.objects.filter(is_parent=True).count(), 2)
-
-    def test_relationships_sample_csv_round_trips_through_relationship_import(self):
-        Student.objects.create(
-            legal_first_name="Augusta Ada",
-            preferred_first_name="Ada",
-            last_name="Lovelace",
-            andrew_id="alovelac",
-            date_of_birth="2005-12-10",
-        )
-        Student.objects.create(
-            legal_first_name="Katherine",
-            preferred_first_name="Katherine",
-            last_name="Johnson",
-            date_of_birth="2008-08-26",
-        )
-
-        csv_text = self._download_csv("relationships_sample_csv")
-
-        response = self._post_csv("relationship_import", csv_text)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertGreaterEqual(AdultStudentRelationship.objects.count(), 3)
-        self.assertEqual(
-            AdultStudentRelationship.objects.filter(
-                student__last_name="Lovelace"
-            ).count(),
-            2,
-        )
-        self.assertTrue(
-            AdultStudentRelationship.objects.filter(
-                student__last_name="Lovelace", relationship_to_student="parent"
-            ).exists()
-        )
-        self.assertTrue(
-            AdultStudentRelationship.objects.filter(
-                student__last_name="Johnson"
-            ).exists()
-        )
-
-    def test_mentors_sample_csv_round_trips_through_mentor_import(self):
-        csv_text = self._download_csv("mentors_sample_csv")
-        self.assertNotIn("Role", csv_text.splitlines()[0].split(","))
-
-        response = self._post_csv("mentor_import", csv_text)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Adult.objects.filter(is_mentor=True).count(), 2)
-
-    def test_schools_sample_csv_round_trips_through_school_import(self):
-        csv_text = self._download_csv("schools_sample_csv")
-
-        response = self._post_csv("school_import", csv_text)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(School.objects.count(), 3)
-
-    def test_attendance_sample_csv_round_trips_through_attendance_import(self):
-        attendance_feature, _ = ProgramFeature.objects.get_or_create(
-            key="attendance", defaults={"name": "Attendance"}
-        )
-        program = Program.objects.create(name="Build Season")
-        program.features.add(attendance_feature)
-
-        csv_text = self._download_csv("attendance_sample_csv")
-
-        response = self._post_csv(
-            "attendance_import",
-            csv_text,
-            extra_data={"program_id": str(program.id)},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(AttendanceSession.objects.filter(program=program).count(), 3)
-        self.assertTrue(
-            AttendanceSession.objects.filter(
-                program=program, visitor_name="Jordan Lee", visitor_team_number=3504
-            ).exists()
-        )
-
-    def test_student_import_no_file_uploaded_returns_error(self):
-        response = self.client.post(reverse("student_import"), {}, follow=True)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Student.objects.count(), 0)
-
-    def test_student_import_unsupported_file_type_rejected(self):
-        payload = {
-            "file": SimpleUploadedFile(
-                "students.pdf", b"%PDF-1.4...", content_type="application/pdf"
-            )
-        }
-        response = self.client.post(reverse("student_import"), payload, follow=True)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Student.objects.count(), 0)
 
     def test_student_import_invalid_date_fails_gracefully_with_message(self):
         csv_text = "\n".join(
@@ -619,6 +513,6 @@ class ImportSampleCsvIntegrationTests(TestCase):
             )
         ]
         self.assertTrue(
-            any("Import failed" in msg for msg in messages_list),
-            f"Expected import failure message in {messages_list}",
+            any("Errors 1" in msg for msg in messages_list),
+            f"Expected a row error summary in {messages_list}",
         )

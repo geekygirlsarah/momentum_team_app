@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachMentorSignup, OutreachSignup
 from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import (
@@ -34,13 +35,9 @@ class PastShiftGatingBase(TestCase):
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
         organization = self.program.organization
-        org_settings = dict(organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = org_settings
-        organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"

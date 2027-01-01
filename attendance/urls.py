@@ -4,6 +4,11 @@ from . import views
 
 urlpatterns = [
     path(
+        "hours/export/",
+        views.student_attendance_export_view,
+        name="student_attendance_export",
+    ),
+    path(
         "hours/<int:pk>/",
         views.student_hours_view,
         name="student_hours",
@@ -17,6 +22,11 @@ urlpatterns = [
         "program-hours/<int:program_id>/",
         views.program_hours_view,
         name="program_hours",
+    ),
+    path(
+        "program-hours/<int:program_id>/export/",
+        views.attendance_program_export_view,
+        name="attendance_program_export",
     ),
     path("rfid/", views.rfid_management_view, name="rfid_management"),
     path("active/", views.who_is_here_view, name="attendance_active"),

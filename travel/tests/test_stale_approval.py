@@ -7,8 +7,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -42,14 +43,11 @@ class ApprovalFormParser(HTMLParser):
 
 class StaleTravelApprovalTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
         self.program = Program.objects.create(
             organization=self.organization, name="Travel Approval Program"
         )

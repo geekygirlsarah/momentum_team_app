@@ -1,8 +1,9 @@
 import datetime
 from decimal import Decimal
+from operator import itemgetter
 
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch, Q, Value
@@ -130,26 +131,28 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
         return qs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
 
-        ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
+        context["role"] = get_user_role(
+            self.request.user, org=self.request.organization
+        )
         today = timezone.localdate()
-        programs = list(ctx["programs"])
+        programs = list(context["programs"])
 
-        def status(prog):
-            if not prog.active:
+        def program_lifecycle_status(program):
+            if not program.active:
                 return "past"
-            sd = prog.start_date
-            ed = prog.end_date
-            if sd and sd > today:
+            start_date = program.start_date
+            end_date = program.end_date
+            if start_date and start_date > today:
                 return "future"
-            if ed and ed < today:
+            if end_date and end_date < today:
                 return "past"
             # If only start or only end or none: treat as current if not clearly future/past
             return "current"
 
         future = sorted(
-            [p for p in programs if status(p) == "future"],
+            [p for p in programs if program_lifecycle_status(p) == "future"],
             key=lambda p: (
                 p.start_date or datetime.date.max,
                 (p.name or "").lower(),
@@ -157,12 +160,12 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
         )
 
         current = sorted(
-            [p for p in programs if status(p) == "current"],
+            [p for p in programs if program_lifecycle_status(p) == "current"],
             key=lambda p: (p.name or "").lower(),
         )
 
         past = sorted(
-            [p for p in programs if status(p) == "past"],
+            [p for p in programs if program_lifecycle_status(p) == "past"],
             key=lambda p: (
                 -(p.end_date or p.start_date or datetime.date.min).toordinal(),
                 (p.name or "").lower(),
@@ -171,14 +174,14 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
 
         # Group past programs by school year (July–June) based on end date,
         # newest school year first.
-        def school_year_label(prog):
-            ed = prog.end_date
-            if ed:
-                start = ed.year if ed.month >= 7 else ed.year - 1
+        def school_year_label(program):
+            end_date = program.end_date
+            if end_date:
+                start = end_date.year if end_date.month >= 7 else end_date.year - 1
                 return f"{start}-{start + 1}"
-            sd = prog.start_date
-            if sd:
-                return str(sd.year)
+            start_date = program.start_date
+            if start_date:
+                return str(start_date.year)
             return "Unknown"
 
         past_grouped = {}
@@ -192,7 +195,7 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
                 )
             )
         past_programs_by_year = sorted(
-            past_grouped.items(), key=lambda kv: kv[0], reverse=True
+            past_grouped.items(), key=itemgetter(0), reverse=True
         )
 
         active_count = len(current)
@@ -202,7 +205,7 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
             getattr(p, "active_student_count", 0) for p in current
         )
 
-        ctx.update(
+        context.update(
             {
                 "future_programs": future,
                 "current_programs": current,
@@ -215,7 +218,7 @@ class ProgramListView(LoginRequiredMixin, DynamicReadPermissionMixin, ListView):
                 "total_enrolled_active_students": total_enrolled_active,
             }
         )
-        return ctx
+        return context
 
 
 class ProgramStudentPhotoListView(
@@ -286,24 +289,26 @@ class ProgramStudentPhotoListView(
         ).order_by("sort_first", "sort_last")
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["role"] = get_user_role(
+            self.request.user, org=self.request.organization
+        )
         # Compatibility for the template which expects 'students'
-        ctx["students"] = ctx["enrollments"]
+        context["students"] = context["enrollments"]
         # Split the page's enrollments into active and inactive sections so
         # inactive (dropped/graduated) students aren't mixed in with active ones.
-        page_enrollments = list(ctx["enrollments"])
-        ctx["active_enrollments"] = [
+        page_enrollments = list(context["enrollments"])
+        context["active_enrollments"] = [
             e for e in page_enrollments if e.active and not e.student.graduated
         ]
-        ctx["inactive_enrollments"] = [
+        context["inactive_enrollments"] = [
             e for e in page_enrollments if not (e.active and not e.student.graduated)
         ]
-        if ctx["role"] == "Student":
+        if context["role"] == "Student":
             # Students see only active peers
-            ctx["inactive_enrollments"] = []
-        return ctx
+            context["inactive_enrollments"] = []
+        return context
 
 
 class ProgramEmergencyContactsView(
@@ -475,14 +480,16 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         program = self.object
         org = getattr(self.request, "organization", None) or program.organization
-        ctx["role"] = get_user_role(self.request.user, org=org)
+        context["role"] = get_user_role(self.request.user, org=org)
 
-        role = ctx["role"]
+        role = context["role"]
         if role == "LeadMentor":
-            ctx["student_export_column_sections"] = _student_export_column_sections()
+            context["student_export_column_sections"] = (
+                _student_export_column_sections()
+            )
 
         # Prepare annotated queryset for consistent sorting
         base_qs = (
@@ -519,18 +526,18 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 base_qs = Enrollment.objects.none()
 
         # Split into active and inactive sections
-        ctx["active_enrollments"] = base_qs.filter(
+        context["active_enrollments"] = base_qs.filter(
             active=True, student__graduated=False
         ).order_by("sort_first", "sort_last")
-        ctx["inactive_enrollments"] = base_qs.exclude(
+        context["inactive_enrollments"] = base_qs.exclude(
             active=True, student__graduated=False
         ).order_by("sort_first", "sort_last")
 
-        active_enrollments_list = list(ctx["active_enrollments"])
-        inactive_enrollments_list = list(ctx["inactive_enrollments"])
-        ctx["active_enrollments_count"] = len(active_enrollments_list)
-        ctx["inactive_enrollments_count"] = len(inactive_enrollments_list)
-        ctx["active_teams_count"] = len(
+        active_enrollments_list = list(context["active_enrollments"])
+        inactive_enrollments_list = list(context["inactive_enrollments"])
+        context["active_enrollments_count"] = len(active_enrollments_list)
+        context["inactive_enrollments_count"] = len(inactive_enrollments_list)
+        context["active_teams_count"] = len(
             {e.team_id for e in active_enrollments_list if e.team_id}
         )
 
@@ -539,7 +546,7 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         for e in active_enrollments_list:
             if e.team:
                 team_counts[e.team] = team_counts.get(e.team, 0) + 1
-        ctx["team_breakdown"] = [
+        context["team_breakdown"] = [
             {
                 "id": t.id,
                 "name": str(t),
@@ -557,7 +564,7 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         for enrollment in active_enrollments_list:
             for group in enrollment.groups.all():
                 group_counts[group] = group_counts.get(group, 0) + 1
-        ctx["group_breakdown"] = [
+        context["group_breakdown"] = [
             {
                 "id": group.id,
                 "name": group.name,
@@ -568,9 +575,9 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 group_counts.items(), key=lambda x: x[0].name.lower()
             )
         ]
-        ctx["active_groups_count"] = len(group_counts)
-        ctx["has_group_breakdowns"] = bool(
-            ctx["team_breakdown"] or ctx["group_breakdown"]
+        context["active_groups_count"] = len(group_counts)
+        context["has_group_breakdowns"] = bool(
+            context["team_breakdown"] or context["group_breakdown"]
         )
 
         if "background-checks" in program.feature_keys:
@@ -581,20 +588,20 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 for t in get_active_background_check_types(org)
                 if t.applies_to_students
             ]
-            ctx["bg_checks_needed_count"] = sum(
+            context["bg_checks_needed_count"] = sum(
                 1
                 for e in active_enrollments_list
                 if e.student.needs_background_check(active_types=active_types)
             )
         else:
-            ctx["bg_checks_needed_count"] = 0
+            context["bg_checks_needed_count"] = 0
 
         # Health & Medical Alert Count
-        ctx["can_view_medical"] = can_user_read(
+        context["can_view_medical"] = can_user_read(
             self.request.user, "health_medical", org=org
         )
-        if ctx["can_view_medical"]:
-            ctx["medical_alerts_count"] = sum(
+        if context["can_view_medical"]:
+            context["medical_alerts_count"] = sum(
                 1
                 for e in active_enrollments_list
                 if bool(
@@ -604,7 +611,7 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 )
             )
         else:
-            ctx["medical_alerts_count"] = 0
+            context["medical_alerts_count"] = 0
 
         # Pending Order Requests
         if "orders" in program.feature_keys:
@@ -614,27 +621,27 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 pending_items = list(
                     OrderItem.objects.filter(program=program, order__isnull=True)
                 )
-                ctx["pending_orders_count"] = len(pending_items)
-                ctx["pending_orders_total"] = sum(
+                context["pending_orders_count"] = len(pending_items)
+                context["pending_orders_total"] = sum(
                     (item.total or Decimal("0")) for item in pending_items
                 )
             except Exception:
-                ctx["pending_orders_count"] = 0
-                ctx["pending_orders_total"] = Decimal("0")
+                context["pending_orders_count"] = 0
+                context["pending_orders_total"] = Decimal("0")
         else:
-            ctx["pending_orders_count"] = 0
-            ctx["pending_orders_total"] = Decimal("0")
+            context["pending_orders_count"] = 0
+            context["pending_orders_total"] = Decimal("0")
 
         # Team / Group Assignments
         assigned_count = sum(
             1 for e in active_enrollments_list if e.team_id or e.groups.exists()
         )
-        ctx["assigned_students_count"] = assigned_count
-        ctx["unassigned_students_count"] = (
-            ctx["active_enrollments_count"] - assigned_count
+        context["assigned_students_count"] = assigned_count
+        context["unassigned_students_count"] = (
+            context["active_enrollments_count"] - assigned_count
         )
-        ctx["has_teams_or_groups"] = bool(
-            ctx["active_teams_count"] > 0
+        context["has_teams_or_groups"] = bool(
+            context["active_teams_count"] > 0
             or program.groups.exists()
             or Team.objects.for_organization(program.organization).exists()
         )
@@ -648,16 +655,16 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
                 from attendance.models import StudentPresence
 
                 today = timezone.localdate()
-                ctx["today_present_count"] = StudentPresence.objects.filter(
+                context["today_present_count"] = StudentPresence.objects.filter(
                     program=program, date=today, status=StudentPresence.PRESENT
                 ).count()
-                ctx["has_attendance"] = True
+                context["has_attendance"] = True
             except Exception:
-                ctx["today_present_count"] = 0
-                ctx["has_attendance"] = False
+                context["today_present_count"] = 0
+                context["has_attendance"] = False
         else:
-            ctx["today_present_count"] = 0
-            ctx["has_attendance"] = False
+            context["today_present_count"] = 0
+            context["has_attendance"] = False
 
         # Context-aware metric card selection priority:
         # 1. Pending Orders
@@ -665,73 +672,77 @@ class ProgramDetailView(LoginRequiredMixin, DynamicReadPermissionMixin, DetailVi
         # 3. Today's Attendance
         # 4. Program Status
         # 5. Fewer cards (None)
-        if ctx["pending_orders_count"] > 0:
-            ctx["dynamic_card"] = "orders"
-        elif ctx["has_teams_or_groups"] and ctx["active_enrollments_count"] > 0:
-            ctx["dynamic_card"] = "teams"
-        elif ctx["has_attendance"]:
-            ctx["dynamic_card"] = "attendance"
+        if context["pending_orders_count"] > 0:
+            context["dynamic_card"] = "orders"
+        elif context["has_teams_or_groups"] and context["active_enrollments_count"] > 0:
+            context["dynamic_card"] = "teams"
+        elif context["has_attendance"]:
+            context["dynamic_card"] = "attendance"
         elif program.active or getattr(program, "status", "") in ("Active", "Upcoming"):
-            ctx["dynamic_card"] = "status"
+            context["dynamic_card"] = "status"
         else:
-            ctx["dynamic_card"] = None
+            context["dynamic_card"] = None
 
         # Backwards compatibility (old templates may rely on a single list)
-        ctx["active_students"] = [e.student for e in active_enrollments_list]
-        ctx["inactive_students"] = [e.student for e in inactive_enrollments_list]
-        ctx["enrolled_students"] = ctx["active_students"] + ctx["inactive_students"]
+        context["active_students"] = [e.student for e in active_enrollments_list]
+        context["inactive_students"] = [e.student for e in inactive_enrollments_list]
+        context["enrolled_students"] = (
+            context["active_students"] + context["inactive_students"]
+        )
 
-        ctx["teams"] = Team.objects.for_organization(org)
-        ctx["groups"] = Group.objects.for_organization(org).filter(program=program)
+        context["teams"] = Team.objects.for_organization(org)
+        context["groups"] = Group.objects.for_organization(org).filter(program=program)
 
         if role in ("Mentor", "Student"):
-            ctx["can_manage_students"] = False
-            ctx["can_add_payment"] = False
-            ctx["can_manage_fees"] = False
-            ctx["can_view_payments"] = False
-            ctx["can_view_attendance"] = False
-            ctx["can_view_documents"] = False
+            context["can_manage_students"] = False
+            context["can_add_payment"] = False
+            context["can_manage_fees"] = False
+            context["can_view_payments"] = False
+            context["can_view_attendance"] = False
+            context["can_view_documents"] = False
             # Mentors and Students see only active peers, no inactive section
-            ctx["inactive_enrollments"] = Enrollment.objects.none()
-            ctx["inactive_students"] = []
-            ctx["inactive_enrollments_count"] = 0
-            ctx["enrolled_students"] = list(ctx["active_students"])
+            context["inactive_enrollments"] = Enrollment.objects.none()
+            context["inactive_students"] = []
+            context["inactive_enrollments_count"] = 0
+            context["enrolled_students"] = list(context["active_students"])
         else:
-            ctx["can_manage_students"] = can_user_write(
+            context["can_manage_students"] = can_user_write(
                 self.request.user, "student_info", obj=program, org=org
             )
-            ctx["can_add_payment"] = can_user_write(
+            context["can_add_payment"] = can_user_write(
                 self.request.user, "payments", obj=program, org=org
             )
-            ctx["can_manage_fees"] = can_user_write(
+            context["can_manage_fees"] = can_user_write(
                 self.request.user, "fees", obj=program, org=org
             )
-            ctx["can_view_payments"] = can_user_read(
+            context["can_view_payments"] = can_user_read(
                 self.request.user, "payments", obj=program, org=org
             )
-            ctx["can_view_attendance"] = can_user_read(
+            context["can_view_attendance"] = can_user_read(
                 self.request.user, "attendance", obj=program, org=org
             )
-            ctx["can_view_documents"] = can_user_read(
+            context["can_view_documents"] = can_user_read(
                 self.request.user, "student_documents", obj=program, org=org
             )
 
         # Document management: any user who can edit the program can manage
         # the blank documents attached to it (used by the application wizard
         # Step 9 signed-document upload flow).
-        ctx["can_manage_documents"] = can_user_write(
+        context["can_manage_documents"] = can_user_write(
             self.request.user, "programs", obj=program, org=org
         ) or self.request.user.has_perm("programs.change_program")
-        ctx["program_documents"] = program.documents.all().order_by(
+        context["program_documents"] = program.documents.all().order_by(
             "display_order", "name"
         )
 
-        if ctx["can_manage_students"]:
-            ctx["add_existing_form"] = AddExistingStudentToProgramForm(program=program)
-            ctx["quick_create_form"] = QuickCreateStudentForm()
+        if context["can_manage_students"]:
+            context["add_existing_form"] = AddExistingStudentToProgramForm(
+                program=program
+            )
+            context["quick_create_form"] = QuickCreateStudentForm()
 
-        ctx["program_has_fees"] = program.fees.exists()
-        return ctx
+        context["program_has_fees"] = program.fees.exists()
+        return context
 
 
 class ProgramStudentDocumentsView(
@@ -748,13 +759,13 @@ class ProgramStudentDocumentsView(
         )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         program = self.object
         org = getattr(self.request, "organization", None)
 
         # Get all required documents for this program
         docs = program.documents.all().order_by("display_order", "name")
-        ctx["program_documents"] = docs
+        context["program_documents"] = docs
 
         # Get all students enrolled in this program
         enrollments = (
@@ -793,7 +804,8 @@ class ProgramStudentDocumentsView(
         for e in enrollments:
             student = e.student
             submissions = {
-                sd.program_document_id: sd for sd in student.signed_documents.all()
+                signed_document.program_document_id: signed_document
+                for signed_document in student.signed_documents.all()
             }
             is_active = e.active and not student.graduated
             if is_active:
@@ -810,12 +822,14 @@ class ProgramStudentDocumentsView(
                 }
             )
 
-        ctx["student_docs"] = student_docs
-        ctx["total_students"] = total_students
-        ctx["complete_students"] = complete_students
-        ctx["required_docs_count"] = len(required_doc_ids)
-        ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
-        return ctx
+        context["student_docs"] = student_docs
+        context["total_students"] = total_students
+        context["complete_students"] = complete_students
+        context["required_docs_count"] = len(required_doc_ids)
+        context["role"] = get_user_role(
+            self.request.user, org=self.request.organization
+        )
+        return context
 
 
 class ProgramCreateView(
@@ -828,6 +842,11 @@ class ProgramCreateView(
     form_class = ProgramForm
     template_name = "programs/form.html"
     permission_required = "programs.add_program"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["organization"] = getattr(self.request, "organization", None)
+        return kwargs
 
     def form_valid(self, form):
         form.instance.organization = getattr(self.request, "organization", None)
@@ -848,27 +867,32 @@ class ProgramUpdateView(
     template_name = "programs/form.html"
     permission_required = "programs.change_program"
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["organization"] = getattr(self.request, "organization", None)
+        return kwargs
+
     def get_queryset(self):
         return Program.objects.for_organization(
             getattr(self.request, "organization", None)
         )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         program = self.object
         org = getattr(self.request, "organization", None)
-        ctx["can_manage_documents"] = can_user_write(
+        context["can_manage_documents"] = can_user_write(
             self.request.user, "programs", obj=program, org=org
         ) or self.request.user.has_perm("programs.change_program")
-        ctx["program_documents"] = program.documents.all().order_by(
+        context["program_documents"] = program.documents.all().order_by(
             "display_order", "name"
         )
-        ctx["application_questions"] = (
+        context["application_questions"] = (
             ProgramApplicationQuestion.objects.for_organization(org).filter(
                 program=program, program__organization=org
             )
         )
-        return ctx
+        return context
 
     def get_success_url(self):
         return reverse("program_detail", args=[self.object.pk])
@@ -1434,12 +1458,14 @@ class ProgramEmailView(LoginRequiredMixin, View):
             organization=organization,
         )
         if form.is_valid():
-            prog = form.cleaned_data.get("program")
+            program = form.cleaned_data.get("program")
             test_email = form.cleaned_data.get("test_email")
             if (
-                prog
+                program
                 and role == "Mentor"
-                and not can_user_read(request.user, "programs", prog, org=organization)
+                and not can_user_read(
+                    request.user, "programs", program, org=organization
+                )
             ):
                 messages.error(
                     request, "You do not have permission to email that program."
@@ -1457,14 +1483,14 @@ class ProgramEmailView(LoginRequiredMixin, View):
             # extracts inline CID image attachments.
             inlined_html_body, text_body, inline_images = build_email_parts(
                 html_body,
-                organization=prog.organization if prog else organization,
+                organization=program.organization if program else organization,
                 subject=subject,
             )
 
-            if prog:
+            if program:
                 enrollments = Enrollment.objects.filter(
                     organization=organization,
-                    program=prog,
+                    program=program,
                     program__organization=organization,
                     student__organization=organization,
                     active=True,
@@ -1476,7 +1502,7 @@ class ProgramEmailView(LoginRequiredMixin, View):
                     enrollments = enrollments.filter(
                         groups__in=selected_groups,
                         groups__organization=organization,
-                        groups__program=prog,
+                        groups__program=program,
                     )
 
                 filtered_student_ids = enrollments.values_list(
@@ -1531,7 +1557,7 @@ class ProgramEmailView(LoginRequiredMixin, View):
                     request,
                     "No recipients found for the selected audience and groups.",
                 )
-                return self._render(form, prog, pk=pk)
+                return self._render(form, program, pk=pk)
 
             to_send = [test_email] if test_email else sorted(recipients)
 
@@ -1540,7 +1566,7 @@ class ProgramEmailView(LoginRequiredMixin, View):
             try:
                 connection, from_email, reply_to = get_sender_connection(
                     selected,
-                    organization=prog.organization if prog else organization,
+                    organization=program.organization if program else organization,
                     for_messaging=True,
                 )
             except SenderUnavailableError:
@@ -1548,12 +1574,12 @@ class ProgramEmailView(LoginRequiredMixin, View):
                     "from_account",
                     "This sender is no longer available. Reload the page to see current options.",
                 )
-                return self._render(form, prog, pk=pk)
+                return self._render(form, program, pk=pk)
             from programs.utils.notifications import _mark_delivery_tracking
 
             delivery_organization = (
-                prog.organization
-                if prog and prog.organization_id == organization.pk
+                program.organization
+                if program and program.organization_id == organization.pk
                 else organization
             )
 
@@ -1607,19 +1633,19 @@ class ProgramEmailView(LoginRequiredMixin, View):
                     type(e).__name__,
                 )
                 messages.error(request, f"Failed to send email: {e}")
-                return self._render(form, prog, pk=pk)
+                return self._render(form, program, pk=pk)
 
-        prog = None
+        program = None
         if form.is_bound:
             try:
                 prog_val = form.data.get("program")
                 if prog_val:
-                    prog = Program.objects.for_organization(organization).get(
+                    program = Program.objects.for_organization(organization).get(
                         pk=prog_val
                     )
             except (Program.DoesNotExist, ValueError):
-                prog = None
-        return self._render(form, prog or program_from_url, pk=pk)
+                program = None
+        return self._render(form, program or program_from_url, pk=pk)
 
     def _render(self, form, program, pk=None):
         organization = getattr(self.request, "organization", None)
@@ -1649,7 +1675,7 @@ class ProgramEmailView(LoginRequiredMixin, View):
             .distinct()
             .order_by("name")
         )
-        ctx = {
+        context = {
             "form": form,
             "program": program,
             "teams": teams,
@@ -1660,7 +1686,7 @@ class ProgramEmailView(LoginRequiredMixin, View):
                 and can_user_mail_merge(self.request.user, program, org=organization)
             ),
         }
-        return render(self.request, self.template_name, ctx)
+        return render(self.request, self.template_name, context)
 
 
 class ProgramStudentMapView(LoginRequiredMixin, View):
@@ -1807,11 +1833,11 @@ class ProgramSignoutSheetView(LoginRequiredMixin, DynamicReadPermissionMixin, Vi
             .distinct()
             .order_by("sort_first", "sort_last")
         )
-        ctx = {
+        context = {
             "program": program,
             "students": students,
         }
-        return render(request, self.template_name, ctx)
+        return render(request, self.template_name, context)
 
 
 def _signout_tenant_program_or_404(request, program_id):
@@ -2064,7 +2090,11 @@ class ProgramSchoolsView(LoginRequiredMixin, DynamicReadPermissionMixin, View):
             label = s.school.name if s.school_id else "No School"
             grouped.setdefault(label, []).append(s)
         grouped_items = sorted(
-            grouped.items(), key=lambda kv: (kv[0] == "No School", kv[0] or "")
+            grouped.items(),
+            key=lambda school_and_students: (
+                school_and_students[0] == "No School",
+                school_and_students[0] or "",
+            ),
         )
         schools_count = len([k for k in grouped.keys() if k != "No School"])
         return render(
@@ -2494,9 +2524,9 @@ class ProgramApplicationQuestionMixin:
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        return context
 
     def get_success_url(self):
         return reverse("program_edit", args=[self.program.pk])
@@ -2554,10 +2584,10 @@ class ProgramDocumentCreateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["is_create"] = True
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["is_create"] = True
+        return context
 
     def form_valid(self, form):
         messages.success(self.request, "Document added.")
@@ -2598,10 +2628,10 @@ class ProgramDocumentUpdateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["is_create"] = False
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["is_create"] = False
+        return context
 
     def form_valid(self, form):
         messages.success(self.request, "Document updated.")

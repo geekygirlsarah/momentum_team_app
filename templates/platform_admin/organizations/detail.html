@@ -15,10 +15,8 @@
                     {% endif %}
                 </div>
                 <div class="d-flex align-items-center gap-3 text-muted small">
-                    <span>Slug: <code>{{ organization.slug }}</code></span>
-                    {% if organization.subdomain %}
-                    <span>Subdomain: <code>{{ organization.subdomain }}.momentum</code></span>
-                    {% endif %}
+                    <span>Team subdomain: <code>{{ organization.subdomain }}</code></span>
+                    {% if portal_url %}<span>Portal: <a href="{{ portal_url }}">{{ portal_url }}</a></span>{% endif %}
                     <span>Created: {{ organization.created_at|date:"M d, Y" }}</span>
                 </div>
             </div>
@@ -39,6 +37,87 @@
                     </button>
                 </form>
             </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="launch-readiness">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-1">Launch checklist</h5>
+        <p class="small text-muted mb-0">Check the portal address and sender, send the invitation, then let the Lead Mentor finish team setup. These checks do not certify end-to-end readiness.</p>
+    </div>
+    <div class="card-body p-4">
+        {% if tenant_login_url %}
+        <div class="mb-3"><strong>Team login:</strong> <a href="{{ tenant_login_url }}">{{ tenant_login_url }}</a></div>
+        {% endif %}
+        <ul class="list-group list-group-flush">
+            {% for item in launch_checklist %}
+            <li class="list-group-item px-0 py-3">
+                <div class="d-flex justify-content-between align-items-start gap-3">
+                    <div>
+                        <span class="badge {% if item.complete %}text-bg-success{% else %}text-bg-warning{% endif %} me-2">{% if item.complete %}Checked{% else %}To do{% endif %}</span>
+                        <strong>{{ item.label }}</strong>
+                        <div class="small text-muted mt-1">{{ item.detail }}</div>
+                    </div>
+                    {% if item.url %}<a href="{{ item.url }}" class="btn btn-sm btn-outline-secondary flex-shrink-0">{{ item.action }}</a>{% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="small text-muted mt-3 mb-0">Links into the team portal require a tenant login or the existing Switch Portal Context support workflow. Custom domains, school-account requirements, permissions, agreements, clearances, and financial setup can follow in Portal Settings.</p>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="invitations">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-1">Lead Mentor invitations</h5>
+        <p class="small text-muted mb-0">Preparing an invitation does not send email or attach an existing account by matching its address. Sending confirms only backend acceptance; ask the recipient to confirm receipt and accept.</p>
+    </div>
+    <div class="card-body p-4">
+        {% if scoped_invitation_resend_enabled and organization.is_active %}
+        <form method="post" class="row g-2 align-items-end mb-4">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="prepare_invitation">
+            <div class="col-md-8">
+                <label for="{{ invitation_form.email.id_for_label }}" class="form-label fw-semibold">{{ invitation_form.email.label }}</label>
+                {{ invitation_form.email }}
+                {% for error in invitation_form.email.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-md-4"><button type="submit" class="btn btn-outline-primary">Prepare invitation</button></div>
+        </form>
+        {% elif not organization.is_active %}
+        <div class="alert alert-warning">Activate the team before preparing or sending invitations.</div>
+        {% endif %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light small text-uppercase text-muted">
+                    <tr><th>Invited Email</th><th>Role</th><th>Status</th><th>Expires</th><th>Invited By</th>{% if scoped_invitation_resend_enabled %}<th>Actions</th>{% endif %}</tr>
+                </thead>
+                <tbody>
+                    {% for inv in invitations %}
+                    <tr>
+                        <td class="fw-semibold">{{ inv.email }}</td>
+                        <td>{{ inv.get_role_display }}</td>
+                        <td>{% if inv.status == "pending" and not inv.is_valid %}Expired{% else %}{{ inv.get_status_display }}{% endif %}</td>
+                        <td class="small text-muted">{{ inv.expires_at|date:"M d, Y" }}</td>
+                        <td class="small text-muted">{{ inv.invited_by.username|default:"System" }}</td>
+                        {% if scoped_invitation_resend_enabled %}
+                        <td>
+                            {% if inv.status == "pending" and inv.role == "LeadMentor" and organization.is_active %}
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="invitation_id" value="{{ inv.pk }}">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Send or resend</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="{% if scoped_invitation_resend_enabled %}6{% else %}5{% endif %}" class="text-center py-4 text-muted">No invitations recorded for this organization.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
@@ -151,7 +230,7 @@
             <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
                 <h5 class="fw-bold text-dark mb-0"><i class="bi bi-heart-pulse text-danger me-2"></i>Tenant Health & Readiness</h5>
                 {% if health.status == 'healthy' %}
-                <span class="badge bg-success px-3 py-2"><i class="bi bi-check-circle-fill me-1"></i>Ready & Healthy</span>
+                <span class="badge bg-success px-3 py-2"><i class="bi bi-check-circle-fill me-1"></i>No health warnings</span>
                 {% elif health.status == 'danger' %}
                 <span class="badge bg-danger px-3 py-2"><i class="bi bi-exclamation-octagon-fill me-1"></i>Action Required</span>
                 {% else %}
@@ -193,17 +272,21 @@
                         <div class="p-3 border rounded-3 bg-light">
                             <span class="text-muted small text-uppercase fw-bold">Mentors Agreement Compliance</span>
                             <div class="d-flex align-items-baseline gap-2 mt-1">
+                                {% if health.active_agreements_count %}
                                 <h4 class="fw-bold mb-0">{{ health.agreed_mentors_count }} / {{ health.mentors_count }}</h4>
                                 <span class="small text-muted">signed</span>
+                                {% else %}
+                                <span class="fw-semibold">No active agreements</span>
+                                {% endif %}
                             </div>
                         </div>
                     </div>
                     <div class="col-sm-6">
                         <div class="p-3 border rounded-3 bg-light">
-                            <span class="text-muted small text-uppercase fw-bold">Clearance Compliance</span>
+                            <span class="text-muted small text-uppercase fw-bold">Mentors with cleared records</span>
                             <div class="d-flex align-items-baseline gap-2 mt-1">
                                 <h4 class="fw-bold mb-0">{{ health.clearances_count }} / {{ health.mentors_count }}</h4>
-                                <span class="small text-muted">verified</span>
+                                <span class="small text-muted">recorded</span>
                             </div>
                         </div>
                     </div>
@@ -222,16 +305,16 @@
             <div class="card-body p-4">
                 <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small">
                     <li class="d-flex justify-content-between border-bottom pb-2">
-                        <span class="text-muted">Portal Title:</span>
-                        <span class="fw-semibold text-dark">{{ settings.portal_title|default:"Not set (Uses default)" }}</span>
+                        <span class="text-muted">Organization name:</span>
+                        <span class="fw-semibold text-dark">{{ organization.name }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Contact Email:</span>
-                        <span class="fw-semibold text-dark">{{ settings.contact_email|default:"Not set" }}</span>
+                        <span class="fw-semibold text-dark">{{ email_config.contact_email|default:"Not set" }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Phone:</span>
-                        <span class="fw-semibold text-dark">{{ settings.phone|default:"Not set" }}</span>
+                        <span class="fw-semibold text-dark">{{ email_config.phone|default:"Not set" }}</span>
                     </li>
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Time Zone:</span>
@@ -240,13 +323,13 @@
                     <li class="d-flex justify-content-between border-bottom pb-2">
                         <span class="text-muted">Branding Color:</span>
                         <span class="d-flex align-items-center gap-1 fw-semibold">
-                            <span class="d-inline-block rounded-circle" style="width: 14px; height: 14px; background-color: {{ settings.theme_color|default:'#0056b3' }};"></span>
-                            {{ settings.theme_color|default:"#0056b3" }}
+                            <span class="d-inline-block rounded-circle" style="width: 14px; height: 14px; background-color: {{ email_config.primary_color }};"></span>
+                            {{ email_config.primary_color }}
                         </span>
                     </li>
                     <li class="d-flex justify-content-between">
-                        <span class="text-muted">Allowed Domains:</span>
-                        <span class="fw-semibold text-dark text-truncate" style="max-width: 200px;">{{ settings.allowed_domains|default:"Any" }}</span>
+                        <span class="text-muted">Email Reply-to:</span>
+                        <span class="fw-semibold text-dark text-truncate" style="max-width: 200px;">{{ email_config.reply_to_email }}</span>
                     </li>
                 </ul>
             </div>
@@ -266,11 +349,6 @@
             <li class="nav-item" role="presentation">
                 <button class="nav-link fw-semibold" id="programs-tab" data-bs-toggle="tab" data-bs-target="#programs" type="button" role="tab">
                     <i class="bi bi-diagram-3 me-1"></i> Programs ({{ programs.count }})
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link fw-semibold" id="invitations-tab" data-bs-toggle="tab" data-bs-target="#invitations" type="button" role="tab">
-                    <i class="bi bi-envelope me-1"></i> Invitations ({{ invitations.count }})
                 </button>
             </li>
         </ul>
@@ -431,52 +509,6 @@
             </div>
         </div>
 
-        <!-- Invitations Tab -->
-        <div class="tab-pane fade p-4" id="invitations" role="tabpanel">
-            <h5 class="fw-bold text-dark mb-3">Sent Invitations</h5>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light small text-uppercase text-muted">
-                        <tr>
-                            <th>Invited Email</th>
-                            <th>Role</th>
-                            <th>Status</th>
-                            <th>Invited By</th>
-                            <th>Created</th>
-                            {% if scoped_invitation_resend_enabled %}<th>Actions</th>{% endif %}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for inv in invitations %}
-                        <tr>
-                            <td class="fw-semibold">{{ inv.email }}</td>
-                            <td><span class="badge bg-dark">{{ inv.get_role_display }}</span></td>
-                            <td><span class="badge bg-info-subtle text-info border border-info-subtle">{{ inv.status }}</span></td>
-                            <td class="small text-muted">{{ inv.invited_by.username|default:"System" }}</td>
-                            <td class="small text-muted">{{ inv.created_at|date:"M d, Y" }}</td>
-                            {% if scoped_invitation_resend_enabled %}
-                            <td>
-                                {% if inv.status == "pending" and inv.role == "LeadMentor" and organization.is_active %}
-                                <form method="post">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="invitation_id" value="{{ inv.pk }}">
-                                    <button type="submit" class="btn btn-sm btn-outline-primary">Resend</button>
-                                </form>
-                                {% endif %}
-                            </td>
-                            {% endif %}
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="{% if scoped_invitation_resend_enabled %}6{% else %}5{% endif %}" class="text-center py-4 text-muted">
-                                No invitations recorded for this organization.
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
     </div>
 </div>
 

@@ -32,6 +32,7 @@ from organizations.reserved_login_challenge import (
     verify_reserved_challenge,
 )
 from organizations.reserved_login_lookup import find_organization_login_address
+from organizations.utils import update_organization_settings
 
 
 def waits_for_postgres_lock(pid, finished):
@@ -56,7 +57,7 @@ def waits_for_postgres_lock(pid, finished):
 class ReservedChallengeConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Race", slug="reserved-race"
+            name="Race", subdomain="reserved-race"
         )
         self.user = get_user_model().objects.create_user(username="reserved-race")
         owner = AccountOwnership.objects.create(
@@ -230,7 +231,9 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
         self.assert_cross_store_claim_serializes("reserved", commit=False)
 
     def test_same_address_in_other_tenant_does_not_wait_for_claim(self):
-        other_org = Organization.objects.create(name="Other", slug="other-claim-race")
+        other_org = Organization.objects.create(
+            name="Other", subdomain="other-claim-race"
+        )
         other_user = get_user_model().objects.create_user(username="other-claim-race")
         other_owner = AccountOwnership.objects.create(
             user=other_user, organization=other_org
@@ -391,18 +394,20 @@ class ReservedChallengeConcurrencyTests(TransactionTestCase):
 
     def test_policy_change_waits_for_activation(self):
         self.assert_eligibility_write_waits_for_activation(
-            lambda: Organization.objects.filter(pk=self.organization.pk).update(
-                settings={"force_student_org_email": True}
+            lambda: update_organization_settings(
+                self.organization, {"force_student_org_email": True}
             )
         )
 
     def test_new_restrictive_membership_waits_for_activation(self):
-        self.organization.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.organization.save(update_fields=["settings"])
+        update_organization_settings(
+            self.organization,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
         outcome = self.assert_eligibility_write_waits_for_activation(
             lambda: UserOrganizationMembership.objects.create(
                 user_id=self.user.pk,

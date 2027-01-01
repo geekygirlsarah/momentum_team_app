@@ -4,8 +4,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from momentum.test_runner import get_default_organization
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import (
     Adult,
     Enrollment,
@@ -343,7 +343,7 @@ class LeadMentorFixtureTests(TestCase):
     def test_lead_fixture_does_not_grant_lead_role_in_another_organization(self):
         lead = make_lead_mentor_user()
         other = Organization.objects.create(
-            name="Other Organization", slug="other", subdomain="other"
+            name="Other Organization", subdomain="other"
         )
 
         self.assertFalse(user_is_lead_mentor(lead, org=other))

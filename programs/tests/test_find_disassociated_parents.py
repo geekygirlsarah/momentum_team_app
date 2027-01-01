@@ -23,7 +23,7 @@ from django.utils import timezone
 from applications.models import Application
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import Organization
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 
@@ -43,12 +43,10 @@ class FindDisassociatedParentsTests(TestCase):
         self.addCleanup(self._restore_default_organization_hook)
         self.alpha = Organization.objects.create(
             name="Recovery Alpha",
-            slug="parent-recovery-alpha",
             subdomain="parent-recovery-alpha",
         )
         self.beta = Organization.objects.create(
             name="Recovery Beta",
-            slug="parent-recovery-beta",
             subdomain="parent-recovery-beta",
         )
 

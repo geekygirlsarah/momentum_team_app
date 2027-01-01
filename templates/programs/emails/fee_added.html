@@ -16,7 +16,9 @@
     {% endif %}
 </ul>
 
-{#<p>Log in to the portal to view the full balance sheet.</p>#}
+{% if org_email_settings.parent_payments_url %}
+<p><a href="{{ org_email_settings.parent_payments_url }}">View your balance in the parent portal</a>.</p>
+{% endif %}
 
 <p>If you are on the sliding scale plan, the rate will be discounted to reflect that.</p>
 <p>To pay the fee:</p>

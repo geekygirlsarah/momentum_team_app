@@ -26,7 +26,7 @@ from attendance.signout_utils import (
     _set_unlocked,
 )
 from attendance.signout_views import _get_config_or_404
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 

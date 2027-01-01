@@ -32,8 +32,8 @@ class SchoolDistrictBackfillMigrationTest(TransactionTestCase):
 
     def _restore_default_organization(self):
         organization, _ = Organization.objects.get_or_create(
-            slug="gos",
-            defaults={"name": "Girls of Steel", "is_active": True, "settings": {}},
+            subdomain="gos",
+            defaults={"name": "Girls of Steel", "is_active": True},
         )
         OrganizationSettings.objects.get_or_create(organization=organization)
 
@@ -87,13 +87,13 @@ class SchoolDistrictBackfillMigrationTest(TransactionTestCase):
 
     def test_backfill_after_flush(self):
         call_command("flush", interactive=False, verbosity=0)
-        self.assertFalse(Organization.objects.filter(slug="gos").exists())
+        self.assertFalse(Organization.objects.filter(subdomain="gos").exists())
         self.assertIn(
             ("organizations", "0002_seed_gos_organization"),
             MigrationRecorder(connection).applied_migrations(),
         )
         self._check_backfill()
-        self.assertFalse(Organization.objects.filter(slug="gos").exists())
+        self.assertFalse(Organization.objects.filter(subdomain="gos").exists())
 
     def test_backfill_creates_districts_and_links_schools(self):
         self._check_backfill()

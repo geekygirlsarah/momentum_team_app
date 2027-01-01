@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachShift, OutreachSignup
 from outreach.tests.factories import create_outreach_event, scoped_test_login
 from programs.models import Adult, Program, ProgramFeature, School, Student
@@ -24,13 +25,10 @@ class EventCardUIBase(TestCase):
         self.program = Program.objects.create(name="Test Program")
         self.program.features.add(self.feature)
         self.organization = self.program.organization
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
 
         self.mentor_user = User.objects.create_user(
             username="mentor", password="password"
@@ -85,6 +83,22 @@ class EventCardUIBase(TestCase):
 
 
 class EventCardShiftTests(EventCardUIBase):
+    def test_shift_labels_and_signup_buttons_use_organization_settings(self):
+        update_organization_settings(
+            self.organization,
+            {"champion_label": "Team Captain", "helper_label": "Crew"},
+        )
+        self.shift.max_helpers = 1
+        self.shift.save()
+        self.login_as_member(self.student_user)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Team Captains:</strong>")
+        self.assertContains(response, "Crews:</strong>")
+        self.assertContains(response, "Sign up as Team Captain")
+        self.assertContains(response, "Sign up as Crew")
+
     def test_shifts_are_visible_without_collapse(self):
         self.login_as_member(self.student_user)
         resp = self.client.get(self.detail_url)

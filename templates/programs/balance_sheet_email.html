@@ -87,6 +87,9 @@
         <div>Total Balance: ${{ balance|floatformat:2 }} &bull; Past Due: ${{ past_due|floatformat:2 }}</div>
     {% endif %}
     <p class="text-muted small">Past due includes charges after their due date, less applicable discounts and payments. Charges without a due date are not past due.</p>
+    {% if org_email_settings.parent_payments_url %}
+    <p><a href="{{ org_email_settings.parent_payments_url }}">View your balance in the parent portal</a>.</p>
+    {% endif %}
 
     <div style="font-size: 13px; color: #64748b; margin-top: 12px;">
         Please reply to this email or contact us at the address above if you notice any errors.

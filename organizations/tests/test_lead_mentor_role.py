@@ -17,7 +17,7 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -25,6 +25,7 @@ from organizations.models import (
     UserOrganizationMembership,
 )
 from organizations.tests.test_organization_invitations import create_verified_ownership
+from organizations.utils import update_organization_settings
 from programs.models import Adult
 from programs.permission_views import (
     get_user_role,
@@ -36,14 +37,10 @@ User = get_user_model()
 
 
 def _login_gos(client, user):
-    organization = Organization.objects.get(slug="gos")
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.com",
+    organization = Organization.objects.get(subdomain="gos")
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     try:
         login_email = user.account_ownership.login_email or None
     except AccountOwnership.DoesNotExist:
@@ -60,9 +57,9 @@ def _login_gos(client, user):
 
 class LeadMentorRolePermissionTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other", subdomain="other"
+            name="Other Robotics", subdomain="other"
         )
 
         # Standard non-superuser, non-staff user
@@ -164,7 +161,7 @@ class LeadMentorRolePermissionTests(TestCase):
 
 class PortalSettingsLeadMentorViewTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
 
         self.admin_user = get_user_model().objects.create_superuser(
             username="sysadmin",
@@ -582,7 +579,7 @@ class PortalSettingsLeadMentorViewTests(TestCase):
         sent_email = mail.outbox[0]
         self.assertIn("newlead@example.com", sent_email.to)
         self.assertIn(
-            "Invitation to join Girls of Steel as Lead Mentor", sent_email.subject
+            f"Invitation to join {self.gos.name} as Lead Mentor", sent_email.subject
         )
         self.assertIn(invite.token, sent_email.body)
 

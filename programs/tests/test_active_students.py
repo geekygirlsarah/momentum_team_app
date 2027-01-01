@@ -4,16 +4,19 @@ excluded entirely (dropdowns/selection lists) or separated out (program-scoped
 student list pages), matching the behavior of the program detail page.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.crypto import get_random_string
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import (
     AddExistingStudentToProgramForm,
     AdultForm,
@@ -30,12 +33,10 @@ class ActiveStudentDropdownTests(TestCase):
 
     def setUp(self):
         self.program = Program.objects.create(name="Season")
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         self.other_program = Program.objects.create(name="Past Season")
         self.active = Student.objects.create(legal_first_name="Active", last_name="A")
         Enrollment.objects.create(
@@ -415,12 +416,10 @@ class ProgramStudentListSeparationTests(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.user,
@@ -465,11 +464,12 @@ class ProgramStudentListSeparationTests(TestCase):
 
 class InactiveStudentTest(TestCase):
     def setUp(self):
+        today = timezone.now().date()
         self.program = Program.objects.create(
             name="Test Program",
             active=True,
-            start_date="2026-01-01",
-            end_date="2026-12-31",
+            start_date=today - timedelta(days=30),
+            end_date=today + timedelta(days=30),
         )
         self.admin_user = User.objects.create_user(
             username="admin",
@@ -483,12 +483,10 @@ class InactiveStudentTest(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.admin_user,
@@ -607,12 +605,10 @@ class InactiveStudentsDuesTest(TestCase):
             role="LeadMentor",
             is_active=True,
         )
-        organization_settings = dict(self.program.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            self.program.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.program.organization.settings = organization_settings
-        self.program.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             self.user,

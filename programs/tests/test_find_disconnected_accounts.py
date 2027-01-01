@@ -18,7 +18,7 @@ from django.test import TestCase
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -41,10 +41,10 @@ class FindDisconnectedAccountsTests(TestCase):
                 self.disconnected_models.append(model)
         self.addCleanup(self._restore_default_organization_hook)
         self.alpha = Organization.objects.create(
-            name="Recovery Alpha", slug="recovery-alpha", subdomain="recovery-alpha"
+            name="Recovery Alpha", subdomain="recovery-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Recovery Beta", slug="recovery-beta", subdomain="recovery-beta"
+            name="Recovery Beta", subdomain="recovery-beta"
         )
 
     def _restore_default_organization_hook(self):

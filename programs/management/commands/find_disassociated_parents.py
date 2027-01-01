@@ -523,7 +523,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        fix = options["fix"]
+        apply_fixes = options["fix"]
         show_all = options["all"]
 
         applications = converted_applications()
@@ -545,7 +545,7 @@ class Command(BaseCommand):
 
         self._print_report(shown, rows_by_app)
 
-        if fix:
+        if apply_fixes:
             linked = self._link_disassociated(issue_apps, rows_by_app)
             self.stdout.write(
                 self.style.SUCCESS(

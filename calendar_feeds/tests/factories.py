@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group, User
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarEvent, CalendarFeed, CalendarFeedACL
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Enrollment, Program, Student
 
@@ -17,7 +17,7 @@ def make_lead_mentor_user(username="lead", password="password123"):  # nosec B10
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -59,14 +59,13 @@ def make_student_user(username="student", password="password123"):  # nosec B106
 
 
 def scoped_test_login(client, user, organization=None, host=None):
-    organization = organization or Organization.objects.get(slug="gos")
-    org_settings = dict(organization.settings or {})
-    org_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    organization = organization or Organization.objects.get(subdomain="gos")
+    from organizations.utils import update_organization_settings
+
+    update_organization_settings(
+        organization,
+        {"org_account_enabled": True, "org_email_domain": "example.test"},
     )
-    organization.settings = org_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,

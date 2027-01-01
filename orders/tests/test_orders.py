@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.test import TestCase
 from django.urls import reverse
 
+from momentum.test_runner import get_default_organization
 from orders.models import Order, OrderItem, Vendor
 from orders.tests.base import (
     make_carrier,
@@ -16,7 +17,6 @@ from orders.tests.base import (
     scoped_test_login,
 )
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
 from programs.models import RolePermission
 
 

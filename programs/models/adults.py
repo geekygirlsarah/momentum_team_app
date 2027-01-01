@@ -462,8 +462,6 @@ class Adult(models.Model):
 
     @property
     def has_email_delivery_issue(self) -> bool:
-        from .communication import EmailDeliveryEvent
-
         issues = self.email_delivery_issues
         return issues.exists() if hasattr(issues, "exists") else bool(issues)
 
@@ -874,16 +872,16 @@ class BackgroundCheckType(models.Model):
                     )
                 )
 
-            for enr in enrollments:
-                prog = enr.program
-                if prog.end_date:
-                    if birthday <= prog.end_date:
+            for enrollment in enrollments:
+                program = enrollment.program
+                if program.end_date:
+                    if birthday <= program.end_date:
                         return True
-                elif prog.start_date:
-                    prog_end_approx = prog.start_date.replace(
-                        year=prog.start_date.year + 1
+                elif program.start_date:
+                    program_end_approx = program.start_date.replace(
+                        year=program.start_date.year + 1
                     )
-                    if birthday <= prog_end_approx:
+                    if birthday <= program_end_approx:
                         return True
                 else:
                     if birthday <= today or (today.year - dob.year) >= target_age:
@@ -1009,10 +1007,10 @@ class BackgroundCheck(models.Model):
             if getattr(self, f"{fk}_id", None):
                 return True
             try:
-                obj = getattr(self, fk)
+                related_object = getattr(self, fk)
             except Exception:
                 return False
-            return obj is not None and bool(obj.pk)
+            return related_object is not None and bool(related_object.pk)
 
         if holder_set("student") == holder_set("adult"):
             raise ValidationError(

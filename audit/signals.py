@@ -6,10 +6,10 @@ from django.contrib.auth.signals import (
     user_logged_out,
     user_login_failed,
 )
-from django.db.models.signals import post_save, pre_save
+from django.db.models.signals import pre_save
 from django.dispatch import receiver
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 from .events import AuditEvent
 from .models import AuditLog
@@ -128,29 +128,6 @@ def log_user_login_failed(sender, credentials, request, **kwargs):
             notes=f"Failed login attempt for existing user: {email}",
         )
     else:
-        # For non-existent users, we still want to log it.
-        # I'll log against the User model class if log_event supports it,
-        # or just create a log entry manually if not.
-        # log_event(..., resource=User, ...) might not work if it expects an instance.
-
-        # Let's check audit/service.py again.
-        # It does resource_type=type(resource).__name__, resource_id=str(resource.pk)
-
-        # If I don't have a user, I can't easily use log_event without a dummy.
-        # I'll just use a dummy user or just log it without an actor.
-
-        # Actually, let's just log it as a system event if no user.
-        # But log_event needs a resource.
-
-        # I'll try to find a system-wide resource or just skip linking to a specific user.
-        # Maybe use the anonymous user?
-
-        from django.contrib.auth.models import AnonymousUser
-
-        dummy_resource = AnonymousUser()
-        # AnonymousUser has no pk. log_event will fail on resource.pk.
-
-        # I'll just log it manually to AuditLog if log_event is too restrictive.
         AuditLog.objects.create(
             organization=(
                 getattr(request, "organization", None)

@@ -21,7 +21,7 @@ class SendOutreachRemindersCommandTest(TestCase):
         with self.assertLogs(
             "outreach.management.commands.send_outreach_reminders", level="INFO"
         ) as command_logs:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_outreach_reminders",
                     dry_run=True,
@@ -37,7 +37,7 @@ class SendOutreachRemindersCommandTest(TestCase):
         self.assertNotIn("private@example.test", "\n".join(command_logs.output))
 
     def test_diagnostics_count_planned_outreach_by_organization(self):
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("send_outreach_reminders", dry_run=True, stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         self.assertIn("planned=3", messages[-1])
@@ -195,7 +195,9 @@ class SendOutreachRemindersCommandTest(TestCase):
                 "We included a calendar invite if you haven't added it to your calendar yet.",
                 email.body,
             )
-            self.assertIn("Log in to the Girls of Steel Portal", email.body)
+            self.assertIn(
+                f"Log in to the {self.program.organization.name} Portal", email.body
+            )
             html_body, _ = email.alternatives[0]
             portal_url = (
                 get_organization_email_settings().get("portal_url", "").rstrip("/")
@@ -408,7 +410,7 @@ class SendOutreachRemindersCommandTest(TestCase):
 
     def test_reminders_skip_foreign_owned_signups_on_local_shift(self):
         foreign_org = Organization.objects.create(
-            name="Reminder Beta", slug="reminder-beta", subdomain="reminder-beta"
+            name="Reminder Beta", subdomain="reminder-beta"
         )
         foreign_student = Student.objects.create(
             organization=foreign_org,

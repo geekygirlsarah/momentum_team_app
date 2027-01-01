@@ -12,14 +12,15 @@ from organizations.models import (
     Organization,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 
 User = get_user_model()
 
 
 class BackfillAccountOwnershipTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Alpha", slug="backfill-alpha")
-        self.other = Organization.objects.create(name="Beta", slug="backfill-beta")
+        self.org = Organization.objects.create(name="Alpha", subdomain="backfill-alpha")
+        self.other = Organization.objects.create(name="Beta", subdomain="backfill-beta")
         self.operator = User.objects.create_superuser(username="backfill-operator")
 
     def member(self, name, *emails, org=None, role="Mentor", primary=None):
@@ -139,12 +140,14 @@ class BackfillAccountOwnershipTests(TestCase):
         self.assertTrue(AccountOwnership.objects.filter(user=ok).exists())
 
     def test_forced_organization_email_policy_is_enforced(self):
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
         personal = self.member("liam", "liam@example.test")
         school = self.member("mia", "mia@school.example")
 

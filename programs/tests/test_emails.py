@@ -9,8 +9,9 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import get_organization_url, update_organization_settings
 from programs.models import (
     Adult,
     Enrollment,
@@ -24,13 +25,11 @@ from programs.models import (
 
 class EmailBalancesTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin", email="admin@example.com"
         )
@@ -333,6 +332,11 @@ class AutoEmailNotificationsTest(TestCase):
         self.assertEqual(mimetype, "text/html")
         self.assertIn("A new fee has been added", html_content)
         self.assertIn("$50.00", html_content)
+        parent_payments_url = (
+            f"{get_organization_url(self.program.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', html_content)
 
     def test_payment_added_sends_email(self):
         Fee.objects.create(
@@ -359,13 +363,17 @@ class AutoEmailNotificationsTest(TestCase):
         self.assertIn("$40.00", html_content)
         self.assertIn("Initial payment", html_content)
         self.assertIn("$60.00", html_content)
+        parent_payments_url = (
+            f"{get_organization_url(self.program.organization)}"
+            f"{reverse('parent_payments')}"
+        )
+        self.assertIn(f'href="{parent_payments_url}"', html_content)
 
     def test_payment_notification_does_not_disclose_foreign_fee(self):
         from organizations.models import Organization
 
         foreign_org = Organization.objects.create(
             name="Payment Fee Beta",
-            slug="payment-fee-beta",
             subdomain="payment-fee-beta",
         )
         Fee.objects.create(
@@ -397,7 +405,6 @@ class AutoEmailNotificationsTest(TestCase):
 
         foreign_org = Organization.objects.create(
             name="New Fee Beta",
-            slug="new-fee-beta",
             subdomain="new-fee-beta",
         )
         mail.outbox = []

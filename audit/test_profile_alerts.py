@@ -10,9 +10,10 @@ from django.utils import timezone
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.profile_alerts import check_profile_access_anomaly
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import get_default_organization
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -34,13 +35,10 @@ class ProfileAccessAlertTests(TestCase):
         if organization is None:
             raise AssertionError("The configured default organization is required")
         self.organization = organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         self.mentor = self._create_member("alert_mentor", "Mentor")
         self.lead = self._create_member("alert_lead", "LeadMentor")
         self.students = [
@@ -80,7 +78,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_distinct_student_threshold_sends_one_tenant_scoped_alert(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Recipient Organization", slug="foreign-alert-recipient"
+            name="Foreign Recipient Organization", subdomain="foreign-alert-recipient"
         )
         foreign_lead = User.objects.create(
             username="foreign_alert_lead", email="foreign-lead@example.com"
@@ -126,7 +124,7 @@ class ProfileAccessAlertTests(TestCase):
 
     def test_foreign_student_and_adult_views_do_not_count_toward_tenant_threshold(self):
         foreign_organization = Organization.objects.create(
-            name="Foreign Organization", slug="foreign-alert-test"
+            name="Foreign Organization", subdomain="foreign-alert-test"
         )
         foreign_students = [
             Student.objects.create(
@@ -261,7 +259,7 @@ class ProfileAlertAdminVisibilityTests(TestCase):
             raise AssertionError("The configured default organization is required")
         self.organization = organization
         self.foreign_organization = Organization.objects.create(
-            name="Foreign Organization", slug="foreign-alert-admin-test"
+            name="Foreign Organization", subdomain="foreign-alert-admin-test"
         )
         self.lead = User.objects.create(
             username="alert_admin_lead", email="lead@example.com", is_staff=True

@@ -10,7 +10,6 @@ from django.utils import timezone
 from django.utils.functional import lazy
 
 from .domain_utils import (
-    LEGACY_ORGANIZATION_HOSTNAMES,
     get_legacy_custom_hostname,
     is_momentum_hostname,
     is_valid_domain_label,
@@ -40,20 +39,7 @@ def validate_iana_timezone(value: str) -> str:
 
 def get_organization_timezone(organization):
     """Return an organization's time zone, falling back safely for legacy data."""
-    organization_settings = getattr(organization, "settings", None)
-    time_zone_name = (
-        organization_settings.get("time_zone")
-        if hasattr(organization_settings, "get")
-        else None
-    )
-    if time_zone_name is None:
-        try:
-            structured_settings = organization.organization_settings
-        except (AttributeError, OrganizationSettings.DoesNotExist):
-            structured_settings = None
-        structured_data = getattr(structured_settings, "data", None)
-        if isinstance(structured_data, dict):
-            time_zone_name = structured_data.get("time_zone")
+    time_zone_name = get_organization_setting(organization, "time_zone")
     try:
         return ZoneInfo(validate_iana_timezone(time_zone_name))
     except ValidationError:
@@ -213,28 +199,6 @@ def _resolve_portal_url(raw_cfg: Dict[str, Any], org: Optional[Organization]) ->
     return get_organization_url(org) if org else ""
 
 
-def get_default_organization(slug: Optional[str] = None) -> Optional[Organization]:
-    """Return the active organization for the given slug, or None if not found.
-
-    If ``slug`` is provided, looks up by that slug.
-    If ``slug`` is ``None``, uses the ``DEFAULT_ORGANIZATION_SLUG`` setting.
-    Returns ``None`` when no matching active organization exists (instead of
-    silently falling back to a hardcoded GoS row).
-    """
-    from organizations.models import Organization
-
-    target_slug = (
-        slug if slug is not None else getattr(settings, "DEFAULT_ORGANIZATION_SLUG", "")
-    )
-    if not target_slug:
-        return None
-    return (
-        Organization.objects.filter(slug__iexact=target_slug, is_active=True)
-        .select_related("organization_settings")
-        .first()
-    )
-
-
 def get_organization_url(organization: Optional[Organization] = None) -> str:
     """Return the canonical public URL for an organization."""
     if not organization:
@@ -267,10 +231,8 @@ def get_organization_momentum_url(organization: Optional[Organization] = None) -
     root_domain = _configured_root_domain()
     if not root_domain:
         return ""
-    for label in dict.fromkeys((organization.subdomain, organization.slug)):
-        if not is_valid_tenant_label(label):
-            continue
-        hostname = f"{str(label).lower()}.{root_domain}"
+    if is_valid_tenant_label(organization.subdomain):
+        hostname = f"{organization.subdomain.lower()}.{root_domain}"
         if _hostname_routes_to_organization(organization, hostname, root_domain):
             return f"https://{hostname}"
     return ""
@@ -290,7 +252,7 @@ def _normalize_hostname(value: str) -> str:
 
 
 def _organization_custom_hostname(organization: Organization) -> str:
-    return get_legacy_custom_hostname(getattr(organization, "settings", {}) or {})
+    return get_legacy_custom_hostname(get_organization_settings(organization))
 
 
 _RESERVED_SUBDOMAIN_LABELS = {
@@ -341,13 +303,11 @@ def _tenant_label_for_hostname(host, root_domain):
 
 def _hostname_claim_candidates(host, root_domain):
     label = _tenant_label_for_hostname(host, root_domain)
-    query = models.Q(settings__has_key="custom_domain") | models.Q(
-        settings__has_key="domain"
+    query = models.Q(organization_settings__data__has_key="custom_domain") | models.Q(
+        organization_settings__data__has_key="domain"
     )
-    if host in LEGACY_ORGANIZATION_HOSTNAMES:
-        query |= models.Q(slug="gos")
     if label:
-        query |= models.Q(slug__iexact=label) | models.Q(subdomain__iexact=label)
+        query |= models.Q(subdomain__iexact=label)
 
     candidates = {}
     for organization in (
@@ -355,17 +315,8 @@ def _hostname_claim_candidates(host, root_domain):
         .filter(query)
         .select_related("organization_settings")
     ):
-        if (
-            _organization_custom_hostname(organization) == host
-            or (host in LEGACY_ORGANIZATION_HOSTNAMES and organization.slug == "gos")
-            or (
-                label
-                and label
-                in {
-                    str(organization.slug or "").lower(),
-                    str(organization.subdomain or "").lower(),
-                }
-            )
+        if _organization_custom_hostname(organization) == host or (
+            label and label == str(organization.subdomain or "").lower()
         ):
             candidates[organization.pk] = organization
     return candidates
@@ -383,10 +334,6 @@ def _select_hostname_organization(host, registered_domain, candidates):
                 OrganizationDomain.STATUS_ACTIVE,
             }
             or is_momentum_hostname(host)
-            or (
-                host in LEGACY_ORGANIZATION_HOSTNAMES
-                and registered_domain.organization.slug != "gos"
-            )
             or (
                 registered_domain.status
                 in {
@@ -419,7 +366,7 @@ def _resolve_hostname(host, root_domain):
         return None
     registered_domain = (
         OrganizationDomain.objects.filter(hostname=host)
-        .select_related("organization")
+        .select_related("organization__organization_settings")
         .first()
     )
     return _select_hostname_organization(
@@ -440,14 +387,12 @@ def build_organization_routing_snapshot(organizations, registered_domains):
         if not organization.is_active:
             continue
         add_claim(_organization_custom_hostname(organization), organization)
-        if organization.slug == "gos":
-            for host in LEGACY_ORGANIZATION_HOSTNAMES:
-                add_claim(host, organization)
-        for label in (organization.subdomain, organization.slug):
-            if is_valid_tenant_label(label):
-                for domain in {root_domain, "localhost"}:
-                    if domain:
-                        add_claim(f"{str(label).lower()}.{domain}", organization)
+        if is_valid_tenant_label(organization.subdomain):
+            for domain in {root_domain, "localhost"}:
+                if domain:
+                    add_claim(
+                        f"{organization.subdomain.lower()}.{domain}", organization
+                    )
 
     return (
         root_domain,
@@ -473,13 +418,8 @@ def _hostname_routes_to_organization(organization, host, root_domain):
 def hostname_has_conflicting_claims(domain):
     """Check whether a proposed activation conflicts with another tenant."""
     root_domain = _configured_root_domain()
-    if (
-        _is_platform_hostname(domain.hostname, root_domain)
-        or is_momentum_hostname(domain.hostname)
-        or (
-            domain.hostname in LEGACY_ORGANIZATION_HOSTNAMES
-            and domain.organization.slug != "gos"
-        )
+    if _is_platform_hostname(domain.hostname, root_domain) or is_momentum_hostname(
+        domain.hostname
     ):
         return True
     return any(
@@ -506,6 +446,8 @@ def resolve_organization_from_request(request) -> Optional[Organization]:
     # Keep Django's synthetic test host compatible with legacy tests only. It is
     # never used as a fallback for a real hostname.
     if host == "testserver" and getattr(settings, "TESTING", False):
+        from momentum.test_runner import get_default_organization
+
         organization = get_default_organization()
         request._cached_organization = organization
         request._is_platform_domain = organization is None
@@ -523,13 +465,14 @@ def resolve_organization_from_request(request) -> Optional[Organization]:
 def get_organization_settings(
     organization: Optional[Organization] = None,
 ) -> SettingsDict:
-    """Return the resolved SettingsDict for the given organization."""
-    org = organization
-    if org is not None:
-        if isinstance(org.settings, SettingsDict):
-            return org.settings
-        return SettingsDict(org.settings)
-    return SettingsDict({})
+    """Read canonical settings using the related-object cache and neutral defaults."""
+    if organization is None:
+        return SettingsDict({})
+    try:
+        data = organization.organization_settings.data
+    except OrganizationSettings.DoesNotExist:
+        data = {}
+    return SettingsDict(data)
 
 
 def get_organization_setting(
@@ -580,7 +523,6 @@ def get_organization_email_settings(
 
     sender_display_name = (
         raw_cfg.get("sender_display_name")
-        or (dict.get(org.settings, "portal_title") if org else None)
         or (org.name if org else None)
         or default_name
         or "Platform Notifications"
@@ -616,9 +558,7 @@ def get_organization_email_settings(
 
     wordmark_url = resolve_logo("wordmark_url")
     host_logo_url = resolve_logo("host_logo_url")
-    organization_name = raw_cfg.get("organization_name") or (
-        org.name if org else "Momentum"
-    )
+    organization_name = org.name if org else "Momentum"
     address_line1 = raw_cfg.get("address_line1", "")
     address_line2 = raw_cfg.get("address_line2", "")
     tax_id = raw_cfg.get("tax_id", "")
@@ -633,6 +573,7 @@ def get_organization_email_settings(
         "sender_display_name": sender_display_name,
         "reply_to_email": reply_to_email,
         "notification_from_email": notification_from_email,
+        "notification_from_override": raw_cfg.get("notification_from_email") or "",
         "sender_accounts": sender_accounts,
         "default_sender_account": raw_cfg.get("default_sender_account", ""),
         "allow_momentum_sender": raw_cfg.get("allow_momentum_sender", False),
@@ -652,6 +593,7 @@ def get_organization_email_settings(
         "portal_url": portal_url,
         "contact_name": contact_name,
         "contact_email": contact_email,
+        "phone": raw_cfg.get("phone", ""),
     }
 
 
@@ -673,10 +615,19 @@ def update_organization_email_settings(
 ) -> OrganizationSettings:
     """Merge email settings into the organization's structured settings."""
     with transaction.atomic():
-        _, org_settings = _get_locked_organization_settings(organization)
+        locked_org, org_settings = _get_locked_organization_settings(organization)
         previous = org_settings.data.get("email_settings")
         email_cfg = dict(previous) if isinstance(previous, dict) else {}
         updates = dict(email_settings)
+        organization_name = updates.pop("organization_name", None)
+        if organization_name is not None:
+            from django import forms
+
+            locked_org.name = forms.CharField(max_length=200).clean(organization_name)
+            locked_org.save(update_fields=["name", "updated_at"])
+            organization.name = locked_org.name
+            organization.updated_at = locked_org.updated_at
+        email_cfg.pop("organization_name", None)
         updates.pop("portal_url", None)
         email_cfg.update(updates)
         if isinstance(previous, dict) and "portal_url" in previous:
@@ -739,7 +690,7 @@ def update_organization_sender_account(
 
 
 def update_organization_sender_preferences(
-    organization: Organization, *, default_sender: str, allow_momentum: bool
+    organization: Organization, *, default_sender: str
 ) -> bool:
     """Save messaging sender preferences against the current locked identities."""
     with transaction.atomic():
@@ -753,12 +704,9 @@ def update_organization_sender_preferences(
             for item in accounts
             if isinstance(item, dict)
         }
-        if allow_momentum and accounts:
-            available.add("MOMENTUM")
         if default_sender and default_sender not in available:
             return False
         email_cfg["default_sender_account"] = default_sender
-        email_cfg["allow_momentum_sender"] = allow_momentum
         org_settings.data["email_settings"] = email_cfg
         org_settings.save(update_fields=["data", "updated_at"])
     return True
@@ -768,18 +716,13 @@ def update_organization_settings(
     organization: Organization,
     new_settings: Dict[str, Any],
 ) -> OrganizationSettings:
-    """Save settings into OrganizationSettings.data and update organization.settings."""
+    """Merge settings into the single locked organization settings document."""
     with transaction.atomic():
         locked_org, org_settings = _get_locked_organization_settings(organization)
         org_settings.data.update(new_settings)
         org_settings.save(update_fields=["data", "updated_at"])
 
-        organization_data = (
-            dict(locked_org.settings) if isinstance(locked_org.settings, dict) else {}
-        )
-        organization_data.update(new_settings)
-        locked_org.settings = organization_data
-        locked_org.save(update_fields=["settings", "updated_at"])
-        organization.settings = organization_data
+        locked_org.save(update_fields=["updated_at"])
+        organization.organization_settings = org_settings
         organization.updated_at = locked_org.updated_at
     return org_settings

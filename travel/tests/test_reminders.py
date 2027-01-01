@@ -14,6 +14,7 @@ from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
 from organizations.models import Organization
+from organizations.tests.factories import create_organization
 from programs.models import Adult, AdultStudentRelationship, Program, Student
 from travel.models import (
     TravelDeparture,
@@ -30,15 +31,13 @@ from travel.reminders import (
 
 class TravelReminderTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Travel Reminder Tests",
-            slug="travel-reminder-tests",
             subdomain="travel-reminder-tests",
             settings={"time_zone": "America/Los_Angeles"},
         )
         self.foreign_organization = Organization.objects.create(
             name="Foreign Travel Reminder Tests",
-            slug="foreign-travel-reminder-tests",
             subdomain="foreign-travel-reminder-tests",
         )
         self.program = Program.objects.create(
@@ -99,7 +98,7 @@ class TravelReminderTests(TestCase):
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             return_value=result,
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_travel_reminders", dry_run=True, stdout=StringIO())
         messages = [record.getMessage() for record in logs.records]
         run_id = messages[0].split("run_id=")[1].split()[0]
@@ -118,18 +117,18 @@ class TravelReminderTests(TestCase):
         )
         self.assertIn(f"planned={2 * len(org_messages)}", messages[-1])
         self.assertIn("dry_run=True", messages[-1])
-        self.assertNotIn(self.organization.slug, " ".join(messages))
+        self.assertNotIn(self.organization.subdomain, " ".join(messages))
 
     def test_command_failure_identifies_selected_organization(self):
         with patch(
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 with self.assertRaises(ValueError):
                     call_command(
                         "send_travel_reminders",
-                        organization=self.organization.slug,
+                        organization=self.organization.subdomain,
                         stdout=StringIO(),
                     )
         start, end = [record.getMessage() for record in logs.records]
@@ -145,7 +144,7 @@ class TravelReminderTests(TestCase):
             "travel.management.commands.send_travel_reminders.run_travel_reminder_batch",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 with self.assertRaises(ValueError):
                     call_command("send_travel_reminders", stdout=StringIO())
         self.assertIn(f"organization_id={first.pk}", logs.records[-1].getMessage())
@@ -350,7 +349,7 @@ class TravelReminderTests(TestCase):
 
         call_command(
             "send_travel_reminders",
-            organization=self.organization.slug,
+            organization=self.organization.subdomain,
             dry_run=True,
         )
 
@@ -364,15 +363,15 @@ class TravelReminderTests(TestCase):
     def make_organization_signup(self, organization):
         program = Program.objects.create(organization=organization, name="Program")
         user = User.objects.create_user(
-            username=f"reminder-{organization.slug}",
-            email=f"{organization.slug}@example.test",
+            username=f"reminder-{organization.subdomain}",
+            email=f"{organization.subdomain}@example.test",
         )
         student = Student.objects.create(
             organization=organization,
             user=user,
             legal_first_name="Reminder",
             last_name="Student",
-            personal_email=f"{organization.slug}@example.test",
+            personal_email=f"{organization.subdomain}@example.test",
         )
         event = TravelEvent.objects.create(
             organization=organization,
@@ -398,7 +397,6 @@ class TravelReminderTests(TestCase):
         second = self.make_organization_signup(self.foreign_organization)
         inactive = Organization.objects.create(
             name="Inactive Reminder Tests",
-            slug="inactive-reminder-tests",
             subdomain="inactive-reminder-tests",
             is_active=False,
         )
@@ -418,8 +416,8 @@ class TravelReminderTests(TestCase):
         self.assertSetEqual(
             {message.to[0] for message in mail.outbox},
             {
-                f"{self.organization.slug}@example.test",
-                f"{self.foreign_organization.slug}@example.test",
+                f"{self.organization.subdomain}@example.test",
+                f"{self.foreign_organization.subdomain}@example.test",
             },
         )
         self.assertTrue(
@@ -444,11 +442,13 @@ class TravelReminderTests(TestCase):
 
         call_command(
             "send_travel_reminders",
-            organization=f" {self.organization.slug.upper()} ",
+            organization=f" {self.organization.subdomain.upper()} ",
         )
 
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, [f"{self.organization.slug}@example.test"])
+        self.assertEqual(
+            mail.outbox[0].to, [f"{self.organization.subdomain}@example.test"]
+        )
         self.assertFalse(
             TravelReminderDelivery.objects.for_organization(self.foreign_organization)
             .filter(signup=foreign_signup)
@@ -458,9 +458,9 @@ class TravelReminderTests(TestCase):
     def test_management_command_rejects_unknown_inactive_or_blank_organization(self):
         self.foreign_organization.is_active = False
         self.foreign_organization.save(update_fields=["is_active"])
-        for slug in ("missing", self.foreign_organization.slug, " "):
-            with self.subTest(slug=slug), self.assertRaises(CommandError):
-                call_command("send_travel_reminders", organization=slug)
+        for subdomain in ("missing", self.foreign_organization.subdomain, " "):
+            with self.subTest(subdomain=subdomain), self.assertRaises(CommandError):
+                call_command("send_travel_reminders", organization=subdomain)
 
     def test_management_command_rejects_invalid_limit(self):
         for limit in (0, 1001):
@@ -593,9 +593,8 @@ class TravelReminderTests(TestCase):
 
 class TravelReminderConcurrencyTests(TransactionTestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="Travel Reminder Lock Test",
-            slug="travel-reminder-lock-test",
             subdomain="travel-reminder-lock-test",
             settings={"time_zone": "America/Los_Angeles"},
         )

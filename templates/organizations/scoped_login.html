@@ -83,11 +83,7 @@
                         <button type="submit" class="btn btn-primary w-100">Send login code</button>
                     </form>
                     {% if has_pending_code %}</details>{% endif %}
-                    {% if organization %}
-                    {% if organization.settings.contact_email %}
-                    <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ organization.settings.contact_email }}">{{ organization.settings.contact_email }}</a>.</p>
-                    {% endif %}
-                    {% elif org_contact_email %}
+                    {% if org_contact_email %}
                     <p class="small text-muted text-center">Need help signing in? Contact <a href="mailto:{{ org_contact_email }}">{{ org_contact_email }}</a>.</p>
                     {% endif %}
                     {% endif %}

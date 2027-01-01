@@ -8,9 +8,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from applications.models import Application
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     EmailDeliveryEvent,
@@ -44,18 +45,19 @@ class EmailDeliveryTenantIsolationTests(TestCase):
         self.addCleanup(self._restore_default_organization_hook)
 
         self.alpha = Organization.objects.create(
-            name="Delivery Alpha", slug="delivery-alpha", subdomain="delivery-alpha"
+            name="Delivery Alpha", subdomain="delivery-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Delivery Beta", slug="delivery-beta", subdomain="delivery-beta"
+            name="Delivery Beta", subdomain="delivery-beta"
         )
         for organization in (self.alpha, self.beta):
-            organization.settings = {
-                **(organization.settings or {}),
-                "org_account_enabled": True,
-                "org_email_domain": "example.test",
-            }
-            organization.save(update_fields=["settings"])
+            update_organization_settings(
+                organization,
+                {
+                    "org_account_enabled": True,
+                    "org_email_domain": "example.test",
+                },
+            )
         self.alpha_host = "delivery-alpha.localhost"
         self.beta_host = "delivery-beta.localhost"
         self.alpha_program = Program.objects.create(

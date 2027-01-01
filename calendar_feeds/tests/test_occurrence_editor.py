@@ -122,7 +122,7 @@ class OccurrenceEditorTests(TestCase):
         )
 
     def test_foreign_exception_is_not_overwritten(self):
-        other = Organization.objects.create(name="Other", slug="other-occurrence")
+        other = Organization.objects.create(name="Other", subdomain="other-occurrence")
         exception = EventException.objects.create(
             organization=other,
             event=self.event,

@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_email_recovery_views import PlatformLoginEmailRecoveryView
 from organizations.login_identity import normalize_login_email
 from organizations.models import (
@@ -42,12 +42,10 @@ class LoginEmailRecoveryViewTests(TransactionTestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Recovery Alpha",
-            slug="view-recovery-alpha",
             subdomain="view-recovery-alpha",
         )
         self.beta = Organization.objects.create(
             name="Recovery Beta",
-            slug="view-recovery-beta",
             subdomain="view-recovery-beta",
         )
         self.self_user, self.self_owner = self.make_owner(

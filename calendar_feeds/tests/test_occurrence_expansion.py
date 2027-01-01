@@ -95,7 +95,9 @@ class OccurrenceExpansionTests(TestCase):
         self.event.save()
         self.move(1, 8)
         self.move(7, 8)
-        foreign = Organization.objects.create(name="Other", slug="other-occurrence")
+        foreign = Organization.objects.create(
+            name="Other", subdomain="other-occurrence"
+        )
         self.move(2, 8, organization=foreign)
         self.assertEqual(self.expand(8, 8), [])
         (instance,) = self.expand(2, 2)

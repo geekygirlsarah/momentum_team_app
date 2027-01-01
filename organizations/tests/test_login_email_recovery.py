@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
 from organizations.login_email_recovery import (
@@ -36,6 +36,7 @@ from organizations.scoped_auth_session import (
     ScopedSessionGuardMiddleware,
     bind_authenticated_session,
 )
+from organizations.utils import update_organization_settings
 
 
 @override_settings(
@@ -48,11 +49,9 @@ class LoginEmailRecoveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="recovery-alpha", subdomain="recovery-alpha"
+            name="Alpha", subdomain="recovery-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="recovery-beta", subdomain="recovery-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="recovery-beta")
         self.user, self.owner = self.make_owner(
             "recovery-user", self.alpha, "old@example.test", verified=True
         )
@@ -509,12 +508,14 @@ class LoginEmailRecoveryTests(TransactionTestCase):
         self.assertEqual(issued.recipient, "recovered@example.test")
 
     def test_forced_organization_email_policy_applies_to_recovery_address(self):
-        self.alpha.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         with self.assertRaises(ValidationError):
             request_login_email_recovery(

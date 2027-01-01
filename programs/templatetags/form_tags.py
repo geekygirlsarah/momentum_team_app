@@ -1,7 +1,6 @@
 from django import template
 from django.forms import widgets
 from django.utils.html import format_html, format_html_join
-from django.utils.safestring import mark_safe
 
 from programs.utils import get_contrast_color
 

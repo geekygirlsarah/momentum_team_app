@@ -13,7 +13,7 @@ from django.db.transaction import TransactionManagementError
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.models import (
     AccountOwnership,
     LoginIssueRateLimit,
@@ -40,11 +40,9 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="delivery-alpha", subdomain="delivery-alpha"
+            name="Alpha Branding", subdomain="delivery-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="delivery-beta", subdomain="delivery-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="delivery-beta")
         operator = get_user_model().objects.create_superuser(
             username="delivery-operator", email="operator@example.test"
         )
@@ -80,7 +78,6 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
                 "email_settings": {
                     "sender_display_name": "Alpha Sender",
                     "notification_from_email": "alpha@example.test",
-                    "organization_name": "Alpha Branding",
                 }
             },
         )
@@ -188,12 +185,12 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
     @override_settings(
         MAILERS={
             "default": {
-                "BACKEND": "GoSAdminPortal.mail_backends.ToSendEmailBackend",
+                "BACKEND": "momentum.mail_backends.ToSendEmailBackend",
                 "OPTIONS": {"api_key": "test-key"},
             }
         }
     )
-    @patch("GoSAdminPortal.mail_backends.requests.post")
+    @patch("momentum.mail_backends.requests.post")
     def test_tosend_backend_submits_a_usable_login_code(self, post):
         post.return_value.status_code = 200
         post.return_value.json.return_value = {"message_id": "test-message"}
@@ -353,7 +350,7 @@ class ScopedLoginDeliveryTests(TransactionTestCase):
     @override_settings(
         MAILERS={
             "default": {
-                "BACKEND": "GoSAdminPortal.mail_backends.RedirectEmailBackend",
+                "BACKEND": "momentum.mail_backends.RedirectEmailBackend",
                 "OPTIONS": {
                     "redirect_to": "safe@example.test",
                     "backend": "django.core.mail.backends.locmem.EmailBackend",

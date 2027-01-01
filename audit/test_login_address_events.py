@@ -11,7 +11,7 @@ from audit.events import AuditEvent
 from audit.forms import OrganizationAuditFilterForm
 from audit.models import AuditLog, LoginAddressAuditDetail
 from audit.service import log_event
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -29,7 +29,6 @@ class LoginAddressAuditEventTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Audit",
-            slug="audit-login-address",
             subdomain="audit-login-address",
         )
         self.host = f"{self.organization.subdomain}.momentumteam.app"
@@ -89,7 +88,9 @@ class LoginAddressAuditEventTests(TestCase):
         self.assertIsNone(entry.actor_id)
 
     def test_foreign_request_is_not_attributed_to_either_tenant(self):
-        foreign = Organization.objects.create(name="Other", slug="audit-login-other")
+        foreign = Organization.objects.create(
+            name="Other", subdomain="audit-login-other"
+        )
         request = RequestFactory().get("/")
         request.organization = foreign
         request.user = self.user

@@ -9,7 +9,7 @@ set -o errexit
 # dependency-internal caches) grows until the instance hits its memory cap
 # and Render kills it with SIGKILL (exit 137). Recycling the worker every
 # N requests resets the heap and keeps memory bounded.
-exec python -m gunicorn GoSAdminPortal.asgi:application \
+exec python -m gunicorn momentum.asgi:application \
   -k uvicorn.workers.UvicornWorker \
   --workers 1 \
   --max-requests 1000 \

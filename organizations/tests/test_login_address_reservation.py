@@ -10,8 +10,10 @@ from organizations.models import AccountOwnership, Organization, ScopedLoginAddr
 
 class LoginAddressReservationTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="address-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="address-beta")
+        self.alpha = Organization.objects.create(
+            name="Alpha", subdomain="address-alpha"
+        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="address-beta")
         self.owner = self.make_owner("first", self.alpha)
 
     def make_owner(self, name, organization):

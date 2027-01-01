@@ -301,7 +301,6 @@
                                 <li><hr class="dropdown-divider"></li>
                                 <li><h6 class="dropdown-header">Organization</h6></li>
                                 <li><a class="dropdown-item" href="{% url 'program_create' %}">Add New Program</a></li>
-                                <li><a class="dropdown-item" href="{% url 'import_dashboard' %}">Import Data</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><a class="dropdown-item" href="{% url 'program_messaging' %}">Message Programs</a></li>
                                 <li><a class="dropdown-item" href="{% url 'email_history_list' %}">Email History</a></li>
@@ -465,7 +464,7 @@
         <div class="row">
             <div class="col-md-6 text-center text-md-start">
                 {% if request.organization %}
-                <span class="text-white-50 me-3">{{ organization_portal_title|default:organization_name }} &mdash; <a href="{{ momentum_root_url|default:'/' }}" class="text-decoration-none text-white-50" target="_blank" rel="noopener" aria-label="Powered by Momentum (opens in a new tab)">Powered by Momentum</a></span>
+                <span class="text-white-50 me-3">{{ organization_name }} Portal &mdash; <a href="{{ momentum_root_url|default:'/' }}" class="text-decoration-none text-white-50" target="_blank" rel="noopener" aria-label="Powered by Momentum (opens in a new tab)">Powered by Momentum</a></span>
                 {% else %}
                 <span class="text-white-50 me-3">Momentum &mdash; The operations platform for FIRST&reg; robotics teams.</span>
                 {% endif %}

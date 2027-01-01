@@ -3,8 +3,9 @@ from django.core.exceptions import ValidationError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import ParentMergeForm, StudentMergeForm
 from programs.models import (
     Adult,
@@ -33,20 +34,19 @@ class MergeAlumniTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Merge Alpha",
-            slug="merge-alpha",
             subdomain="merge-alpha",
         )
         self.beta = Organization.objects.create(
             name="Merge Beta",
-            slug="merge-beta",
             subdomain="merge-beta",
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.alpha_host = "merge-alpha.localhost"
         self.lead = User.objects.create_user(
             username="merge-alpha-lead",

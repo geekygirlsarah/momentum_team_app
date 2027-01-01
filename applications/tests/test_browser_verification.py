@@ -18,7 +18,7 @@ class BrowserVerificationTests(TestCase):
             status=Application.Status.EMAIL_VERIFIED,
             data={"step5-student": {"legal_first_name": "Private"}},
         )
-        self.args = {"app_id": self.application.application_id}
+        self.args = {"application_id": self.application.application_id}
         self.access = reverse("apply_browser_verification", kwargs=self.args)
 
     def verify(self, client, code="123456"):

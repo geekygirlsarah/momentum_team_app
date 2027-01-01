@@ -17,11 +17,10 @@ from programs.models import Program
 class CustomQuestionPersistenceTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Questions", slug="question-persist", subdomain="question-persist"
+            name="Questions", subdomain="question-persist"
         )
         self.other = Organization.objects.create(
             name="Other",
-            slug="question-persist-other",
             subdomain="question-persist-other",
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
@@ -134,7 +133,7 @@ class CustomQuestionPersistenceTests(TestCase):
             ),
         ):
             response = MentorClearanceInterestView.as_view()(
-                request, app_id=self.app.application_id
+                request, application_id=self.app.application_id
             )
 
         self.assertEqual(response.status_code, 302)
@@ -160,7 +159,7 @@ class CustomQuestionPersistenceTests(TestCase):
             ),
         ):
             response = MentorClearanceInterestView.as_view()(
-                request, app_id=self.app.application_id
+                request, application_id=self.app.application_id
             )
 
         self.assertEqual(response.status_code, 302)

@@ -32,7 +32,7 @@ python_functions = ["test_*"]
 addopts = "--parallel=auto -v"
 
 [tool.coverage.run]
-source = ["programs", "applications", "attendance", "orders", "audit", "api", "GoSAdminPortal"]
+source = ["programs", "applications", "attendance", "orders", "audit", "api", "momentum"]
 omit = [
     "*/tests/*",
     "*/migrations/*",

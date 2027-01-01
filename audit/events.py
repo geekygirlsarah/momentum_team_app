@@ -38,6 +38,8 @@ class AuditEvent(models.TextChoices):
     RECORDS_MERGED = "RECORDS_MERGED", "Duplicate records merged"
 
     # --- Deletion ---
+    RECORD_CREATED = "RECORD_CREATED", "Record created"
+    RECORD_UPDATED = "RECORD_UPDATED", "Record updated"
     RECORD_DELETED = "RECORD_DELETED", "Record deleted"
 
     # --- Sensitive Data Access ---

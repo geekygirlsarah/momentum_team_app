@@ -9,8 +9,9 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -33,13 +34,11 @@ from programs.utils.profile_rate_limit import check_profile_rate_limit
 class AdultProfileRateLimitTests(TestCase):
     def setUp(self):
         caches["security"].clear()
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.mentor = self.create_user("mentor", "Mentor")
         RolePermission.objects.update_or_create(
             organization=self.organization,
@@ -90,12 +89,9 @@ class AdultProfileRateLimitTests(TestCase):
             scoped_login(self.client, user, platform=True, host="localhost")
             return
         organization = organization or self.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -169,7 +165,7 @@ class AdultProfileRateLimitTests(TestCase):
         self.assertLessEqual(int(response["Retry-After"]), 120)
 
     def test_denied_and_foreign_adults_do_not_consume_budget(self):
-        foreign_org = Organization.objects.create(name="Foreign", slug="foreign")
+        foreign_org = Organization.objects.create(name="Foreign", subdomain="foreign")
         foreign = Adult.objects.create(
             organization=foreign_org, legal_first_name="Foreign", last_name="Adult"
         )
@@ -236,7 +232,7 @@ class AdultProfileRateLimitTests(TestCase):
 
     def test_rate_limit_service_separates_same_user_budgets_by_organization(self):
         other_org = Organization.objects.create(
-            name="Other", slug="adult-throttle-other", subdomain="adult-throttle-other"
+            name="Other", subdomain="adult-throttle-other"
         )
         for _ in range(2):
             allowed, retry_after = check_profile_rate_limit(

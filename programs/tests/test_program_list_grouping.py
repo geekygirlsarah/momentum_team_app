@@ -4,8 +4,9 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 
@@ -19,13 +20,11 @@ class ProgramListGroupingTests(TestCase):
         )  # nosec B106
         group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(group)
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.membership = UserOrganizationMembership.objects.create(
             user=self.user,
             organization=self.organization,
@@ -59,9 +58,7 @@ class ProgramListGroupingTests(TestCase):
 
     def test_other_organization_lead_cannot_access_program_list(self):
         self.membership.delete()
-        other = Organization.objects.create(
-            name="Other Team", slug="other-team", subdomain="other-team"
-        )
+        other = Organization.objects.create(name="Other Team", subdomain="other-team")
         UserOrganizationMembership.objects.create(
             user=self.user, organization=other, role="LeadMentor", is_active=True
         )

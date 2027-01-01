@@ -14,11 +14,10 @@ from programs.models import Program
 class ApplicationReminderProgressTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Reminder Tests", slug="reminder-tests", subdomain="reminder-tests"
+            name="Reminder Tests", subdomain="reminder-tests"
         )
         self.other_organization = Organization.objects.create(
             name="Other Reminder Tests",
-            slug="other-reminder-tests",
             subdomain="other-reminder-tests",
         )
         self.program = Program.objects.create(

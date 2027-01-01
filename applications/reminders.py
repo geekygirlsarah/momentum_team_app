@@ -129,7 +129,9 @@ def _valid_email(value) -> str:
 def _recipient_and_url(application, phase) -> tuple[str, str]:
     if phase == ApplicationReminderDelivery.Phase.MISSING_DOCUMENTS:
         recipient = _valid_email(document_recipient(application))
-        path = reverse("apply_step10", kwargs={"app_id": application.application_id})
+        path = reverse(
+            "apply_step10", kwargs={"application_id": application.application_id}
+        )
     elif (
         application.applicant_type == Application.Type.STUDENT
         and application.status == Application.Status.AWAITING_PARENT
@@ -143,7 +145,7 @@ def _recipient_and_url(application, phase) -> tuple[str, str]:
         path = reverse(
             "apply_resume_link_with_token",
             kwargs={
-                "app_id": application.application_id,
+                "application_id": application.application_id,
                 "token": application.handoff_token,
             },
         )
@@ -152,7 +154,7 @@ def _recipient_and_url(application, phase) -> tuple[str, str]:
             return "", ""
         recipient = _valid_email(application.email)
         path = reverse(
-            "apply_resume_link", kwargs={"app_id": application.application_id}
+            "apply_resume_link", kwargs={"application_id": application.application_id}
         )
 
     return recipient, _application_email_url(application, path)

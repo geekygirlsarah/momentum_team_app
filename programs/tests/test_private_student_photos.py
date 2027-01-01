@@ -10,7 +10,7 @@ from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Student
 
@@ -26,12 +26,10 @@ class PrivateStudentPhotoTests(TestCase):
         tenant_key = secrets.token_hex(4)
         self.organization = Organization.objects.create(
             name="Photo Alpha",
-            slug=f"photo-alpha-{tenant_key}",
             subdomain=f"photo-alpha-{tenant_key}",
         )
         self.foreign_organization = Organization.objects.create(
             name="Photo Beta",
-            slug=f"photo-beta-{tenant_key}",
             subdomain=f"photo-beta-{tenant_key}",
         )
         self.student = Student.objects.create(

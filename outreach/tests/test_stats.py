@@ -254,7 +254,6 @@ class OutreachStatsTest(TestCase):
 
         other_organization = Organization.objects.create(
             name="Other Outreach Organization",
-            slug="other-outreach-organization",
             subdomain="other-outreach-organization",
         )
         isolated = get_outreach_stats_by_student(
@@ -495,7 +494,7 @@ class OutreachStatsTest(TestCase):
             name="Attendance Program", organization=organization
         )
         other_organization = Organization.objects.create(
-            name="Other Organization", slug="other-organization"
+            name="Other Organization", subdomain="other-organization"
         )
         other_program = Program.objects.create(
             name="Other Program", organization=other_organization

@@ -13,7 +13,7 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from calendar_feeds.models import CalendarFeed, CalendarFeedACL
-from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+from momentum.scheduled_jobs import JobDiagnostics
 from organizations.models import UserOrganizationMembership
 from programs.utils.contact_email import (
     profile_contact_email,
@@ -88,20 +88,6 @@ class Command(BaseCommand):
             if instances:
                 events_by_feed[feed] = instances
         return events_by_feed
-
-    def _build_body(self, feed_events, days_ahead):
-        body_lines = [f"Upcoming events for the next {days_ahead} days:\n"]
-        for feed, instances in feed_events:
-            body_lines.append(f"\n{feed.name}:")
-            for inst in instances:
-                if inst["all_day"]:
-                    date_str = inst["date"].strftime("%A, %B %d")
-                else:
-                    date_str = inst["start_datetime"].strftime("%A, %B %d at %I:%M %p")
-                body_lines.append(f"  - {inst['title']} ({date_str})")
-                if inst["location"]:
-                    body_lines.append(f"    Location: {inst['location']}")
-        return "\n".join(body_lines)
 
     def _send(self, profile, address, organization, feed_events, days_ahead):
         from organizations.utils import get_organization_email_settings
@@ -198,7 +184,6 @@ class Command(BaseCommand):
                 diagnostics.record("skipped", organization_id=organization.pk)
                 continue
             feed_events = [(feed, events_by_feed[feed]) for feed in user_feeds]
-            body = self._build_body(feed_events, days_ahead)
             diagnostics.record("planned", organization_id=organization.pk)
 
             if dry_run:

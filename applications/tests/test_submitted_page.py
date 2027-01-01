@@ -34,7 +34,9 @@ class SubmittedNamesReproductionTest(TestCase):
             },
         )
         verify_application_browser(self.client, application)
-        url = reverse("apply_submitted", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_submitted", kwargs={"application_id": application.application_id}
+        )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Jane Doe")
@@ -53,7 +55,9 @@ class SubmittedNamesReproductionTest(TestCase):
             },
         )
         verify_application_browser(self.client, application)
-        url = reverse("apply_submitted", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_submitted", kwargs={"application_id": application.application_id}
+        )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "James Smith")
@@ -72,6 +76,8 @@ class SubmittedNamesReproductionTest(TestCase):
             },
         )
         verify_application_browser(self.client, application)
-        url = reverse("apply_submitted", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_submitted", kwargs={"application_id": application.application_id}
+        )
         response = self.client.get(url)
         self.assertNotContains(response, "Secondary parent")

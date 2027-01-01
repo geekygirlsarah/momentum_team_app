@@ -14,7 +14,7 @@ from applications.models import Application
 from applications.reminders import run_application_reminder_batch
 from applications.services import applications_for_user
 from applications.views.utils import _save_step_data
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult
 
@@ -24,13 +24,11 @@ class SupersededApplicationGuardTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Superseded Alpha",
-            slug="superseded-alpha",
             subdomain="superseded-alpha",
             is_active=True,
         )
         self.other_organization = Organization.objects.create(
             name="Superseded Beta",
-            slug="superseded-beta",
             subdomain="superseded-beta",
             is_active=True,
         )
@@ -61,7 +59,10 @@ class SupersededApplicationGuardTests(TestCase):
         ):
             with self.subTest(route_name=route_name):
                 response = self.client.get(
-                    reverse(route_name, kwargs={"app_id": application.application_id}),
+                    reverse(
+                        route_name,
+                        kwargs={"application_id": application.application_id},
+                    ),
                     HTTP_HOST=self.host,
                 )
                 self.assertEqual(response.status_code, 302)
@@ -112,7 +113,7 @@ class SupersededApplicationGuardTests(TestCase):
         detail_response = self.client.get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             ),
             HTTP_HOST=self.host,
         )

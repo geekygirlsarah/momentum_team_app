@@ -4,18 +4,16 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import ProgramApplicationQuestion
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
 
 class QuestionConfigurationTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(
-            name="Questions", slug="questions", subdomain="questions"
-        )
+        self.org = Organization.objects.create(name="Questions", subdomain="questions")
         self.other = Organization.objects.create(
-            name="Other Questions", slug="other-questions", subdomain="other-questions"
+            name="Other Questions", subdomain="other-questions"
         )
         self.program = Program.objects.create(organization=self.org, name="Program")
         self.other_program = Program.objects.create(

@@ -21,15 +21,16 @@ from django.utils import timezone
 
 from applications.models import Application
 from applications.services import PENDING_STATUSES, applications_for_user
-from GoSAdminPortal.tests.scoped_auth import ScopedAuthTestMixin
+from momentum.tests.scoped_auth import ScopedAuthTestMixin
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 
 def _add_membership(user, role):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         is_active=True,
     )
@@ -52,14 +53,10 @@ def _parent_user(username="parent_user"):
 
 
 def _use_example_org_login_domain():
-    organization = Organization.objects.get(slug="gos")
-    settings = dict(organization.settings or {})
-    settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    organization = Organization.objects.get(subdomain="gos")
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = settings
-    organization.save(update_fields=["settings"])
     return organization
 
 
@@ -178,11 +175,11 @@ class DashboardPendingApplicationsTests(ScopedAuthTestMixin, TestCase):
         self.assertContains(response, app.application_id)
         self.assertContains(
             response,
-            reverse("apply_continue", kwargs={"app_id": app.application_id}),
+            reverse("apply_continue", kwargs={"application_id": app.application_id}),
         )
         self.assertContains(
             response,
-            reverse("apply_withdraw", kwargs={"app_id": app.application_id}),
+            reverse("apply_withdraw", kwargs={"application_id": app.application_id}),
         )
 
     def test_dashboard_hides_box_when_no_pending_applications(self):
@@ -223,7 +220,9 @@ class ApplicationWithdrawViewTests(ScopedAuthTestMixin, TestCase):
             self.student_user, login_email=f"{self.student_user.username}@example.test"
         )
         response = self.client.get(
-            reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_withdraw", kwargs={"application_id": self.app.application_id}
+            )
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Withdraw")
@@ -234,7 +233,9 @@ class ApplicationWithdrawViewTests(ScopedAuthTestMixin, TestCase):
             self.student_user, login_email=f"{self.student_user.username}@example.test"
         )
         response = self.client.post(
-            reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_withdraw", kwargs={"application_id": self.app.application_id}
+            )
         )
         self.assertRedirects(response, reverse("profile_dashboard"))
         self.assertFalse(Application.objects.filter(pk=self.app.pk).exists())
@@ -246,7 +247,9 @@ class ApplicationWithdrawViewTests(ScopedAuthTestMixin, TestCase):
         self.assertEqual(self.client.get(reverse("profile_dashboard")).status_code, 200)
         self.assertNotIn(self.app, applications_for_user(self.other_user))
         response = self.client.post(
-            reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_withdraw", kwargs={"application_id": self.app.application_id}
+            )
         )
         self.assertTrue(Application.objects.filter(pk=self.app.pk).exists())
         self.assertRedirects(response, reverse("profile_dashboard"))
@@ -258,13 +261,17 @@ class ApplicationWithdrawViewTests(ScopedAuthTestMixin, TestCase):
             self.student_user, login_email=f"{self.student_user.username}@example.test"
         )
         self.client.post(
-            reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_withdraw", kwargs={"application_id": self.app.application_id}
+            )
         )
         self.assertTrue(Application.objects.filter(pk=self.app.pk).exists())
 
     def test_withdraw_requires_login(self):
         response = self.client.get(
-            reverse("apply_withdraw", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_withdraw", kwargs={"application_id": self.app.application_id}
+            )
         )
         self.assertEqual(response.status_code, 302)
 
@@ -298,10 +305,13 @@ class HandoffResumeFromDashboardTests(ScopedAuthTestMixin, TestCase):
             self.parent_user, login_email=f"{self.parent_user.username}@example.test"
         )
         response = self.client.get(
-            reverse("apply_continue", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_continue", kwargs={"application_id": self.app.application_id}
+            )
         )
         verification_url = reverse(
-            "apply_browser_verification", kwargs={"app_id": self.app.application_id}
+            "apply_browser_verification",
+            kwargs={"application_id": self.app.application_id},
         )
         self.assertRedirects(response, verification_url, fetch_redirect_response=False)
         self.assertEqual(self.client.get(verification_url).status_code, 200)
@@ -316,7 +326,9 @@ class HandoffResumeFromDashboardTests(ScopedAuthTestMixin, TestCase):
 
         response = self.client.post(verification_url, {"code": "000000"})
         self.assertEqual(response.status_code, 200)
-        step7_url = reverse("apply_step7", kwargs={"app_id": self.app.application_id})
+        step7_url = reverse(
+            "apply_step7", kwargs={"application_id": self.app.application_id}
+        )
         self.assertRedirects(
             self.client.get(step7_url), verification_url, fetch_redirect_response=False
         )
@@ -337,10 +349,13 @@ class HandoffResumeFromDashboardTests(ScopedAuthTestMixin, TestCase):
         )
         self.login_as(other, login_email=f"{other.username}@example.test")
         response = self.client.get(
-            reverse("apply_continue", kwargs={"app_id": self.app.application_id})
+            reverse(
+                "apply_continue", kwargs={"application_id": self.app.application_id}
+            )
         )
         verification_url = reverse(
-            "apply_browser_verification", kwargs={"app_id": self.app.application_id}
+            "apply_browser_verification",
+            kwargs={"application_id": self.app.application_id},
         )
         self.assertRedirects(response, verification_url, fetch_redirect_response=False)
         self.assertEqual(self.client.get(verification_url).status_code, 200)
@@ -354,7 +369,9 @@ class HandoffResumeFromDashboardTests(ScopedAuthTestMixin, TestCase):
         self.assertEqual(
             self.client.post(verification_url, {"code": "654321"}).status_code, 200
         )
-        step7_url = reverse("apply_step7", kwargs={"app_id": self.app.application_id})
+        step7_url = reverse(
+            "apply_step7", kwargs={"application_id": self.app.application_id}
+        )
         self.assertRedirects(
             self.client.get(step7_url), verification_url, fetch_redirect_response=False
         )

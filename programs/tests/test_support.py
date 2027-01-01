@@ -10,8 +10,9 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.management.commands.cleanup_support_tickets import retention_cutoff
 from programs.models import Adult, Student, SupportMessage, SupportTicket
 
@@ -24,12 +25,8 @@ from programs.models import Adult, Student, SupportMessage, SupportTicket
 class SupportWorkflowTests(TestCase):
     def setUp(self):
         User = get_user_model()
-        self.org = Organization.objects.create(
-            name="Alpha", slug="alpha", subdomain="alpha"
-        )
-        self.other = Organization.objects.create(
-            name="Beta", slug="beta", subdomain="beta"
-        )
+        self.org = Organization.objects.create(name="Alpha", subdomain="alpha")
+        self.other = Organization.objects.create(name="Beta", subdomain="beta")
         self.requester = User.objects.create_user(
             username="requester", email="requester@example.test"
         )
@@ -64,12 +61,10 @@ class SupportWorkflowTests(TestCase):
             scoped_login(client, user, platform=True, host=self.root)
             return
         organization = organization or self.org
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             client,
             user,
@@ -671,7 +666,7 @@ class SupportWorkflowTests(TestCase):
 
 class SupportRetentionTests(TestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Retention", slug="retention")
+        self.org = Organization.objects.create(name="Retention", subdomain="retention")
         self.user = get_user_model().objects.create_user(username="retention")
         self.now = datetime(2026, 12, 17, 12, tzinfo=datetime_timezone.utc)
         self.cutoff = retention_cutoff(self.now)

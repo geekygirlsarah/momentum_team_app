@@ -5,7 +5,7 @@ import logging
 from django.core.exceptions import ValidationError
 
 from organizations.account_lookup import _eligible_login_accounts
-from organizations.login_email_policy import organization_login_email_allowed
+from organizations.login_email_policy import user_roles_allow_login_email
 from organizations.login_identity import normalize_login_email
 from organizations.models import AccountOwnership, ScopedLoginAddress
 
@@ -53,7 +53,7 @@ def _find_login_address(email, *, organization_id, platform, include_replacement
         .exists()
     ):
         return None
-    if not platform and not organization_login_email_allowed(
+    if not platform and not user_roles_allow_login_email(
         owner.user, address.organization, address.email
     ):
         return None

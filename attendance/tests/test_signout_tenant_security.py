@@ -24,7 +24,7 @@ from attendance.signout_utils import (
     _set_unlocked,
 )
 from attendance.signout_views import _get_config_or_404
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -65,11 +65,9 @@ class SignoutTenantSecurityTests(TestCase):
         caches["security"].clear()
         self.client = Client()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="signout-alpha", subdomain="signout-alpha"
+            name="Alpha", subdomain="signout-alpha"
         )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="signout-beta", subdomain="signout-beta"
-        )
+        self.beta = Organization.objects.create(name="Beta", subdomain="signout-beta")
         self.alpha_host = "signout-alpha.momentumteam.app"
         self.beta_host = "signout-beta.momentumteam.app"
         self.alpha_program = Program.objects.create(

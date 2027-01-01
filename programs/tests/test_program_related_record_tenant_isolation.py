@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import Application, ApplicationDocumentSubmission
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -20,9 +20,9 @@ User = get_user_model()
 
 class ProgramRelatedRecordTenantIsolationBase(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.other_organization = Organization.objects.create(
-            name="Other Organization", slug="other-related-records"
+            name="Other Organization", subdomain="other-related-records"
         )
         self.program = Program.objects.create(
             name="Local Program", organization=self.organization

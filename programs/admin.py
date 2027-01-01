@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from GoSAdminPortal.admin import SuperuserOnlyAdminMixin
+from momentum.admin import SuperuserOnlyAdminMixin
 
 from .forms import AdminStudentForm, AdultForm
 from .models import (

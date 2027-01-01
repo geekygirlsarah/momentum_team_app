@@ -56,8 +56,8 @@ class OrganizationScopeMixinTests(TestCase):
     """Tests that OrganizationScopeMixin auto-filters querysets to request.organization."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Rival Org", slug="rival")
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Rival Org", subdomain="rival")
         self.user = get_user_model().objects.create_superuser(
             username="admin", email="admin@example.com", password="pw"  # nosec B106
         )
@@ -145,8 +145,8 @@ class OrganizationFormMixinTests(TestCase):
     """Tests that OrganizationFormMixin limits choices to organization."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
-        self.other = Organization.objects.create(name="Rival Org", slug="rival")
+        self.gos = Organization.objects.get(subdomain="gos")
+        self.other = Organization.objects.create(name="Rival Org", subdomain="rival")
 
         self.s_gos = Student.objects.create(
             legal_first_name="Alice", last_name="Smith", organization=self.gos

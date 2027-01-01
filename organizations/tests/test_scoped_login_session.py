@@ -11,7 +11,7 @@ from django.test import RequestFactory, TransactionTestCase, override_settings
 
 from audit.events import AuditEvent
 from audit.models import AuditLog, LoginAddressAuditDetail
-from GoSAdminPortal.middleware import OrganizationMiddleware
+from momentum.middleware import OrganizationMiddleware
 from organizations.login_address_reservation import reserve_login_address
 from organizations.login_challenge import issue_challenge
 from organizations.models import (
@@ -34,10 +34,10 @@ class ScopedLoginSessionTests(TransactionTestCase):
     def setUp(self):
         self.factory = RequestFactory()
         self.alpha = Organization.objects.create(
-            name="Alpha", slug="login-session-alpha", subdomain="login-session-alpha"
+            name="Alpha", subdomain="login-session-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Beta", slug="login-session-beta", subdomain="login-session-beta"
+            name="Beta", subdomain="login-session-beta"
         )
         self.user = get_user_model().objects.create_user(username="login-session-user")
         self.owner = AccountOwnership.objects.create(

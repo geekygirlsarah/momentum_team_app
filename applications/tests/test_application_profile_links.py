@@ -10,12 +10,10 @@ class ApplicationProfileLinkTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Application Profiles",
-            slug="application-profiles",
             subdomain="application-profiles",
         )
         self.other_organization = Organization.objects.create(
             name="Other Application Profiles",
-            slug="other-application-profiles",
             subdomain="other-application-profiles",
         )
 

@@ -87,7 +87,7 @@ class Step5WelcomeBackBannerTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Welcome back")
@@ -101,7 +101,7 @@ class Step5WelcomeBackBannerTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step5", kwargs={"app_id": app.application_id})
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Welcome back")
@@ -132,7 +132,7 @@ class Step7WelcomeBackBannerTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Welcome back")
@@ -147,7 +147,7 @@ class Step7WelcomeBackBannerTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Welcome back")
@@ -194,7 +194,7 @@ class Step7WelcomeBackBannerTests(TestCase):
         )
         verify_application_browser(self.client, app)
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.context["welcome_back"])
@@ -239,7 +239,7 @@ class Step7WelcomeBackBannerTests(TestCase):
         verify_application_browser(self.client, app)
 
         response = self.client.get(
-            reverse("apply_step7", kwargs={"app_id": app.application_id})
+            reverse("apply_step7", kwargs={"application_id": app.application_id})
         )
 
         self.assertEqual(response.status_code, 200)

@@ -6,8 +6,9 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Enrollment,
 )
@@ -23,7 +24,7 @@ from programs.models import (
 def _add_lead_mentor_membership(user):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -33,12 +34,9 @@ def _scoped_lead_mentor_login(client, user, organization):
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     UserOrganizationMembership.objects.get_or_create(
         user=user,
         organization=organization,
@@ -56,13 +54,11 @@ def _scoped_lead_mentor_login(client, user, organization):
 class TeamSettingsTests(TestCase):
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin", password=self.password, email="admin@example.com"
         )
@@ -147,7 +143,7 @@ class TeamSettingsTests(TestCase):
         enrollment.refresh_from_db()
         self.assertEqual(enrollment.team, team)
 
-    def test_attendance_import_program_option_includes_date_range(self):
+    def test_attendance_import_wizard_lists_enabled_program(self):
         attendance_feature, _ = ProgramFeature.objects.get_or_create(
             key="attendance", defaults={"name": "Attendance"}
         )
@@ -157,11 +153,19 @@ class TeamSettingsTests(TestCase):
             end_date="2026-04-20",
         )
         program.features.add(attendance_feature)
-        resp = self.client.get(reverse("portal_settings") + "?tab=imports")
+        other_program = Program.objects.create(name="No Attendance")
+        resp = self.client.get(
+            reverse("import_wizard", kwargs={"spec_key": "attendance"})
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertContains(
             resp,
-            f'<option value="{program.id}">Build Season (2026-01-10 - 2026-04-20)</option>',
+            f'<option value="{program.id}">Build Season</option>',
+            html=True,
+        )
+        self.assertNotContains(
+            resp,
+            f'<option value="{other_program.id}">No Attendance</option>',
             html=True,
         )
 
@@ -178,7 +182,7 @@ class AssignmentTests(TestCase):
         self.user.groups.add(self.lead_group)
         _add_lead_mentor_membership(self.user)
         _scoped_lead_mentor_login(
-            self.client, self.user, Organization.objects.get(slug="gos")
+            self.client, self.user, Organization.objects.get(subdomain="gos")
         )
         self.program = Program.objects.create(name="FLL 2025")
         self.student1 = Student.objects.create(
@@ -458,7 +462,7 @@ class GroupBadgeRenderingTests(TestCase):
 
     def setUp(self):
         self.password = "password"  # nosec B105
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.program = Program.objects.create(
             name="Badge Program", organization=self.organization
         )

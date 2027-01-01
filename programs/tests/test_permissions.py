@@ -4,14 +4,14 @@ portal permissions updates, and get_user_role."""
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -25,13 +25,11 @@ from programs.permission_views import can_user_read
 
 class ProfilePermissionsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.student_user = User.objects.create_user(
             username="student_user", email="student@example.com"
         )
@@ -385,13 +383,11 @@ class ProfilePermissionsTests(TestCase):
 
 class ParentStudentEditTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.parent_user = User.objects.create_user(
             username="parent_user",
             email="parent@example.com",
@@ -503,15 +499,11 @@ class StudentEditUpdatesExistingRecordTest(TestCase):
     """Editing a Student via StudentUpdateView must update the existing record."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(
-            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
-        )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="staff",
             email="staff@example.com",
@@ -616,15 +608,11 @@ class ApplicationConversionDeduplicatesStudentTest(TestCase):
 
 class ProgramPermissionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
-        )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -633,9 +621,7 @@ class ProgramPermissionTests(TestCase):
         self.lead_mentor_user.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor_user,
-            organization=Organization.objects.get(
-                slug=settings.DEFAULT_ORGANIZATION_SLUG
-            ),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -884,15 +870,11 @@ class ProgramPermissionTests(TestCase):
 
 class FinancePermissionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
-        )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_mentor_user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -1109,13 +1091,11 @@ class MentorAdultAccessTests(TestCase):
     """Mentors should only see Adults who are parents with a student in an active program."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.mentor_user = User.objects.create_user(
             username="mentor_user",
             email="mentor@example.com",
@@ -1221,13 +1201,11 @@ class MentorAdultAccessTests(TestCase):
 
 class RoleProtectionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.mentor_user = User.objects.create_user(
             username="mentor", email="mentor@example.com"
         )
@@ -1340,15 +1318,11 @@ class RoleProtectionTests(TestCase):
 
 class PortalPermissionsUpdateTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(
-            slug=settings.DEFAULT_ORGANIZATION_SLUG
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
-        )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_mentor = User.objects.create_user(
             username="lead_mentor_user",
             email="lead@example.com",
@@ -1357,9 +1331,7 @@ class PortalPermissionsUpdateTests(TestCase):
         self.lead_mentor.groups.add(self.lead_mentor_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(
-                slug=settings.DEFAULT_ORGANIZATION_SLUG
-            ),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -1499,7 +1471,7 @@ class PortalPermissionsUpdateTests(TestCase):
 
 class GetUserRoleTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
 
     def test_superuser_is_lead_mentor(self):
         from programs.permission_views import get_user_role
@@ -1623,7 +1595,7 @@ class UserRoleFlagTests(TestCase):
     """
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
 
     def test_parent_only(self):
         from programs.permission_views import (

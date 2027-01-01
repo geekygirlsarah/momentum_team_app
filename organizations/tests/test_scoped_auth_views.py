@@ -26,6 +26,7 @@ from organizations.models import (
     InvitationVerificationChallenge,
     Organization,
     OrganizationInvitation,
+    OrganizationSettings,
     UserOrganizationMembership,
 )
 from organizations.scoped_auth_session import (
@@ -33,6 +34,7 @@ from organizations.scoped_auth_session import (
     bind_authenticated_session,
 )
 from organizations.scoped_auth_views import CHALLENGE_SESSION_KEY, NEXT_SESSION_KEY
+from organizations.utils import update_organization_settings
 from programs.models import Adult, Student
 
 User = get_user_model()
@@ -49,7 +51,7 @@ ROOT_DOMAIN = "momentumteam.app"
 class FirstProfileLoginTests(TransactionTestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Profile Team", slug="profile-login", subdomain="profile-login"
+            name="Profile Team", subdomain="profile-login"
         )
         self.host = "profile-login.momentumteam.app"
         self.url = reverse("tenant_login")
@@ -208,7 +210,7 @@ class FirstProfileLoginTests(TransactionTestCase):
         self.assertIsNone(self.profile.user_id)
 
     def test_other_organization_profile_does_not_block_first_login(self):
-        other = Organization.objects.create(name="Other", slug="profile-other")
+        other = Organization.objects.create(name="Other", subdomain="profile-other")
         Adult.objects.create(
             organization=other,
             legal_first_name="Other",
@@ -297,14 +299,16 @@ class FirstProfileLoginTests(TransactionTestCase):
 
     def test_role_address_policy_is_rechecked_after_code(self):
         _, code = self.request_code()
-        self.org.settings.update(
-            {
-                "org_account_enabled": True,
-                "org_email_domain": "team.example.test",
-                "force_parent_org_email": True,
-            }
+        update_organization_settings(
+            self.org,
+            dict(
+                {
+                    "org_account_enabled": True,
+                    "org_email_domain": "team.example.test",
+                    "force_parent_org_email": True,
+                }
+            ),
         )
-        self.org.save(update_fields=["settings"])
         self.verify(code)
         self.profile.refresh_from_db()
         self.assertIsNone(self.profile.user_id)
@@ -467,9 +471,7 @@ class FirstProfileLoginTests(TransactionTestCase):
         )
 
     def test_wrong_code_and_foreign_host_do_not_create_account(self):
-        other = Organization.objects.create(
-            name="Other", slug="profile-other", subdomain="profile-other"
-        )
+        other = Organization.objects.create(name="Other", subdomain="profile-other")
         _, code = self.request_code()
         self.verify("000000" if code != "000000" else "111111")
         self.verify(code, host=f"{other.subdomain}.{ROOT_DOMAIN}")
@@ -513,10 +515,10 @@ class FirstProfileLoginTests(TransactionTestCase):
 class InvitedLeadMentorBootstrapTests(TransactionTestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Inviting Team", slug="invite-alpha", subdomain="invite-alpha"
+            name="Inviting Team", subdomain="invite-alpha"
         )
         self.other = Organization.objects.create(
-            name="Other Team", slug="invite-beta", subdomain="invite-beta"
+            name="Other Team", subdomain="invite-beta"
         )
         self.inviter = User.objects.create_user(username="inviting-lead")
         UserOrganizationMembership.objects.create(
@@ -610,12 +612,14 @@ class InvitedLeadMentorBootstrapTests(TransactionTestCase):
         )
 
     def test_forced_mentor_email_policy_blocks_off_domain_invitation(self):
-        self.org.settings = {
-            "org_account_enabled": True,
-            "org_email_domain": "school.example",
-            "force_mentor_org_email": True,
-        }
-        self.org.save(update_fields=["settings"])
+        update_organization_settings(
+            self.org,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "school.example",
+                "force_mentor_org_email": True,
+            },
+        )
 
         response, code = self.request_code()
 
@@ -903,12 +907,8 @@ class InvitedLeadMentorBootstrapTests(TransactionTestCase):
 )
 class ScopedAuthenticationEntryPointTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
-            name="Alpha", slug="auth-alpha", subdomain="auth-alpha"
-        )
-        self.beta = Organization.objects.create(
-            name="Beta", slug="auth-beta", subdomain="auth-beta"
-        )
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="auth-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="auth-beta")
         self.alpha_user, self.alpha_owner = self.make_owner(
             "scoped-alpha", "shared@example.test", self.alpha
         )
@@ -960,21 +960,24 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
             REMOTE_ADDR="192.0.2.20",
         )
 
+    @override_settings(DEFAULT_REPLY_TO_EMAIL="platform-support@example.test")
     def test_login_branding_and_portal_contact_are_organization_specific(self):
         self.alpha.set_setting("contact_email", "portal@example.test")
-        self.alpha.organization_settings.set_setting(
-            "email_settings",
+        update_organization_settings(
+            self.alpha,
             {
-                "wordmark_url": "https://example.test/alpha.png",
-                "contact_email": "branding@example.test",
+                "email_settings": {
+                    "wordmark_url": "https://example.test/alpha.png",
+                    "contact_email": "branding@example.test",
+                }
             },
         )
         response = self.tenant_client.get(
             reverse("tenant_login"), HTTP_HOST=f"auth-alpha.{ROOT_DOMAIN}"
         )
         self.assertContains(response, 'src="https://example.test/alpha.png"')
-        self.assertContains(response, 'href="mailto:portal@example.test"')
-        self.assertNotContains(response, "branding@example.test")
+        self.assertContains(response, 'href="mailto:branding@example.test"')
+        self.assertNotContains(response, "portal@example.test")
 
         response = self.other_tenant_client.get(
             reverse("tenant_login"), HTTP_HOST=f"auth-beta.{ROOT_DOMAIN}"
@@ -982,7 +985,8 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         self.assertNotContains(response, 'class="bi bi-buildings d-block fs-1 mb-2"')
         self.assertNotContains(response, 'alt="Beta logo"')
         self.assertNotContains(response, "portal@example.test")
-        self.assertNotContains(response, "reply@example.com")
+        self.assertNotContains(response, "branding@example.test")
+        self.assertContains(response, 'href="mailto:platform-support@example.test"')
 
     def test_pending_login_prioritizes_code_for_known_and_unknown_addresses(self):
         for address in ("shared@example.test", "unknown@example.test"):
@@ -1034,7 +1038,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
 
     def test_legacy_authentication_is_inaccessible_when_scoped(self):
         with self.assertRaises(Resolver404):
-            resolve("/accounts/login/", urlconf="GoSAdminPortal.scoped_urls")
+            resolve("/accounts/login/", urlconf="momentum.scoped_urls")
         for host, login_name in (
             (f"auth-alpha.{ROOT_DOMAIN}", "tenant_login"),
             (ROOT_DOMAIN, "platform_admin:login"),
@@ -1272,7 +1276,7 @@ class ScopedAuthenticationEntryPointTests(TransactionTestCase):
         )
 
     def test_legacy_provisioning_fails_closed_in_scoped_mode(self):
-        from GoSAdminPortal.adapter import _find_or_provision_user_for_email
+        from momentum.adapter import _find_or_provision_user_for_email
 
         with self.assertRaises(PermissionDenied):
             _find_or_provision_user_for_email("shared@example.test")

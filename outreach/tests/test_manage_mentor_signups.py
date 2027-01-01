@@ -137,7 +137,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
     def test_group_and_other_organization_lead_cannot_manage_signups(self):
         self.mentor_user.groups.add(self.lead_mentor_group)
         other = Organization.objects.create(
-            name="Other Organization", slug="other", subdomain="other"
+            name="Other Organization", subdomain="other"
         )
         UserOrganizationMembership.objects.create(
             user=self.mentor_user, organization=other, role="LeadMentor", is_active=True
@@ -145,7 +145,7 @@ class OutreachManageMentorSignupsViewTest(TestCase):
         self.assertTrue(
             UserOrganizationMembership.objects.filter(
                 user=self.mentor_user,
-                organization__slug="gos",
+                organization__subdomain="gos",
                 role="Mentor",
                 is_active=True,
             ).exists()

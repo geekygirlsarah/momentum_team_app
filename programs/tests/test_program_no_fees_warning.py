@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Adult, Fee, Program
 
@@ -16,7 +16,7 @@ WARNING_TEXT = "No fees have been added to this program yet"
 
 class ProgramNoFeesWarningTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="lead", password="password123"
         )  # nosec B106
@@ -81,7 +81,7 @@ class ProgramNoFeesWarningRenderingTests(TestCase):
     """Verify the banner is a Bootstrap warning alert (not inline styled)."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.lead_user = User.objects.create_user(
             username="render_lead", password="password123"
         )  # nosec B106

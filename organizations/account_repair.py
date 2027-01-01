@@ -432,7 +432,7 @@ def user_relation_fields():
                 yield model, relation
 
 
-def organization_membership_set(user, *, lock=False):
+def organization_membership_tuples(user, *, lock=False):
     memberships = UserOrganizationMembership.objects.filter(user_id=user.pk)
     if lock:
         memberships = memberships.select_for_update()
@@ -481,7 +481,7 @@ def _membership_rows(source, target):
     def by_key(user):
         return {
             (org_id, role): is_active
-            for org_id, role, is_active in organization_membership_set(user)
+            for org_id, role, is_active in organization_membership_tuples(user)
         }
 
     source_rows, target_rows = by_key(source), by_key(target)
@@ -517,9 +517,9 @@ def plan_account_merge(source, target):
             "ownership tools first."
         )
     plan.membership_rows = _membership_rows(source, target)
-    plan.memberships_match = organization_membership_set(
+    plan.memberships_match = organization_membership_tuples(
         source
-    ) == organization_membership_set(target)
+    ) == organization_membership_tuples(target)
     if not plan.memberships_match:
         plan.refusals.append(MEMBERSHIP_MISMATCH)
 
@@ -660,8 +660,8 @@ def apply_account_merge(
     with transaction.atomic():
         locked = {pk: _lock_account(pk) for pk in sorted((source_id, target_id))}
         source, target = locked[source_id], locked[target_id]
-        organization_membership_set(source, lock=True)
-        organization_membership_set(target, lock=True)
+        organization_membership_tuples(source, lock=True)
+        organization_membership_tuples(target, lock=True)
         plan = plan_account_merge(source, target)
         if plan.refusals:
             raise RepairRefused(" ".join(plan.refusals))

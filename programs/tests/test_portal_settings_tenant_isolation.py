@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import KioskConfig
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -28,12 +28,10 @@ class PortalSettingsTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Settings Alpha",
-            slug="settings-alpha",
             subdomain="settings-alpha",
         )
         self.beta = Organization.objects.create(
             name="Settings Beta",
-            slug="settings-beta",
             subdomain="settings-beta",
         )
         self.alpha_program = Program.objects.create(

@@ -5,8 +5,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Enrollment, Program, Student
 
 
@@ -17,13 +18,11 @@ class DashboardActiveStudentsMetricTests(TestCase):
     """
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
             username="metrics_lead",
@@ -76,7 +75,7 @@ class DashboardActiveStudentsMetricTests(TestCase):
     @staticmethod
     def _make_student(graduated=False):
         return Student.objects.create(
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             legal_first_name="Metric",
             last_name=f"Student{Student.objects.count()}",
             graduation_year=2027,

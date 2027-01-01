@@ -21,7 +21,7 @@ from calendar_feeds.models import (
     CalendarFeedACL,
     EventException,
 )
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import (
     Organization,
     OrganizationSettings,
@@ -566,7 +566,7 @@ class WeeklyDigestServiceTests(TestCase):
 
     def test_mentor_digest_excludes_foreign_outreach_travel_and_attendance(self):
         foreign_org = Organization.objects.create(
-            name="Digest Beta", slug="digest-beta", subdomain="digest-beta"
+            name="Digest Beta", subdomain="digest-beta"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org,
@@ -1089,17 +1089,11 @@ class WeeklyDigestServiceTests(TestCase):
             get_organization_timezone(organization), timezone.get_default_timezone()
         )
 
-    def test_structured_organization_timezone_is_used_when_shared_setting_is_missing(
-        self,
-    ):
+    def test_canonical_organization_timezone_is_used(self):
         from organizations.utils import get_organization_timezone
 
         organization = self.student.organization
-        organization.settings = {}
-        OrganizationSettings.objects.update_or_create(
-            organization=organization,
-            defaults={"data": {"time_zone": "Europe/London"}},
-        )
+        update_organization_settings(organization, {"time_zone": "Europe/London"})
 
         self.assertEqual(get_organization_timezone(organization).key, "Europe/London")
 
@@ -1171,12 +1165,10 @@ class WeeklyDigestCalendarTenantIsolationTests(TestCase):
         self.today = timezone.localdate()
         self.alpha = Organization.objects.create(
             name="Digest Calendar Alpha",
-            slug="digest-calendar-alpha",
             subdomain="digest-calendar-alpha",
         )
         self.beta = Organization.objects.create(
             name="Digest Calendar Beta",
-            slug="digest-calendar-beta",
             subdomain="digest-calendar-beta",
         )
 
@@ -1440,12 +1432,10 @@ class WeeklyDigestRelationshipTenantIsolationTests(TestCase):
         self.today = timezone.localdate()
         self.alpha = Organization.objects.create(
             name="Digest Data Alpha",
-            slug="digest-data-alpha",
             subdomain="digest-data-alpha",
         )
         self.beta = Organization.objects.create(
             name="Digest Data Beta",
-            slug="digest-data-beta",
             subdomain="digest-data-beta",
         )
         self.student_user = User.objects.create_user(
@@ -1812,7 +1802,7 @@ class SendWeeklyDigestCommandTests(TestCase):
             "send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_weekly_digest", force=True, stdout=self.out)
         self.assertGreater(dispatch.call_count, 0)
         completion = logs.records[-1].getMessage()
@@ -1830,7 +1820,7 @@ class SendWeeklyDigestCommandTests(TestCase):
             "get_weekly_digest_recipients",
             return_value=[],
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command(
                     "send_weekly_digest",
                     dry_run=True,

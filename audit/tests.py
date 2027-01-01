@@ -2,32 +2,39 @@ import json
 import logging
 from pathlib import Path
 
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
-from django.test import RequestFactory, TestCase
+from django.forms import modelform_factory
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.views.generic.edit import CreateView, UpdateView
 
 from applications.models import Application
 from audit.events import AuditEvent
 from audit.logging_handlers import AuditStderrHandler, AuditStdoutHandler
 from audit.models import AuditLog
 from audit.service import log_deletion, log_event
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import get_default_organization
+from momentum.tests.scoped_auth import scoped_login
 from orders.models import Order, OrderItem, Vendor
 from organizations.models import UserOrganizationMembership
-from organizations.utils import get_default_organization
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
     Enrollment,
+    Fee,
+    Payment,
     Program,
     ProgramFeature,
     School,
     SchoolDistrict,
     Student,
 )
+from programs.views.mixins import LogFormSaveMixin
 
 User = get_user_model()
 
@@ -45,13 +52,9 @@ def _scoped_test_login(client, user, *, platform=False):
     if platform:
         return scoped_login(client, user, platform=True)
     organization = get_default_organization()
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,
@@ -59,6 +62,177 @@ def _scoped_test_login(client, user, *, platform=False):
         host="testserver",
         login_email=f"{user.username}@example.test",
     )
+
+
+class FormAuditCoverageTests(TestCase):
+    def test_create_and_update_are_audited_without_logging_values(self):
+        organization = get_default_organization()
+        user = User.objects.create_user(username="form-audit-user")
+        form_class = modelform_factory(School, fields=["name", "city"])
+
+        class SchoolCreate(LogFormSaveMixin, CreateView):
+            model = School
+            success_url = "/"
+
+            def form_valid(self, form):
+                form.instance.organization = self.request.organization
+                return super().form_valid(form)
+
+        class SchoolUpdate(LogFormSaveMixin, UpdateView):
+            model = School
+            success_url = "/"
+
+        factory = RequestFactory()
+        create = factory.post("/", {"name": "Private School", "city": "Old City"})
+        create.organization = organization
+        create.user = user
+        with self.assertLogs("programs.forms", level="INFO") as forms_log:
+            with self.assertLogs("audit", level="INFO") as audit_log:
+                response = SchoolCreate.as_view(form_class=form_class)(create)
+        self.assertEqual(response.status_code, 302)
+        school = School.objects.get(organization=organization, name="Private School")
+        created = AuditLog.objects.get(
+            event=AuditEvent.RECORD_CREATED,
+            resource_id=str(school.pk),
+            resource_type="School",
+        )
+        self.assertEqual(created.organization, organization)
+        self.assertEqual(created.after["city"], "Old City")
+        self.assertNotIn("Old City", " ".join(forms_log.output + audit_log.output))
+        self.assertNotIn(
+            "Private School", " ".join(forms_log.output + audit_log.output)
+        )
+
+        update = factory.post("/", {"name": "Private School", "city": "New City"})
+        update.organization = organization
+        update.user = user
+        with self.assertLogs("programs.forms", level="INFO") as forms_log:
+            with self.assertLogs("audit", level="INFO") as audit_log:
+                response = SchoolUpdate.as_view(form_class=form_class)(
+                    update, pk=school.pk
+                )
+        self.assertEqual(response.status_code, 302)
+        changed = AuditLog.objects.get(
+            event=AuditEvent.RECORD_UPDATED,
+            resource_id=str(school.pk),
+            resource_type="School",
+        )
+        self.assertEqual(changed.organization, organization)
+        self.assertEqual(changed.before["city"], "Old City")
+        self.assertEqual(changed.after["city"], "New City")
+        self.assertNotIn("New City", " ".join(forms_log.output + audit_log.output))
+        self.assertNotIn("Old City", " ".join(forms_log.output + audit_log.output))
+
+    def test_program_fee_and_payment_edits_are_tenant_attributed(self):
+        organization = get_default_organization()
+        user = User.objects.create_user(username="financial-audit-user")
+        program = Program.objects.create(organization=organization, name="Old Program")
+        student = Student.objects.create(
+            organization=organization, legal_first_name="Test", last_name="Student"
+        )
+        Enrollment.objects.create(
+            organization=organization, program=program, student=student
+        )
+        fee = Fee.objects.create(
+            organization=organization, program=program, name="Fee", amount="10.00"
+        )
+        payment = Payment.objects.create(
+            organization=organization,
+            program=program,
+            student=student,
+            amount="20.00",
+            paid_on="2026-01-01",
+        )
+        cases = (
+            (program, "name", "New Program", "Old Program", "New Program"),
+            (fee, "amount", "11.00", "10.00", "11.00"),
+            (payment, "amount", "21.00", "20.00", "21.00"),
+        )
+        for instance, field, value, before, after in cases:
+            with self.subTest(model=type(instance).__name__):
+                form_class = modelform_factory(type(instance), fields=[field])
+
+                class RecordUpdate(LogFormSaveMixin, UpdateView):
+                    model = type(instance)
+                    success_url = "/"
+
+                request = RequestFactory().post("/", {field: value})
+                request.organization = organization
+                request.user = user
+                response = RecordUpdate.as_view(form_class=form_class)(
+                    request, pk=instance.pk
+                )
+                self.assertEqual(response.status_code, 302)
+                entry = AuditLog.objects.get(
+                    organization=organization,
+                    event=AuditEvent.RECORD_UPDATED,
+                    resource_type=type(instance).__name__,
+                    resource_id=str(instance.pk),
+                )
+                self.assertEqual(entry.before[field], before)
+                self.assertEqual(entry.after[field], after)
+
+    def test_sensitive_audit_fields_remain_redacted_in_database_and_logs(self):
+        organization = get_default_organization()
+        school = School.objects.create(organization=organization, name="Audit School")
+        request = RequestFactory().get("/")
+        request.organization = organization
+        request.user = User.objects.create_user(username="redaction-audit-user")
+        with self.assertLogs("audit", level="INFO") as logs:
+            entry = log_event(
+                request=request,
+                event=AuditEvent.RECORD_UPDATED,
+                resource=school,
+                before={"medical_notes": "private old value"},
+                after={"medical_notes": "private new value"},
+            )
+        self.assertEqual(entry.before["medical_notes"], "[REDACTED]")
+        self.assertEqual(entry.after["medical_notes"], "[REDACTED]")
+        self.assertNotIn("private old value", " ".join(logs.output))
+        self.assertNotIn("private new value", " ".join(logs.output))
+
+    @override_settings(FILE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    def test_profile_edit_redacts_encrypted_medical_values(self):
+        organization = get_default_organization()
+        student = Student.objects.create(
+            organization=organization,
+            legal_first_name="Old name",
+            last_name="Student",
+            allergies="old private medical value",
+        )
+        form_class = modelform_factory(
+            Student, fields=["legal_first_name", "allergies"]
+        )
+
+        class StudentUpdate(LogFormSaveMixin, UpdateView):
+            model = Student
+            success_url = "/"
+
+        request = RequestFactory().post(
+            "/",
+            {"legal_first_name": "New name", "allergies": "new private medical value"},
+        )
+        request.organization = organization
+        request.user = User.objects.create_user(username="medical-form-audit")
+        with self.assertLogs("programs.forms", level="INFO") as forms_log:
+            with self.assertLogs("audit", level="INFO") as audit_log:
+                response = StudentUpdate.as_view(form_class=form_class)(
+                    request, pk=student.pk
+                )
+        self.assertEqual(response.status_code, 302)
+        entry = AuditLog.objects.get(
+            organization=organization,
+            event=AuditEvent.CONTACT_INFO_UPDATED,
+            resource_type="Student",
+            resource_id=str(student.pk),
+        )
+        self.assertEqual(entry.before["legal_first_name"], "Old name")
+        self.assertEqual(entry.after["legal_first_name"], "New name")
+        self.assertEqual(entry.before["allergies"], "[REDACTED]")
+        self.assertEqual(entry.after["allergies"], "[REDACTED]")
+        output = " ".join(forms_log.output + audit_log.output)
+        self.assertNotIn("old private medical value", output)
+        self.assertNotIn("new private medical value", output)
 
 
 class AuditLogTest(TestCase):
@@ -132,7 +306,7 @@ class AuditLogTest(TestCase):
 
         _scoped_test_login(self.client, self.lead_user)
         url = reverse(
-            "application_review_approve", kwargs={"app_id": app.application_id}
+            "application_review_approve", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -525,7 +699,7 @@ class AuditDigestCommandTest(TestCase):
 
         from django.core.management import call_command
 
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("audit_digest", stdout=StringIO())
         start, end = [record.getMessage() for record in logs.records]
         run_id = start.split("run_id=")[1].split()[0]
@@ -915,7 +1089,7 @@ class ApplicationDeleteAuditTests(TestCase):
         app_pk = self.app.pk
         app_id = self.app.application_id
         response = self.client.post(
-            reverse("application_review_delete", kwargs={"app_id": app_id})
+            reverse("application_review_delete", kwargs={"application_id": app_id})
         )
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Application.objects.filter(pk=app_pk).exists())

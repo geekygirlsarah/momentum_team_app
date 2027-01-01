@@ -34,8 +34,6 @@ DEFAULT_ORGANIZATION_SETTINGS = {
         "signout-sheet": True,
     },
     "email_settings": {},
-    "portal_title": "",
-    "footer_tagline": "",
     "org_account_enabled": False,
     "org_account_name": "",
     "org_email_domain": "",
@@ -44,23 +42,6 @@ DEFAULT_ORGANIZATION_SETTINGS = {
     "force_parent_org_email": False,
     "force_alumni_org_email": False,
 }
-
-SHARED_ORGANIZATION_SETTING_KEYS = (
-    "portal_title",
-    "footer_tagline",
-    "contact_email",
-    "phone",
-    "time_zone",
-    "theme_color",
-    "allowed_domains",
-    "org_account_enabled",
-    "org_account_name",
-    "org_email_domain",
-    "force_mentor_org_email",
-    "force_student_org_email",
-    "force_parent_org_email",
-    "force_alumni_org_email",
-)
 
 
 def generate_domain_verification_token():
@@ -135,26 +116,15 @@ class Organization(models.Model):
         max_length=200,
         help_text="Display name of the organization.",
     )
-    slug = models.SlugField(
-        max_length=100,
-        unique=True,
-        help_text="URL-safe identifier for this organization (e.g. 'robotics-club').",
-    )
     subdomain = models.SlugField(
         max_length=100,
         unique=True,
-        null=True,
-        blank=True,
-        help_text="Optional subdomain this organization is served under (reserved for future routing).",
+        verbose_name="Team subdomain",
+        help_text="Team address beneath the Momentum root domain (e.g. 'robotics-club').",
     )
     is_active = models.BooleanField(
         default=True,
         help_text="Inactive organizations are hidden from routing once scoping is enabled.",
-    )
-    settings = models.JSONField(
-        default=dict,
-        blank=True,
-        help_text="Free-form key/value settings for this organization.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -162,40 +132,28 @@ class Organization(models.Model):
     class Meta:
         ordering = ["name"]
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if not isinstance(self.settings, SettingsDict):
-            self.settings = SettingsDict(self.settings)
-
-    @classmethod
-    def from_db(cls, db, field_names, values, **kwargs):
-        instance = super().from_db(db, field_names, values, **kwargs)
-        if not isinstance(instance.settings, SettingsDict):
-            instance.settings = SettingsDict(instance.settings)
-        return instance
-
-    def refresh_from_db(self, using=None, fields=None, **kwargs):
-        super().refresh_from_db(using=using, fields=fields, **kwargs)
-        if not isinstance(self.settings, SettingsDict):
-            self.settings = SettingsDict(self.settings)
-
     def __str__(self):
         return self.name
 
     def get_setting(self, key, default=None):
         """Retrieve a setting for this organization, falling back to defaults."""
-        return self.settings.get(key, default)
+        from organizations.utils import get_organization_setting
+
+        return get_organization_setting(self, key, default)
 
     def set_setting(self, key, value, save=True):
         """Set a setting value on this organization and optionally save."""
-        if save and self.pk and key in SHARED_ORGANIZATION_SETTING_KEYS:
-            locked_org, _ = _save_shared_organization_setting(self, key, value)
-            self.settings = locked_org.settings
-            self.updated_at = locked_org.updated_at
-            return
-        self.settings[key] = value
         if save:
-            self.save(update_fields=["settings", "updated_at"])
+            from organizations.utils import update_organization_settings
+
+            update_organization_settings(self, {key: value})
+            return
+        try:
+            config = self.organization_settings
+        except OrganizationSettings.DoesNotExist:
+            config = OrganizationSettings(organization=self)
+        config.data = {**(config.data or {}), key: value}
+        self.organization_settings = config
 
     def is_org_email(self, email: str) -> bool:
         """Check if the given email belongs to this organization's institutional domain."""
@@ -235,12 +193,7 @@ class Organization(models.Model):
 
 
 class OrganizationSettings(models.Model):
-    """Structured settings scoped to an organization.
-
-    ``Organization.settings`` is good for quick free-form keys; this model is
-    reserved for typed settings as multi-tenancy grows (branding, defaults,
-    feature flags, etc.). Phase 1 ships a OneToOne row per organization.
-    """
+    """The single persisted settings document for an organization."""
 
     organization = models.OneToOneField(
         Organization,
@@ -262,34 +215,21 @@ class OrganizationSettings(models.Model):
         return f"{self.organization} settings"
 
     def get_setting(self, key, default=None):
-        """Retrieve setting from data, or organization.settings, or DEFAULT_ORGANIZATION_SETTINGS."""
-        if key in SHARED_ORGANIZATION_SETTING_KEYS and self.organization:
-            organization_settings = self.organization.settings
-            if dict.__contains__(organization_settings, key):
-                return dict.__getitem__(organization_settings, key)
-        if isinstance(self.data, dict) and key in self.data:
-            return self.data[key]
-        if self.organization:
-            val = self.organization.settings.get(key, None)
-            if val is not None:
-                return val
-        return DEFAULT_ORGANIZATION_SETTINGS.get(key, default)
+        """Retrieve a saved setting with the standard organization defaults."""
+        return SettingsDict(self.data).get(key, default)
 
     def set_setting(self, key, value, save=True):
         """Set a setting in self.data and optionally save."""
-        if save and self.organization_id and key in SHARED_ORGANIZATION_SETTING_KEYS:
-            locked_org, settings_obj = _save_shared_organization_setting(
-                self.organization, key, value
-            )
-            self.organization = locked_org
+        if save:
+            from organizations.utils import update_organization_settings
+
+            settings_obj = update_organization_settings(self.organization, {key: value})
             self.data = settings_obj.data
             self.updated_at = settings_obj.updated_at
             return
         if not isinstance(self.data, dict):
             self.data = {}
         self.data[key] = value
-        if save:
-            self.save(update_fields=["data", "updated_at"])
 
     @property
     def champion_label(self):
@@ -376,32 +316,6 @@ class OrganizationSettings(models.Model):
     @property
     def email_settings(self):
         return self.get_setting("email_settings", {})
-
-
-def _save_shared_organization_setting(organization, key, value):
-    """Update a shared setting in both stores without replacing either document."""
-    with transaction.atomic():
-        locked_org = Organization.objects.select_for_update().get(pk=organization.pk)
-        organization_data = (
-            dict(locked_org.settings) if isinstance(locked_org.settings, dict) else {}
-        )
-        organization_data[key] = value
-        locked_org.settings = organization_data
-        locked_org.save(update_fields=["settings", "updated_at"])
-
-        (
-            settings_obj,
-            _,
-        ) = OrganizationSettings.objects.select_for_update().get_or_create(
-            organization=locked_org
-        )
-        settings_data = (
-            dict(settings_obj.data) if isinstance(settings_obj.data, dict) else {}
-        )
-        settings_data[key] = value
-        settings_obj.data = settings_data
-        settings_obj.save(update_fields=["data", "updated_at"])
-    return locked_org, settings_obj
 
 
 def organization_user_display_name(user, organization_id):
@@ -1245,11 +1159,11 @@ class OrganizationDomain(models.Model):
 
     def clean(self):
         from organizations.domain_utils import (
-            LEGACY_ORGANIZATION_HOSTNAMES,
             get_legacy_custom_hostname,
             is_momentum_hostname,
             normalize_domain_hostname,
         )
+        from organizations.utils import get_organization_settings
 
         errors = {}
         try:
@@ -1276,18 +1190,14 @@ class OrganizationDomain(models.Model):
                     errors["hostname"] = (
                         "Use the assigned Momentum address, not a subdomain."
                     )
-                elif self.hostname in LEGACY_ORGANIZATION_HOSTNAMES and not (
-                    self.organization_id and self.organization.slug.lower() == "gos"
-                ):
-                    errors["hostname"] = (
-                        "This hostname is reserved for an existing portal."
-                    )
                 elif self.organization_id:
                     for organization in Organization.objects.exclude(
                         pk=self.organization_id
-                    ).only("id", "settings"):
+                    ).select_related("organization_settings"):
                         if (
-                            get_legacy_custom_hostname(organization.settings)
+                            get_legacy_custom_hostname(
+                                get_organization_settings(organization)
+                            )
                             == self.hostname
                         ):
                             errors["hostname"] = (
@@ -1406,9 +1316,5 @@ from django.dispatch import receiver
 
 @receiver([post_save, post_delete], sender=Organization)
 def clear_organization_cache(sender, **kwargs):
-    with suppress(Exception):
-        from GoSAdminPortal.middleware import _default_organization
-
-        _default_organization.cache_clear()
     with suppress(Exception):
         cache.clear()

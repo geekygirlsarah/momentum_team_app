@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import SlidingScale, Student
 
@@ -27,7 +27,7 @@ class SlidingScaleEnhancementsTests(TestCase):
         self.lead_user.groups.add(self.lead_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -52,7 +52,7 @@ class SlidingScaleEnhancementsTests(TestCase):
         scoped_login(
             self.client,
             self.lead_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
         )
 

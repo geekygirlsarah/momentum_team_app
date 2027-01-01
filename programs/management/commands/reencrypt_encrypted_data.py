@@ -8,20 +8,14 @@ Key inputs:
   * Old decryptors (any of these may match existing ciphertext):
       - ``--old-file-key`` / ``OLD_FILE_ENCRYPTION_KEY``: a rotated-away
         ``FILE_ENCRYPTION_KEY``.
-      - ``--old-secret-key`` / ``OLD_SECRET_KEY``: a rotated-away
-        ``SECRET_KEY`` (used to derive the legacy file-encryption key).
       - the currently-configured ``FILE_ENCRYPTION_KEY``.
-      - the currently-configured ``SECRET_KEY`` (legacy derivation, kept for
-        backwards compatibility with the pre-``FILE_ENCRYPTION_KEY`` era).
   * Target encryptor (defaults to the current ``FILE_ENCRYPTION_KEY``):
       - ``--new-file-key`` / ``NEW_FILE_ENCRYPTION_KEY``: pre-encrypt data with
         a key before it becomes the configured value.
 
-Student medical fields that no key can open fall back to the source data in
-their converted Application.
+Values that no supplied key can decrypt are reported and left unchanged.
 """
 
-import base64
 import os
 from collections import Counter
 from contextlib import suppress
@@ -35,11 +29,8 @@ from programs.models import (
     EncryptedCharField,
     EncryptedFileField,
     EncryptedTextField,
-    _get_legacy_fernet,
     get_fernet,
 )
-
-MEDICAL_FIELDS = ("allergies", "dietary_restrictions", "medical_notes")
 
 
 def _try_decrypt(ciphertext, fernet):
@@ -57,12 +48,6 @@ def _try_decrypt(ciphertext, fernet):
         return None
 
 
-def _legacy_fernet_from_secret(secret_key):
-    """Derive the legacy file-encryption Fernet key from *secret_key*."""
-    key = base64.urlsafe_b64encode(secret_key[:32].encode().ljust(32, b"\0"))
-    return Fernet(key)
-
-
 class Command(BaseCommand):
     help = (
         "Re-encrypt every encrypted model field with the current "
@@ -77,13 +62,6 @@ class Command(BaseCommand):
             default=None,
             help="A rotated-away FILE_ENCRYPTION_KEY that can decrypt existing "
             "data. May also be set via the OLD_FILE_ENCRYPTION_KEY env var.",
-        )
-        parser.add_argument(
-            "--old-secret-key",
-            dest="old_secret_key",
-            default=None,
-            help="A rotated-away SECRET_KEY used to derive the legacy file "
-            "encryption key. May also be set via the OLD_SECRET_KEY env var.",
         )
         parser.add_argument(
             "--new-file-key",
@@ -109,10 +87,6 @@ class Command(BaseCommand):
         old_file_key_value = options["old_file_key"] or os.environ.get(
             "OLD_FILE_ENCRYPTION_KEY"
         )
-        old_secret_key_value = options["old_secret_key"] or os.environ.get(
-            "OLD_SECRET_KEY"
-        )
-
         try:
             current_fernet = get_fernet()
         except RuntimeError as exc:
@@ -146,26 +120,10 @@ class Command(BaseCommand):
                     ),
                 )
             )
-        if old_secret_key_value:
-            decryptors.append(
-                (
-                    "legacy SECRET_KEY key (CLI/env)",
-                    _legacy_fernet_from_secret(old_secret_key_value),
-                )
-            )
-        decryptors.append(
-            (
-                "legacy SECRET_KEY key (current settings)",
-                _get_legacy_fernet(),
-            )
-        )
-
         self.updated = 0
         self.skipped = 0
         self.failed = 0
         self.sources = Counter()
-
-        app_lookup = self._build_app_lookup()
 
         for model, fields in self._iter_encrypted_models():
             text_fields = [f for kind, f in fields if kind == "text"]
@@ -176,7 +134,6 @@ class Command(BaseCommand):
                     text_fields,
                     target_fernet,
                     decryptors,
-                    app_lookup,
                     dry_run,
                 )
             if file_fields:
@@ -213,27 +170,11 @@ class Command(BaseCommand):
             if fields:
                 yield model, fields
 
-    @staticmethod
-    def _build_app_lookup():
-        """Return ``{student_id: step5-student dict}`` from converted apps."""
-        from applications.models import Application
-
-        lookup = {}
-        for _app_id, student_id, data in Application.objects.filter(
-            status=Application.Status.CONVERTED,
-            converted_student__isnull=False,
-        ).values_list("pk", "converted_student_id", "data"):
-            step5 = (data or {}).get("step5-student") or {}
-            lookup[student_id] = step5
-        return lookup
-
     # ------------------------------------------------------------------
     # Text fields (EncryptedTextField / EncryptedCharField)
     # ------------------------------------------------------------------
 
-    def _reencrypt_text_fields(
-        self, model, fields, target_fernet, decryptors, app_lookup, dry_run
-    ):
+    def _reencrypt_text_fields(self, model, fields, target_fernet, decryptors, dry_run):
         qn = connection.ops.quote_name
         pk_column = model._meta.pk.column
         pk_col = qn(pk_column)
@@ -266,16 +207,6 @@ class Command(BaseCommand):
                     if plaintext is not None:
                         source = label
                         break
-
-                if (
-                    plaintext is None
-                    and model.__name__ == "Student"
-                    and field.name in MEDICAL_FIELDS
-                ):
-                    step5 = app_lookup.get(pk) or {}
-                    app_value = (step5.get(field.name) or "").strip()
-                    if app_value:
-                        plaintext, source = app_value, "application data"
 
                 if plaintext is None:
                     self.failed += 1

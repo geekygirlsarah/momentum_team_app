@@ -13,8 +13,9 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -55,17 +56,13 @@ class SignedPermissionFormTests(TestCase):
         settings_override.enable()
         self.addCleanup(settings_override.disable)
 
-        self.organization = Organization.objects.get(slug="gos")
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
         self.foreign_organization = Organization.objects.create(
             name="Other Travel Organization",
-            slug="other-travel-signed",
             subdomain="other-travel-signed",
         )
         self.program = Program.objects.create(

@@ -111,11 +111,11 @@ def _tenant_applications(organization):
     )
 
 
-def _get_tenant_application(request, app_id):
+def _get_tenant_application(request, application_id):
     organization = getattr(request, "organization", None)
     return get_object_or_404(
         _tenant_applications(organization),
-        application_id=(app_id or "").upper(),
+        application_id=(application_id or "").upper(),
     )
 
 
@@ -691,29 +691,31 @@ class _ReviewerRequiredMixin(LoginRequiredMixin, PermissionRequiredMixin):
         return super().handle_no_permission()
 
 
-def _lock_review_application(request, app_id, using):
+def _lock_review_application(request, application_id, using):
     return get_object_or_404(
         Application.objects.using(using)
         .for_organization(request.organization)
         .select_for_update()
         .filter(superseded_at__isnull=True),
-        application_id=(app_id or "").upper(),
+        application_id=(application_id or "").upper(),
     )
 
 
 def _proposal_review_redirect(application):
-    return redirect("application_review_detail", app_id=application.application_id)
+    return redirect(
+        "application_review_detail", application_id=application.application_id
+    )
 
 
 class ApplicationIdentityProposalDecisionView(_ReviewerRequiredMixin, View):
     """Record a lead-reviewed identity decision without changing live profiles."""
 
-    def post(self, request, app_id: str, proposal_id: int):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str, proposal_id: int):
+        application = _get_tenant_application(request, application_id)
         using = application._state.db
         try:
             with transaction.atomic(using=using):
-                current = _lock_review_application(request, app_id, using)
+                current = _lock_review_application(request, application_id, using)
                 if current.profile_workflow_version != 1:
                     messages.error(
                         request, "Identity review is not enabled for this application."
@@ -823,12 +825,12 @@ class ApplicationIdentityProposalDecisionView(_ReviewerRequiredMixin, View):
 class ApplicationRelationshipProposalDecisionView(_ReviewerRequiredMixin, View):
     """Record a lead-reviewed relationship decision without changing family access."""
 
-    def post(self, request, app_id: str, proposal_id: int):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str, proposal_id: int):
+        application = _get_tenant_application(request, application_id)
         using = application._state.db
         try:
             with transaction.atomic(using=using):
-                current = _lock_review_application(request, app_id, using)
+                current = _lock_review_application(request, application_id, using)
                 if current.profile_workflow_version != 1:
                     messages.error(
                         request,
@@ -1088,8 +1090,8 @@ class ApplicationReviewDetailView(_ReviewerRequiredMixin, View):
 
     template_name = "applications/review/detail.html"
 
-    def get(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         # Merge any legacy step keys now so legacy applications (which may
         # hold both the old and current key for the same step) render each
         # section once, and the migration is persisted.
@@ -1296,8 +1298,8 @@ class ApplicationReviewDetailView(_ReviewerRequiredMixin, View):
 class ApplicationReviewDocumentDownloadView(_ReviewerRequiredMixin, View):
     """Stream a signed application document to an authorized tenant reviewer."""
 
-    def get(self, request, app_id: str, submission_id: int):
-        application = _get_tenant_application(request, app_id)
+    def get(self, request, application_id: str, submission_id: int):
+        application = _get_tenant_application(request, application_id)
         organization = application.organization
         submission = get_object_or_404(
             ApplicationDocumentSubmission.objects.for_organization(organization).filter(
@@ -1313,7 +1315,7 @@ class ApplicationReviewDocumentDownloadView(_ReviewerRequiredMixin, View):
 class ApplicationApproveView(_ReviewerRequiredMixin, View):
     """POST: approve an application after required forms are received."""
 
-    def _approve_transaction(self, request, application, app_id, using):
+    def _approve_transaction(self, request, application, application_id, using):
         with transaction.atomic(using=using):
             current = get_object_or_404(
                 Application.objects.using(using)
@@ -1340,7 +1342,7 @@ class ApplicationApproveView(_ReviewerRequiredMixin, View):
                 else:
                     messages.info(request, "Application is already approved.")
                 return None, redirect(
-                    "application_review_detail", app_id=current.application_id
+                    "application_review_detail", application_id=current.application_id
                 )
 
             if current.program_id:
@@ -1372,7 +1374,7 @@ class ApplicationApproveView(_ReviewerRequiredMixin, View):
                     "Required permission forms must be uploaded before this application can be approved.",
                 )
                 return None, redirect(
-                    "application_review_detail", app_id=current.application_id
+                    "application_review_detail", application_id=current.application_id
                 )
 
             if current.profile_workflow_version:
@@ -1382,7 +1384,8 @@ class ApplicationApproveView(_ReviewerRequiredMixin, View):
                 if not finalized:
                     messages.error(request, finalization_error)
                     return None, redirect(
-                        "application_review_detail", app_id=current.application_id
+                        "application_review_detail",
+                        application_id=current.application_id,
                     )
 
             old_status = current.status
@@ -1417,17 +1420,17 @@ class ApplicationApproveView(_ReviewerRequiredMixin, View):
             application = current
         return application, None
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         using = application._state.db
         try:
             application, response = self._approve_transaction(
-                request, application, app_id, using
+                request, application, application_id, using
             )
         except ApplicationFinalizationError as exc:
             messages.error(request, str(exc))
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         if response is not None:
             return response
@@ -1450,7 +1453,9 @@ class ApplicationApproveView(_ReviewerRequiredMixin, View):
                 f"Approved application {application.application_id}. "
                 "The applicant has been emailed.",
             )
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
 
 class ApplicationDeclineView(_ReviewerRequiredMixin, View):
@@ -1476,11 +1481,11 @@ class ApplicationDeclineView(_ReviewerRequiredMixin, View):
             return True
         return False
 
-    def get(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         if self._check_already_declined(request, application):
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         return render(
             request,
@@ -1488,8 +1493,8 @@ class ApplicationDeclineView(_ReviewerRequiredMixin, View):
             {"application": application, "form": DeclineForm()},
         )
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         form = DeclineForm(request.POST)
         if not form.is_valid():
             return render(
@@ -1509,7 +1514,8 @@ class ApplicationDeclineView(_ReviewerRequiredMixin, View):
             )
             if self._check_already_declined(request, application):
                 return redirect(
-                    "application_review_detail", app_id=application.application_id
+                    "application_review_detail",
+                    application_id=application.application_id,
                 )
             old_status = application.status
             application.status = Application.Status.DECLINED
@@ -1553,7 +1559,9 @@ class ApplicationDeclineView(_ReviewerRequiredMixin, View):
                 f"Declined application {application.application_id}. "
                 "The applicant has been emailed.",
             )
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
 
 class ApplicationEditView(_ReviewerRequiredMixin, View):
@@ -1683,8 +1691,8 @@ class ApplicationEditView(_ReviewerRequiredMixin, View):
             },
         )
 
-    def get(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         if application.profile_workflow_version != 0:
             messages.error(
                 request, "Editing structured application details is not available yet."
@@ -1700,8 +1708,8 @@ class ApplicationEditView(_ReviewerRequiredMixin, View):
         return self._render(request, application, form)
 
     @transaction.atomic
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         application = (
             Application.objects.for_organization(application.organization)
             .select_for_update()
@@ -1769,7 +1777,9 @@ class ApplicationEditView(_ReviewerRequiredMixin, View):
             request,
             f"Updated application {application.application_id}.",
         )
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
 
 def _typed_answer_state(application, *, lock=False):
@@ -2070,8 +2080,13 @@ def _typed_profile_editor_forms(
         initial=student_initial,
         program_start_date=program.start_date if program else None,
         tshirt_enabled=bool(program and program.has_feature("tshirt-size")),
+        derive_graduation_year=(
+            data is not None
+            and data.get("student-grade", "") != str(student_draft.grade)
+        ),
         prefix="student",
     )
+    student_form.fields["graduation_year"].disabled = True
     for field_name, label in nullable_student_fields.items():
         student_form.fields[field_name] = _nullable_bool_editor_field(
             label, getattr(student_draft, field_name)
@@ -2334,8 +2349,8 @@ def _save_typed_profile_form(draft, cleaned_data, using):
 class ApplicationTypedProfileDraftEditView(_ReviewerRequiredMixin, View):
     template_name = "applications/review/edit_typed_profile_drafts.html"
 
-    def _get_application(self, request, app_id):
-        application = _get_tenant_application(request, app_id)
+    def _get_application(self, request, application_id):
+        application = _get_tenant_application(request, application_id)
         if application.profile_workflow_version != 1:
             raise Http404
         if application.status != Application.Status.SUBMITTED:
@@ -2364,10 +2379,12 @@ class ApplicationTypedProfileDraftEditView(_ReviewerRequiredMixin, View):
             },
         )
 
-    def get(self, request, app_id):
-        application = self._get_application(request, app_id)
+    def get(self, request, application_id):
+        application = self._get_application(request, application_id)
         if application is None:
-            return _proposal_review_redirect(_get_tenant_application(request, app_id))
+            return _proposal_review_redirect(
+                _get_tenant_application(request, application_id)
+            )
         identity_proposals, relationship_proposals = _typed_profile_proposals(
             application
         )
@@ -2387,10 +2404,10 @@ class ApplicationTypedProfileDraftEditView(_ReviewerRequiredMixin, View):
         )
 
     @transaction.atomic
-    def post(self, request, app_id):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id):
+        application = _get_tenant_application(request, application_id)
         using = application._state.db or "default"
-        current = _lock_review_application(request, app_id, using)
+        current = _lock_review_application(request, application_id, using)
         if current.profile_workflow_version != 1:
             raise Http404
         if current.status != Application.Status.SUBMITTED:
@@ -2616,8 +2633,8 @@ class ApplicationTypedProfileDraftEditView(_ReviewerRequiredMixin, View):
 class ApplicationTypedAnswerEditView(_ReviewerRequiredMixin, View):
     template_name = "applications/review/edit_typed_answers.html"
 
-    def _get_application(self, request, app_id):
-        application = _get_tenant_application(request, app_id)
+    def _get_application(self, request, application_id):
+        application = _get_tenant_application(request, application_id)
         if application.profile_workflow_version != 1:
             raise Http404
         if application.status != Application.Status.SUBMITTED:
@@ -2635,10 +2652,12 @@ class ApplicationTypedAnswerEditView(_ReviewerRequiredMixin, View):
             {"application": application, "form": form},
         )
 
-    def get(self, request, app_id: str):
-        application = self._get_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = self._get_application(request, application_id)
         if application is None:
-            return _proposal_review_redirect(_get_tenant_application(request, app_id))
+            return _proposal_review_redirect(
+                _get_tenant_application(request, application_id)
+            )
         fixed_answers, question_sets, answers, active_answers = _typed_answer_state(
             application
         )
@@ -2654,8 +2673,8 @@ class ApplicationTypedAnswerEditView(_ReviewerRequiredMixin, View):
         return self._render(request, application, form)
 
     @transaction.atomic
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         application = (
             Application.objects.for_organization(application.organization)
             .select_for_update()
@@ -2729,7 +2748,9 @@ class ApplicationTypedAnswerEditView(_ReviewerRequiredMixin, View):
             messages.success(request, "Updated the typed application answers.")
         else:
             messages.info(request, "No typed application answers were changed.")
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
 
 class ApplicationDeleteView(_ReviewerRequiredMixin, View):
@@ -2737,12 +2758,12 @@ class ApplicationDeleteView(_ReviewerRequiredMixin, View):
 
     template_name = "applications/review/delete.html"
 
-    def get(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         return render(request, self.template_name, {"application": application})
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         using = application._state.db
         with transaction.atomic(using=using):
             application = get_object_or_404(
@@ -2758,7 +2779,8 @@ class ApplicationDeleteView(_ReviewerRequiredMixin, View):
                     "This application cannot be deleted while it has records owned by another organization.",
                 )
                 return redirect(
-                    "application_review_detail", app_id=application.application_id
+                    "application_review_detail",
+                    application_id=application.application_id,
                 )
             app_str = application.application_id
             profile_ids = (
@@ -2849,8 +2871,8 @@ class ApplicationCleanupView(_ReviewerRequiredMixin, View):
 class ApplicationResendEmailView(_ReviewerRequiredMixin, View):
     """POST: resend various system emails (OTP, handoff, etc.)"""
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         email_type = request.POST.get("type")
 
         try:
@@ -2865,7 +2887,9 @@ class ApplicationResendEmailView(_ReviewerRequiredMixin, View):
                 request, f"Failed to resend {email_type} email. Please check logs."
             )
 
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
     def _handle_resend(self, request, application: Application, email_type: str):
         if email_type == "otp":
@@ -2933,15 +2957,15 @@ class ApplicationConvertView(_ReviewerRequiredMixin, View):
     program, and flips the application status to CONVERTED.
     """
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         if application.profile_workflow_version != 0:
             messages.error(
                 request,
                 "Profile-workflow applications are finalized during approval and cannot use legacy conversion.",
             )
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         if application.status == Application.Status.CONVERTED:
             messages.info(
@@ -2949,14 +2973,14 @@ class ApplicationConvertView(_ReviewerRequiredMixin, View):
                 "This application has already been converted to a student.",
             )
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         try:
             student = convert_application_to_student(application, request=request)
         except ApplicationConversionError as exc:
             messages.error(request, str(exc))
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         except Exception:  # pragma: no cover - defensive
             logger.exception(
@@ -2968,7 +2992,7 @@ class ApplicationConvertView(_ReviewerRequiredMixin, View):
                 "Please check the data and try again.",
             )
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
         if application.applicant_type == Application.Type.MENTOR:
             messages.success(
@@ -2982,7 +3006,9 @@ class ApplicationConvertView(_ReviewerRequiredMixin, View):
                 f"Converted application {application.application_id} into "
                 f"student “{student}” enrolled in {application.program}.",
             )
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )
 
 
 class ApplicationEmailView(_ReviewerRequiredMixin, View):
@@ -3100,8 +3126,8 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
 
     http_method_names = ["post"]
 
-    def post(self, request, app_id: str):
-        application = _get_tenant_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = _get_tenant_application(request, application_id)
         organization = application.organization
         using = application._state.db
         try:
@@ -3130,7 +3156,7 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
                     )
                     return redirect(
                         "application_review_detail",
-                        app_id=current.application_id,
+                        application_id=current.application_id,
                     )
 
                 document = form.cleaned_data["document"]
@@ -3141,7 +3167,7 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
                     )
                     return redirect(
                         "application_review_detail",
-                        app_id=current.application_id,
+                        application_id=current.application_id,
                     )
                 submission, created = (
                     ApplicationDocumentSubmission.objects.get_or_create(
@@ -3157,7 +3183,7 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
                     )
                     return redirect(
                         "application_review_detail",
-                        app_id=current.application_id,
+                        application_id=current.application_id,
                     )
                 submission.file = form.cleaned_data["file"]
                 submission.save()
@@ -3178,7 +3204,7 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
                 "try again.",
             )
             return redirect(
-                "application_review_detail", app_id=application.application_id
+                "application_review_detail", application_id=application.application_id
             )
 
         messages.success(
@@ -3186,4 +3212,6 @@ class ApplicationStaffDocumentUploadView(_ReviewerRequiredMixin, View):
             f'Uploaded signed copy of "{document.name}" for '
             f"{application.application_id}.",
         )
-        return redirect("application_review_detail", app_id=application.application_id)
+        return redirect(
+            "application_review_detail", application_id=application.application_id
+        )

@@ -8,13 +8,14 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -30,22 +31,19 @@ from programs.views.programs import ProgramEmailView
 
 class ProgramMessagingTenantIsolationTests(TestCase):
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.alpha = Organization.objects.create(
             name="Messaging Alpha",
-            slug="messaging-alpha",
             subdomain="messaging-alpha",
         )
         self.beta = Organization.objects.create(
             name="Messaging Beta",
-            slug="messaging-beta",
             subdomain="messaging-beta",
         )
         self.host = "messaging-alpha.localhost"
-        alpha_settings = dict(self.alpha.settings or {})
-        alpha_settings.update(org_account_enabled=True, org_email_domain="example.test")
-        self.alpha.settings = alpha_settings
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha, dict(org_account_enabled=True, org_email_domain="example.test")
+        )
         self.alpha_program = Program.objects.create(
             organization=self.alpha,
             name="Alpha Program",
@@ -309,7 +307,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
                 self.assertEqual(mail.outbox, [])
 
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
-    def test_momentum_sender_requires_organization_opt_in(self):
+    def test_legacy_momentum_sender_is_not_offered_with_team_identity(self):
         data = {
             "test_email": "preview@example.test",
             "subject": "Preview",
@@ -335,19 +333,17 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         config.save(update_fields=["data"])
         response = self.client.get(reverse("program_messaging"), HTTP_HOST=self.host)
         field = response.context["form"].fields["from_account"]
-        self.assertEqual(field.initial, "MOMENTUM")
-        self.assertIn("momentum@example.test", dict(field.choices)["MOMENTUM"])
-        self.assertIn("reply@example.test", dict(field.choices)["MOMENTUM"])
+        self.assertEqual(field.initial, "")
+        self.assertNotIn("MOMENTUM", dict(field.choices))
+        self.assertIn("alpha-sender", dict(field.choices))
 
         response = self.client.post(
             reverse("program_messaging"),
             {**data, "from_account": "MOMENTUM"},
             HTTP_HOST=self.host,
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
-        self.assertEqual(mail.outbox[0].reply_to, ["reply@example.test"])
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
         mail.outbox = []
         with patch(
@@ -356,7 +352,7 @@ class ProgramMessagingTenantIsolationTests(TestCase):
         ):
             response = self.client.post(
                 reverse("program_messaging"),
-                {**data, "from_account": "MOMENTUM"},
+                {**data, "from_account": "alpha-sender"},
                 HTTP_HOST=self.host,
             )
         self.assertIn("from_account", response.context["form"].errors)

@@ -112,6 +112,15 @@ withdraws an active signup and clears any associated charge. Neither response
 approves travel or replaces a required signed form. Chaperone attendance remains
 a separate adult role/signup.
 
+For other trips, a linked guardian can sign up an active, non-graduated child
+with an active enrollment owned by the same organization, even when the child
+has no login or email address. Guardians can edit that child's choices before
+the deadline, withdraw an existing signup, and rejoin a withdrawn signup while
+eligible and before the deadline. Withdrawal remains available if enrollment
+later ends. These actions do not approve travel or upload a signed form; a
+declined signup must be reconsidered through the separate guardian decision.
+Competition signups continue to use attendance responses.
+
 Event start/end times are optional and interpreted in the organization's
 configured time zone; calendar feeds retain all-day entries when no times are
 set. A signup deadline is also optional and displayed in organization-local
@@ -120,9 +129,9 @@ a new self-signup; Lead Mentors may add attendees, and existing guardian approva
 and withdrawal actions remain available. A closed deadline is a cutoff, not an
 approval deadline.
 
-Students cannot edit their existing travel choices after the signup deadline;
-Lead Mentors retain the ability to make those edits. This applies to the student
-edit endpoint as well as the roster UI.
+Students and guardians cannot edit their existing travel choices after the
+signup deadline; Lead Mentors retain the ability to make those edits. This
+applies to the self-service edit endpoint as well as the roster UI.
 
 Family notices are limited to changes that affect trip plans, the permission
 form, or an individual signup's choices or amount. Editorial itinerary changes
@@ -249,7 +258,7 @@ signed-up mentors/chaperones, and do not contain a link to the deleted event.
 
 `python manage.py send_travel_reminders --dry-run` previews due reminder messages
 for all active organizations without sending or claiming them. Add
-`--organization <slug>` to select one active organization; `--limit` applies
+`--organization <subdomain>` to select one active organization; `--limit` applies
 per organization. The reminder command
 sends one combined family email for outstanding approval, signed-form, or
 departure actions three days after signup and seven days and one day before the

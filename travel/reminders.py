@@ -12,7 +12,7 @@ from django.db import transaction
 from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 
-from organizations.models import Organization
+from organizations.utils import get_organization_setting
 from programs.models import AdultStudentRelationship
 from travel.models import (
     TravelEvent,
@@ -53,7 +53,9 @@ class ReminderClaim:
 
 
 def _organization_local_date(organization, now):
-    timezone_name = organization.settings.get("time_zone", settings.TIME_ZONE)
+    timezone_name = get_organization_setting(
+        organization, "time_zone", settings.TIME_ZONE
+    )
     try:
         zone = ZoneInfo(timezone_name)
     except (TypeError, ValueError, ZoneInfoNotFoundError):
@@ -151,17 +153,17 @@ def _reminder_reasons(signup):
 
 
 def _recipients(signup, organization):
-    result = {}
+    unique_emails = {}
     for email in student_recipients(signup.student) + parent_recipients(
         signup.student, organization=organization
     ):
         email = email.strip()
         if email:
-            result.setdefault(email.casefold(), email)
-    return tuple(result.values())
+            unique_emails.setdefault(email.casefold(), email)
+    return tuple(unique_emails.values())
 
 
-def _make_plan(signup, organization, now, *, manual=False):
+def _make_plan(signup, organization, now, *, is_manual_reminder=False):
     if (
         not organization.is_active
         or signup.organization_id != organization.pk
@@ -192,7 +194,7 @@ def _make_plan(signup, organization, now, *, manual=False):
         return None
 
     reminder_types = []
-    if manual:
+    if is_manual_reminder:
         reminder_types.append(TravelReminderDelivery.ReminderType.MANUAL)
     else:
         if (
@@ -310,13 +312,17 @@ def _locked_signup(organization, signup_id, using):
     return signup
 
 
-def _claim_plan(organization, signup_id, now, *, manual=False, event_id=None):
+def _claim_plan(
+    organization, signup_id, now, *, is_manual_reminder=False, event_id=None
+):
     using = "default"
     with transaction.atomic(using=using):
         signup = _locked_signup(organization, signup_id, using)
         if signup is None or (event_id is not None and signup.event_id != event_id):
             return None
-        plan = _make_plan(signup, organization, now, manual=manual)
+        plan = _make_plan(
+            signup, organization, now, is_manual_reminder=is_manual_reminder
+        )
         if plan is None:
             return None
 
@@ -371,7 +377,9 @@ def _revalidate_claim(organization, claim, now):
             signup,
             organization,
             now,
-            manual=TravelReminderDelivery.ReminderType.MANUAL in claim.reminder_types,
+            is_manual_reminder=(
+                TravelReminderDelivery.ReminderType.MANUAL in claim.reminder_types
+            ),
         )
         if (
             plan is None
@@ -489,7 +497,11 @@ def _process_candidate(organization, signup_id, now, dry_run, *, event_id=None):
 
     try:
         claim = _claim_plan(
-            organization, signup_id, now, manual=event_id is not None, event_id=event_id
+            organization,
+            signup_id,
+            now,
+            is_manual_reminder=event_id is not None,
+            event_id=event_id,
         )
     except Exception as exc:
         logger.error(

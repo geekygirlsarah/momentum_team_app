@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-31
+
+### Changed
+- Parents can sign up linked students for trips and manage their travel choices without a student login; approval and signed permission forms remain separate.
+- Approved typed application answers now appear on the linked student's profile for Lead Mentors, alongside answers from legacy conversions.
+- Mentors with attendance access can download a student-only attendance CSV for an accessible program when a Lead Mentor enables the new Attendance export permission. Students can also export their own attendance, including past programs.
+- Application student grades now determine graduation year on the server, including when JavaScript is unavailable. Changing a grade in typed application review also recalculates the year.
+- Django admin is available only on the configured root hostname, including its login route; it remains restricted to active superusers.
+- Guest form confirmations use the team's approved notification sender and reply-to, with the Momentum sender as fallback. Messaging no longer offers the Momentum sender alongside named team identities.
+- Form changes have tenant-attributed audit entries without exposing before-and-after values in application log output.
+- Team lead mentors can inspect redacted before-and-after audit snapshots for their organization.
+- Removed the one-time medical repair command and legacy secret-derived encryption recovery. Key rotation now reports unreadable records without replacing them with older application answers.
+
+## 2026-12-30
+
+### Changed
+- New teams created in Platform Admin receive independent program-feature choices without enabling features or copying another team's configuration. Program create/edit forms only offer and accept the current team's feature records.
+- Platform Admin and Portal Settings now share one organization name, email brand color, contact email, phone, and email footer. Login help and email footers use the same contact. Subdomain and active status remain platform-controlled and are displayed read-only to teams. Migration `organizations.0031_consolidate_organization_branding` preserves existing team email branding when reconciling obsolete platform overrides.
+- Former hardcoded GoS hostnames now resolve only through organization-owned domain configuration; the default-organization environment variable is no longer used. Verify existing custom-domain records before deployment.
+- Mentor agreement seeding now requires an organization and policy file, and scopes versioning and deactivation to that organization.
+- Shared agreement, guest-review, and installable-app labels no longer use GoS- or CMU-specific branding.
+- Organizations now use one Team subdomain field instead of separate slug and subdomain aliases. Migration `organizations.0029_single_portal_address` removes the redundant alias; `0030_rename_organization_slug_subdomain` renames the retained slug to subdomain without changing its values. GoS keeps its `gos` address and legacy domains.
+- Platform Admin organization creation now prioritizes team identity, portal address, time zone, support contact, and email reply-to, with optional branding and deferred advanced setup.
+- With scoped login enabled, creation prepares the initial Lead Mentor invitation without sending it or matching an existing global account. The organization detail page now shows a launch checklist and prominent invitation preparation/send/retry actions; the first program can be configured after the Lead Mentor joins.
+- Quick-start edits preserve unsubmitted school-account and login-email policies, historical allowed-domain values, and unrelated email/payment settings. The unused Allowed Email Domains input and its automatic-routing claims have been removed.
+- Organization health diagnostics exclude disabled accounts and foreign-organization profiles, agreements, acceptance records, and clearances. Health status no longer claims end-to-end launch readiness.
+
 ## 2026-12-29
 
 ### Added

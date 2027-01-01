@@ -13,8 +13,9 @@ from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     Enrollment,
@@ -39,12 +40,10 @@ def _create_scoped_lead(client, program, username, permission_codenames):
         content_type__app_label="programs", codename__in=permission_codenames
     )
     user.user_permissions.add(*permissions)
-    organization_settings = dict(program.organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        program.organization,
+        dict(org_account_enabled=True, org_email_domain="example.com"),
     )
-    program.organization.settings = organization_settings
-    program.organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,

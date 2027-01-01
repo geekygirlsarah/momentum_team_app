@@ -53,26 +53,26 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         program_id = options["program_id"]
         try:
-            prog = Program.objects.get(pk=program_id)
+            program = Program.objects.get(pk=program_id)
         except Program.DoesNotExist:
             raise CommandError(f"Program with id {program_id} does not exist.")
 
-        groups = []
+        recipient_groups = []
         if options["students"]:
-            groups.append("students")
+            recipient_groups.append("students")
         if options["parents"]:
-            groups.append("parents")
+            recipient_groups.append("parents")
         if options["mentors"]:
-            groups.append("mentors")
+            recipient_groups.append("mentors")
 
-        if not groups:
+        if not recipient_groups:
             self.stdout.write(
                 "No recipient groups specified. Use --students, --parents, or --mentors."
             )
             return
 
         enrollments = Enrollment.objects.filter(
-            program=prog,
+            program=program,
             active=True,
             student__graduated=False,
         )
@@ -80,39 +80,41 @@ class Command(BaseCommand):
             enrollments = enrollments.filter(team_id__in=options["team_ids"])
         if options.get("group_ids"):
             enrollments = enrollments.filter(
-                groups__id__in=options["group_ids"], groups__program=prog
+                groups__id__in=options["group_ids"], groups__program=program
             ).distinct()
 
         filtered_student_ids = enrollments.values_list("student_id", flat=True)
 
         recipients = set()
 
-        if "students" in groups:
-            for s in Student.objects.filter(id__in=filtered_student_ids).distinct():
-                if s.personal_email:
-                    recipients.add(s.personal_email)
-                elif s.org_email:
-                    recipients.add(s.org_email)
+        if "students" in recipient_groups:
+            for student in Student.objects.filter(
+                id__in=filtered_student_ids
+            ).distinct():
+                if student.personal_email:
+                    recipients.add(student.personal_email)
+                elif student.org_email:
+                    recipients.add(student.org_email)
 
-        if "parents" in groups:
+        if "parents" in recipient_groups:
             for parent in Adult.objects.filter(
                 students__id__in=filtered_student_ids,
                 email_updates=True,
                 login_enabled=True,
             ).distinct():
-                e = parent.personal_email or parent.org_email
-                if e:
-                    recipients.add(e)
+                email_address = parent.personal_email or parent.org_email
+                if email_address:
+                    recipients.add(email_address)
 
-        if "mentors" in groups:
-            for m in Adult.objects.filter(is_mentor=True, mentor_active=True):
-                e = m.personal_email or m.org_email
-                if e:
-                    recipients.add(e)
+        if "mentors" in recipient_groups:
+            for mentor in Adult.objects.filter(is_mentor=True, mentor_active=True):
+                email_address = mentor.personal_email or mentor.org_email
+                if email_address:
+                    recipients.add(email_address)
 
         if not recipients:
             self.stdout.write(
-                f"No email addresses found for {prog.name} with the selected groups."
+                f"No email addresses found for {program.name} with the selected groups."
             )
             return
 

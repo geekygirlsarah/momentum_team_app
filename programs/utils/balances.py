@@ -345,7 +345,9 @@ def get_student_balance_data(student, program, can_view_sliding=True):
     # Payments: negative amounts
     payments = Payment.objects.filter(student=student, program=program)
     for p in payments:
-        via = dict(Payment.PAID_VIA_CHOICES).get(p.paid_via, p.paid_via)
+        payment_method_label = dict(Payment.PAID_VIA_CHOICES).get(
+            p.paid_via, p.paid_via
+        )
         details = (
             f" (check #{p.check_number})"
             if (p.paid_via == "check" and p.check_number)
@@ -357,7 +359,7 @@ def get_student_balance_data(student, program, can_view_sliding=True):
             {
                 "date": p.paid_on,
                 "type": "Payment",
-                "name": f"Payment via {via}{details}",
+                "name": f"Payment via {payment_method_label}{details}",
                 "amount": -p.amount,
                 "adjusted_amount": -p.amount,
                 "payment_id": p.id,
@@ -683,7 +685,9 @@ class TenantBalanceStatementCalculator:
             )
 
         for payment in self.payments[pair]:
-            via = dict(Payment.PAID_VIA_CHOICES).get(payment.paid_via, payment.paid_via)
+            payment_method_label = dict(Payment.PAID_VIA_CHOICES).get(
+                payment.paid_via, payment.paid_via
+            )
             details = (
                 f" (check #{payment.check_number})"
                 if payment.paid_via == "check" and payment.check_number
@@ -695,7 +699,7 @@ class TenantBalanceStatementCalculator:
                 {
                     "date": payment.paid_on,
                     "type": "Payment",
-                    "name": f"Payment via {via}{details}",
+                    "name": f"Payment via {payment_method_label}{details}",
                     "amount": -payment.amount,
                     "adjusted_amount": -payment.amount,
                     "payment_id": payment.id,
@@ -714,7 +718,7 @@ class TenantBalanceStatementCalculator:
             entry["amount"] for entry in entries if entry["type"] == "Payment"
         )
         balance = total_fees - discount - total_payments
-        result = {
+        balance_data = {
             "entries": entries,
             "total_fees": total_fees,
             "total_sliding": discount,
@@ -727,5 +731,5 @@ class TenantBalanceStatementCalculator:
             "all_overlapping_sliding_scales": overlapping_scales,
             "overlapping_sliding_count": len(overlapping_scales),
         }
-        self._cache[cache_key] = result
-        return result
+        self._cache[cache_key] = balance_data
+        return balance_data

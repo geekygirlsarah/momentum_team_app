@@ -9,8 +9,9 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -34,14 +35,11 @@ from travel.views import _event_travelers
 
 class TravelRoomingAndEmergencyContactsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        org_settings = dict(self.organization.settings or {})
-        org_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.com",
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = org_settings
-        self.organization.save(update_fields=["settings"])
         self.feature, _ = ProgramFeature.objects.get_or_create(
             key="travel", defaults={"name": "Travel"}
         )
@@ -812,7 +810,7 @@ class TravelRoomingAndEmergencyContactsTests(TestCase):
 
     def test_foreign_event_and_foreign_room_field_are_rejected(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Travel Org", slug="foreign-travel", subdomain="foreign-travel"
+            name="Foreign Travel Org", subdomain="foreign-travel"
         )
         foreign_program = Program.objects.create(
             organization=foreign_org, name="Foreign Travel Program"

@@ -13,9 +13,9 @@ This document catalogues all environment variables supported by Momentum (Girls 
 | `ALLOWED_HOSTS` | **Required in Prod** | `localhost`, `.localhost`, `127.0.0.1` | Permitted HTTP host/domain headers |
 | `DATABASE_URL` | Optional (Prod standard) | SQLite (`db.sqlite3`) | Database connection URL |
 | `DEBUG` | Optional | `True` | Toggles development vs. production mode |
-| `EMAIL_HOST_USER` | **Required in Prod** | `""` | SMTP authentication username (required for OTP login) |
-| `EMAIL_HOST_PASSWORD` | **Required in Prod** | `""` | SMTP authentication password (required for OTP login) |
-| `TOSEND_API_KEY` | Optional | `""` | API key for toSend REST email backend |
+| `EMAIL_HOST_USER` | Required for SMTP in production | `""` | SMTP authentication username |
+| `EMAIL_HOST_PASSWORD` | Required for SMTP in production | `""` | SMTP authentication password |
+| `TOSEND_API_KEY` | Required for toSend in production | `""` | API key for toSend REST email backend |
 | `MOMENTUM_ROOT_DOMAIN` | Optional | `localhost` | Base domain for tenant subdomain routing |
 | `MENTOR_AGREEMENT_ENABLED` | Optional | `True` | Enforces mentor agreement signing before access |
 | `MAX_DOCUMENT_UPLOAD_BYTES` | Optional | `10485760` (10 MiB) | Maximum size for guest-form and application document uploads. |
@@ -31,7 +31,7 @@ This document catalogues all environment variables supported by Momentum (Girls 
 ### `SECRET_KEY`
 - **Requirement**: **Required in production**. Optional in local development (uses an insecure development default).
 - **Default**: `"django-insecure-1oqwv49tbxn_x5f=mvb^)_r7g#l!@#*3r1sijxyvpv^424%5qd"`
-- **Purpose**: Used for Django cryptographic signing, session hashing, CSRF tokens, and password reset tokens.
+- **Purpose**: Used for Django cryptographic signing, session hashing, CSRF tokens, and signed security tokens.
 - **Notes**: In production (`DEBUG=False`), starting the app with the default value or an empty string raises `ImproperlyConfigured`.
 - **Generation**:
   ```bash
@@ -48,10 +48,15 @@ This document catalogues all environment variables supported by Momentum (Girls 
   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
   ```
 
-### `OLD_SECRET_KEY`
+### `SECRET_KEY_FALLBACKS`
 - **Requirement**: Optional.
-- **Default**: `None`
-- **Purpose**: Secret key used prior to a key rotation. If supplied, Django appends it to `SECRET_KEY_FALLBACKS` so existing sessions and signed tokens remain valid during rotation.
+- **Default**: Empty list.
+- **Format**: A JSON array of nonempty strings, such as `["previous-key","older-key"]`. Single-quoted Python lists are not JSON. Invalid values stop startup without printing keys.
+- **Purpose**: Django signing fallbacks for existing sessions and signed tokens; these do not decrypt encrypted files.
+- **Transition**: Before deploying this version, add any currently effective `OLD_SECRET_KEY` signing fallback to this list securely. Keep old keys for the required token, rollback, and backup-recovery periods. Never disclose or commit keys.
+
+`OLD_SECRET_KEY` and the old secret-derived encryption recovery path are no
+longer used. Keep any keys needed for backups according to the recovery plan.
 
 ### `DEBUG`
 - **Requirement**: Optional.
@@ -92,12 +97,13 @@ These settings take effect when `DEBUG=False`:
 - **Requirement**: Set this to the public base domain in production.
 - **Default**: `localhost` (development).
 - **Purpose**: The platform root itself is not a tenant; a tenant subdomain directly beneath it (for example, `gos.momentumteam.app`) resolves to that organization. The application uses the validated request host for each request, so the root and separate tenant subdomains do not share an organization context.
+- **Django admin**: `/admin/` is available only on this exact hostname, not its `www` or tenant subdomains; active superuser authentication is also required.
 - **Configuration**: Set the hostname only, without a scheme or path, and include the root domain and tenant subdomains in `ALLOWED_HOSTS`. DNS, ingress routing, and HTTPS certificates must also cover the configured hosts.
 
 ### `SITE_URL` / `BASE_URL` / `CANONICAL_DOMAIN`
 - **Requirement**: Optional.
 - **Default**: Resolved dynamically from request headers, Render environment, or `ALLOWED_HOSTS`.
-- **Purpose**: Canonical public URL prefix (e.g. `https://portal.girlsofsteelrobotics.org`) used in notification emails, password reset links, and ICS calendar subscription URLs.
+- **Purpose**: Canonical public URL prefix (e.g. `https://portal.example.org`) used in notification emails, account links, and ICS calendar subscription URLs.
 
 ### `RENDER_EXTERNAL_URL` / `RENDER_EXTERNAL_HOSTNAME`
 - **Requirement**: Optional (provided automatically on Render hosting).
@@ -127,8 +133,8 @@ These settings take effect when `DEBUG=False`:
 
 | Variable | Required? | Default | Purpose |
 |---|---|---|---|
-| `EMAIL_HOST_USER` | **Required in Prod** | `""` | SMTP authentication username (required for OTP login). |
-| `EMAIL_HOST_PASSWORD` | **Required in Prod** | `""` | SMTP authentication password. |
+| `EMAIL_HOST_USER` | Required for SMTP in production | `""` | SMTP authentication username. |
+| `EMAIL_HOST_PASSWORD` | Required for SMTP in production | `""` | SMTP authentication password. |
 | `EMAIL_HOST` | Optional | `"smtp.fastmail.com"` | Outgoing SMTP server hostname. |
 | `EMAIL_PORT` | Optional | `465` | SMTP port (typically `465` for SSL, `587` for STARTTLS). |
 | `EMAIL_USE_SSL` | Optional | `True` | Connect using implicit SSL/TLS. |
@@ -144,17 +150,28 @@ These settings take effect when `DEBUG=False`:
 | `EMAIL_REDIRECT_TO` | `None` | Intercepts and reroutes all outgoing emails to a safe address (e.g. `dev@example.com`). Original recipients are prepended to the subject line. |
 | `EMAIL_FILE_PATH` | `BASE_DIR/tmp/app-emails` | Directory path for the `filebased` email backend. |
 
+Production validates credentials for the selected SMTP or toSend backend,
+including the backend wrapped by `redirect`. Disabled mail uses the dummy
+backend and does not require either provider's credentials.
+
 ### Sender Identities & Addresses
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DEFAULT_FROM_EMAIL` | `"notifications@girlsofsteelrobotics.org"` | Default `From:` header for automated system notifications. |
-| `DEFAULT_FROM_NAME` | `"Girls of Steel Notifications"` | Display name attached to default outgoing messages. |
+| `DEFAULT_FROM_EMAIL` | `"no-reply@example.com"` | Default `From:` header for automated system notifications. |
+| `DEFAULT_FROM_NAME` | `"Platform Notifications"` | Display name attached to default outgoing messages. |
 | `NOTIFICATION_FROM_EMAIL` | `None` (uses `DEFAULT_FROM_EMAIL`) | Override sender address for notifications. |
-| `DEFAULT_REPLY_TO_EMAIL` | `"leads@girlsofsteelrobotics.org"` | Default `Reply-To:` header for emails sent to members. |
+| `DEFAULT_REPLY_TO_EMAIL` | `"reply@example.com"` | Default `Reply-To:` header for emails sent to members. |
 | `SERVER_EMAIL` | `DEFAULT_FROM_EMAIL` | Sender address for error reports sent to `ADMINS`. |
 | `ADMIN_EMAILS` | `""` | Comma-separated recipients for server-error and logged-error alerts when `DEBUG=False`. |
 | `EMAIL_SENDER_ACCOUNTS_JSON` | `""` | JSON array of secondary sender accounts for the compose dropdown (see example below). |
+
+Team notification senders and reply-to addresses override the platform
+fallbacks for team-owned automated messages. If a team has no notification
+sender, automated messages use the platform sender even when named messaging
+identities exist. A custom team sender must have an approved sending domain and
+be configured with the provider. `SERVER_EMAIL` can remain distinct for error
+mail; if unset it uses `DEFAULT_FROM_EMAIL`.
 
 Logged `ERROR` and `CRITICAL` records that reach the root or `django` logger
 also generate an alert, including errors handled without an HTTP 500 and errors
@@ -305,7 +322,7 @@ organization. A shared cache is required for cross-worker cooldown enforcement.
 | `GEOCODING_BACKENDS` | `programs.utils.geocoding.MapboxBackend,programs.utils.geocoding.NominatimBackend` | Comma-separated list of backend classes in priority order. |
 | `MAPBOX_ACCESS_TOKEN` | `""` | Public access token for Mapbox geocoding and map tile rendering. |
 | `GEOCODING_URL` | `https://nominatim.openstreetmap.org/search` | Search endpoint URL for OpenStreetMap / Nominatim. |
-| `GEOCODING_USER_AGENT` | `GoSAdminPortal/1.0` | Custom `User-Agent` header for Nominatim requests. |
+| `GEOCODING_USER_AGENT` | `Momentum/1.0` | Custom `User-Agent` header for Nominatim requests. |
 | `GEOCODING_TIMEOUT` | `10` | HTTP timeout in seconds for geocoding requests. |
 | `GEOCODING_DELAY_SECONDS` | `1.0` | Delay between consecutive geocoding calls to observe Nominatim usage policies. |
 
@@ -326,17 +343,12 @@ login codes and personal data. Other Django DEBUG logs remain configurable.
 
 ## 9. Encryption Key Rotation & Maintenance
 
-These variables are used by the `reencrypt_encrypted_data` management command when rotating encryption keys:
+The re-encryption command accepts the following Fernet key overrides.
 
 | Variable | Purpose |
 |---|---|
 | `NEW_FILE_ENCRYPTION_KEY` | Target key to encrypt records with when rotating from an older `FILE_ENCRYPTION_KEY`. |
-| `OLD_FILE_ENCRYPTION_KEY` | Previous Fernet key used as a fallback to decrypt legacy records during migration. |
-| `OLD_SECRET_KEY` | Legacy secret key used to decrypt historical records that predated dedicated Fernet keys. |
+| `OLD_FILE_ENCRYPTION_KEY` | Previous Fernet key used to decrypt records during key rotation. |
 
-Example key rotation invocation:
-```bash
-python manage.py reencrypt_encrypted_data \
-  --new-file-key "$NEW_FILE_ENCRYPTION_KEY" \
-  --old-file-key "$OLD_FILE_ENCRYPTION_KEY"
-```
+See [Security, Encryption, and Audit Architecture](security.md#encryption-at-rest-and-key-rotation)
+for the approved rotation procedure.

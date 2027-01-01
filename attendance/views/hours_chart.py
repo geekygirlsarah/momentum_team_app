@@ -1,22 +1,87 @@
 import calendar as cal_mod
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from datetime import timezone as datetime_timezone
 from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseRedirect
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 
 from attendance.stats import get_attendance_stats_by_student
+from organizations.utils import get_organization_timezone
 from outreach.utils import get_attendance_overlap_hours_by_student
-from programs.models import Program, Student
-from programs.permission_views import can_user_read
+from programs.models import Enrollment, Program, Student
+from programs.permission_views import can_user_read, user_is_mentor_or_lead
 from programs.utils import active_students, active_students_in_program
+from programs.utils.spreadsheets import export_csv_response
 
 from ..models import AttendanceSession
+
+
+def _has_valid_export_dates(program):
+    return bool(
+        program.start_date
+        and program.end_date
+        and program.start_date <= program.end_date
+        and program.end_date < date.max
+    )
+
+
+def _attendance_csv_response(sessions, zone, *, start=None, end=None):
+    def rows():
+        for preferred, legal, last, check_in, check_out in sessions.values_list(
+            "student__preferred_first_name",
+            "student__legal_first_name",
+            "student__last_name",
+            "check_in",
+            "check_out",
+        ).iterator(chunk_size=500):
+            clipped_in = max(check_in, start) if start else check_in
+            clipped_out = min(check_out, end) if check_out and end else check_out
+            minutes = (
+                max(
+                    0,
+                    int(
+                        (
+                            clipped_out.astimezone(datetime_timezone.utc)
+                            - clipped_in.astimezone(datetime_timezone.utc)
+                        ).total_seconds()
+                        // 60
+                    ),
+                )
+                if clipped_out
+                else ""
+            )
+            yield [
+                preferred or legal,
+                last,
+                timezone.localtime(clipped_in, zone).strftime("%Y-%m-%d %H:%M"),
+                (
+                    timezone.localtime(clipped_out, zone).strftime("%Y-%m-%d %H:%M")
+                    if clipped_out
+                    else ""
+                ),
+                minutes,
+            ]
+
+    return export_csv_response(
+        filename="student_attendance.csv",
+        headers=[
+            "First name",
+            "Last name",
+            "Check-in",
+            "Check-out",
+            "Duration (minutes)",
+        ],
+        rows=rows(),
+    )
 
 
 @login_required
@@ -100,17 +165,23 @@ def student_hours_view(request, pk):
             )
             # Sum hours for sessions overlapping this week
             week_hours = 0.0
-            for s in chart_sessions:
-                if s.check_in >= week_end_dt or (
-                    s.check_out is not None and s.check_out < week_start_dt
+            for session in chart_sessions:
+                if session.check_in >= week_end_dt or (
+                    session.check_out is not None and session.check_out < week_start_dt
                 ):
                     continue
-                ci = s.check_in if s.check_in > week_start_dt else week_start_dt
-                co = s.check_out or now
-                if co > week_end_dt:
-                    co = week_end_dt
-                if co > ci:
-                    week_hours += (co - ci).total_seconds() / 3600.0
+                clipped_check_in = (
+                    session.check_in
+                    if session.check_in > week_start_dt
+                    else week_start_dt
+                )
+                clipped_check_out = session.check_out or now
+                if clipped_check_out > week_end_dt:
+                    clipped_check_out = week_end_dt
+                if clipped_check_out > clipped_check_in:
+                    week_hours += (
+                        clipped_check_out - clipped_check_in
+                    ).total_seconds() / 3600.0
             cumulative += week_hours
             chart_labels.append(week_start.strftime("%b %d"))
             chart_data.append(round(cumulative, 2))
@@ -123,9 +194,9 @@ def student_hours_view(request, pk):
             datetime.combine(overall_start_date, datetime.min.time()), tz
         )
         for s in sessions.filter(check_in__gte=start_dt):
-            co = s.check_out or now
-            if co > s.check_in:
-                total_hours += (co - s.check_in).total_seconds() / 3600.0
+            session_check_out = s.check_out or now
+            if session_check_out > s.check_in:
+                total_hours += (session_check_out - s.check_in).total_seconds() / 3600.0
         days = (now.date() - overall_start_date).days
         weeks_elapsed = max((days // 7) + 1, 1)
     else:
@@ -165,20 +236,20 @@ def student_hours_view(request, pk):
     for s in sessions.filter(check_in__lt=month_end).exclude(
         check_out__isnull=False, check_out__lt=month_start
     ):
-        ci = s.check_in if s.check_in > month_start else month_start
-        co = s.check_out or now
-        if co > month_end:
-            co = month_end
-        if co > ci:
-            session_date = timezone.localtime(ci).date()
-            total_secs = (co - ci).total_seconds()
+        clipped_check_in = s.check_in if s.check_in > month_start else month_start
+        clipped_check_out = s.check_out or now
+        if clipped_check_out > month_end:
+            clipped_check_out = month_end
+        if clipped_check_out > clipped_check_in:
+            session_date = timezone.localtime(clipped_check_in).date()
+            total_secs = (clipped_check_out - clipped_check_in).total_seconds()
             hours = int(total_secs // 3600)
             minutes = int((total_secs % 3600) // 60)
-            local_ci = timezone.localtime(ci)
-            local_co = timezone.localtime(co)
+            local_check_in = timezone.localtime(clipped_check_in)
+            local_check_out = timezone.localtime(clipped_check_out)
             entry = {
-                "check_in": local_ci.strftime("%I:%M %p").lstrip("0"),
-                "check_out": local_co.strftime("%I:%M %p").lstrip("0"),
+                "check_in": local_check_in.strftime("%I:%M %p").lstrip("0"),
+                "check_out": local_check_out.strftime("%I:%M %p").lstrip("0"),
                 "total_hrs": round(total_secs / 3600.0, 1),
                 "hours_part": hours,
                 "minutes_part": minutes,
@@ -231,6 +302,7 @@ def student_hours_view(request, pk):
         "attendance/hours_visualization.html",
         {
             "student": student,
+            "can_export_own_attendance": student.user_id == request.user.pk,
             "enrolled_programs": enrolled_programs,
             "selected_program": selected_program,
             "chart_labels": chart_labels,
@@ -253,6 +325,92 @@ def student_hours_view(request, pk):
             "day_names": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         },
     )
+
+
+@login_required
+@never_cache
+def student_attendance_export_view(request):
+    org = getattr(request, "organization", None)
+    if org is None:
+        raise PermissionDenied
+    student = Student.objects.for_organization(org).filter(user=request.user).first()
+    if student is None or not can_user_read(
+        request.user, "attendance", obj=student, org=org
+    ):
+        raise PermissionDenied
+    sessions = AttendanceSession.objects.for_organization(org).filter(
+        student=student, program__organization=org
+    )
+    program_id = request.GET.get("program_id")
+    if program_id:
+        if (
+            not program_id.isascii()
+            or not program_id.isdecimal()
+            or len(program_id) > 19
+            or int(program_id) > 9223372036854775807
+        ):
+            return HttpResponseBadRequest("Invalid program selection.")
+        program = get_object_or_404(
+            Program.objects.for_organization(org)
+            .filter(
+                enrollment__organization=org,
+                enrollment__student=student,
+                features__key="attendance",
+            )
+            .distinct(),
+            pk=int(program_id),
+        )
+        sessions = sessions.filter(program=program)
+    return _attendance_csv_response(
+        sessions.order_by("check_in", "pk"), get_organization_timezone(org)
+    )
+
+
+@login_required
+@never_cache
+def attendance_program_export_view(request, program_id):
+    org = getattr(request, "organization", None)
+    if org is None or not user_is_mentor_or_lead(request.user, org=org):
+        raise PermissionDenied
+
+    program = get_object_or_404(
+        Program.objects.for_organization(org)
+        .filter(active=True, features__key="attendance")
+        .distinct(),
+        pk=program_id,
+    )
+    if not (
+        can_user_read(request.user, "attendance", obj=program, org=org)
+        and can_user_read(request.user, "attendance_export", org=org)
+    ):
+        raise PermissionDenied
+    if not _has_valid_export_dates(program):
+        return HttpResponseBadRequest(
+            "This program needs valid start and end dates before attendance can be exported."
+        )
+
+    zone = get_organization_timezone(org)
+    start = timezone.make_aware(datetime.combine(program.start_date, time.min), zone)
+    end = timezone.make_aware(
+        datetime.combine(program.end_date + timedelta(days=1), time.min), zone
+    )
+    enrolled = Enrollment.objects.for_organization(org).filter(
+        program=program,
+        active=True,
+        student__in=active_students(org),
+    )
+    sessions = (
+        AttendanceSession.objects.for_organization(org)
+        .filter(
+            program=program,
+            student__organization=org,
+            student_id__in=enrolled.values("student_id"),
+            check_in__lt=end,
+        )
+        .filter(Q(check_out__isnull=True) | Q(check_out__gt=start))
+        .order_by("check_in", "pk")
+    )
+    return _attendance_csv_response(sessions, zone, start=start, end=end)
 
 
 @login_required
@@ -522,6 +680,17 @@ def attendance_hours_chart_view(request):
         {
             "programs": programs,
             "selected_program": selected_program,
+            "can_export_program_attendance": bool(
+                selected_program
+                and user_is_mentor_or_lead(request.user, org=org)
+                and can_user_read(
+                    request.user, "attendance", obj=selected_program, org=org
+                )
+                and can_user_read(request.user, "attendance_export", org=org)
+            ),
+            "has_valid_export_dates": bool(
+                selected_program and _has_valid_export_dates(selected_program)
+            ),
             "show_outreach_overlap": show_outreach_overlap,
             "date_from": date_from_str,
             "date_to": date_to_str,

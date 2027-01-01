@@ -3,21 +3,23 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from organizations.login_email_policy import (
-    login_email_policy_problem,
-    organization_login_email_allowed,
+    login_email_policy_error_message,
+    user_roles_allow_login_email,
 )
 from organizations.models import (
     AccountOwnership,
     Organization,
     UserOrganizationMembership,
 )
+from organizations.tests.factories import create_organization
+from organizations.utils import get_organization_setting
 
 
 class StagedLoginEmailPolicyTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.create(
+        self.organization = create_organization(
             name="School",
-            slug="login-policy-school",
+            subdomain="login-policy-school",
             settings={
                 "org_account_enabled": True,
                 "org_email_domain": "school.example",
@@ -25,7 +27,7 @@ class StagedLoginEmailPolicyTests(TestCase):
             },
         )
         self.other = Organization.objects.create(
-            name="Other", slug="login-policy-other"
+            name="Other", subdomain="login-policy-other"
         )
         self.user = get_user_model().objects.create_user(username="policy-user")
         AccountOwnership.objects.create(user=self.user, organization=self.organization)
@@ -34,7 +36,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         )
 
     def allowed(self, email):
-        return organization_login_email_allowed(self.user, self.organization, email)
+        return user_roles_allow_login_email(self.user, self.organization, email)
 
     def test_student_may_use_either_address_when_not_restricted(self):
         self.assertTrue(self.allowed("person@example.test"))
@@ -64,9 +66,7 @@ class StagedLoginEmailPolicyTests(TestCase):
         )
         self.assertTrue(self.allowed("person@example.test"))
         self.assertFalse(
-            organization_login_email_allowed(
-                self.user, self.other, "person@example.test"
-            )
+            user_roles_allow_login_email(self.user, self.other, "person@example.test")
         )
 
     def test_inactive_accounts_memberships_and_organizations_fail_closed(self):
@@ -100,25 +100,23 @@ class StagedLoginEmailPolicyTests(TestCase):
             user=other_user, organization=self.organization, role="Student"
         )
         self.assertFalse(
-            organization_login_email_allowed(
+            user_roles_allow_login_email(
                 other_user, self.organization, "person@example.test"
             )
         )
         with self.assertRaises(ValueError):
-            organization_login_email_allowed(self.user, None, "person@example.test")
+            user_roles_allow_login_email(self.user, None, "person@example.test")
 
     def test_required_org_email_fails_closed_when_configuration_is_incomplete(self):
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
         for key, value in (("org_account_enabled", False), ("org_email_domain", "")):
             with self.subTest(key=key):
-                original = self.organization.settings[key]
-                self.organization.settings[key] = value
-                self.organization.save(update_fields=["settings"])
+                original = get_organization_setting(self.organization, key)
+                self.organization.set_setting(key, value)
                 self.assertFalse(self.allowed("person@example.test"))
                 self.assertFalse(self.allowed("person@school.example"))
-                self.organization.settings[key] = original
-                self.organization.save(update_fields=["settings"])
+                self.organization.set_setting(key, original)
 
     def test_each_role_uses_its_own_setting(self):
         for role, setting in (
@@ -129,30 +127,27 @@ class StagedLoginEmailPolicyTests(TestCase):
             with self.subTest(role=role):
                 self.membership.role = role
                 self.membership.save(update_fields=["role"])
-                self.organization.settings[setting] = True
-                self.organization.save(update_fields=["settings"])
+                self.organization.set_setting(setting, True)
                 self.assertFalse(self.allowed("person@example.test"))
                 self.assertTrue(self.allowed("person@school.example"))
-                self.organization.settings[setting] = False
-                self.organization.save(update_fields=["settings"])
+                self.organization.set_setting(setting, False)
 
     def test_policy_reads_current_settings_not_cached_organization(self):
         self.membership.role = "Mentor"
         self.membership.save(update_fields=["role"])
         stale = Organization.objects.get(pk=self.organization.pk)
-        self.organization.settings["force_mentor_org_email"] = False
-        self.organization.save(update_fields=["settings"])
+        self.organization.set_setting("force_mentor_org_email", False)
         self.assertTrue(
-            organization_login_email_allowed(self.user, stale, "person@example.test")
+            user_roles_allow_login_email(self.user, stale, "person@example.test")
         )
 
     def test_policy_problem_names_strictest_role_and_domain_without_address(self):
         self.assertIsNone(
-            login_email_policy_problem(
+            login_email_policy_error_message(
                 self.organization, ["Mentor", "Parent"], "person@school.example"
             )
         )
-        problem = login_email_policy_problem(
+        problem = login_email_policy_error_message(
             self.organization, ["Mentor", "Parent"], "person@example.test"
         )
         self.assertIn("School requires Mentors to sign in", problem)
@@ -161,23 +156,23 @@ class StagedLoginEmailPolicyTests(TestCase):
         self.assertNotIn("person@example.test", problem)
 
     def test_policy_problem_covers_each_role_setting(self):
-        self.organization.settings["force_mentor_org_email"] = False
+        self.organization.set_setting("force_mentor_org_email", False)
         for role, setting, label in (
             ("Student", "force_student_org_email", "Students"),
             ("Parent", "force_parent_org_email", "Parents"),
             ("Alumni", "force_alumni_org_email", "Alumni"),
         ):
             with self.subTest(role=role):
-                self.organization.settings[setting] = True
-                problem = login_email_policy_problem(
+                self.organization.set_setting(setting, True)
+                problem = login_email_policy_error_message(
                     self.organization, [role], "person@example.test"
                 )
                 self.assertIn(f"requires {label} to sign in", problem)
-                self.organization.settings[setting] = False
+                self.organization.set_setting(setting, False)
 
     def test_policy_problem_explains_unconfigured_organization_email(self):
-        self.organization.settings["org_account_enabled"] = False
-        problem = login_email_policy_problem(
+        self.organization.set_setting("org_account_enabled", False)
+        problem = login_email_policy_error_message(
             self.organization, ["Mentor"], "person@school.example"
         )
         self.assertIn("organization email accounts are not set up", problem)

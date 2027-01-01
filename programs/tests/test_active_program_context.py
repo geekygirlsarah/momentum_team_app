@@ -8,10 +8,9 @@ from programs.models import Program
 
 class ActiveProgramContextTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.other_organization = Organization.objects.create(
             name="Context Other Team",
-            slug="context-other-team",
             subdomain="context-other-team",
         )
         self.user = get_user_model().objects.create_user(username="context-lead")

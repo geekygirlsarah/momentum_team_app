@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from openpyxl import load_workbook
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -17,10 +17,10 @@ TEST_FILE_KEY = Fernet.generate_key().decode()
 class ProgramSensitiveTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Sensitive Alpha", slug="sensitive-alpha", subdomain="sensitive-alpha"
+            name="Sensitive Alpha", subdomain="sensitive-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Sensitive Beta", slug="sensitive-beta", subdomain="sensitive-beta"
+            name="Sensitive Beta", subdomain="sensitive-beta"
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Alpha Program", active=True

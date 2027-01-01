@@ -11,13 +11,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -165,16 +166,13 @@ class ProgramMailMergeViewTests(TestCase):
         mail.outbox = []
         self.organization = Organization.objects.create(
             name="Mail Merge Alpha",
-            slug="mail-merge-alpha",
             subdomain="mail-merge-alpha",
         )
         self.host = "mail-merge-alpha.localhost"
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         today = timezone.localdate()
         self.program = Program.objects.create(
             organization=self.organization,
@@ -479,7 +477,6 @@ class ProgramMailMergeViewTests(TestCase):
         self.allow_mail_merge()
         foreign_org = Organization.objects.create(
             name="Mail Merge Beta",
-            slug="mail-merge-beta",
             subdomain="mail-merge-beta",
         )
         foreign_student = self.make_student(
@@ -563,7 +560,7 @@ class ProgramMailMergeViewTests(TestCase):
 
     def test_forged_groups_are_rejected_on_get_and_post(self):
         other_org = Organization.objects.create(
-            name="Other Org", slug="other-merge-org", subdomain="other-merge-org"
+            name="Other Org", subdomain="other-merge-org"
         )
         other_program = Program.objects.create(
             organization=self.organization, name="Other Program"
@@ -623,7 +620,6 @@ class ProgramMailMergeViewTests(TestCase):
         self.allow_mail_merge()
         foreign_org = Organization.objects.create(
             name="Mail Merge Gamma",
-            slug="mail-merge-gamma",
             subdomain="mail-merge-gamma",
         )
         foreign_program = Program.objects.create(
@@ -786,15 +782,15 @@ class ProgramMailMergeViewTests(TestCase):
         config = OrganizationSettings.objects.get(organization=self.organization)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
-        self.post_merge(
+        response = self.post_merge(
             rows,
             action="test_send",
             subject="Hello",
             body="<p>{{ note }}</p>",
             from_account="MOMENTUM",
         )
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+        self.assertContains(response, "Choose an option from the Send from list")
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_mail_merge(self):
         self.allow_mail_merge()
@@ -864,7 +860,6 @@ class ProgramMailMergeViewTests(TestCase):
         )
         other_organization = Organization.objects.create(
             name="Mail Merge Beta",
-            slug="mail-merge-beta",
             subdomain="mail-merge-beta",
         )
         self.make_parent(
@@ -1070,15 +1065,12 @@ class MailMergePermissionSettingsTests(TestCase):
     def test_settings_page_shows_mentor_only_read_toggle_by_default(self):
         organization = Organization.objects.create(
             name="Mail Merge Settings",
-            slug="mail-merge-settings",
             subdomain="mail-merge-settings",
         )
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         lead = User.objects.create_user(
             username="mail_merge_settings_lead", email="settings@example.test"
         )

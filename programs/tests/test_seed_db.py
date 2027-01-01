@@ -14,7 +14,7 @@ class SeedOrdersFeatureTests(TestCase):
         from programs.management.commands.seed_db import Command
 
         cmd = Command()
-        cmd.organization = Organization.objects.get(slug="gos")
+        cmd.organization = Organization.objects.get(subdomain="gos")
         features = cmd._seed_features()
         self.assertIn("orders", features)
         self.assertEqual(features["orders"].name, "Order Requests")
@@ -23,7 +23,7 @@ class SeedOrdersFeatureTests(TestCase):
         from programs.management.commands.seed_db import Command
 
         cmd = Command()
-        cmd.organization = Organization.objects.get(slug="gos")
+        cmd.organization = Organization.objects.get(subdomain="gos")
         today = date.today()
         this_year = today.year
         features = cmd._seed_features()
@@ -40,7 +40,7 @@ class SeedCalendarsTests(TestCase):
         from programs.management.commands.seed_db import Command, _seed_calendars
 
         cmd = Command()
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         cmd.organization = organization
         today = date.today()
         this_year = today.year

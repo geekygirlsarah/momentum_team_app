@@ -18,10 +18,10 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection, transaction
-from django.db.models import Count, Prefetch, Q, Sum
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.decorators import method_decorator
@@ -47,19 +47,21 @@ from organizations.account_investigation import (
     investigate_profile,
     investigate_user,
 )
+from organizations.account_lookup import _eligible_login_accounts
 from organizations.account_repair import (
     plan_legacy_group_removal,
     plan_profile_link,
     plan_retirement,
 )
 from organizations.domain_verification import verify_domain_txt
+from organizations.login_email_policy import organization_login_email_allowed_for_roles
+from organizations.login_identity import reserved_identity_collisions
 from organizations.models import (
     Organization,
     OrganizationDomain,
     OrganizationDomainRecovery,
     OrganizationEmailDomain,
     OrganizationInvitation,
-    OrganizationSettings,
     SupportImpersonationHandoff,
     UserOrganizationMembership,
 )
@@ -67,6 +69,7 @@ from organizations.platform_forms import (
     PlatformAccountOwnershipForm,
     PlatformAccountRepairForm,
     PlatformAuditLogFilterForm,
+    PlatformLeadMentorInvitationForm,
     PlatformMemberForm,
     PlatformOrganizationForm,
     PlatformProfileContactEmailForm,
@@ -77,7 +80,10 @@ from organizations.scoped_auth_session import (
     _eligible_ownership,
     bind_authenticated_session,
 )
+from organizations.sending_domains import is_approved_sender
 from organizations.utils import (
+    get_organization_email_settings,
+    get_organization_settings,
     get_organization_url,
     get_site_base_url,
     hostname_has_conflicting_claims,
@@ -88,6 +94,7 @@ from programs.models import (
     EmailDeliveryQuarantine,
     Enrollment,
     MentorAgreement,
+    MentorAgreementAcceptance,
     Program,
     Student,
 )
@@ -170,9 +177,9 @@ class SuperuserRequiredMixin(UserPassesTestMixin):
 
 def calculate_org_health(org):
     """Calculate health diagnostics and readiness metrics for an organization."""
-    memberships = UserOrganizationMembership.objects.filter(
-        organization=org, is_active=True
-    ).select_related("user")
+    memberships = UserOrganizationMembership.objects.for_organization(org).filter(
+        is_active=True, user__is_active=True
+    )
 
     lead_mentors_count = memberships.filter(role="LeadMentor").count()
     # Count distinct people, not membership rows: a user can hold both
@@ -188,50 +195,59 @@ def calculate_org_health(org):
     parents_count = memberships.filter(role="Parent").count()
     total_members = memberships.count()
 
-    active_programs_count = Program.objects.filter(
-        organization=org, active=True
-    ).count()
-    total_programs_count = Program.objects.filter(organization=org).count()
+    programs = Program.objects.for_organization(org)
+    active_programs_count = programs.filter(active=True).count()
+    total_programs_count = programs.count()
 
     # Mentor compliance check
-    mentor_users = [
-        m.user for m in memberships.filter(role__in=["LeadMentor", "Mentor"])
-    ]
-    mentor_adults = list(Adult.objects.filter(user__in=mentor_users))
+    mentor_users = memberships.filter(role__in=["LeadMentor", "Mentor"]).values(
+        "user_id"
+    )
+    mentor_adults = Adult.objects.for_organization(org).filter(user_id__in=mentor_users)
+    mentor_profiles_count = mentor_adults.count()
 
     # Agreements compliance
-    active_agreements = MentorAgreement.get_all_active()
-    if not active_agreements.exists():
-        agreed_count = len(mentor_adults)
-    elif mentor_adults:
-        agreed_count = sum(
-            1 for adult in mentor_adults if adult.has_accepted_current_agreement()
-        )
+    active_agreements = MentorAgreement.get_all_active(organization=org)
+    agreement_count = active_agreements.count()
+    if not agreement_count:
+        agreed_count = mentors_count
     else:
-        agreed_count = 0
+        agreed_count = (
+            MentorAgreementAcceptance.objects.for_organization(org)
+            .filter(adult__in=mentor_adults, agreement__in=active_agreements)
+            .values("adult_id")
+            .annotate(accepted_count=Count("agreement_id", distinct=True))
+            .filter(accepted_count=agreement_count)
+            .count()
+        )
 
     # Clearances compliance
     clearances_count = (
-        BackgroundCheck.objects.filter(adult__in=mentor_adults, cleared=True)
+        BackgroundCheck.objects.for_organization(org)
+        .filter(adult__in=mentor_adults, check_type__organization=org, cleared=True)
         .values("adult")
         .distinct()
         .count()
-        if mentor_adults
-        else 0
     )
 
     issues = []
+    if not org.is_active:
+        issues.append("Organization is inactive")
     if lead_mentors_count == 0:
         issues.append("No active Lead Mentors assigned")
     if active_programs_count == 0:
         issues.append("No active programs configured")
-    if mentors_count > 0 and agreed_count < mentors_count:
+    if mentor_profiles_count < mentors_count:
+        issues.append(
+            f"{mentors_count - mentor_profiles_count} mentor(s) missing a local adult profile"
+        )
+    if agreement_count and agreed_count < mentors_count:
         issues.append(
             f"{mentors_count - agreed_count} mentor(s) missing accepted agreements"
         )
 
     status = "healthy"
-    if lead_mentors_count == 0:
+    if not org.is_active or lead_mentors_count == 0:
         status = "danger"
     elif issues:
         status = "warning"
@@ -245,11 +261,139 @@ def calculate_org_health(org):
         "total_members": total_members,
         "active_programs_count": active_programs_count,
         "total_programs_count": total_programs_count,
+        "active_agreements_count": agreement_count,
         "agreed_mentors_count": agreed_count,
         "clearances_count": clearances_count,
         "issues": issues,
         "status": status,
     }
+
+
+def calculate_org_launch_checklist(org, health, invitations):
+    """Configuration and identity evidence, not an end-to-end delivery probe."""
+    portal_url = get_organization_url(org)
+    email_config = get_organization_email_settings(org, raise_database_errors=True)
+    sender_ready = is_approved_sender(org, email_config["notification_from_email"])
+    lead_memberships = UserOrganizationMembership.objects.for_organization(org).filter(
+        is_active=True, user__is_active=True
+    )
+    lead_ids = lead_memberships.filter(role="LeadMentor").values("user_id")
+    roles_by_user = {}
+    for user_id, role in lead_memberships.filter(user_id__in=lead_ids).values_list(
+        "user_id", "role"
+    ):
+        roles_by_user.setdefault(user_id, set()).add(role)
+    eligible_leads = (
+        _eligible_login_accounts(organization_id=org.pk, platform=False)
+        .filter(
+            pk__in=lead_ids, account_ownership__login_email_verified_at__isnull=False
+        )
+        .filter(
+            ~Exists(
+                reserved_identity_collisions(
+                    organization_id=org.pk,
+                    email_key=OuterRef("account_ownership__login_email_key"),
+                )
+            )
+        )
+        .values_list("pk", "account_ownership__login_email")
+    )
+    verified_lead = False
+    for user_id, email in eligible_leads:
+        try:
+            allowed = organization_login_email_allowed_for_roles(
+                org, roles_by_user[user_id], email
+            )
+        except ValidationError:
+            logger.warning(
+                "Invalid Lead Mentor login identity in organization %s; account %s needs review.",
+                org.pk,
+                user_id,
+            )
+            continue
+        if allowed:
+            verified_lead = True
+            break
+    lead_invitations = [
+        invitation for invitation in invitations if invitation.role == "LeadMentor"
+    ]
+    accepted = any(
+        invitation.status == OrganizationInvitation.STATUS_ACCEPTED
+        for invitation in lead_invitations
+    )
+    pending = any(invitation.is_valid() for invitation in lead_invitations)
+    edit_url = reverse("platform_admin:organization_update", args=[org.pk])
+    invitation_url = (
+        reverse("platform_admin:organization_detail", args=[org.pk]) + "#invitations"
+    )
+    tenant_settings_url = portal_url + reverse("portal_settings") if portal_url else ""
+    checklist = [
+        {
+            "key": "active",
+            "label": "Organization active",
+            "complete": org.is_active,
+            "detail": "Tenant access and invitations require an active team.",
+            "url": edit_url,
+            "action": "Edit team",
+        },
+        {
+            "key": "portal",
+            "label": "Portal address available",
+            "complete": bool(portal_url),
+            "detail": "Canonical routing is configured. Confirm DNS and HTTPS in a browser before inviting the team.",
+            "url": portal_url,
+            "action": "Open portal",
+        },
+        {
+            "key": "contact",
+            "label": "Public support contact",
+            "complete": bool(email_config.get("contact_email")),
+            "detail": "Give team members a support address on their login page.",
+            "url": edit_url,
+            "action": "Edit contact",
+        },
+        {
+            "key": "sender",
+            "label": "Email sender authorized",
+            "complete": sender_ready,
+            "detail": f"Effective sender: {email_config['notification_from_email']}. Authorization is not proof of inbox delivery. Confirm the provider and check the invitation arrives.",
+            "url": tenant_settings_url + "?tab=email" if tenant_settings_url else "",
+            "action": "Team email settings",
+        },
+        {
+            "key": "invitation",
+            "label": "Lead Mentor invitation",
+            "complete": accepted or verified_lead,
+            "detail": (
+                "An invitation has been accepted or a Lead Mentor identity is verified."
+                if accepted or verified_lead
+                else (
+                    "Invitation prepared; send it below, then wait for acceptance."
+                    if pending
+                    else "Prepare an invitation below, or renew an expired pending invitation."
+                )
+            ),
+            "url": invitation_url,
+            "action": "Manage invitation",
+        },
+        {
+            "key": "lead_login",
+            "label": "Lead Mentor login identity verified",
+            "complete": settings.SCOPED_AUTH_ROUTES_ENABLED and verified_lead,
+            "detail": "Requires an active local Lead Mentor with verified tenant ownership and an allowed login address. Ask them to confirm they can open the portal; this does not prove a current browser session.",
+            "url": reverse("platform_admin:account_readiness"),
+            "action": "Account diagnostics",
+        },
+        {
+            "key": "program",
+            "label": "First active program",
+            "complete": health["active_programs_count"] > 0,
+            "detail": "The Lead Mentor can create the first program after joining; it is not required to send the invitation.",
+            "url": portal_url + reverse("program_create") if portal_url else "",
+            "action": "Create program in team portal",
+        },
+    ]
+    return checklist, portal_url, email_config
 
 
 def perform_isolation_health_checks():
@@ -376,9 +520,7 @@ class PlatformOrganizationListView(SuperuserRequiredMixin, ListView):
         status = self.request.GET.get("status", "")
 
         if q:
-            qs = qs.filter(
-                Q(name__icontains=q) | Q(slug__icontains=q) | Q(subdomain__icontains=q)
-            )
+            qs = qs.filter(Q(name__icontains=q) | Q(subdomain__icontains=q))
         if status == "active":
             qs = qs.filter(is_active=True)
         elif status == "inactive":
@@ -406,40 +548,43 @@ class PlatformOrganizationCreateView(SuperuserRequiredMixin, CreateView):
     form_class = PlatformOrganizationForm
     template_name = "platform_admin/organizations/form.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["momentum_root_domain"] = settings.MOMENTUM_ROOT_DOMAIN
+        context["scoped_invitation_enabled"] = settings.SCOPED_AUTH_ROUTES_ENABLED
+        return context
+
     def form_valid(self, form):
-        response = super().form_valid(form)
-        org = self.object
-
-        # Log audit event
-        log_event(
-            event=AuditEvent.ORGANIZATION_CREATED,
-            actor=self.request.user,
-            resource=org,
-            notes=f"Organization '{org.name}' ({org.slug}) created by superuser {self.request.user.username}.",
-        )
-
-        # Handle initial lead mentor if specified
         lead_email = form.cleaned_data.get("initial_lead_mentor_email", "").strip()
-        if lead_email and settings.SCOPED_AUTH_ROUTES_ENABLED:
-            from organizations.services import send_invitation_email
+        with transaction.atomic():
+            response = super().form_valid(form)
+            org = self.object
+            if lead_email and settings.SCOPED_AUTH_ROUTES_ENABLED:
+                OrganizationInvitation.objects.create(
+                    organization=org,
+                    email=lead_email,
+                    role="LeadMentor",
+                    invited_by=self.request.user,
+                    expires_at=timezone.now() + timedelta(days=14),
+                )
+            if (
+                log_event(
+                    request=self.request,
+                    event=AuditEvent.ORGANIZATION_CREATED,
+                    actor=self.request.user,
+                    resource=org,
+                    organization=org,
+                    notes=f"Organization '{org.name}' ({org.subdomain}) created by superuser {self.request.user.username}.",
+                )
+                is None
+            ):
+                raise RuntimeError("Organization audit logging failed.")
 
-            invitation = OrganizationInvitation.objects.create(
-                organization=org,
-                email=lead_email,
-                role="LeadMentor",
-                invited_by=self.request.user,
-                expires_at=timezone.now() + timedelta(days=14),
+        if lead_email and settings.SCOPED_AUTH_ROUTES_ENABLED:
+            messages.success(
+                self.request,
+                f"Organization '{org.name}' created. Lead Mentor invitation prepared, not sent. Check launch readiness below, then send the invitation.",
             )
-            if send_invitation_email(invitation, request=self.request):
-                messages.success(
-                    self.request,
-                    f"Organization '{org.name}' created and Lead Mentor invitation sent.",
-                )
-            else:
-                messages.error(
-                    self.request,
-                    f"Organization '{org.name}' was created, but the Lead Mentor invitation could not be sent.",
-                )
         elif lead_email:
             user = User.objects.filter(email__iexact=lead_email).first()
             if user:
@@ -469,7 +614,8 @@ class PlatformOrganizationCreateView(SuperuserRequiredMixin, CreateView):
                 )
         else:
             messages.success(
-                self.request, f"Organization '{org.name}' created successfully."
+                self.request,
+                f"Organization '{org.name}' created. Check launch readiness and prepare a Lead Mentor invitation below.",
             )
 
         return response
@@ -490,6 +636,61 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
     def post(self, request, pk):
         if not settings.SCOPED_AUTH_ROUTES_ENABLED:
             raise Http404
+        self.object = self.get_object()
+        if not self.object.is_active:
+            messages.error(
+                request, "Activate the team before preparing or sending an invitation."
+            )
+            return redirect("platform_admin:organization_detail", pk=pk)
+        if request.POST.get("action") == "prepare_invitation":
+            form = PlatformLeadMentorInvitationForm(request.POST)
+            if not form.is_valid():
+                return self.render_to_response(
+                    self.get_context_data(invitation_form=form)
+                )
+            with transaction.atomic():
+                organization = get_object_or_404(
+                    Organization.objects.select_for_update(), pk=pk, is_active=True
+                )
+                invitation = (
+                    OrganizationInvitation.objects.for_organization(organization)
+                    .select_for_update()
+                    .filter(
+                        email__iexact=form.cleaned_data["email"],
+                        role="LeadMentor",
+                        status=OrganizationInvitation.STATUS_PENDING,
+                    )
+                    .first()
+                )
+                if invitation is None:
+                    invitation = OrganizationInvitation(
+                        organization=organization,
+                        email=form.cleaned_data["email"],
+                        role="LeadMentor",
+                    )
+                invitation.invited_by = request.user
+                invitation.expires_at = timezone.now() + timedelta(days=14)
+                invitation.save()
+                if (
+                    log_event(
+                        request=request,
+                        event=AuditEvent.ROLE_CHANGED,
+                        resource=invitation,
+                        organization=organization,
+                        notes="Prepared a pending Lead Mentor invitation without delivery.",
+                    )
+                    is None
+                ):
+                    raise RuntimeError("Invitation audit logging failed.")
+            messages.success(
+                request,
+                "Lead Mentor invitation prepared, not sent. Check readiness, then send it below.",
+            )
+            return redirect(
+                reverse("platform_admin:organization_detail", args=[pk])
+                + "#invitations"
+            )
+
         try:
             invitation_id = int(request.POST.get("invitation_id", ""))
         except ValueError:
@@ -497,15 +698,15 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
         from organizations.services import send_invitation_email
 
         with transaction.atomic():
+            organization = get_object_or_404(
+                Organization.objects.select_for_update(), pk=pk, is_active=True
+            )
             invitation = get_object_or_404(
                 OrganizationInvitation.objects.select_for_update(),
                 pk=invitation_id,
                 organization_id=pk,
                 role="LeadMentor",
                 status=OrganizationInvitation.STATUS_PENDING,
-            )
-            organization = get_object_or_404(
-                Organization.objects.select_for_update(), pk=pk, is_active=True
             )
             invitation.organization = organization
             invitation.invited_by = request.user
@@ -523,7 +724,10 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
             ):
                 raise RuntimeError("Invitation audit logging failed.")
         if send_invitation_email(invitation, request=request):
-            messages.success(request, "Lead Mentor invitation sent.")
+            messages.success(
+                request,
+                "Lead Mentor invitation accepted by the email backend. Confirm it reaches their inbox and ask them to accept it.",
+            )
         else:
             messages.error(
                 request,
@@ -549,16 +753,28 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
             .annotate(enrollment_count=Count("enrollment"))
             .order_by("-active", "-start_date")
         )
-        invitations = (
+        invitations = list(
             OrganizationInvitation.objects.filter(organization=org)
             .select_related("invited_by")
             .order_by("-created_at")
         )
 
-        org_settings = getattr(org, "settings", None)
+        org_settings = get_organization_settings(org)
+        checklist, portal_url, email_config = calculate_org_launch_checklist(
+            org, health, invitations
+        )
 
         context.update(
             {
+                "launch_checklist": checklist,
+                "portal_url": portal_url,
+                "tenant_login_url": (
+                    portal_url + reverse("tenant_login") if portal_url else ""
+                ),
+                "tenant_settings_url": (
+                    portal_url + reverse("portal_settings") if portal_url else ""
+                ),
+                "email_config": email_config,
                 "health": health,
                 "memberships": memberships,
                 "programs": programs,
@@ -581,6 +797,7 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                 "member_form": PlatformMemberForm(organization=org),
             }
         )
+        context.setdefault("invitation_form", PlatformLeadMentorInvitationForm())
         return context
 
 
@@ -706,16 +923,28 @@ class PlatformOrganizationUpdateView(SuperuserRequiredMixin, UpdateView):
     form_class = PlatformOrganizationForm
     template_name = "platform_admin/organizations/form.html"
 
-    def form_valid(self, form):
-        response = super().form_valid(form)
-        org = self.object
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["momentum_root_domain"] = settings.MOMENTUM_ROOT_DOMAIN
+        context["scoped_invitation_enabled"] = settings.SCOPED_AUTH_ROUTES_ENABLED
+        return context
 
-        log_event(
-            event=AuditEvent.ORGANIZATION_UPDATED,
-            actor=self.request.user,
-            resource=org,
-            notes=f"Organization '{org.name}' updated by superuser {self.request.user.username}.",
-        )
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            org = self.object
+            if (
+                log_event(
+                    request=self.request,
+                    event=AuditEvent.ORGANIZATION_UPDATED,
+                    actor=self.request.user,
+                    resource=org,
+                    organization=org,
+                    notes=f"Organization '{org.name}' updated by superuser {self.request.user.username}.",
+                )
+                is None
+            ):
+                raise RuntimeError("Organization audit logging failed.")
         messages.success(
             self.request, f"Organization '{org.name}' updated successfully."
         )
@@ -861,7 +1090,7 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
         # Organizations metrics
         org_metrics = []
         for org in Organization.objects.all().order_by("name"):
-            prog_count = Program.objects.filter(organization=org).count()
+            program_count = Program.objects.filter(organization=org).count()
             student_count = Student.objects.filter(organization=org).count()
             adult_count = Adult.objects.filter(organization=org).count()
             enroll_count = Enrollment.objects.filter(
@@ -871,7 +1100,7 @@ class PlatformMetricsView(SuperuserRequiredMixin, TemplateView):
             org_metrics.append(
                 {
                     "org": org,
-                    "programs_count": prog_count,
+                    "programs_count": program_count,
                     "students_count": student_count,
                     "adults_count": adult_count,
                     "active_enrollments": enroll_count,

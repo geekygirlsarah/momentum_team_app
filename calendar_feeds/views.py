@@ -155,25 +155,25 @@ class CalendarEventsAPIView(View):
                 continue
             instances = feed.get_events_for_date_range(start_date, end_date)
             can_write = feed.user_can_write(request.user)
-            for inst in instances:
-                original_date = inst.get("original_date", inst["date"])
+            for occurrence in instances:
+                original_date = occurrence.get("original_date", occurrence["date"])
                 event_data = {
-                    "id": f"{inst['pk']}-{original_date.isoformat()}",
-                    "title": inst["title"],
-                    "start": inst["start_datetime"].isoformat(),
-                    "end": inst["end_datetime"].isoformat(),
-                    "allDay": inst["all_day"],
-                    "color": inst["color"],
+                    "id": f"{occurrence['pk']}-{original_date.isoformat()}",
+                    "title": occurrence["title"],
+                    "start": occurrence["start_datetime"].isoformat(),
+                    "end": occurrence["end_datetime"].isoformat(),
+                    "allDay": occurrence["all_day"],
+                    "color": occurrence["color"],
                     "extendedProps": {
-                        "event_pk": inst["pk"],
+                        "event_pk": occurrence["pk"],
                         "original_date": original_date.isoformat(),
-                        "is_recurring": inst["event"].is_recurring,
+                        "is_recurring": occurrence["event"].is_recurring,
                         "can_write": can_write,
-                        "exception_pk": inst.get("exception_pk"),
-                        "description": inst["description"],
-                        "location": inst["location"],
-                        "feed_name": inst["feed_name"],
-                        "feed_slug": inst["feed_slug"],
+                        "exception_pk": occurrence.get("exception_pk"),
+                        "description": occurrence["description"],
+                        "location": occurrence["location"],
+                        "feed_name": occurrence["feed_name"],
+                        "feed_slug": occurrence["feed_slug"],
                     },
                 }
                 all_events.append(event_data)
@@ -274,7 +274,7 @@ class OccurrenceEditView(OrganizationRequiredMixin, LoginRequiredMixin, View):
                         or existing.change_type == EventException.CHANGE_DELETED
                     ):
                         raise Http404
-                    obj = existing or EventException(
+                    event_exception = existing or EventException(
                         event=locked,
                         organization=locked.organization,
                         original_date=day,
@@ -284,29 +284,29 @@ class OccurrenceEditView(OrganizationRequiredMixin, LoginRequiredMixin, View):
                     new_end = form.cleaned_data["end_datetime"]
                     original_end = event_occurrence_end(locked, occurrence)
                     moved = new_start != occurrence or new_end != original_end
-                    obj.change_type = (
+                    event_exception.change_type = (
                         EventException.CHANGE_MOVED
                         if moved
                         else EventException.CHANGE_CHANGED
                     )
-                    obj.new_start_datetime = new_start if moved else None
-                    obj.new_end_datetime = new_end if moved else None
-                    obj.new_title = (
+                    event_exception.new_start_datetime = new_start if moved else None
+                    event_exception.new_end_datetime = new_end if moved else None
+                    event_exception.new_title = (
                         form.cleaned_data["title"]
                         if form.cleaned_data["title"] != locked.title
                         else ""
                     )
-                    obj.new_location = (
+                    event_exception.new_location = (
                         form.cleaned_data["location"]
                         if form.cleaned_data["location"] != locked.location
                         else ""
                     )
-                    obj.new_description = (
+                    event_exception.new_description = (
                         form.cleaned_data["description"]
                         if form.cleaned_data["description"] != locked.description
                         else ""
                     )
-                    obj.save()
+                    event_exception.save()
             except IntegrityError:
                 form.add_error(
                     None, "This occurrence was modified concurrently. Please try again."
@@ -345,14 +345,14 @@ class OccurrenceDeleteView(OrganizationRequiredMixin, LoginRequiredMixin, View):
                         or existing.change_type == EventException.CHANGE_DELETED
                     ):
                         raise Http404
-                    obj = existing or EventException(
+                    event_exception = existing or EventException(
                         event=locked,
                         organization=locked.organization,
                         original_date=occurrence.date(),
                         created_by=request.user,
                     )
-                    obj.change_type = EventException.CHANGE_DELETED
-                    obj.save()
+                    event_exception.change_type = EventException.CHANGE_DELETED
+                    event_exception.save()
             except IntegrityError:
                 messages.error(
                     request,

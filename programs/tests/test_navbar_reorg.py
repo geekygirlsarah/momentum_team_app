@@ -8,8 +8,9 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -27,16 +28,13 @@ except ImportError:
 
 
 def _scoped_login(client, user, role):
-    organization = Organization.objects.get(slug="gos")
+    organization = Organization.objects.get(subdomain="gos")
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     UserOrganizationMembership.objects.get_or_create(
         user=user,
         organization=organization,
@@ -62,7 +60,7 @@ class LeadMentorAdminDropdownSplitTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -158,7 +156,7 @@ class CurrentProgramDropdownTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -223,7 +221,7 @@ class PreviouslyOrphanedPagesNowLinkedTests(TestCase):
         self.lead_mentor.groups.add(lm_group)
         UserOrganizationMembership.objects.create(
             user=self.lead_mentor,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="LeadMentor",
             is_active=True,
         )
@@ -237,11 +235,13 @@ class PreviouslyOrphanedPagesNowLinkedTests(TestCase):
         self.assertContains(response, reverse("program_create"))
         self.assertContains(response, "New Program")
 
-    def test_import_dashboard_link_added_to_admin_dropdown(self):
+    def test_import_data_link_points_to_portal_settings_imports(self):
         self._login()
         response = self.client.get(reverse("program_list"))
-        self.assertContains(response, reverse("import_dashboard"))
+        self.assertContains(response, reverse("portal_settings") + "?tab=imports")
         self.assertContains(response, "Import Data")
+        # Import UI is consolidated into Portal Settings (not a separate admin page).
+        self.assertNotContains(response, 'href="%s"' % reverse("import_dashboard"))
 
     def test_all_student_photos_link_added_to_students_dropdown(self):
         self._login()

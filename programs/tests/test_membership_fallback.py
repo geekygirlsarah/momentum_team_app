@@ -38,9 +38,9 @@ class ScopedFallbackTests(TestCase):
     """No membership rows anywhere -> legacy access; any rows -> strict org scope."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org", subdomain="other-org"
+            name="Other Robotics", subdomain="other-org"
         )
 
     def _strip_memberships(self, user):
@@ -349,7 +349,7 @@ class ScopedFallbackTests(TestCase):
         for outcome in (None, RuntimeError("no default organization")):
             with self.subTest(outcome=outcome):
                 with patch(
-                    "organizations.utils.get_default_organization",
+                    "momentum.test_runner.get_default_organization",
                     side_effect=outcome if isinstance(outcome, Exception) else None,
                     return_value=None,
                 ):
@@ -368,7 +368,7 @@ class ScopedFallbackTests(TestCase):
         user = User.objects.create_user(username="missing_default_legacy")
         user.groups.add(Group.objects.get_or_create(name="LeadMentor")[0])
 
-        with patch("organizations.utils.get_default_organization", return_value=None):
+        with patch("momentum.test_runner.get_default_organization", return_value=None):
             self.assertIsNone(get_user_role(user))
             self.assertFalse(user_is_lead_mentor(user))
             self.assertEqual(get_user_role(user, org=self.gos), "LeadMentor")
@@ -411,9 +411,9 @@ class ProfileMembershipSyncTests(TestCase):
     """post_save receivers keep UserOrganizationMembership in sync with profiles."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
         self.other_org = Organization.objects.create(
-            name="Other Robotics", slug="other-org", subdomain="other-org"
+            name="Other Robotics", subdomain="other-org"
         )
 
     def _memberships(self, user):
@@ -898,7 +898,7 @@ class BackfillProfileMembershipsTests(TestCase):
     """The backfill command is idempotent and mirrors the sync signal."""
 
     def setUp(self):
-        self.gos = Organization.objects.get(slug="gos")
+        self.gos = Organization.objects.get(subdomain="gos")
 
     def _memberships(self, user):
         return set(

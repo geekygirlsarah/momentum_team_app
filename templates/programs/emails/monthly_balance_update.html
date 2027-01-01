@@ -68,5 +68,8 @@
     {% if online_payment_url %}
         <p style="margin: 4px 0; font-size: 14px;"><a href="{{ online_payment_url }}" target="_blank">Make a payment online</a></p>
     {% endif %}
+    {% if org_email_settings.parent_payments_url %}
+        <p style="margin: 4px 0; font-size: 14px;"><a href="{{ org_email_settings.parent_payments_url }}">View your balance in the parent portal</a></p>
+    {% endif %}
 </div>
 {% endblock %}

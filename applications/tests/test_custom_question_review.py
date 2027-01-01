@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from applications.models import Application
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -14,11 +14,10 @@ from programs.models import Program
 class CustomQuestionReviewTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(
-            name="Review", slug="question-review", subdomain="question-review"
+            name="Review", subdomain="question-review"
         )
         self.other = Organization.objects.create(
             name="Other",
-            slug="question-review-other",
             subdomain="question-review-other",
         )
         self.program = Program.objects.create(organization=self.org, name="Program")

@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.html import escape
 from PIL import Image
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
@@ -18,7 +18,7 @@ from organizations.models import (
     OrganizationSettings,
     UserOrganizationMembership,
 )
-from organizations.utils import update_organization_settings
+from organizations.utils import get_organization_settings, update_organization_settings
 from programs.models import (
     Adult,
     Fee,
@@ -40,13 +40,11 @@ from programs.views.portal_settings import SETTINGS_SECTION_GROUPS, PortalSettin
 
 class SettingsUIImprovementsTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         lead_mentor_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
             username="lead_mentor",
@@ -111,14 +109,45 @@ class SettingsUIImprovementsTests(TestCase):
             color="#0d6efd",
         )
 
+    def test_mentor_attendance_export_permission_is_off_and_configurable(self):
+        self._login(self.lead_user)
+        response = self.client.get(
+            reverse("role_permission_settings"), {"tab": "permissions"}
+        )
+        permission = RolePermission.objects.get(
+            organization=self.organization, role="Mentor", section="attendance_export"
+        )
+        self.assertFalse(permission.can_read)
+        self.assertContains(response, f'name="perm_{permission.pk}"')
+        self.assertContains(response, "Attendance export")
+        row = next(
+            item
+            for item in response.context["grouped_permissions"]
+            if item["name"] == "Student - Attendance export"
+        )
+        self.assertIsNone(row["parent"])
+        self.assertIsNone(row["student"])
+        self.assertTrue(row["uses_read"])
+        self.assertFalse(row["uses_write"])
+        self.client.post(
+            reverse("portal_permissions_update"),
+            {f"perm_{permission.pk}": "read"},
+        )
+        permission.refresh_from_db()
+        self.assertTrue(permission.can_read)
+        self.assertFalse(permission.can_write)
+        self.client.post(
+            reverse("portal_permissions_update"),
+            {f"perm_{permission.pk}": "none"},
+        )
+        permission.refresh_from_db()
+        self.assertFalse(permission.can_read)
+
     def _login(self, user, organization=None, host=None):
         organization = organization or self.organization
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        update_organization_settings(
+            organization, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -159,7 +188,7 @@ class SettingsUIImprovementsTests(TestCase):
             "permissions": "Parents and Students are restricted to their own linked records",
             "profile_access": "directory browsing and authorized exports are not included",
             "kiosk_configs": "The link is public",
-            "imports": "Some imports also accept Excel files",
+            "imports": "No template download is required",
             "onboarding": "they do not restrict mentoring or change portal access",
             "agreements": "all its versions and acceptance records",
             "background_checks": "which roles or student ages they apply to",
@@ -178,7 +207,7 @@ class SettingsUIImprovementsTests(TestCase):
         self._login(self.lead_user)
         organization = self.program.organization
         other_organization = Organization.objects.create(
-            name="Other Time Zone Organization", slug="other-time-zone"
+            name="Other Time Zone Organization", subdomain="other-time-zone"
         )
         update_organization_settings(other_organization, {"time_zone": "Europe/London"})
 
@@ -200,8 +229,13 @@ class SettingsUIImprovementsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         organization.refresh_from_db()
         other_organization.refresh_from_db()
-        self.assertEqual(organization.settings.get("time_zone"), "America/Chicago")
-        self.assertEqual(other_organization.settings.get("time_zone"), "Europe/London")
+        self.assertEqual(
+            get_organization_settings(organization).get("time_zone"), "America/Chicago"
+        )
+        self.assertEqual(
+            get_organization_settings(other_organization).get("time_zone"),
+            "Europe/London",
+        )
 
         invalid_response = self.client.post(
             reverse("portal_time_zone_settings"),
@@ -210,7 +244,9 @@ class SettingsUIImprovementsTests(TestCase):
         )
         organization.refresh_from_db()
         self.assertContains(invalid_response, "Enter a valid IANA time zone.")
-        self.assertEqual(organization.settings.get("time_zone"), "America/Chicago")
+        self.assertEqual(
+            get_organization_settings(organization).get("time_zone"), "America/Chicago"
+        )
 
     def test_portal_time_zone_setting_requires_lead_mentor(self):
         self._login(self.mentor_user)
@@ -557,7 +593,7 @@ class SettingsUIImprovementsTests(TestCase):
     def test_program_groups_reject_foreign_organization_program(self):
         self._login(self.lead_user)
         other_org = Organization.objects.create(
-            slug="other-groups", name="Other Groups Organization"
+            subdomain="other-groups", name="Other Groups Organization"
         )
         other_program = Program.objects.create(
             name="Other Program", organization=other_org
@@ -581,10 +617,8 @@ class SettingsUIImprovementsTests(TestCase):
     @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
     def test_portal_address_tab_shows_momentum_address_and_setup_guidance(self):
         org, _ = Organization.objects.get_or_create(
-            slug="gos", defaults={"name": "Girls of Steel Robotics"}
+            subdomain="gos", defaults={"name": "Girls of Steel Robotics"}
         )
-        org.subdomain = "gos"
-        org.save(update_fields=["subdomain"])
         OrganizationDomain.objects.create(
             organization=org,
             hostname="gos-portal.example.org",
@@ -845,7 +879,7 @@ class SettingsUIImprovementsTests(TestCase):
         organization = self.program.organization
         self._active_sender_domain(organization, "approved.settings-team.example")
         other = Organization.objects.create(
-            name="Other Email Organization", slug="other-email-org"
+            name="Other Email Organization", subdomain="other-email-org"
         )
         self._active_sender_domain(other, "private.other.example")
         OrganizationSettings.objects.update_or_create(
@@ -892,7 +926,7 @@ class SettingsUIImprovementsTests(TestCase):
             activated_by=self.lead_user,
         )
         other = Organization.objects.create(
-            name="Foreign Sender Organization", slug="foreign-sender-org"
+            name="Foreign Sender Organization", subdomain="foreign-sender-org"
         )
         self._active_sender_domain(other, "mail.foreign-sender.example")
 
@@ -1026,7 +1060,7 @@ class SettingsUIImprovementsTests(TestCase):
         self._login(self.lead_user)
         domain = "shared.settings-team.example"
         other = Organization.objects.create(
-            name="Email Domain Owner", slug="email-domain-owner"
+            name="Email Domain Owner", subdomain="email-domain-owner"
         )
         OrganizationSettings.objects.create(
             organization=other,
@@ -1077,7 +1111,9 @@ class SettingsUIImprovementsTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, message)
                 self.assertNotEqual(
-                    self.program.organization.settings.get("org_email_domain"),
+                    get_organization_settings(self.program.organization).get(
+                        "org_email_domain"
+                    ),
                     domain,
                 )
 

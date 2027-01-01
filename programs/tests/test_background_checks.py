@@ -111,7 +111,7 @@ class StudentBackgroundCheckRequirementTests(TestCase):
     def setUp(self):
         from organizations.models import Organization
 
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.fbi = BackgroundCheckType.objects.create(
             organization=self.org,
             name="FBI Fingerprint (Act 114)",
@@ -193,7 +193,7 @@ class EnrollmentClearanceDueSignalTests(TestCase):
     def setUp(self):
         from organizations.models import Organization
 
-        self.org = Organization.objects.create(name="Test Org", slug="test-org")
+        self.org = Organization.objects.create(name="Test Org", subdomain="test-org")
         self.fbi = BackgroundCheckType.objects.create(
             organization=self.org,
             name="FBI Fingerprint (Act 114)",

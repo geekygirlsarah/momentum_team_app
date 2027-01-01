@@ -6,8 +6,12 @@ from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import (
+    get_organization_url,
+    update_organization_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -20,13 +24,11 @@ from programs.models import (
 class BulkEmailSendingTests(TestCase):
     def setUp(self):
         mail.outbox = []
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.lead_user = User.objects.create_user(
             username="lead_mentor",
@@ -166,6 +168,12 @@ class BulkEmailSendingTests(TestCase):
         self.assertGreaterEqual(len(messages_sent), 1)
         recipient_tos = [msg.to for msg in messages_sent]
         self.assertIn(["carol@example.com"], recipient_tos)
+        parent_payments_url = get_organization_url(self.organization) + reverse(
+            "parent_payments"
+        )
+        self.assertIn(
+            f'href="{parent_payments_url}"', messages_sent[0].alternatives[0][0]
+        )
         self.assertTrue(all(msg._momentum_delivery_tracking for msg in messages_sent))
         self.assertTrue(
             all(

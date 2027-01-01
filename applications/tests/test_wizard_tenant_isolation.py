@@ -69,12 +69,10 @@ class ApplicationWizardTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Application Alpha",
-            slug="application-alpha",
             subdomain="application-alpha",
         )
         self.beta = Organization.objects.create(
             name="Application Beta",
-            slug="application-beta",
             subdomain="application-beta",
         )
         today = timezone.localdate()
@@ -136,7 +134,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
     def verify_application_browser(self, application, expected_recipient=None):
         access_url = reverse(
             "apply_browser_verification",
-            kwargs={"app_id": application.application_id},
+            kwargs={"application_id": application.application_id},
         )
         with patch(
             "applications.views.browser.generate_otp_code", return_value="123456"
@@ -259,7 +257,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ConfirmSubmitForm, remove_latest_opt_in
         ):
             response = self.tenant_post(
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
                 {"confirm": "on"},
             )
 
@@ -279,7 +279,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             email_verified_at=timezone.now(),
         )
         self.verify_application_browser(application)
-        step_url = reverse("apply_step6", kwargs={"app_id": application.application_id})
+        step_url = reverse(
+            "apply_step6", kwargs={"application_id": application.application_id}
+        )
         get_response = self.tenant_get(step_url)
         version = get_response.context["form"].initial["experience_version"]
 
@@ -304,7 +306,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -333,7 +337,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ParentInfoForm, claim_primary_email_for_secondary
         ):
             response = self.tenant_post(
-                reverse("apply_step7", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step7", kwargs={"application_id": application.application_id}
+                ),
                 _parent_info_payload("shared@example.test"),
             )
 
@@ -365,7 +371,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ParentHandoffForm, claim_handoff_email_for_secondary
         ):
             response = self.tenant_post(
-                reverse("apply_step7", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step7", kwargs={"application_id": application.application_id}
+                ),
                 {"parent_email": "shared@example.test"},
             )
 
@@ -399,7 +407,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ParentInfoForm, claim_secondary_email_for_primary
         ):
             response = self.tenant_post(
-                reverse("apply_step8", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step8", kwargs={"application_id": application.application_id}
+                ),
                 _parent_info_payload("shared@example.test"),
             )
 
@@ -421,7 +431,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             email_verified_at=timezone.now(),
         )
         self.verify_application_browser(application)
-        step_url = reverse("apply_step6", kwargs={"app_id": application.application_id})
+        step_url = reverse(
+            "apply_step6", kwargs={"application_id": application.application_id}
+        )
         get_response = self.tenant_get(step_url)
         version = get_response.context["form"].initial["experience_version"]
 
@@ -475,7 +487,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ParentInfoForm, change_student_email_context
         ):
             response = self.tenant_post(
-                reverse("apply_step8", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step8", kwargs={"application_id": application.application_id}
+                ),
                 {
                     "legal_first_name": "Secondary",
                     "last_name": "Parent",
@@ -510,7 +524,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ParentInfoForm, remove_primary_opt_in
         ):
             response = self.tenant_post(
-                reverse("apply_step8", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step8", kwargs={"application_id": application.application_id}
+                ),
                 {
                     "legal_first_name": "Secondary",
                     "last_name": "Parent",
@@ -548,7 +564,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ConfirmSubmitForm, change_latest_identity
         ):
             response = self.tenant_post(
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
                 {"confirm": "on"},
             )
 
@@ -556,7 +574,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -590,7 +608,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ConfirmSubmitForm, start_latest_handoff
         ):
             response = self.tenant_post(
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
                 {"confirm": "on"},
             )
 
@@ -598,7 +618,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -626,7 +646,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ConfirmSubmitForm, change_latest_program
         ):
             response = self.tenant_post(
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
                 {"confirm": "on"},
             )
 
@@ -659,13 +681,17 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ConfirmSubmitForm, submit_latest_application
         ):
             response = self.tenant_post(
-                reverse("apply_step9", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step9", kwargs={"application_id": application.application_id}
+                ),
                 {"confirm": "on"},
             )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -696,7 +722,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ApplicantTypeForm, update_latest_application
         ):
             response = self.tenant_post(
-                reverse("apply_step2", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step2", kwargs={"application_id": application.application_id}
+                ),
                 {
                     "applicant_type": Application.Type.STUDENT,
                     "email": application.email,
@@ -730,7 +758,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ApplicantTypeForm, change_latest_identity
         ):
             response = self.tenant_post(
-                reverse("apply_step2", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step2", kwargs={"application_id": application.application_id}
+                ),
                 {
                     "applicant_type": Application.Type.STUDENT,
                     "email": "step2-original@example.test",
@@ -741,7 +771,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             response,
             reverse(
                 "apply_browser_verification",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             ),
             fetch_redirect_response=False,
         )
@@ -769,7 +799,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ApplicantTypeForm, submit_latest_application
         ):
             response = self.tenant_post(
-                reverse("apply_step2", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step2", kwargs={"application_id": application.application_id}
+                ),
                 {
                     "applicant_type": Application.Type.STUDENT,
                     "email": "changed@example.test",
@@ -778,7 +810,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -815,7 +849,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ProgramSelectForm, update_latest_application
         ):
             response = self.tenant_post(
-                reverse("apply_step4", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step4", kwargs={"application_id": application.application_id}
+                ),
                 {"program": self.alpha_program.pk},
             )
 
@@ -866,7 +902,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             email_verified_at=timezone.now(),
         )
         self.verify_application_browser(application)
-        url = reverse("apply_step4", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_step4", kwargs={"application_id": application.application_id}
+        )
 
         response = self.tenant_post(url, {"program": next_program.pk})
 
@@ -923,7 +961,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_post(
-            reverse("apply_step4", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step4", kwargs={"application_id": application.application_id}
+            ),
             {"program": next_program.pk},
         )
 
@@ -959,7 +999,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ProgramSelectForm, change_program_during_validation
         ):
             response = self.tenant_post(
-                reverse("apply_step4", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step4", kwargs={"application_id": application.application_id}
+                ),
                 {"program": self.alpha_program.pk},
             )
 
@@ -988,13 +1030,17 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             ProgramSelectForm, submit_latest_application
         ):
             response = self.tenant_post(
-                reverse("apply_step4", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step4", kwargs={"application_id": application.application_id}
+                ),
                 {"program": self.alpha_program.pk},
             )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -1031,7 +1077,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
 
         with patch.object(Step7PrimaryParentView, "_build_forms", new=build_forms):
             response = self.tenant_post(
-                reverse("apply_step7", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step7", kwargs={"application_id": application.application_id}
+                ),
                 {"parent_email": "parent-handoff@example.test"},
             )
 
@@ -1076,7 +1124,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         mail.outbox = []
         with patch.object(Step7PrimaryParentView, "_build_forms", new=build_forms):
             response = self.tenant_post(
-                reverse("apply_step7", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step7", kwargs={"application_id": application.application_id}
+                ),
                 {"parent_email": "parent-handoff@example.test"},
             )
 
@@ -1117,13 +1167,17 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         mail.outbox = []
         with patch.object(Step7PrimaryParentView, "_build_forms", new=build_forms):
             response = self.tenant_post(
-                reverse("apply_step7", kwargs={"app_id": application.application_id}),
+                reverse(
+                    "apply_step7", kwargs={"application_id": application.application_id}
+                ),
                 {"parent_email": "parent-handoff@example.test"},
             )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -1172,7 +1226,8 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         ):
             response = self.tenant_post(
                 reverse(
-                    "apply_swap_parents", kwargs={"app_id": application.application_id}
+                    "apply_swap_parents",
+                    kwargs={"application_id": application.application_id},
                 )
             )
 
@@ -1220,13 +1275,16 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         ):
             response = self.tenant_post(
                 reverse(
-                    "apply_swap_parents", kwargs={"app_id": application.application_id}
+                    "apply_swap_parents",
+                    kwargs={"application_id": application.application_id},
                 )
             )
 
         self.assertRedirects(
             response,
-            reverse("apply_submitted", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            ),
             fetch_redirect_response=False,
         )
         application.refresh_from_db()
@@ -1262,13 +1320,17 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         ):
             with self.subTest(route=route):
                 request = RequestFactory().post(
-                    reverse(route, kwargs={"app_id": application.application_id}),
+                    reverse(
+                        route, kwargs={"application_id": application.application_id}
+                    ),
                     data,
                 )
                 request.organization = self.alpha
                 request.session = {}
                 with self.assertRaises(Http404):
-                    view_class.as_view()(request, app_id=application.application_id)
+                    view_class.as_view()(
+                        request, application_id=application.application_id
+                    )
         application.refresh_from_db()
         self.assertEqual(application.data, {"original": "unchanged"})
         self.assertEqual(application.status, Application.Status.EMAIL_VERIFIED)
@@ -1291,7 +1353,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         application = self.make_application()
 
         response = self.tenant_post(
-            reverse("apply_step4", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step4", kwargs={"application_id": application.application_id}
+            ),
             {"program": self.beta_program.pk},
         )
 
@@ -1317,12 +1381,16 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         )
         self.assertFalse(
             resume_response.status_code == 302
-            and reverse("apply_step9", kwargs={"app_id": application.application_id})
+            and reverse(
+                "apply_step9", kwargs={"application_id": application.application_id}
+            )
             in resume_response.url
         )
 
         submitted_response = self.tenant_get(
-            reverse("apply_submitted", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_submitted", kwargs={"application_id": application.application_id}
+            )
         )
         self.assertNotEqual(submitted_response.status_code, 200)
 
@@ -1338,7 +1406,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         )
 
         response = self.tenant_post(
-            reverse("apply_duplicate_found", kwargs={"app_id": local.application_id}),
+            reverse(
+                "apply_duplicate_found", kwargs={"application_id": local.application_id}
+            ),
             {"action": "resume"},
         )
 
@@ -1346,7 +1416,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.assertTrue(Application.objects.filter(pk=foreign.pk).exists())
         self.assertNotEqual(
             response.url if response.status_code == 302 else "",
-            reverse("apply_step5", kwargs={"app_id": foreign.application_id}),
+            reverse("apply_step5", kwargs={"application_id": foreign.application_id}),
         )
 
     def test_start_over_preserves_draft_with_inconsistent_document_submission(self):
@@ -1369,7 +1439,10 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         )
 
         self.tenant_post(
-            reverse("apply_duplicate_found", kwargs={"app_id": current.application_id}),
+            reverse(
+                "apply_duplicate_found",
+                kwargs={"application_id": current.application_id},
+            ),
             {"action": "start_over"},
         )
 
@@ -1397,7 +1470,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_get(
-            reverse("apply_step5", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step5", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1429,7 +1504,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_get(
-            reverse("apply_step5", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step5", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1457,7 +1534,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1490,7 +1569,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         application.handoff_token = "foreign-profile-handoff-token"  # nosec B105
         application.save(update_fields=["handoff_token", "updated_at"])
         request = RequestFactory().get(
-            reverse("apply_continue", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_continue", kwargs={"application_id": application.application_id}
+            )
         )
         request.user = user
         request.session = {}
@@ -1527,7 +1608,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         application.handoff_token = "local-profile-handoff-token"  # nosec B105
         application.save(update_fields=["handoff_token", "updated_at"])
         request = RequestFactory().get(
-            reverse("apply_continue", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_continue", kwargs={"application_id": application.application_id}
+            )
         )
         request.user = user
         request.session = {}
@@ -1572,7 +1655,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1598,10 +1683,14 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         primary_response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
         secondary_response = self.tenant_get(
-            reverse("apply_step8", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step8", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(primary_response.status_code, 200)
@@ -1612,7 +1701,10 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.assertNotContains(secondary_response, student.address)
 
         self.tenant_post(
-            reverse("apply_swap_parents", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_swap_parents",
+                kwargs={"application_id": application.application_id},
+            )
         )
         application.refresh_from_db()
         self.assertNotIn("step7-primaryparent", application.data)
@@ -1642,10 +1734,14 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         primary_response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
         secondary_response = self.tenant_get(
-            reverse("apply_step8", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step8", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(primary_response.status_code, 200)
@@ -1676,10 +1772,14 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application, expected_recipient=handoff_email)
 
         primary_response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
         secondary_response = self.tenant_get(
-            reverse("apply_step8", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step8", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(primary_response.status_code, 200)
@@ -1705,10 +1805,14 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         primary_response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
         secondary_response = self.tenant_get(
-            reverse("apply_step8", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step8", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertContains(primary_response, primary.legal_first_name)
@@ -1728,7 +1832,7 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         malformed_response = self.tenant_get(
             reverse(
                 "apply_step7",
-                kwargs={"app_id": malformed_application.application_id},
+                kwargs={"application_id": malformed_application.application_id},
             )
         )
         self.assertEqual(malformed_response.status_code, 200)
@@ -1764,7 +1868,8 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(foreign_application)
         foreign_response = self.tenant_get(
             reverse(
-                "apply_step7", kwargs={"app_id": foreign_application.application_id}
+                "apply_step7",
+                kwargs={"application_id": foreign_application.application_id},
             )
         )
         self.assertEqual(foreign_response.status_code, 200)
@@ -1807,7 +1912,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         self.verify_application_browser(application)
 
         response = self.tenant_get(
-            reverse("apply_step7", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step7", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1832,7 +1939,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
             document=document,
             file="application-tenant-tests/private-beta-signed.pdf",
         )
-        url = reverse("apply_step10", kwargs={"app_id": application.application_id})
+        url = reverse(
+            "apply_step10", kwargs={"application_id": application.application_id}
+        )
         grant_applicant_document_access(self.client, application)
 
         response = self.tenant_get(url)
@@ -1877,7 +1986,10 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         grant_applicant_document_access(self.client, application)
         url = reverse(
             "apply_step10_document_download",
-            kwargs={"app_id": application.application_id, "document_id": document.pk},
+            kwargs={
+                "application_id": application.application_id,
+                "document_id": document.pk,
+            },
         )
 
         response = self.tenant_get(url)
@@ -1905,7 +2017,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         )
 
         response = self.tenant_post(
-            reverse("apply_step10", kwargs={"app_id": application.application_id}),
+            reverse(
+                "apply_step10", kwargs={"application_id": application.application_id}
+            ),
             {
                 "document_id": document.pk,
                 "file": SimpleUploadedFile("signed.pdf", b"%PDF-1.4 signed content"),
@@ -1935,7 +2049,9 @@ class ApplicationWizardTenantIsolationTests(TestCase):
         )
 
         response = self.tenant_get(
-            reverse("apply_step10", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step10", kwargs={"application_id": application.application_id}
+            )
         )
 
         self.assertNotEqual(response.status_code, 200)
@@ -2194,9 +2310,13 @@ class ApplicationWizardTenantIsolationTests(TestCase):
     def test_missing_organization_context_fails_closed(self):
         application = self.make_application(status=Application.Status.APPROVED)
         request = RequestFactory().get(
-            reverse("apply_step10", kwargs={"app_id": application.application_id})
+            reverse(
+                "apply_step10", kwargs={"application_id": application.application_id}
+            )
         )
         request.organization = None
 
         with self.assertRaises(Http404):
-            Step10DocumentsView.as_view()(request, app_id=application.application_id)
+            Step10DocumentsView.as_view()(
+                request, application_id=application.application_id
+            )

@@ -36,7 +36,7 @@ def _ensure_reviewer():
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -169,7 +169,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -211,7 +214,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -239,7 +245,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -262,7 +271,10 @@ class ApplicationReviewUIImprovementsTests(TestCase):
         )
 
         resp = self.client.get(
-            reverse("application_review_detail", kwargs={"app_id": app.application_id})
+            reverse(
+                "application_review_detail",
+                kwargs={"application_id": app.application_id},
+            )
         )
         self.assertEqual(resp.status_code, 200)
 

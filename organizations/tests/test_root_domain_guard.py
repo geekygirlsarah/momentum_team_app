@@ -1,7 +1,7 @@
 from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program
 
@@ -48,7 +48,7 @@ class RootDomainGuardTests(TestCase):
 
     def test_tenant_paths_not_blocked_on_org_domain(self):
         Organization.objects.get_or_create(
-            slug="guard-org", defaults={"name": "Guard Org", "subdomain": "guard-org"}
+            subdomain="guard-org", defaults={"name": "Guard Org"}
         )
         response = self.client.get("/programs/", HTTP_HOST=f"guard-org.{ROOT}")
         self.assertNotEqual(response.status_code, 404)
@@ -59,12 +59,8 @@ class RootDomainGuardTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_root_and_tenant_subdomains_stay_isolated_across_requests(self):
-        alpha = Organization.objects.create(
-            name="Alpha Host", slug="alpha-host", subdomain="alpha-host"
-        )
-        beta = Organization.objects.create(
-            name="Beta Host", slug="beta-host", subdomain="beta-host"
-        )
+        alpha = Organization.objects.create(name="Alpha Host", subdomain="alpha-host")
+        beta = Organization.objects.create(name="Beta Host", subdomain="beta-host")
         Program.objects.create(
             organization=alpha, name="Alpha Host Program", active=True
         )

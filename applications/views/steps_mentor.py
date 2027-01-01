@@ -29,7 +29,6 @@ from .utils import (
     _locked_application_redirect,
     _mentor_progress,
     _redirect_to_current_step,
-    logger,
 )
 
 
@@ -49,12 +48,14 @@ def _require_mentor_verified(request, application: Application):
     if guard is not None:
         return guard
     if not application.email_is_verified:
-        return redirect("apply_step3", app_id=application.application_id)
+        return redirect("apply_step3", application_id=application.application_id)
     # Block existing-mentor applicants from continuing past OTP.
     if find_existing_mentor_by_email(
         application.email, organization=application.organization
     ):
-        return redirect("apply_mentor_blocked", app_id=application.application_id)
+        return redirect(
+            "apply_mentor_blocked", application_id=application.application_id
+        )
     return None
 
 
@@ -64,8 +65,8 @@ class MentorBlockedView(View):
 
     template_name = "applications/mentor_blocked.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         if not _is_mentor(application):
             return _redirect_to_current_step(application)
         guard = _require_browser_access(request, application)
@@ -86,16 +87,16 @@ class MentorBlockedView(View):
 class MentorInfoView(View):
     template_name = "applications/mentor_info.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
         initial = (application.data or {}).get("mentor_info") or {}
         return self._render(request, application, MentorInfoForm(initial=initial))
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -130,7 +131,7 @@ class MentorInfoView(View):
         if response is not None:
             return response
         return redirect(
-            "apply_mentor_clearance_interest", app_id=application.application_id
+            "apply_mentor_clearance_interest", application_id=application.application_id
         )
 
     def _render(self, request, application, form):
@@ -151,8 +152,8 @@ class MentorInfoView(View):
 class MentorClearanceInterestView(View):
     template_name = "applications/mentor_clearance_interest.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -161,8 +162,8 @@ class MentorClearanceInterestView(View):
             request, application, MentorClearanceInterestForm(initial=initial)
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -218,9 +219,11 @@ class MentorClearanceInterestView(View):
         if form.cleaned_data["interested"] == "yes":
             return redirect(
                 "apply_mentor_clearance_detail",
-                app_id=application.application_id,
+                application_id=application.application_id,
             )
-        return redirect("apply_mentor_confirm", app_id=application.application_id)
+        return redirect(
+            "apply_mentor_confirm", application_id=application.application_id
+        )
 
     def _render(self, request, application, form):
         current_step, total_steps = _mentor_progress("mentor_clearance_interest")
@@ -240,8 +243,8 @@ class MentorClearanceInterestView(View):
 class MentorClearanceDetailView(View):
     template_name = "applications/mentor_clearance_detail.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -250,15 +253,15 @@ class MentorClearanceDetailView(View):
         if interest.get("interested") != "yes":
             return redirect(
                 "apply_mentor_clearance_interest",
-                app_id=application.application_id,
+                application_id=application.application_id,
             )
         initial = (application.data or {}).get("mentor_clearance_detail") or {}
         return self._render(
             request, application, MentorClearanceDetailForm(initial=initial)
         )
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -280,7 +283,7 @@ class MentorClearanceDetailView(View):
             if current_interest.get("interested") != "yes":
                 return redirect(
                     "apply_mentor_clearance_interest",
-                    app_id=current.application_id,
+                    application_id=current.application_id,
                 )
             if current.program_id != application.program_id:
                 form.add_error(
@@ -300,7 +303,9 @@ class MentorClearanceDetailView(View):
         )
         if response is not None:
             return response
-        return redirect("apply_mentor_confirm", app_id=application.application_id)
+        return redirect(
+            "apply_mentor_confirm", application_id=application.application_id
+        )
 
     def _render(self, request, application, form):
         current_step, total_steps = _mentor_progress("mentor_clearance_detail")
@@ -320,15 +325,15 @@ class MentorClearanceDetailView(View):
 class MentorConfirmView(View):
     template_name = "applications/mentor_confirm.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
         return self._render(request, application, ConfirmSubmitForm())
 
-    def post(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_mentor_verified(request, application)
         if guard is not None:
             return guard
@@ -389,7 +394,7 @@ class MentorConfirmView(View):
                 "Failed to send lead notification for mentor %s",
                 application.application_id,
             )
-        return redirect("apply_submitted", app_id=application.application_id)
+        return redirect("apply_submitted", application_id=application.application_id)
 
     def _render(self, request, application, form):
         data = application.data or {}

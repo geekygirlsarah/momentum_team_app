@@ -14,14 +14,15 @@ from organizations.reserved_login_lookup import (
     find_organization_login_address,
     find_platform_login_address,
 )
+from organizations.tests.factories import create_organization
 from organizations.tests.identity_migration_helpers import legacy_identity_collisions
 
 
 class ReservedLoginLookupTests(TransactionTestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(
+        self.alpha = create_organization(
             name="Alpha",
-            slug="reserved-lookup-alpha",
+            subdomain="reserved-lookup-alpha",
             settings={
                 "org_account_enabled": True,
                 "org_email_domain": "school.example",
@@ -29,7 +30,7 @@ class ReservedLoginLookupTests(TransactionTestCase):
             },
         )
         self.beta = Organization.objects.create(
-            name="Beta", slug="reserved-lookup-beta"
+            name="Beta", subdomain="reserved-lookup-beta"
         )
         self.owner = self.make_owner("first", self.alpha)
         self.membership = UserOrganizationMembership.objects.create(

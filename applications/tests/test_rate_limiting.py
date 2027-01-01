@@ -21,7 +21,7 @@ from django.urls import resolve, reverse
 
 from applications.models import Application
 from applications.rate_limiting import _cache_key, rate_limit_hit, rate_limited_response
-from GoSAdminPortal.middleware import ApplyRateLimitMiddleware
+from momentum.middleware import ApplyRateLimitMiddleware
 from organizations.models import Organization, OrganizationSettings
 
 LIMITS_ENABLED = {"TESTING": False, "APPLY_RATE_LIMIT_ENABLED": True}
@@ -78,7 +78,7 @@ class RateLimitHitTests(TestCase):
         self.assertEqual(caches["security"].get(key), 1)
 
     def test_security_limits_survive_organization_save(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         key = _cache_key("organization-save", str(organization.pk))
         caches["security"].set(key, 1, 60)
 
@@ -108,8 +108,11 @@ class RateLimitedResponseTests(TestCase):
     def test_uses_the_current_organizations_public_contact_email(self):
         organization = Organization.objects.create(
             name="Tenant One",
-            slug="tenant-one",
-            settings={"contact_email": "support@tenant-one.example"},
+            subdomain="tenant-one",
+        )
+        OrganizationSettings.objects.create(
+            organization=organization,
+            data={"email_settings": {"contact_email": "support@tenant-one.example"}},
         )
         self.request.organization = organization
 
@@ -125,7 +128,9 @@ class RateLimitedResponseTests(TestCase):
         )
 
     def test_uses_the_current_organizations_reply_to_when_contact_is_missing(self):
-        organization = Organization.objects.create(name="Tenant Two", slug="tenant-two")
+        organization = Organization.objects.create(
+            name="Tenant Two", subdomain="tenant-two"
+        )
         OrganizationSettings.objects.create(
             organization=organization,
             data={"email_settings": {"reply_to_email": "lead@tenant-two.example"}},
@@ -146,12 +151,13 @@ class RateLimitedResponseTests(TestCase):
             response, "leads@girlsofsteelrobotics.org", status_code=429
         )
 
+    @override_settings(DEFAULT_REPLY_TO_EMAIL="platform-support@example.test")
     def test_does_not_display_another_organizations_contact_email(self):
         organization = Organization.objects.create(
-            name="Current Tenant", slug="current-tenant"
+            name="Current Tenant", subdomain="current-tenant"
         )
         foreign_organization = Organization.objects.create(
-            name="Foreign Tenant", slug="foreign-tenant"
+            name="Foreign Tenant", subdomain="foreign-tenant"
         )
         OrganizationSettings.objects.create(
             organization=foreign_organization,
@@ -161,7 +167,9 @@ class RateLimitedResponseTests(TestCase):
 
         response = rate_limited_response(self.request, 45)
 
-        self.assertNotContains(response, "mailto:", status_code=429)
+        self.assertContains(
+            response, "mailto:platform-support@example.test", status_code=429
+        )
         self.assertNotContains(response, "foreign@tenant.example", status_code=429)
 
 
@@ -171,12 +179,12 @@ class RateLimitedResponseTests(TestCase):
 class TenantRateLimitTestCase(TestCase):
     def setUp(self):
         caches["security"].clear()
-        self.organization = Organization.objects.get(slug="gos", is_active=True)
+        self.organization = Organization.objects.get(subdomain="gos", is_active=True)
         self.client.defaults["HTTP_HOST"] = "gos.example.test"
 
     def start_application(self, **fields):
         response = self.client.post(reverse("apply_start"))
-        application_id = resolve(response.url).kwargs["app_id"]
+        application_id = resolve(response.url).kwargs["application_id"]
         application = Application.objects.get(application_id=application_id)
         for field, value in fields.items():
             setattr(application, field, value)
@@ -273,7 +281,9 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
 
     def test_otp_send_limit_exceeded_returns_429(self):
         app = self.start_application(applicant_type="parent", email="kid@example.com")
-        url = reverse("apply_step3_resend", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "apply_step3_resend", kwargs={"application_id": app.application_id}
+        )
         for _ in range(5):
             response = self.client.post(url)
             self.assertEqual(response.status_code, 302)
@@ -290,10 +300,10 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
             applicant_type="parent", email="two@example.com"
         )
         url_one = reverse(
-            "apply_step3_resend", kwargs={"app_id": app_one.application_id}
+            "apply_step3_resend", kwargs={"application_id": app_one.application_id}
         )
         url_two = reverse(
-            "apply_step3_resend", kwargs={"app_id": app_two.application_id}
+            "apply_step3_resend", kwargs={"application_id": app_two.application_id}
         )
         for _ in range(5):
             self.client.post(url_one)
@@ -304,7 +314,7 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
 
     def test_step2_otp_issuance_counts_toward_send_limit(self):
         app = self.start_application()
-        url = reverse("apply_step2", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step2", kwargs={"application_id": app.application_id})
         for _ in range(5):
             response = self.client.post(
                 url, {"applicant_type": "parent", "email": "spam@example.com"}
@@ -326,7 +336,7 @@ class OtpSendRateLimitTests(TenantRateLimitTestCase):
             email="spam2@example.com",
             current_step=3,
         )
-        url = reverse("apply_step3", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step3", kwargs={"application_id": app.application_id})
         for _ in range(5):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
@@ -351,7 +361,7 @@ class OtpVerifyRateLimitTests(TenantRateLimitTestCase):
 
     def test_otp_verify_limit_exceeded_returns_429(self):
         app = self._app()
-        url = reverse("apply_step3", kwargs={"app_id": app.application_id})
+        url = reverse("apply_step3", kwargs={"application_id": app.application_id})
         for _ in range(10):
             response = self.client.post(url, {"code": "000000"})
             self.assertEqual(response.status_code, 200)  # wrong code re-renders
@@ -362,8 +372,12 @@ class OtpVerifyRateLimitTests(TenantRateLimitTestCase):
     def test_otp_verify_limit_is_independent_per_application(self):
         app_one = self._app()
         app_two = self._app()
-        url_one = reverse("apply_step3", kwargs={"app_id": app_one.application_id})
-        url_two = reverse("apply_step3", kwargs={"app_id": app_two.application_id})
+        url_one = reverse(
+            "apply_step3", kwargs={"application_id": app_one.application_id}
+        )
+        url_two = reverse(
+            "apply_step3", kwargs={"application_id": app_two.application_id}
+        )
         for _ in range(10):
             self.client.post(url_one, {"code": "000000"})
         self.assertEqual(self.client.post(url_one, {"code": "000000"}).status_code, 429)
@@ -378,7 +392,9 @@ class OtpLimitDisabledTests(TenantRateLimitTestCase):
 
     def test_otp_send_never_blocked_when_disabled(self):
         app = self.start_application(applicant_type="parent", email="kid@example.com")
-        url = reverse("apply_step3_resend", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "apply_step3_resend", kwargs={"application_id": app.application_id}
+        )
         for _ in range(15):
             response = self.client.post(url)
             self.assertEqual(response.status_code, 302)

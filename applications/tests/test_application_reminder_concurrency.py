@@ -15,7 +15,6 @@ class ApplicationReminderClaimConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Reminder Concurrency",
-            slug="reminder-concurrency",
             subdomain="reminder-concurrency",
         )
         self.now = timezone.now()

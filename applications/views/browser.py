@@ -151,20 +151,22 @@ def complete_pending_resume(request, target):
             and source.status in _RESUME_ELIGIBLE_STATUSES
             and _has_browser_access(request, source)
         ):
-            return redirect("apply_duplicate_found", app_id=source.application_id)
+            return redirect(
+                "apply_duplicate_found", application_id=source.application_id
+            )
         return redirect("apply_start")
 
-    request.session.pop(_key(source, "browser_access"), None)
-    request.session.pop(_key(source, "bootstrap"), None)
-    request.session.pop(_key(source, "browser_challenge"), None)
+    request.session.pop(_application_session_key(source, "browser_access"), None)
+    request.session.pop(_application_session_key(source, "bootstrap"), None)
+    request.session.pop(_application_session_key(source, "browser_challenge"), None)
     request.session.pop(f"handoff_token_{source.application_id}", None)
     messages.success(request, "Access verified. Resuming your existing application.")
     return _redirect_to_current_step(target_current)
 
 
 def _identity(application):
-    data = normalize_step_keys(application.data or {})
-    handoff = data.get("step7_handoff") or {}
+    wizard_data = normalize_step_keys(application.data or {})
+    handoff = wizard_data.get("step7_handoff") or {}
     is_parent_handoff = application.applicant_type == Application.Type.STUDENT and (
         application.status == Application.Status.AWAITING_PARENT or handoff
     )
@@ -184,7 +186,7 @@ def _identity(application):
     }
 
 
-def _key(application, kind):
+def _application_session_key(application, kind):
     return (
         f"application_{kind}:{application.organization_id}:{application.application_id}"
     )
@@ -192,7 +194,7 @@ def _key(application, kind):
 
 def _has_browser_access(request, application):
     identity = _identity(application)
-    grant = request.session.get(_key(application, "browser_access"))
+    grant = request.session.get(_application_session_key(application, "browser_access"))
     return bool(
         identity["recipient"]
         and isinstance(grant, dict)
@@ -203,11 +205,11 @@ def _has_browser_access(request, application):
 
 def _grant_browser_access(request, application):
     request.session.cycle_key()
-    request.session[_key(application, "browser_access")] = {
+    request.session[_application_session_key(application, "browser_access")] = {
         "identity": _identity(application),
         "expires_at": int(time.time()) + 12 * 60 * 60,
     }
-    request.session.pop(_key(application, "bootstrap"), None)
+    request.session.pop(_application_session_key(application, "bootstrap"), None)
     if _identity(application)["role"] == "handoff_parent" and application.handoff_token:
         request.session[f"handoff_token_{application.application_id}"] = (
             application.handoff_token
@@ -215,11 +217,11 @@ def _grant_browser_access(request, application):
 
 
 def _start_bootstrap(request, application):
-    request.session[_key(application, "bootstrap")] = True
+    request.session[_application_session_key(application, "bootstrap")] = True
 
 
 def _has_bootstrap(request, application):
-    return bool(request.session.get(_key(application, "bootstrap")))
+    return bool(request.session.get(_application_session_key(application, "bootstrap")))
 
 
 def _require_browser_access(request, application, allow_bootstrap=False):
@@ -227,26 +229,28 @@ def _require_browser_access(request, application, allow_bootstrap=False):
         allow_bootstrap and _has_bootstrap(request, application)
     ):
         return None
-    return redirect("apply_browser_verification", app_id=application.application_id)
+    return redirect(
+        "apply_browser_verification", application_id=application.application_id
+    )
 
 
 @method_decorator(never_cache, name="dispatch")
 class BrowserVerificationView(View):
     template_name = "applications/browser_verification.html"
 
-    def get(self, request, app_id):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id):
+        application = _get_application_or_404(application_id, request.organization)
         if _has_browser_access(request, application):
             return _redirect_to_current_step(application)
         return self._render(request, application, OtpVerifyForm())
 
-    def post(self, request, app_id):
-        application = _get_application_or_404(app_id, request.organization)
+    def post(self, request, application_id):
+        application = _get_application_or_404(application_id, request.organization)
         identity = _identity(application)
         recipient = identity["recipient"]
         if not recipient:
             return self._render(request, application, OtpVerifyForm())
-        key = _key(application, "browser_challenge")
+        key = _application_session_key(application, "browser_challenge")
         if request.POST.get("action") == "send":
             limited = check_otp_send_limit(request, recipient)
             if limited is not None:
@@ -257,7 +261,7 @@ class BrowserVerificationView(View):
                 send_otp_email(application, code, request=request, recipient=recipient)
             except Exception:
                 logger.exception(
-                    "Failed to send browser verification code for %s", app_id
+                    "Failed to send browser verification code for %s", application_id
                 )
                 messages.error(
                     request, "We couldn't send a code. Please try again later."
@@ -270,7 +274,7 @@ class BrowserVerificationView(View):
                 "expires_at": int(time.time()) + OTP_TTL_SECONDS,
             }
             messages.info(request, "A verification code has been emailed.")
-            return redirect("apply_browser_verification", app_id=app_id)
+            return redirect("apply_browser_verification", application_id=application_id)
         limited = check_otp_verify_limit(request, application.application_id)
         if limited is not None:
             return limited

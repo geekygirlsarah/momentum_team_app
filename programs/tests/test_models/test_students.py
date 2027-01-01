@@ -99,8 +99,12 @@ class StudentEmailUniquenessOrganizationScopingTests(TestCase):
     tenant."""
 
     def setUp(self):
-        self.org_a = Organization.objects.create(name="Org A", slug="org-a-email-scope")
-        self.org_b = Organization.objects.create(name="Org B", slug="org-b-email-scope")
+        self.org_a = Organization.objects.create(
+            name="Org A", subdomain="org-a-email-scope"
+        )
+        self.org_b = Organization.objects.create(
+            name="Org B", subdomain="org-b-email-scope"
+        )
 
     def test_same_organization_duplicate_student_email_is_rejected(self):
         Student.objects.create(

@@ -1,10 +1,8 @@
-"""Seed the initial Mentor Data Access Agreement from a markdown file.
+"""Seed an organization's Mentor Data Access Agreement from a markdown file.
 
 Usage:
-    python manage.py seed_mentor_agreement
-    python manage.py seed_mentor_agreement --file path/to/policy.md
-    python manage.py seed_mentor_agreement --agreement-version 2
-    python manage.py seed_mentor_agreement --slug custom-slug
+    python manage.py seed_mentor_agreement --organization team --file path/to/policy.md
+    python manage.py seed_mentor_agreement --organization team --deactivate
 """
 
 from datetime import date
@@ -12,9 +10,9 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from organizations.models import Organization
 from programs.models import MentorAgreement
 
-DEFAULT_FILE = Path(__file__).resolve().parent.parent.parent.parent / "data_policy.md"
 DEFAULT_SLUG = "data-access-policy"
 
 
@@ -23,10 +21,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
+            "--organization",
+            required=True,
+            help="Subdomain of the organization that owns the agreement.",
+        )
+        parser.add_argument(
             "--file",
             type=str,
-            default=str(DEFAULT_FILE),
-            help="Path to the markdown file (default: project root /gos_mentor_data_policy.md)",
+            help="Path to the organization's agreement markdown file.",
         )
         parser.add_argument(
             "--slug",
@@ -48,10 +50,14 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         slug = options["slug"]
+        try:
+            organization = Organization.objects.get(subdomain=options["organization"])
+        except Organization.DoesNotExist:
+            raise CommandError("Organization not found.") from None
 
         if options["deactivate"]:
             deactivated = MentorAgreement.objects.filter(
-                is_active=True, slug=slug
+                organization=organization, is_active=True, slug=slug
             ).update(is_active=False)
             self.stdout.write(
                 self.style.SUCCESS(
@@ -60,6 +66,8 @@ class Command(BaseCommand):
             )
             return
 
+        if not options["file"]:
+            raise CommandError("--file is required unless --deactivate is specified.")
         file_path = Path(options["file"])
         if not file_path.exists():
             raise CommandError(f"File not found: {file_path}")
@@ -69,13 +77,16 @@ class Command(BaseCommand):
         version = options["agreement_version"]
         if version is None:
             last = (
-                MentorAgreement.objects.filter(slug=slug).order_by("-version").first()
+                MentorAgreement.objects.filter(organization=organization, slug=slug)
+                .order_by("-version")
+                .first()
             )
             version = (last.version + 1) if last else 1
 
-        title = "Girls of Steel Mentor Data Access and Safeguarding Agreement"
+        title = f"{organization.name} Mentor Data Access and Safeguarding Agreement"
 
         agreement, created = MentorAgreement.objects.update_or_create(
+            organization=organization,
             slug=slug,
             version=version,
             defaults={

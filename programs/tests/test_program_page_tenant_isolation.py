@@ -4,7 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student, Team
 
@@ -17,10 +17,10 @@ from programs.models import Enrollment, Program, Student, Team
 class ProgramPageTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Program Alpha", slug="program-alpha", subdomain="program-alpha"
+            name="Program Alpha", subdomain="program-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Program Beta", slug="program-beta", subdomain="program-beta"
+            name="Program Beta", subdomain="program-beta"
         )
         self.alpha_program = Program.objects.create(
             organization=self.alpha, name="Local Program", active=True

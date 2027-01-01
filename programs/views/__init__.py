@@ -38,8 +38,8 @@ from .finances import (
     SlidingScaleUpdateView,
     SlidingScaleWithdrawView,
 )
+from .import_wizard import ImportDashboardView, ImportWizardView
 from .imports import (
-    ImportDashboardView,
     MentorImportView,
     ParentImportView,
     RelationshipImportView,

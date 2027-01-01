@@ -17,8 +17,8 @@ User = get_user_model()
 
 class AccountLookupTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="lookup-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="lookup-beta")
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="lookup-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="lookup-beta")
         self.first = self.create_tenant_user("first", self.alpha)
         self.second = self.create_tenant_user("second", self.beta)
         self.platform = User.objects.create_superuser(

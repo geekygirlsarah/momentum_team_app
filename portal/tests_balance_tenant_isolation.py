@@ -8,9 +8,10 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from portal.views import DashboardView, ParentPaymentsView
 from programs.models import (
     Adult,
@@ -56,20 +57,19 @@ class ParentBalanceTenantIsolationTests(TestCase):
         User = get_user_model()
         self.alpha = Organization.objects.create(
             name="Balance Alpha",
-            slug="parent-balance-alpha",
             subdomain="parent-balance-alpha",
         )
         self.beta = Organization.objects.create(
             name="Balance Beta",
-            slug="parent-balance-beta",
             subdomain="parent-balance-beta",
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.alpha_host = "parent-balance-alpha.localhost"
         self.parent_user = User.objects.create_user(
             username="parent-balance-user",
@@ -101,7 +101,7 @@ class ParentBalanceTenantIsolationTests(TestCase):
         )
         UserOrganizationMembership.objects.update_or_create(
             user=self.parent_user,
-            organization=Organization.objects.get(slug="gos"),
+            organization=Organization.objects.get(subdomain="gos"),
             role="Parent",
             defaults={"is_active": True},
         )

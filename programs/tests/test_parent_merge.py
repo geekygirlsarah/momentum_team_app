@@ -12,8 +12,9 @@ from applications.models import Application
 from attendance.models import AttendanceEvent, AttendanceSession, RFIDCard
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachEvent, OutreachMentorSignup, OutreachShift
 from programs.models import (
     Adult,
@@ -33,13 +34,11 @@ class ParentMergeTest(TestCase):
     """Tests for the parent merge / consolidation feature."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin",
             password="password",  # nosec B106
@@ -219,7 +218,7 @@ class ParentMergeTest(TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-        org = Organization.objects.get(slug="gos")
+        org = Organization.objects.get(subdomain="gos")
         self.assertTrue(
             ProfileEmailClaim.objects.filter(
                 organization=org, normalized_email="jane@example.com"

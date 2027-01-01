@@ -1,11 +1,18 @@
 """Tests for graduation year validation."""
 
-from datetime import date
+from datetime import date, timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from applications.forms import NOT_LISTED_SCHOOL, StudentInfoForm
+from applications.models import Application, ApplicationStudentDraft
+from applications.tests.access_helpers import verify_application_browser
+from organizations.models import Organization
+from programs.models import Program
+from programs.utils.grades import calculate_graduation_year
 
 
 class GraduationYearValidationReproductionTest(TestCase):
@@ -59,3 +66,161 @@ class StudentInfoFormLabelTests(TestCase):
         form = StudentInfoForm()
         choice_values = [value for value, _ in form.fields["school_name"].choices]
         self.assertEqual(choice_values[-1], NOT_LISTED_SCHOOL)
+
+
+class DerivedGraduationYearTests(TestCase):
+    def test_program_school_year_rollover_and_missing_program_date(self):
+        year = timezone.localdate().year + 1
+        for program_date, expected in (
+            (date(year, 6, 30), year + 2),
+            (date(year, 7, 1), year + 3),
+            (None, calculate_graduation_year("10")),
+        ):
+            with self.subTest(program_date=program_date):
+                form = StudentInfoForm(
+                    data={"grade": "10", "graduation_year": "invalid"},
+                    program_start_date=program_date,
+                    derive_graduation_year=True,
+                )
+                form.is_valid()
+                self.assertEqual(form.cleaned_data["graduation_year"], expected)
+
+    def test_invalid_grade_and_out_of_range_derived_year_are_rejected(self):
+        for grade, program_date in (
+            ("13", None),
+            ("12", date(timezone.localdate().year - 2, 1, 1)),
+        ):
+            with self.subTest(grade=grade, program_date=program_date):
+                form = StudentInfoForm(
+                    data={"grade": grade},
+                    program_start_date=program_date,
+                    derive_graduation_year=True,
+                )
+                self.assertIn("grade", form.errors)
+
+
+class StudentApplicationGradeTests(TestCase):
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="Grade Test Organization", subdomain="grade-test"
+        )
+        self.program = Program.objects.create(
+            organization=self.organization,
+            name="Grade Test Program",
+            start_date=date(timezone.localdate().year + 1, 7, 1),
+            active=True,
+        )
+        self.client.defaults["HTTP_HOST"] = "grade-test.localhost"
+
+    def test_selected_grade_determines_year_in_both_application_workflows(self):
+        for version in (0, 1):
+            with self.subTest(version=version):
+                application = Application.objects.create(
+                    organization=self.organization,
+                    program=self.program,
+                    applicant_type=Application.Type.STUDENT,
+                    email=f"grade-{version}@example.test",
+                    email_verified_at=timezone.now(),
+                    status=Application.Status.EMAIL_VERIFIED,
+                    profile_workflow_version=version,
+                )
+                verify_application_browser(self.client, application)
+                url = reverse("apply_step5", args=[application.application_id])
+                payload = {
+                    "legal_first_name": "Grade",
+                    "last_name": "Student",
+                    "date_of_birth": (
+                        timezone.localdate() - timedelta(days=14 * 365)
+                    ).isoformat(),
+                    "address": "123 Test Street",
+                    "city": "Pittsburgh",
+                    "state": "PA",
+                    "zip_code": "15213",
+                    "school_name": NOT_LISTED_SCHOOL,
+                }
+                for grade, submitted_year in (
+                    ("9", str(timezone.localdate().year + 1)),
+                    ("0", "not-a-year"),
+                    ("12", None),
+                ):
+                    with self.subTest(grade=grade, submitted_year=submitted_year):
+                        data = {**payload, "grade": grade}
+                        if submitted_year is not None:
+                            data["graduation_year"] = submitted_year
+                        response = self.client.post(
+                            url,
+                            data,
+                        )
+                        self.assertRedirects(
+                            response,
+                            reverse("apply_step6", args=[application.application_id]),
+                            fetch_redirect_response=False,
+                        )
+                        if version == 1:
+                            saved_year = ApplicationStudentDraft.objects.get(
+                                application=application
+                            ).graduation_year
+                        else:
+                            application.refresh_from_db()
+                            saved_year = application.data["step5-student"][
+                                "graduation_year"
+                            ]
+                        self.assertEqual(
+                            saved_year,
+                            calculate_graduation_year(grade, self.program.start_date),
+                        )
+
+    def test_program_start_change_requires_resubmission_in_both_workflows(self):
+        start_date = self.program.start_date
+        original_is_valid = StudentInfoForm.is_valid
+        for version in (0, 1):
+            with self.subTest(version=version):
+                Program.objects.filter(pk=self.program.pk).update(start_date=start_date)
+                application = Application.objects.create(
+                    organization=self.organization,
+                    program=self.program,
+                    applicant_type=Application.Type.STUDENT,
+                    email=f"changed-{version}@example.test",
+                    email_verified_at=timezone.now(),
+                    status=Application.Status.EMAIL_VERIFIED,
+                    profile_workflow_version=version,
+                )
+                verify_application_browser(self.client, application)
+
+                def validate_and_change_start(form):
+                    valid = original_is_valid(form)
+                    Program.objects.filter(pk=self.program.pk).update(
+                        start_date=start_date + timedelta(days=365)
+                    )
+                    return valid
+
+                with patch.object(
+                    StudentInfoForm,
+                    "is_valid",
+                    autospec=True,
+                    side_effect=validate_and_change_start,
+                ):
+                    response = self.client.post(
+                        reverse("apply_step5", args=[application.application_id]),
+                        {
+                            "legal_first_name": "Grade",
+                            "last_name": "Student",
+                            "date_of_birth": (
+                                timezone.localdate() - timedelta(days=14 * 365)
+                            ).isoformat(),
+                            "address": "123 Test Street",
+                            "city": "Pittsburgh",
+                            "state": "PA",
+                            "zip_code": "15213",
+                            "school_name": NOT_LISTED_SCHOOL,
+                            "grade": "9",
+                        },
+                    )
+                self.assertContains(response, "The selected program changed")
+                application.refresh_from_db()
+                self.assertNotIn("step5-student", application.data)
+                self.assertFalse(
+                    ApplicationStudentDraft.objects.filter(
+                        application=application
+                    ).exists()
+                )

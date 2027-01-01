@@ -20,7 +20,7 @@ requested organization is:
 Role and boolean-helper checks (`get_user_role`, `user_is_*`) resolve only
 within an explicitly supplied organization. Non-superusers without organization
 context receive no role and fail boolean checks; authorization never resolves
-`DEFAULT_ORGANIZATION_SLUG` as a fallback. Superusers remain organization-agnostic.
+a default organization as a fallback. Superusers remain organization-agnostic.
 
 Scoping rules:
 
@@ -46,7 +46,8 @@ It allows platform superusers and the narrowly scoped onboarding and webhook
 routes described in `docs/architecture/organizations.md`; it does not replace
 view, object, or independently authenticated API permission checks. Revoking
 the last active role immediately blocks subsequent tenant requests. Review
-legacy, inactive, and group-only accounts before rollout to avoid lockouts.
+legacy, inactive, and group-only accounts when diagnosing access or performing
+account cleanup to avoid unintended lockouts.
 
 ### Membership Sync
 
@@ -204,6 +205,11 @@ write shortcuts.
 - Can send program-wide emails for programs they have permission to read.
 - Read and write access to `attendance` (marking presence, operating sign-outs, closing stale sessions).
 - Deletion of records is restricted (`can_user_delete` is Lead Mentor only).
+
+Program attendance CSV downloads require both attendance-read access and the
+separate organization-specific Attendance export permission, which defaults to
+off for mentors. Lead Mentors retain access; students can export their own
+attendance independently of this bulk-export setting.
 
 Program group management has its own **Programs - Groups** permission. Mentors
 default to no access; read permits viewing the program's groups, and read/write

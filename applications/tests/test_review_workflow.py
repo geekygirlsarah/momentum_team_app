@@ -17,13 +17,14 @@ from django.utils import timezone
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationEmailView
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationEmailDomain,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import Program, ProgramDocument
 from programs.utils.notifications import get_sender_connection
 
@@ -86,7 +87,7 @@ def _ensure_lead_mentors_group():
 def _add_membership(user, role):
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         is_active=True,
     )
@@ -100,14 +101,10 @@ def _reviewer_user(username="lead"):
 
 
 def _scoped_test_login(client, user):
-    organization = Organization.objects.get(slug="gos")
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.test",
+    organization = Organization.objects.get(subdomain="gos")
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.test")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,
@@ -137,7 +134,8 @@ class ReviewPermissionGatingTests(TestCase):
         self.app = _make_application()
         self.list_url = reverse("application_review_list")
         self.detail_url = reverse(
-            "application_review_detail", kwargs={"app_id": self.app.application_id}
+            "application_review_detail",
+            kwargs={"application_id": self.app.application_id},
         )
 
     def test_anonymous_redirected_to_login(self):
@@ -219,7 +217,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
                     response = self.client.post(
                         reverse(
                             f"application_review_{action}",
-                            kwargs={"app_id": app.application_id},
+                            kwargs={"application_id": app.application_id},
                         ),
                         {"reason": "Not eligible"},
                     )
@@ -232,7 +230,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_approve_sets_status_and_emails(self):
         url = reverse(
-            "application_review_approve", kwargs={"app_id": self.app.application_id}
+            "application_review_approve",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -265,7 +264,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
         response = self.client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": self.app.application_id},
+                kwargs={"application_id": self.app.application_id},
             ),
             follow=True,
         )
@@ -303,7 +302,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
         response = self.client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": self.app.application_id},
+                kwargs={"application_id": self.app.application_id},
             )
         )
 
@@ -333,7 +332,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
         response = self.client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": self.app.application_id},
+                kwargs={"application_id": self.app.application_id},
             )
         )
 
@@ -346,7 +345,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
         self.app.status = Application.Status.APPROVED
         self.app.save()
         url = reverse(
-            "application_review_approve", kwargs={"app_id": self.app.application_id}
+            "application_review_approve",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -360,7 +360,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
         response = self.client.post(
             reverse(
                 "application_review_approve",
-                kwargs={"app_id": self.app.application_id},
+                kwargs={"application_id": self.app.application_id},
             ),
             follow=True,
         )
@@ -370,7 +370,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_decline_with_reason_saves_and_emails(self):
         url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"reason": "Not the right fit this season."})
         self.assertEqual(response.status_code, 302)
@@ -384,7 +385,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_decline_without_reason_still_works(self):
         url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"reason": ""})
         self.assertEqual(response.status_code, 302)
@@ -395,7 +397,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_decline_get_renders_form(self):
         url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -407,7 +410,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
         self.app.save()
         mail.outbox = []
         url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"reason": "Trying again."})
         self.assertEqual(response.status_code, 302)
@@ -422,7 +426,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
         self.app.save()
         mail.outbox = []
         url = reverse(
-            "application_review_approve", kwargs={"app_id": self.app.application_id}
+            "application_review_approve",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -435,7 +440,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
         self.app.status = Application.Status.DECLINED
         self.app.save()
         url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 302)
@@ -446,19 +452,22 @@ class ApproveDeclineEditDeleteTests(TestCase):
         self.app.status = Application.Status.DECLINED
         self.app.save()
         url = reverse(
-            "application_review_detail", kwargs={"app_id": self.app.application_id}
+            "application_review_detail",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         # The decline link should not be present (replaced by disabled button)
         decline_url = reverse(
-            "application_review_decline", kwargs={"app_id": self.app.application_id}
+            "application_review_decline",
+            kwargs={"application_id": self.app.application_id},
         )
         self.assertNotContains(response, decline_url)
 
     def test_edit_saves_fields_and_email(self):
         url = reverse(
-            "application_review_edit", kwargs={"app_id": self.app.application_id}
+            "application_review_edit",
+            kwargs={"application_id": self.app.application_id},
         )
         version = (
             self.client.get(url).context["form"].initial["custom_snapshot_version"]
@@ -492,7 +501,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_edit_get_renders_step_fields(self):
         url = reverse(
-            "application_review_edit", kwargs={"app_id": self.app.application_id}
+            "application_review_edit",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -502,7 +512,8 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_delete_get_renders_confirmation(self):
         url = reverse(
-            "application_review_delete", kwargs={"app_id": self.app.application_id}
+            "application_review_delete",
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -510,7 +521,7 @@ class ApproveDeclineEditDeleteTests(TestCase):
 
     def test_delete_post_removes_application(self):
         app_id = self.app.application_id
-        url = reverse("application_review_delete", kwargs={"app_id": app_id})
+        url = reverse("application_review_delete", kwargs={"application_id": app_id})
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Application.objects.filter(application_id=app_id).exists())
@@ -568,7 +579,7 @@ class ConvertToStudentTests(TestCase):
 
         app = self._approved_signed_app()
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -592,7 +603,7 @@ class ConvertToStudentTests(TestCase):
     def test_convert_allowed_when_approved_and_no_required_docs(self):
         app = self._approved_signed_app(status=Application.Status.APPROVED)
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
@@ -614,7 +625,7 @@ class ConvertToStudentTests(TestCase):
         )
         app = self._approved_signed_app(status=Application.Status.APPROVED)
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url, follow=True)
         self.assertEqual(response.status_code, 200)
@@ -625,7 +636,7 @@ class ConvertToStudentTests(TestCase):
     def test_convert_blocked_unless_approved(self):
         app = self._approved_signed_app(status=Application.Status.SUBMITTED)
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url, follow=True)
         self.assertEqual(response.status_code, 200)
@@ -638,7 +649,7 @@ class ConvertToStudentTests(TestCase):
 
         app = self._approved_signed_app()
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         self.client.post(url)
         before = Student.objects.count()
@@ -653,7 +664,7 @@ class ConvertToStudentTests(TestCase):
         _add_membership(plain, "Student")
         _scoped_test_login(self.client, plain)
         url = reverse(
-            "application_review_convert", kwargs={"app_id": app.application_id}
+            "application_review_convert", kwargs={"application_id": app.application_id}
         )
         response = self.client.post(url)
         self.assertIn(response.status_code, (302, 403))
@@ -670,7 +681,7 @@ class LeadMentorGroupMergeTests(TestCase):
         self.list_url = reverse("application_review_list")
         self.detail_url = reverse(
             "application_review_detail",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         self.lead_mentor_group, _ = Group.objects.get_or_create(name=LEAD_MENTORS_GROUP)
         self.lead_mentor_group.permissions.add(_ensure_review_perm())
@@ -740,7 +751,7 @@ class ResendEmailTests(TestCase):
     def test_resend_otp_email(self):
         url = reverse(
             "application_review_resend_email",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"type": "otp"})
         self.assertEqual(response.status_code, 302)
@@ -753,7 +764,7 @@ class ResendEmailTests(TestCase):
         self.app.save()
         url = reverse(
             "application_review_resend_email",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"type": "handoff"})
         self.assertEqual(response.status_code, 302)
@@ -767,7 +778,7 @@ class ResendEmailTests(TestCase):
         self.app.save()
         url = reverse(
             "application_review_resend_email",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"type": "submitted"})
         self.assertEqual(response.status_code, 302)
@@ -782,7 +793,7 @@ class ResendEmailTests(TestCase):
         self.app.save()
         url = reverse(
             "application_review_resend_email",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"type": "handoff"})
         self.assertEqual(response.status_code, 302)
@@ -792,7 +803,7 @@ class ResendEmailTests(TestCase):
     def test_invalid_type_error(self):
         url = reverse(
             "application_review_resend_email",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
         response = self.client.post(url, {"type": "invalid"})
         self.assertEqual(response.status_code, 302)
@@ -830,7 +841,7 @@ class ApplicationMessagingTests(TestCase):
 
     @override_settings(NOTIFICATION_FROM_EMAIL="momentum@example.test")
     def test_configured_sender_is_required_for_applicant_messages(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         operator = User.objects.create_superuser(
             username="application-sender-operator", email="operator@example.test"
         )
@@ -872,12 +883,14 @@ class ApplicationMessagingTests(TestCase):
         config = OrganizationSettings.objects.get(organization=organization)
         config.data["email_settings"]["allow_momentum_sender"] = True
         config.save(update_fields=["data"])
-        self._post(test_email="preview@example.test", from_account="MOMENTUM")
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("momentum@example.test", mail.outbox[0].from_email)
+        response = self._post(
+            test_email="preview@example.test", from_account="MOMENTUM"
+        )
+        self.assertIn("from_account", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
 
     def test_removed_sender_does_not_send_applicant_message(self):
-        organization = Organization.objects.get(slug="gos")
+        organization = Organization.objects.get(subdomain="gos")
         config, _ = OrganizationSettings.objects.update_or_create(
             organization=organization,
             defaults={
@@ -943,7 +956,7 @@ class ApplicationMessagingTests(TestCase):
 
     def test_all_program_send_excludes_foreign_and_mismatched_applications(self):
         other = Organization.objects.create(
-            name="Other Applicant Organization", slug="other-applicant-org"
+            name="Other Applicant Organization", subdomain="other-applicant-org"
         )
         foreign_program = Program.objects.create(
             organization=other, name="Other Applicant Program", active=True
@@ -975,7 +988,7 @@ class ApplicationMessagingTests(TestCase):
 
     def test_foreign_program_cannot_be_selected(self):
         other = Organization.objects.create(
-            name="Foreign Program Organization", slug="foreign-program-org"
+            name="Foreign Program Organization", subdomain="foreign-program-org"
         )
         foreign_program = Program.objects.create(
             organization=other, name="Foreign Program", active=True
@@ -996,8 +1009,7 @@ class ApplicationMessagingTests(TestCase):
     )
     def test_preview_uses_request_tenant_sender_and_branding_without_program(self):
         organization = Organization.objects.create(
-            name="Applicant Tenant",
-            slug="applicant-tenant",
+            name="Applicant Tenant Branding",
             subdomain="applicant-tenant",
         )
         operator = User.objects.create_superuser(
@@ -1026,7 +1038,6 @@ class ApplicationMessagingTests(TestCase):
             data={
                 "email_settings": {
                     "notification_from_email": "team@applicant.example.test",
-                    "organization_name": "Applicant Tenant Branding",
                     "primary_color": "#123456",
                 }
             },
@@ -1095,7 +1106,7 @@ class StaffDocumentUploadTests(TestCase):
         )
         self.url = reverse(
             "application_review_upload_document",
-            kwargs={"app_id": self.app.application_id},
+            kwargs={"application_id": self.app.application_id},
         )
 
     def test_get_returns_405(self):
@@ -1260,7 +1271,7 @@ class StaffDocumentUploadTests(TestCase):
         self.assertIn(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": self.app.application_id},
+                kwargs={"application_id": self.app.application_id},
             ),
             response.url,
         )

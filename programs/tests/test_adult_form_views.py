@@ -11,8 +11,9 @@ from django.contrib.auth.models import Group, Permission
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.forms import AdultForm
 from programs.models import Adult
 from programs.models.email_claims import ProfileEmailClaim
@@ -29,12 +30,9 @@ def _make_staff(username="staff"):
 
 
 def _scoped_staff_login(client, user, organization, permission_codenames):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -114,13 +112,11 @@ class AdultCreateViewTest(TestCase):
     """adults/new/ must exist, require login, and create an Adult on POST."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user, self.password = _make_staff()
         lead_group, _ = Group.objects.get_or_create(name="LeadMentor")
         self.user.groups.add(lead_group)
@@ -324,7 +320,7 @@ class AdultEditViewRoleFieldsTest(TestCase):
     """The adults/form.html template must render mentor and alumni sections."""
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user, self.password = _make_staff()
         _scoped_staff_login(
             self.client,
@@ -358,7 +354,7 @@ class AdultEditViewRoleFieldsTest(TestCase):
 
     def test_foreign_adult_cannot_be_opened_for_edit(self):
         foreign_org = Organization.objects.create(
-            name="Foreign Adult Org", slug="foreign-adult-org"
+            name="Foreign Adult Org", subdomain="foreign-adult-org"
         )
         foreign_adult = Adult.objects.create(
             organization=foreign_org,
@@ -388,7 +384,7 @@ class AdultEditUntickParentTest(TestCase):
     def setUp(self):
         from programs.models import AdultStudentRelationship, Student
 
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user, self.password = _make_staff()
         _scoped_staff_login(
             self.client,

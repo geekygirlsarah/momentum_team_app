@@ -9,6 +9,8 @@ import time
 from django.conf import settings
 from django.core.cache import caches
 
+from organizations.utils import get_organization_settings
+
 logger = logging.getLogger(__name__)
 
 PROFILE_RATE_LIMIT_COUNT_CHOICES = (5, 10)
@@ -27,7 +29,7 @@ def get_profile_rate_limit_settings(organization=None):
     window_seconds = int(getattr(settings, "PROFILE_RATE_LIMIT_WINDOW_SECONDS", 60))
 
     if organization is not None:
-        organization_settings = getattr(organization, "settings", {})
+        organization_settings = get_organization_settings(organization)
         if isinstance(organization_settings, dict):
             organization_limit = organization_settings.get(
                 PROFILE_RATE_LIMIT_COUNT_SETTING

@@ -3,6 +3,7 @@ import mimetypes
 import os
 from collections import defaultdict
 from decimal import ROUND_HALF_DOWN, Decimal, InvalidOperation
+from operator import itemgetter
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
@@ -215,12 +216,14 @@ class ProgramFeeCreateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
 
-        ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
-        ctx["program"] = self.program
-        ctx["is_create"] = True
-        return ctx
+        context["role"] = get_user_role(
+            self.request.user, org=self.request.organization
+        )
+        context["program"] = self.program
+        context["is_create"] = True
+        return context
 
     def form_valid(self, form):
         form.instance.organization = self.program.organization
@@ -301,10 +304,10 @@ class ProgramFeeUpdateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["is_create"] = False
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["is_create"] = False
+        return context
 
     def form_valid(self, form):
         form.instance.organization = self.program.organization
@@ -344,9 +347,9 @@ class ProgramPaymentCreateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        return context
 
     def form_valid(self, form):
         obj = form.save(commit=False)
@@ -414,10 +417,10 @@ class ProgramPaymentUpdateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["is_edit"] = True
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["is_edit"] = True
+        return context
 
     def form_valid(self, form):
         try:
@@ -510,11 +513,11 @@ class ProgramPaymentDeleteView(
         }
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["program"] = self.program
-        ctx["payment"] = self.object
-        ctx["student"] = self.object.student
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["program"] = self.program
+        context["payment"] = self.object
+        context["student"] = self.object.student
+        return context
 
     def form_valid(self, form):
         payment = self.get_object()
@@ -638,9 +641,11 @@ class SlidingScaleCreateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["settings_obj"] = SlidingScaleSettings.get_solo(self.request.organization)
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["settings_obj"] = SlidingScaleSettings.get_solo(
+            self.request.organization
+        )
+        return context
 
     def form_valid(self, form):
         # The sliding scale is no longer tied to a single program — it applies
@@ -705,9 +710,11 @@ class SlidingScaleUpdateView(
         return kwargs
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["settings_obj"] = SlidingScaleSettings.get_solo(self.request.organization)
-        return ctx
+        context = super().get_context_data(**kwargs)
+        context["settings_obj"] = SlidingScaleSettings.get_solo(
+            self.request.organization
+        )
+        return context
 
     def form_valid(self, form):
         obj = form.save(commit=False)
@@ -836,7 +843,7 @@ class SlidingScaleReviewListView(LoginRequiredMixin, LeadMentorRequiredMixin, Li
         )
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         today = timezone.localdate()
         organization = getattr(self.request, "organization", None)
 
@@ -880,7 +887,7 @@ class SlidingScaleReviewListView(LoginRequiredMixin, LeadMentorRequiredMixin, Li
             label = f"{ending - 1}-{ending}"
             past_grouped.setdefault(label, []).append(app)
 
-        past_by_year = sorted(past_grouped.items(), key=lambda kv: kv[0], reverse=True)
+        past_by_year = sorted(past_grouped.items(), key=itemgetter(0), reverse=True)
 
         student_active_counts = {}
         for app in active_applications:
@@ -893,12 +900,12 @@ class SlidingScaleReviewListView(LoginRequiredMixin, LeadMentorRequiredMixin, Li
         }
         students_with_active = set(student_active_counts.keys())
 
-        ctx["active_applications"] = active_applications
-        ctx["past_applications_by_year"] = past_by_year
-        ctx["decided_applications"] = active_applications
-        ctx["students_with_multiple_active"] = students_with_multiple_active
-        ctx["students_with_active"] = students_with_active
-        return ctx
+        context["active_applications"] = active_applications
+        context["past_applications_by_year"] = past_by_year
+        context["decided_applications"] = active_applications
+        context["students_with_multiple_active"] = students_with_multiple_active
+        context["students_with_active"] = students_with_active
+        return context
 
 
 class SlidingScaleReviewDecideView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
@@ -1505,7 +1512,7 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
         messages_to_send = []
         for dest, data in to_send:
             # Render balance sheet HTML
-            ctx = {
+            context = {
                 "program": program,
                 "student": data["student"],
                 "entries": data["entries"],
@@ -1519,9 +1526,9 @@ class ProgramEmailBalancesView(LoginRequiredMixin, LeadMentorRequiredMixin, View
                 "org_email_settings": org_settings,
             }
             # Include optional rich-text message inside the template so styles apply correctly
-            ctx["message_html"] = message_html
+            context["message_html"] = message_html
             balance_html = render_to_string(
-                "programs/balance_sheet_email.html", ctx, request=None
+                "programs/balance_sheet_email.html", context, request=None
             )
             full_html = balance_html
             try:

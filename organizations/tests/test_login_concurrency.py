@@ -29,7 +29,7 @@ from organizations.models import (
 class LoginConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Race", slug="login-race", subdomain="login-race"
+            name="Race", subdomain="login-race"
         )
         self.user = get_user_model().objects.create_user(username="race-user")
         AccountOwnership.objects.create(

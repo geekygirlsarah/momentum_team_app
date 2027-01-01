@@ -18,13 +18,16 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationDomain,
     UserOrganizationMembership,
 )
-from organizations.utils import get_organization_email_settings
+from organizations.utils import (
+    get_organization_email_settings,
+    update_organization_settings,
+)
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -47,12 +50,9 @@ def _count_queries(func):
 
 
 def _scoped_lead_login(client, user, organization):
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     lead_group, _ = AuthGroup.objects.get_or_create(name="LeadMentor")
     user.groups.add(lead_group)
     UserOrganizationMembership.objects.get_or_create(
@@ -78,12 +78,8 @@ def _scoped_lead_login(client, user, organization):
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class EmailSettingsQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.first = Organization.objects.create(
-            name="Alpha", slug="alpha", subdomain="alpha"
-        )
-        self.second = Organization.objects.create(
-            name="Beta", slug="beta", subdomain="beta"
-        )
+        self.first = Organization.objects.create(name="Alpha", subdomain="alpha")
+        self.second = Organization.objects.create(name="Beta", subdomain="beta")
         operator = User.objects.create_user(username="domain_operator")
         self.domain = OrganizationDomain.objects.create(
             organization=self.first,
@@ -111,15 +107,17 @@ class EmailSettingsQueryOptimizationTest(TestCase):
 
         self.domain.status = OrganizationDomain.STATUS_ACTIVE
         self.domain.save(update_fields=["status"])
-        self.second.settings = {"custom_domain": "alpha.example.org"}
-        self.second.save(update_fields=["settings"])
+        update_organization_settings(
+            self.second, {"custom_domain": "alpha.example.org"}
+        )
         self.assertEqual(str(first_url), "https://alpha.momentumteam.app")
         self.assertEqual(str(second_url), "https://beta.momentumteam.app")
 
         self.domain.status = OrganizationDomain.STATUS_DISABLED
         self.domain.save(update_fields=["status"])
-        self.second.settings = {"custom_domain": "alpha.momentumteam.app"}
-        self.second.save(update_fields=["settings"])
+        update_organization_settings(
+            self.second, {"custom_domain": "alpha.momentumteam.app"}
+        )
         self.assertEqual(str(first_url), "")
         self.assertEqual(str(second_url), "https://beta.momentumteam.app")
         rendered = render_to_string(
@@ -138,7 +136,7 @@ class EmailSettingsQueryOptimizationTest(TestCase):
             (self.first, "https://alpha.example.org"),
             (self.second, "https://beta.momentumteam.app"),
         ):
-            with self.subTest(organization=organization.slug):
+            with self.subTest(organization=organization.subdomain):
                 rendered = render_to_string(
                     "programs/emails/base_notification.html",
                     {
@@ -154,7 +152,7 @@ class ListViewQueryOptimizationTest(TestCase):
     NUM = 10
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
@@ -351,7 +349,7 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
     NUM = 10
 
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
@@ -410,7 +408,7 @@ class ProgramPhotoGridQueryOptimizationTest(TestCase):
 
 class StudentDetailQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",
@@ -496,7 +494,7 @@ class StudentDetailQueryOptimizationTest(TestCase):
 
 class AdultDetailQueryOptimizationTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
+        self.organization = Organization.objects.get(subdomain="gos")
         self.user = User.objects.create_user(
             username="admin",
             email="admin@example.com",

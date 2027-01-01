@@ -21,10 +21,10 @@ from programs.models import Program, ProgramDocument
 
 class ApplicationReminderTests(TestCase):
     def test_diagnostics_sanitize_exception_type_without_exception_text(self):
-        from GoSAdminPortal.scheduled_jobs import JobDiagnostics
+        from momentum.scheduled_jobs import JobDiagnostics
 
         error_type = type("Unsafe\nType=Name", (Exception,), {})
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             with self.assertRaises(error_type):
                 with JobDiagnostics(
                     "send_application_reminders", dry_run=False, count_keys=("planned",)
@@ -37,11 +37,10 @@ class ApplicationReminderTests(TestCase):
 
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Reminder Tests", slug="reminder-tests", subdomain="reminder-tests"
+            name="Reminder Tests", subdomain="reminder-tests"
         )
         self.other_organization = Organization.objects.create(
             name="Other Reminder Tests",
-            slug="other-reminder-tests",
             subdomain="other-reminder-tests",
         )
         self.program = Program.objects.create(
@@ -149,7 +148,7 @@ class ApplicationReminderTests(TestCase):
 
         call_command(
             "send_application_reminders",
-            organization=self.organization.slug,
+            organization=self.organization.subdomain,
             dry_run=True,
             stdout=output,
         )
@@ -171,10 +170,10 @@ class ApplicationReminderTests(TestCase):
     def test_command_diagnostics_correlate_counts_and_hide_exception_details(self):
         from io import StringIO
 
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command(
                 "send_application_reminders",
-                organization=self.organization.slug,
+                organization=self.organization.subdomain,
                 dry_run=True,
                 stdout=StringIO(),
             )
@@ -185,18 +184,18 @@ class ApplicationReminderTests(TestCase):
         self.assertIn(f"organization_id={self.organization.pk}", end)
         self.assertIn("dry_run=True", end)
         self.assertIn("planned=0", end)
-        self.assertNotIn(self.organization.slug, start + end)
+        self.assertNotIn(self.organization.subdomain, start + end)
 
         with patch(
             "applications.management.commands.send_application_reminders."
             "run_application_reminder_batch",
             side_effect=ValueError("private@example.test"),
         ):
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 with self.assertRaises(ValueError):
                     call_command(
                         "send_application_reminders",
-                        organization=self.organization.slug,
+                        organization=self.organization.subdomain,
                         stdout=StringIO(),
                     )
         start, end = [record.getMessage() for record in logs.records]

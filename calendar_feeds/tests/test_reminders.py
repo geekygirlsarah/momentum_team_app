@@ -54,7 +54,7 @@ class SendCalendarRemindersCommandTests(TestCase):
             "programs.utils.notifications.send_templated_notification",
             return_value=0,
         ) as dispatch:
-            with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
                 call_command("send_calendar_reminders", stdout=self.out)
         self.assertGreater(dispatch.call_count, 0)
         completion = logs.records[-1].getMessage()
@@ -66,7 +66,7 @@ class SendCalendarRemindersCommandTests(TestCase):
         )
 
     def test_empty_run_has_correlated_diagnostics(self):
-        with self.assertLogs("GoSAdminPortal.scheduled_jobs", level="INFO") as logs:
+        with self.assertLogs("momentum.scheduled_jobs", level="INFO") as logs:
             call_command("send_calendar_reminders", dry_run=True, stdout=self.out)
         start, end = [record.getMessage() for record in logs.records]
         run_id = start.split("run_id=")[1].split()[0]
@@ -115,9 +115,7 @@ class SendCalendarRemindersCommandTests(TestCase):
         with self.assertLogs(
             "calendar_feeds.management.commands.send_calendar_reminders", level="INFO"
         ) as cm:
-            with self.assertLogs(
-                "GoSAdminPortal.scheduled_jobs", level="INFO"
-            ) as job_logs:
+            with self.assertLogs("momentum.scheduled_jobs", level="INFO") as job_logs:
                 call_command("send_calendar_reminders", stdout=self.out)
         self.assertGreater(len(mail.outbox), 0)
         messages = [record.getMessage() for record in job_logs.records]
@@ -189,11 +187,10 @@ class SendCalendarRemindersCommandTests(TestCase):
 
 @override_settings(MOMENTUM_ROOT_DOMAIN="momentumteam.app")
 class CalendarReminderTenantIsolationTests(TestCase):
-    def make_organization(self, slug, name, *, subdomain=None):
+    def make_organization(self, subdomain, name):
         return Organization.objects.create(
-            slug=slug,
+            subdomain=subdomain,
             name=name,
-            subdomain=subdomain or slug,
         )
 
     def make_member(self, username, organization, role="Mentor", *, active=True):
@@ -221,7 +218,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
         feed = CalendarFeed.objects.create(
             organization=organization,
             name=name,
-            slug=f"{organization.slug}-{name.lower().replace(' ', '-')}",
+            slug=f"{organization.subdomain}-{name.lower().replace(' ', '-')}",
             visibility=visibility,
         )
         if acl:
@@ -318,19 +315,15 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertIn("Allowed event", self.html_body(messages[0]))
 
     def test_multi_organization_members_use_only_local_branded_contacts(self):
-        alpha = self.make_organization(
-            "calendar-reminder-alpha", "Alpha Team", subdomain="alpha"
-        )
-        beta = self.make_organization(
-            "calendar-reminder-beta", "Beta Team", subdomain="beta"
-        )
+        alpha = self.make_organization("calendar-reminder-alpha", "Alpha Branding")
+        beta = self.make_organization("calendar-reminder-beta", "Beta Branding")
         OrganizationSettings.objects.create(
             organization=alpha,
-            data={"email_settings": {"organization_name": "Alpha Branding"}},
+            data={"email_settings": {"primary_color": "#123456"}},
         )
         OrganizationSettings.objects.create(
             organization=beta,
-            data={"email_settings": {"organization_name": "Beta Branding"}},
+            data={"email_settings": {"primary_color": "#654321"}},
         )
         operator = User.objects.create(username="domain-operator")
         OrganizationDomain.objects.create(
@@ -383,7 +376,9 @@ class CalendarReminderTenantIsolationTests(TestCase):
         self.assertIn("https://alpha.example.org/calendar/", alpha_html)
         self.assertNotIn("Beta-only event", alpha_html)
         self.assertIn("Beta Branding", beta_html)
-        self.assertIn("https://beta.momentumteam.app/calendar/", beta_html)
+        self.assertIn(
+            "https://calendar-reminder-beta.momentumteam.app/calendar/", beta_html
+        )
         self.assertNotIn("Alpha-only event", beta_html)
 
     def test_profile_contacts_take_precedence_and_work_without_login_email(self):
@@ -569,7 +564,7 @@ class CalendarReminderTenantIsolationTests(TestCase):
     @override_settings(MOMENTUM_ROOT_DOMAIN="")
     def test_reminder_omits_calendar_link_when_no_canonical_host_exists(self):
         organization = self.make_organization(
-            "calendar-reminder-no-host", "No Host Team", subdomain=""
+            "calendar-reminder-no-host", "No Host Team"
         )
         feed = self.make_feed(
             organization,

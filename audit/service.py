@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 
-from GoSAdminPortal.client_ip import get_client_ip
+from momentum.client_ip import get_client_ip
 
 from .events import AuditEvent
 from .models import AuditLog
@@ -50,8 +50,8 @@ SENSITIVE_AUDIT_EXACT_KEYS = {
 }
 
 
-def _is_sensitive_key(key: str) -> bool:
-    key_lower = str(key).lower()
+def _is_sensitive_key(field_name: str) -> bool:
+    key_lower = str(field_name).lower()
     if key_lower in SENSITIVE_AUDIT_EXACT_KEYS:
         return True
     for part in ("password", "secret", "token", "otp", "api_key"):
@@ -60,21 +60,21 @@ def _is_sensitive_key(key: str) -> bool:
     return False
 
 
-def sanitize_audit_data(data):
+def sanitize_audit_payload(payload):
     """Recursively redact sensitive keys in audit dictionary/list structures."""
-    if isinstance(data, dict):
+    if isinstance(payload, dict):
         sanitized = {}
-        for k, v in data.items():
+        for k, v in payload.items():
             if _is_sensitive_key(k):
                 sanitized[k] = "[REDACTED]"
             else:
-                sanitized[k] = sanitize_audit_data(v)
+                sanitized[k] = sanitize_audit_payload(v)
         return sanitized
-    if isinstance(data, list):
-        return [sanitize_audit_data(item) for item in data]
-    if isinstance(data, tuple):
-        return tuple(sanitize_audit_data(item) for item in data)
-    return data
+    if isinstance(payload, list):
+        return [sanitize_audit_payload(item) for item in payload]
+    if isinstance(payload, tuple):
+        return tuple(sanitize_audit_payload(item) for item in payload)
+    return payload
 
 
 def _get_ip(request) -> str | None:
@@ -179,8 +179,8 @@ def log_event(
             resource_type=type(resource).__name__,
             resource_id=str(resource.pk),
             resource_repr=str(resource),
-            before=sanitize_audit_data(before),
-            after=sanitize_audit_data(after),
+            before=sanitize_audit_payload(before),
+            after=sanitize_audit_payload(after),
             ip_address=_get_ip(request),
             session_id=_get_session_id(request),
             outcome=outcome,

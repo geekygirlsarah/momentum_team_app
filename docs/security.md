@@ -27,8 +27,13 @@ types, or access patterns.
 ### Encryption Settings
 
 - `FILE_ENCRYPTION_KEY`: The active Fernet encryption key for encrypted files.
-- `SECRET_KEY_FALLBACKS`: Populated only when `OLD_SECRET_KEY` is configured.
-  It remains empty otherwise so Django security checks pass.
+- `SECRET_KEY_FALLBACKS`: An optional JSON array of previous signing keys.
+  `OLD_SECRET_KEY` and the old secret-derived encryption recovery path are no
+  longer used. Before deployment, securely include any needed old signing key
+  in the array and retain recovery keys separately.
+
+For local development only, `DEBUG=True` still derives a temporary encryption
+key from the current `SECRET_KEY` when `FILE_ENCRYPTION_KEY` is absent.
 
 Encryption keys and prior keys are secrets. They must never be committed to
 source control or included in application logs, audit events, test fixtures,
@@ -59,11 +64,9 @@ python manage.py reencrypt_encrypted_data --old-file-key "<old_key>"
 - Rotation covers Student medical fields, `TaxForm.file`,
   `StudentDocument.file`, `DigitalSignout.signature`, and all
   `Encrypted*Field` subclasses.
-- A targeted command exists for Student medical data:
-
-```bash
-python manage.py reencrypt_student_medical
-```
+- The rotation command reports values it cannot decrypt and leaves them
+  unchanged; it does not restore old application answers. The one-time
+  `reencrypt_student_medical` command and secret-derived recovery were removed.
 
 Key rotation is a security-sensitive production operation. Do not alter,
 replace, or retire keys without an approved recovery plan.
@@ -72,24 +75,17 @@ replace, or retire keys without an approved recovery plan.
 
 ### Login Identity
 
-In the live allauth code-login flow, a verified `EmailAddress` is the authoritative
-login identity. A verified address is never reassigned to another user, and an
-unconfirmed `EmailAddress` cannot resolve a login. As a legacy compatibility
-path, one exact `User.email` match may establish the account only when the
-address is not already held by another or unconfirmed allauth address.
+Scoped login is active. The verified `AccountOwnership.login_email` is the
+authoritative identity for a tenant or platform account; `User.email`, profile
+contact addresses, and allauth email records are not login fallbacks. Tenant
+and platform scope, account eligibility, host-bound sessions, and the audited
+login-address recovery flow are described in
+[`architecture/scoped-auth.md`](architecture/scoped-auth.md).
 
-Adult and Student profile email fields are contact data, not login credentials.
-They may create a bare account only when the matching profile is unclaimed and
-the existing role and forced-organization-email policy allows the address. The
-profile is linked, and membership signals run, only after successful code
-authentication; the verified address must belong to that user at that point.
-Profile email edits therefore do not change the account's login address. Until
-a verified email-change flow is available, staff must update login addresses
-in Django admin only after independently verifying control of the new mailbox.
-
-Django admin pages are globally restricted to active superusers, including
-built-in user and group management. Custom admin models also enforce the same
-policy; audit and travel admin retain their stricter root-host checks.
+Django admin pages, including login and built-in user and group management, are
+available only on the configured `MOMENTUM_ROOT_DOMAIN` host and are restricted
+to active superusers. Tenant, custom, and `www` hosts cannot serve Django admin.
+Custom admin models also enforce superuser access.
 
 ### Tenant Email and Branding
 
@@ -272,9 +268,6 @@ ID without email addresses, codes, IP addresses, session keys, or challenge
 IDs. These logs are not audit records: restrict access and retention because
 timing and eligibility outcomes can still reveal account information. They
 do not change the generic public response. See `docs/operations.md`.
-allauth receives `ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"` outside
-debug and test mode. Its built-in limiter still uses its default cache until the
-staged scoped-login counters replace it at cutover.
 
 Public guest-form submissions are limited per tenant and client IP and per
 tenant and email. Defaults are 10 submissions per IP and 5 per email per hour;
@@ -334,9 +327,11 @@ with `organization=None` are platform-wide messages and remain supported.
 The global Django Admin audit view and CSV exports are restricted to active
 platform superusers. Tenant Lead Mentors can use Menu > Admin > Audit Logs to
 search and filter their organization's attributed activity. The page shows
-the person, activity, affected record, result, and notes, but not raw snapshots,
-IP addresses, or session identifiers. It is not a complete record of every
-action.
+the person, activity, affected record, result, notes, and redacted before/after
+snapshots where available. Values for encrypted fields and sensitive keys, IP
+addresses, and session identifiers are not displayed. Snapshots can contain personal
+information and are limited to the owning organization. It is not a complete
+record of every action.
 
 Audit records carry an optional organization identifier. Tenant pages require
 an explicit organization and filter on that identifier; unassigned and

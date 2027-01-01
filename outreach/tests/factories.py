@@ -4,16 +4,16 @@ from datetime import datetime
 
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import get_default_organization
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 from outreach.models import OutreachEvent, OutreachShift
 
 
 def add_gos_membership(user, role):
     membership, _ = UserOrganizationMembership.objects.get_or_create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role=role,
         defaults={"is_active": True},
     )
@@ -24,13 +24,12 @@ def add_gos_membership(user, role):
 
 def scoped_test_login(client, user, organization=None, host=None):
     organization = organization or get_default_organization()
-    org_settings = dict(organization.settings or {})
-    org_settings.update(
-        org_account_enabled=True,
-        org_email_domain="example.com",
+    from organizations.utils import update_organization_settings
+
+    update_organization_settings(
+        organization,
+        {"org_account_enabled": True, "org_email_domain": "example.com"},
     )
-    organization.settings = org_settings
-    organization.save(update_fields=["settings"])
     return scoped_login(
         client,
         user,

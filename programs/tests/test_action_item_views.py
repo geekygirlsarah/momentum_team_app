@@ -6,8 +6,9 @@ from django.core import mail
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.action_item_utils import visible_action_items_for_user
 from programs.models import (
     ActionItem,
@@ -34,17 +35,14 @@ def _scoped_login(client, user, organization):
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,
         organization=organization,
-        host=f"{organization.slug}.localhost",
+        host=f"{organization.subdomain}.localhost",
         login_email=user.email,
     )
 
@@ -53,10 +51,10 @@ class ActionItemViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
         self.lead = User.objects.create_user(username="lead", email="lead@example.com")
         self.mentor = User.objects.create_user(
@@ -148,7 +146,7 @@ class ActionItemViewTests(TestCase):
                 _scoped_login(self.client, user, self.organization)
                 response = self.client.get(
                     reverse("notification_list"),
-                    HTTP_HOST=f"{self.organization.slug}.localhost",
+                    HTTP_HOST=f"{self.organization.subdomain}.localhost",
                 )
                 self.assertEqual(response.status_code, 200)
                 for url, expected in (
@@ -174,7 +172,7 @@ class ActionItemViewTests(TestCase):
 
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -530,12 +528,10 @@ class ActionItemViewTests(TestCase):
 
     def test_create_form_renders_role_and_team_group_fields(self):
         _scoped_login(self.client, self.lead, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("action_item_create"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -545,12 +541,10 @@ class ActionItemViewTests(TestCase):
     def test_delete_confirmation_page_renders(self):
         action_item = self.make_action_item()
         _scoped_login(self.client, self.lead, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("action_item_delete", kwargs={"pk": action_item.pk}),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -583,10 +577,10 @@ class ActionItemCompletionViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
 
         # Creating a Student/Adult with a linked user auto-creates the matching
@@ -963,12 +957,10 @@ class ActionItemCompletionViewTests(TestCase):
             due_date=datetime.date.today() - datetime.timedelta(days=1),
         )
         _scoped_login(self.client, self.student_user, self.organization)
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
 
         response = self.client.get(
             reverse("notification_list"),
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 200)
@@ -980,15 +972,11 @@ class ActionItemManagementViewTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.organization = Organization.objects.create(
-            name="Robotics One", slug="robotics-one"
+            name="Robotics One", subdomain="robotics-one"
         )
         self.other_organization = Organization.objects.create(
-            name="Robotics Two", slug="robotics-two"
+            name="Robotics Two", subdomain="robotics-two"
         )
-        self.organization.subdomain = self.organization.slug
-        self.organization.save(update_fields=["subdomain"])
-        self.other_organization.subdomain = self.other_organization.slug
-        self.other_organization.save(update_fields=["subdomain"])
 
         self.lead = User.objects.create_user(
             username="lead-mgmt", email="lead-mgmt@example.com"
@@ -1050,7 +1038,7 @@ class ActionItemManagementViewTests(TestCase):
         _scoped_login(self.client, self.lead, self.organization)
 
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1064,7 +1052,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_lead_mentor_sees_edit_delete_and_toggle_controls(self):
         _scoped_login(self.client, self.lead, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1082,7 +1070,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_mentor_sees_read_only_roster_without_edit_delete_or_toggle(self):
         _scoped_login(self.client, self.mentor, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 200)
@@ -1100,7 +1088,7 @@ class ActionItemManagementViewTests(TestCase):
     def test_student_cannot_view_management_list(self):
         _scoped_login(self.client, self.student_user, self.organization)
         response = self.client.get(
-            self.management_url(), HTTP_HOST=f"{self.organization.slug}.localhost"
+            self.management_url(), HTTP_HOST=f"{self.organization.subdomain}.localhost"
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1112,7 +1100,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1137,7 +1125,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "incomplete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1152,7 +1140,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.mentor_action_item),
             {"user_id": self.mentor.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)
@@ -1166,7 +1154,7 @@ class ActionItemManagementViewTests(TestCase):
         response = self.client.post(
             self.toggle_url(self.action_item),
             {"student_id": self.student.pk, "mark": "complete"},
-            HTTP_HOST=f"{self.organization.slug}.localhost",
+            HTTP_HOST=f"{self.organization.subdomain}.localhost",
         )
 
         self.assertEqual(response.status_code, 302)

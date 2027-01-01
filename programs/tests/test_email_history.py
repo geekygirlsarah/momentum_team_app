@@ -27,11 +27,12 @@ from applications.services import (
 )
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.adapter import AccountAdapter
-from GoSAdminPortal.tests.scoped_auth import scoped_login
 from guest_forms.models import GuestForm, GuestFormSubmission
 from guest_forms.services import send_submission_confirmation_email
+from momentum.adapter import AccountAdapter
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import (
     EmailHistory,
     EmailHistoryAddress,
@@ -55,10 +56,10 @@ class EmailHistoryTests(TestCase):
     def setUp(self):
         mail.outbox = []
         self.alpha = Organization.objects.create(
-            name="History Alpha", slug="history-alpha", subdomain="history-alpha"
+            name="History Alpha", subdomain="history-alpha"
         )
         self.beta = Organization.objects.create(
-            name="History Beta", slug="history-beta", subdomain="history-beta"
+            name="History Beta", subdomain="history-beta"
         )
         user_model = get_user_model()
         self.alpha_lead = user_model.objects.create_user(
@@ -84,12 +85,10 @@ class EmailHistoryTests(TestCase):
             is_active=True,
         )
         for organization in (self.alpha, self.beta):
-            organization_settings = dict(organization.settings or {})
-            organization_settings.update(
-                org_account_enabled=True, org_email_domain="example.test"
+            update_organization_settings(
+                organization,
+                dict(org_account_enabled=True, org_email_domain="example.test"),
             )
-            organization.settings = organization_settings
-            organization.save(update_fields=["settings"])
 
     def _login_as(self, user, organization):
         scoped_login(
@@ -284,6 +283,28 @@ class EmailHistoryTests(TestCase):
         self.assertTrue(
             EmailHistoryAddress.objects.filter(history=record, kind="to").exists()
         )
+
+    @override_settings(EMAIL_ASYNC=False)
+    def test_account_adapter_history_uses_application_organization(self):
+        request = RequestFactory().get("/")
+        request.organization = self.alpha
+        request.user = self.alpha_lead
+        application = Application.objects.create(
+            organization=self.beta, email="applicant@example.test"
+        )
+
+        with request_context(request):
+            AccountAdapter().send_mail(
+                "account/email/login_code",
+                "applicant@example.test",
+                {"code": "654321", "application": application},
+            )
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0]._momentum_organization_id, self.beta.pk)
+        record = EmailHistory.objects.get()
+        self.assertEqual(record.organization, self.beta)
+        self.assertEqual(record.batch.organization, self.beta)
 
     def test_ambiguous_dispatch_outcome_is_not_reported_as_accepted(self):
         message = EmailMultiAlternatives(

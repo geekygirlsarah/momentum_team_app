@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage, mailers
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from GoSAdminPortal.mail_backends import RedirectEmailBackend
+from momentum.mail_backends import RedirectEmailBackend
 
 
 class EmailBackendResolutionTests(SimpleTestCase):
@@ -17,7 +17,7 @@ class EmailBackendResolutionTests(SimpleTestCase):
             "dummy": "django.core.mail.backends.dummy.EmailBackend",
             "locmem": "django.core.mail.backends.locmem.EmailBackend",
             "filebased": "django.core.mail.backends.filebased.EmailBackend",
-            "redirect": "GoSAdminPortal.mail_backends.RedirectEmailBackend",
+            "redirect": "momentum.mail_backends.RedirectEmailBackend",
         }
         self.assertIn("console", backend_aliases)
         self.assertEqual(
@@ -27,7 +27,7 @@ class EmailBackendResolutionTests(SimpleTestCase):
 
     def test_alias_mapping_resolves_correctly(self):
         """Friendly alias names map to their full Django backend paths."""
-        from GoSAdminPortal.settings import _EMAIL_BACKEND_ALIASES
+        from momentum.settings import _EMAIL_BACKEND_ALIASES
 
         self.assertEqual(
             _EMAIL_BACKEND_ALIASES.get("console"),
@@ -51,7 +51,7 @@ class EmailBackendResolutionTests(SimpleTestCase):
         )
         self.assertEqual(
             _EMAIL_BACKEND_ALIASES.get("redirect"),
-            "GoSAdminPortal.mail_backends.RedirectEmailBackend",
+            "momentum.mail_backends.RedirectEmailBackend",
         )
 
 

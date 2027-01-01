@@ -4,18 +4,18 @@ from django.urls import reverse
 
 from badges.forms import BadgeForm
 from badges.models import Badge
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import get_default_organization
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
-from organizations.utils import get_default_organization
 
 
 class BadgeTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
-            name="Badge Alpha", slug="badge-alpha", subdomain="badge-alpha"
+            name="Badge Alpha", subdomain="badge-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Badge Beta", slug="badge-beta", subdomain="badge-beta"
+            name="Badge Beta", subdomain="badge-beta"
         )
         self.alpha_badge = Badge.objects.create(
             organization=self.alpha, name="Alpha Safety"

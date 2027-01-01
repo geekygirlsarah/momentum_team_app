@@ -12,7 +12,7 @@ from applications.services import (
     ApplicationConversionError,
     convert_application_to_student,
 )
-from GoSAdminPortal.test_runner import _assign_default_test_org
+from momentum.test_runner import _assign_default_test_org
 from organizations.models import Organization
 from programs.models import (
     Adult,
@@ -55,10 +55,9 @@ class ApplicationConversionTenantIsolationTests(TestCase):
                 self.disconnected_models.append(model)
         self.addCleanup(self._restore_default_organization_hook)
 
-        self.alpha = Organization.objects.get(slug="gos")
+        self.alpha = Organization.objects.get(subdomain="gos")
         self.beta = Organization.objects.create(
             name="Conversion Beta",
-            slug="conversion-beta",
             subdomain="conversion-beta",
         )
         self.alpha_program = Program.objects.create(

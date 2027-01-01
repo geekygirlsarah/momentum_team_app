@@ -93,26 +93,26 @@ def validate_custom_question_snapshot(snapshot, require_answers=False):
 
 def experience_form_version(application):
     """Return a signed version of the Step 6 state relevant to the form."""
-    data = application.data
-    if not isinstance(data, dict):
+    wizard_data = application.data
+    if not isinstance(wizard_data, dict):
         raise ValueError("Application answer data is malformed.")
-    has_snapshot = "step6-custom" in data
-    has_program = "_custom_question_program_id" in data
+    has_snapshot = "step6-custom" in wizard_data
+    has_program = "_custom_question_program_id" in wizard_data
     if has_snapshot != has_program:
         raise ValueError("Custom application question ownership is missing.")
     snapshot = None
     snapshot_program_id = None
     if has_snapshot:
-        snapshot_program_id = data["_custom_question_program_id"]
+        snapshot_program_id = wizard_data["_custom_question_program_id"]
         if (
             type(snapshot_program_id) is not int
             or snapshot_program_id != application.program_id
         ):
             raise ValueError("Custom questions belong to a different program.")
-        snapshot = data["step6-custom"]
+        snapshot = wizard_data["step6-custom"]
         validate_custom_question_snapshot(snapshot)
-    fixed_answers = data.get("step6-experience", {})
-    legacy_answers = data.get("step6", {})
+    fixed_answers = wizard_data.get("step6-experience", {})
+    legacy_answers = wizard_data.get("step6", {})
     if not isinstance(fixed_answers, dict) or not isinstance(legacy_answers, dict):
         raise ValueError("Application experience-step data is malformed.")
     state = json.dumps(
@@ -480,26 +480,26 @@ def switch_custom_question_snapshot(application, target_program):
 
     current_program_id = application.program_id
     target_program_id = target_program.pk
-    data = application.data
-    if not isinstance(data, dict):
+    wizard_data = application.data
+    if not isinstance(wizard_data, dict):
         raise ValueError("Application answer data is malformed.")
     if current_program_id == target_program_id:
-        return data
+        return wizard_data
 
-    has_snapshot = "step6-custom" in data
-    has_program = "_custom_question_program_id" in data
+    has_snapshot = "step6-custom" in wizard_data
+    has_program = "_custom_question_program_id" in wizard_data
     if has_snapshot != has_program:
         raise ValueError("Custom application question ownership is missing.")
 
     active_snapshot = None
     if has_snapshot:
-        snapshot_program = data["_custom_question_program_id"]
+        snapshot_program = wizard_data["_custom_question_program_id"]
         if type(snapshot_program) is not int or snapshot_program != current_program_id:
             raise ValueError("Custom questions belong to a different program.")
-        active_snapshot = data["step6-custom"]
+        active_snapshot = wizard_data["step6-custom"]
         validate_custom_question_snapshot(active_snapshot)
 
-    archive = data.get(CUSTOM_QUESTION_SNAPSHOTS_KEY, {})
+    archive = wizard_data.get(CUSTOM_QUESTION_SNAPSHOTS_KEY, {})
     if not isinstance(archive, dict):
         raise ValueError("Custom application question archive is malformed.")
     validated_archive = {}
@@ -520,7 +520,7 @@ def switch_custom_question_snapshot(application, target_program):
         validate_custom_question_snapshot(snapshot)
         validated_archive[program_key] = snapshot
 
-    updated_data = dict(data)
+    updated_data = dict(wizard_data)
     if active_snapshot is not None:
         current_program_key = str(current_program_id)
         if current_program_key in validated_archive:

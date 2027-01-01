@@ -15,7 +15,7 @@ from django.test import (
 from django.urls import reverse
 from django.utils import timezone
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.login_client_ip import ClientIPError, resolve_login_client_ip
 
 
@@ -126,9 +126,7 @@ class LoginClientIPTests(SimpleTestCase):
             self.resolve(remote_addr="127.0.0.1", host="team.localhost")
 
     def test_local_opt_in_is_rejected_for_production_or_render(self):
-        settings_path = (
-            Path(__file__).resolve().parents[2] / "GoSAdminPortal" / "settings.py"
-        )
+        settings_path = Path(__file__).resolve().parents[2] / "momentum" / "settings.py"
         for environment in (
             {"DEBUG": "False", "LOCAL_LOGIN_IP_ENABLED": "true"},
             {"DEBUG": "True", "LOCAL_LOGIN_IP_ENABLED": "true", "RENDER": "true"},
@@ -149,9 +147,7 @@ class LoginClientIPTests(SimpleTestCase):
                 runpy.run_path(str(settings_path))
 
     def test_local_opt_in_defaults_off_and_can_be_explicitly_enabled(self):
-        settings_path = (
-            Path(__file__).resolve().parents[2] / "GoSAdminPortal" / "settings.py"
-        )
+        settings_path = Path(__file__).resolve().parents[2] / "momentum" / "settings.py"
         for value, expected in (("", False), ("true", True)):
             with (
                 self.subTest(value=value),
@@ -231,9 +227,7 @@ class IngressIPProbeTests(TestCase):
     def test_probe_is_unavailable_on_tenant_hosts(self):
         from organizations.models import Organization
 
-        Organization.objects.create(
-            name="Probe team", slug="probe-team", subdomain="probe-team"
-        )
+        Organization.objects.create(name="Probe team", subdomain="probe-team")
         response = self.client.get(self.url, HTTP_HOST="probe-team.momentumteam.app")
         self.assertNotEqual(response.status_code, 200)
 

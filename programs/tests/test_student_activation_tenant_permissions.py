@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Enrollment, Program, Student
 
@@ -11,12 +11,10 @@ class StudentActivationTenantPermissionTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Activation Alpha",
-            slug="activation-alpha",
             subdomain="activation-alpha",
         )
         self.beta = Organization.objects.create(
             name="Activation Beta",
-            slug="activation-beta",
             subdomain="activation-beta",
         )
         self.alpha_program = Program.objects.create(

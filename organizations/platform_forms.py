@@ -1,5 +1,7 @@
 """Forms for Platform Administration."""
 
+from zoneinfo import available_timezones
+
 from django import forms
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -7,14 +9,16 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit.events import AuditEvent
+from organizations.forms import OrganizationBrandingForm
 from organizations.models import (
-    SHARED_ORGANIZATION_SETTING_KEYS,
     Organization,
     OrganizationSettings,
     UserOrganizationMembership,
 )
 from organizations.utils import (
+    get_organization_email_settings,
     is_valid_tenant_label,
+    update_organization_email_settings,
     validate_iana_timezone,
 )
 from programs.models import ProgramFeature
@@ -144,44 +148,30 @@ class PlatformProfileContactEmailForm(forms.Form):
         return cleaned_data
 
 
-class PlatformOrganizationForm(forms.ModelForm):
+class PlatformOrganizationForm(OrganizationBrandingForm, forms.ModelForm):
     """Form to create and edit organizations along with their OrganizationSettings."""
 
-    # OrganizationSettings fields
-    portal_title = forms.CharField(
-        max_length=150,
+    setting_fields = (
+        "time_zone",
+        "org_account_enabled",
+        "org_account_name",
+        "org_email_domain",
+        "force_mentor_org_email",
+        "force_student_org_email",
+        "force_parent_org_email",
+        "force_alumni_org_email",
+    )
+
+    reply_to_email = forms.EmailField(
         required=False,
-        help_text="Custom title for this organization's portal.",
+        max_length=254,
+        help_text="Where replies to team emails should go. Blank uses the shared default.",
     )
-    footer_tagline = forms.CharField(
-        max_length=255,
-        required=False,
-        help_text="Custom footer text (e.g. 'is an outreach program of CMU').",
-    )
-    contact_email = forms.EmailField(
-        required=False,
-        help_text="Public contact email for inquiries and support.",
-    )
-    phone = forms.CharField(
-        max_length=30,
-        required=False,
-        help_text="Contact telephone number.",
-    )
-    time_zone = forms.CharField(
-        max_length=50,
-        initial=timezone.get_default_timezone_name(),
-        help_text="Primary time zone (e.g. 'America/New_York', 'America/Chicago').",
-    )
-    theme_color = forms.CharField(
-        max_length=20,
-        initial="#0056b3",
-        widget=forms.TextInput(attrs={"type": "color"}),
-        help_text="Primary branding/theme color.",
-    )
-    allowed_domains = forms.CharField(
-        widget=forms.Textarea(attrs={"rows": 2}),
-        required=False,
-        help_text="Allowed email domains for auto-matching, one per line or comma-separated.",
+    time_zone = forms.ChoiceField(
+        choices=[(zone, zone) for zone in sorted(available_timezones())],
+        initial=timezone.get_default_timezone_name,
+        error_messages={"invalid_choice": "Enter a valid IANA time zone."},
+        help_text="Used for the team's calendar, attendance, and scheduled emails.",
     )
     org_account_enabled = forms.BooleanField(
         required=False,
@@ -224,26 +214,20 @@ class PlatformOrganizationForm(forms.ModelForm):
     # Initial Lead Mentor (Creation only)
     initial_lead_mentor_email = forms.EmailField(
         required=False,
-        help_text="Email of user to assign/invite as initial Lead Mentor for this organization.",
+        help_text="Prepare an invitation for the team's administrator; send it after checking readiness.",
     )
 
     class Meta:
         model = Organization
-        fields = ["name", "slug", "subdomain", "is_active"]
+        fields = ["name", "subdomain", "is_active"]
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "e.g. Steel City Robotics"}),
-            "slug": forms.TextInput(attrs={"placeholder": "e.g. steel-city"}),
-            "subdomain": forms.TextInput(attrs={"placeholder": "e.g. steelcity"}),
+            "subdomain": forms.TextInput(attrs={"placeholder": "e.g. steel-city"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance and self.instance.pk:
-            organization_data = (
-                dict(self.instance.settings)
-                if isinstance(self.instance.settings, dict)
-                else {}
-            )
             structured_data = (
                 OrganizationSettings.objects.filter(organization=self.instance)
                 .values_list("data", flat=True)
@@ -251,83 +235,63 @@ class PlatformOrganizationForm(forms.ModelForm):
             )
             if not isinstance(structured_data, dict):
                 structured_data = {}
-            for key in SHARED_ORGANIZATION_SETTING_KEYS:
-                if key in organization_data:
-                    self.fields[key].initial = organization_data[key]
-                elif key in structured_data:
+            for key in self.setting_fields:
+                if key not in self.fields:
+                    continue
+                if key in structured_data:
                     self.fields[key].initial = structured_data[key]
             # Hide initial lead mentor field on edit
             self.fields.pop("initial_lead_mentor_email", None)
-            time_zone_name = organization_data.get("time_zone")
-            if time_zone_name is None:
-                time_zone_name = structured_data.get("time_zone")
+            time_zone_name = structured_data.get("time_zone")
             try:
                 self.fields["time_zone"].initial = validate_iana_timezone(
                     time_zone_name
                 )
             except ValidationError:
                 self.fields["time_zone"].initial = timezone.get_default_timezone_name()
+            email_data = get_organization_email_settings(self.instance)
+            for key in (*OrganizationBrandingForm.base_fields, "reply_to_email"):
+                self.fields[key].initial = email_data[key]
+
+        for field in self.fields.values():
+            if isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field.widget, forms.Select):
+                field.widget.attrs["class"] = "form-select"
+            else:
+                field.widget.attrs["class"] = "form-control"
 
     def clean_time_zone(self):
         return validate_iana_timezone(self.cleaned_data.get("time_zone"))
 
-    def clean_slug(self):
-        slug = (self.cleaned_data.get("slug") or "").strip().lower()
-        if not slug:
-            raise ValidationError("Organization slug is required.")
-        if not is_valid_tenant_label(slug) and not (
-            self.instance.pk and slug == str(self.instance.slug or "").lower()
-        ):
-            raise ValidationError(
-                "Use an unreserved DNS label for the organization slug."
-            )
-        qs = Organization.objects.filter(slug__iexact=slug)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError("An organization with this slug already exists.")
-        qs = Organization.objects.filter(subdomain__iexact=slug)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "This slug conflicts with another organization's subdomain."
-            )
-        return slug
-
     def clean_subdomain(self):
         subdomain = (self.cleaned_data.get("subdomain") or "").strip().lower()
         if not subdomain:
-            return None
+            raise ValidationError("Team subdomain is required.")
         if not is_valid_tenant_label(subdomain) and not (
             self.instance.pk and subdomain == str(self.instance.subdomain or "").lower()
         ):
-            raise ValidationError("Use an unreserved DNS label for the subdomain.")
+            raise ValidationError("Use an unreserved DNS label for the team subdomain.")
         qs = Organization.objects.filter(subdomain__iexact=subdomain)
         if self.instance and self.instance.pk:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise ValidationError("An organization with this subdomain already exists.")
-        qs = Organization.objects.filter(slug__iexact=subdomain)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "This subdomain conflicts with another organization's slug."
-            )
         return subdomain
 
     def save(self, commit=True):
         org = super().save(commit=False)
-        settings_dict = dict(org.settings) if isinstance(org.settings, dict) else {}
+        creating = org.pk is None
         shared_settings = {}
-        for key in SHARED_ORGANIZATION_SETTING_KEYS:
+        for key in self.setting_fields:
+            # Unrendered policies and retired settings must not be cleared by
+            # a quick-start edit, including edits submitted from an older tab.
+            if key not in self.data:
+                continue
             val = self.cleaned_data.get(key)
             if val is not None:
                 shared_settings[key] = val
 
-        settings_dict.update(shared_settings)
-        org.settings = settings_dict
         if not commit:
             return org
 
@@ -337,13 +301,10 @@ class PlatformOrganizationForm(forms.ModelForm):
                 for field in self._meta.fields:
                     setattr(saved_org, field, getattr(org, field))
                 org = saved_org
-                settings_dict = (
-                    dict(org.settings) if isinstance(org.settings, dict) else {}
-                )
-                settings_dict.update(shared_settings)
-                org.settings = settings_dict
 
             org.save()
+            if creating:
+                ProgramFeature.initialize_for_organization(org)
             (
                 settings_obj,
                 _,
@@ -356,7 +317,21 @@ class PlatformOrganizationForm(forms.ModelForm):
             structured_data.update(shared_settings)
             settings_obj.data = structured_data
             settings_obj.save(update_fields=["data", "updated_at"])
+            email_updates = {
+                key: self.cleaned_data[key]
+                for key in (*OrganizationBrandingForm.base_fields, "reply_to_email")
+                if key in self.data
+            }
+            update_organization_email_settings(org, email_updates)
         return org
+
+
+class PlatformLeadMentorInvitationForm(forms.Form):
+    email = forms.EmailField(
+        max_length=254,
+        label="Lead Mentor email",
+        widget=forms.EmailInput(attrs={"class": "form-control"}),
+    )
 
 
 class PlatformMemberForm(forms.ModelForm):

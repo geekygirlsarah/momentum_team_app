@@ -8,10 +8,10 @@ from programs.models import Adult, Student
 class AlumniProfileUserSyncTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
-            name="Local", slug="profile-sync-local"
+            name="Local", subdomain="profile-sync-local"
         )
         self.foreign_organization = Organization.objects.create(
-            name="Foreign", slug="profile-sync-foreign"
+            name="Foreign", subdomain="profile-sync-foreign"
         )
         self.user = get_user_model().objects.create_user(username="alumni")
         self.student = Student.objects.create(

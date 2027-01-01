@@ -21,7 +21,13 @@ from audit.events import AuditEvent
 from audit.mixins import AuditedDeleteMixin
 from audit.service import log_deletion, log_event
 from organizations.models import UserOrganizationMembership
-from programs.models import Adult, AdultStudentRelationship, Program, Student
+from programs.models import (
+    Adult,
+    AdultStudentRelationship,
+    Enrollment,
+    Program,
+    Student,
+)
 from programs.permission_views import (
     LeadMentorRequiredMixin,
     can_user_delete,
@@ -479,6 +485,42 @@ def _locked_local_travel_signup(organization, program, pk):
         pk=pk,
         event=event,
     )
+
+
+def _parent_signup_students(user, organization, program):
+    students = active_students_in_program(program, organization=organization).filter(
+        is_incomplete_application_profile=False
+    )
+    if not user_is_parent(user, org=organization):
+        return students.none()
+    parent = getattr(user, "adult_profile", None)
+    if (
+        not parent
+        or not parent.is_parent
+        or parent.organization_id != organization.pk
+        or parent.is_incomplete_application_profile
+    ):
+        return students.none()
+    child_ids = (
+        AdultStudentRelationship.objects.for_organization(organization)
+        .filter(
+            organization=organization,
+            adult=parent,
+            student__organization=organization,
+        )
+        .values("student_id")
+    )
+    enrollment_ids = (
+        Enrollment.objects.for_organization(organization)
+        .filter(
+            organization=organization,
+            program=program,
+            active=True,
+            student__organization=organization,
+        )
+        .values("student_id")
+    )
+    return students.filter(pk__in=child_ids).filter(pk__in=enrollment_ids)
 
 
 def _local_linked_parents(organization, student):
@@ -1417,6 +1459,11 @@ class TravelEventDetailView(
                 .filter(pk__in=local_child_ids)
                 .values_list("pk", flat=True)
             )
+            signup_child_ids = set(
+                _parent_signup_students(user, org, self.program).values_list(
+                    "pk", flat=True
+                )
+            )
             competition_rsvps_by_student = {}
             for rsvp in (
                 TravelCompetitionRSVP.objects.for_organization(org)
@@ -1476,6 +1523,7 @@ class TravelEventDetailView(
                             child.pk, {}
                         ),
                         "can_respond_to_competitions": child.pk in active_child_ids,
+                        "can_manage_signup": child.pk in signup_child_ids,
                     }
                 )
             context["parent_rows"] = parent_rows
@@ -2172,9 +2220,9 @@ class TravelEventDeleteView(
 class TravelSignupView(LoginRequiredMixin, TravelProgramMixin, View):
     """Create a student signup ('interested').
 
-    Students sign up for themselves; Lead Mentors can add a student after a
-    conversation (parents are still emailed and must approve). Trip creation
-    is Lead Mentor-only, but this action is open to students.
+    Students and linked parents sign up for themselves or their children;
+    Lead Mentors can add an active student after a conversation. Guardian
+    approval remains a separate action.
     """
 
     def post(self, request, program_id, pk):
@@ -2258,7 +2306,8 @@ class TravelSignupView(LoginRequiredMixin, TravelProgramMixin, View):
     def _resolve_student(self, request):
         """Return the Student this request signs up. None means the request was
         rejected (an error message was already added). Lead Mentors add any
-        active student by id; students sign up for themselves."""
+        active student, parents select a linked child, and students sign up
+        for themselves."""
         org = getattr(request, "organization", None)
         if get_user_role(request.user, org=org) == "LeadMentor":
             student_id = request.POST.get("student")
@@ -2274,6 +2323,19 @@ class TravelSignupView(LoginRequiredMixin, TravelProgramMixin, View):
                     request,
                     "That student is not an active student of this program.",
                 )
+            return student
+        if request.POST.get("student") and user_is_parent(request.user, org=org):
+            try:
+                student_id = int(request.POST["student"])
+                student = (
+                    _parent_signup_students(request.user, org, self.program)
+                    .filter(pk=student_id)
+                    .first()
+                )
+            except (ValueError, OverflowError):
+                student = None
+            if student is None:
+                messages.error(request, "That student is not eligible for signup.")
             return student
         student = (
             active_students_in_program(self.program, organization=org)
@@ -2683,27 +2745,22 @@ def _save_signup_choices(
 
 
 class TravelSignupEditView(LoginRequiredMixin, TravelProgramMixin, View):
-    """Let a student update their active departure and optional cost choices."""
+    """Let students and linked parents update active trip choices."""
 
     def post(self, request, program_id, pk):
         organization = getattr(request, "organization", None)
-        if get_user_role(request.user, org=organization) != "Student":
-            messages.error(request, "Only students can edit their own trip choices.")
-            return redirect("travel:event_list", program_id=self.program.id)
-
-        student = (
-            active_students_in_program(self.program, organization=organization)
-            .filter(user=request.user, organization=organization)
-            .first()
-        )
-        if student is None:
-            messages.error(
-                request, "Only active students in this program can edit sign-ups."
-            )
-            return redirect("travel:event_list", program_id=self.program.id)
+        student_ids = _parent_signup_students(
+            request.user, organization, self.program
+        ).values("pk")
+        allowed_students = Q(student_id__in=student_ids)
+        if get_user_role(request.user, org=organization) == "Student":
+            own_students = active_students_in_program(
+                self.program, organization=organization
+            ).filter(user=request.user, organization=organization)
+            allowed_students |= Q(student_id__in=own_students.values("pk"))
 
         signup_queryset = _local_travel_signups(organization, self.program).filter(
-            student=student,
+            allowed_students,
             status__in=(TravelSignup.INTERESTED, TravelSignup.APPROVED),
         )
         with transaction.atomic():
@@ -3122,7 +3179,7 @@ class TravelSignedPermissionDownloadView(LoginRequiredMixin, TravelProgramMixin,
 
 class TravelSignupRejoinView(LoginRequiredMixin, TravelProgramMixin, View):
     """A withdrawn signup can be reactivated to 'interested' by the student or
-    a Lead Mentor; parents are emailed again for approval."""
+    a linked parent or Lead Mentor; parents are emailed again for approval."""
 
     def post(self, request, program_id, pk):
         org = getattr(request, "organization", None)
@@ -3164,15 +3221,19 @@ class TravelSignupRejoinView(LoginRequiredMixin, TravelProgramMixin, View):
         role = get_user_role(user, org=org)
         if role == "LeadMentor":
             return True
-        try:
-            return user.student_profile.pk == signup.student_id
-        except Exception:
-            return False
+        student = getattr(user, "student_profile", None)
+        if student is not None and student.pk == signup.student_id:
+            return True
+        return (
+            not signup.event.is_past
+            and _parent_signup_students(user, org, self.program)
+            .filter(pk=signup.student_id)
+            .exists()
+        )
 
 
 class TravelSignupWithdrawView(LoginRequiredMixin, TravelProgramMixin, View):
-    """Back out of a trip. Students back themselves out; Lead Mentors can
-    withdraw on a student's behalf (e.g. they told us in person)."""
+    """Students, linked parents, and Lead Mentors can withdraw a signup."""
 
     def post(self, request, program_id, pk):
         org = getattr(request, "organization", None)
@@ -3198,10 +3259,17 @@ class TravelSignupWithdrawView(LoginRequiredMixin, TravelProgramMixin, View):
         role = get_user_role(user, org=org)
         if role == "LeadMentor":
             return True
-        try:
-            return user.student_profile.pk == signup.student_id
-        except Exception:
-            return False
+        student = getattr(user, "student_profile", None)
+        if student is not None and student.pk == signup.student_id:
+            return True
+        parent = getattr(user, "adult_profile", None)
+        return (
+            not signup.event.is_competition
+            and parent is not None
+            and not parent.is_incomplete_application_profile
+            and not signup.student.is_incomplete_application_profile
+            and _can_access_signed_permission(user, signup, org)
+        )
 
 
 class _ParentSignupActionView(LoginRequiredMixin, TravelProgramMixin, View):

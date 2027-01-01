@@ -14,8 +14,8 @@ from programs.utils.notifications import get_local_lead_mentor_notification_emai
 
 class LeadContactReadinessTests(TestCase):
     def setUp(self):
-        self.alpha = Organization.objects.create(name="Alpha", slug="report-alpha")
-        self.beta = Organization.objects.create(name="Beta", slug="report-beta")
+        self.alpha = Organization.objects.create(name="Alpha", subdomain="report-alpha")
+        self.beta = Organization.objects.create(name="Beta", subdomain="report-beta")
 
     def lead(self, name, organization, *, profile_org=None, personal="", org_email=""):
         user = get_user_model().objects.create_user(
@@ -62,7 +62,7 @@ class LeadContactReadinessTests(TestCase):
             return execute(sql, params, many, context)
 
         with connection.execute_wrapper(capture_sql):
-            output = self.report("--organization", self.alpha.slug)
+            output = self.report("--organization", self.alpha.subdomain)
         for user in (missing, foreign):
             self.assertIn(
                 f"NO_LOCAL_PROFILE organization={self.alpha.pk} user={user.pk}", output
@@ -98,9 +98,9 @@ class LeadContactReadinessTests(TestCase):
         self.assertIn(f"NO_USABLE_CONTACT organization={self.beta.pk}", output)
 
     def test_unknown_organization_is_an_error(self):
-        for slug in ("missing-org", ""):
-            with self.subTest(slug=slug), self.assertRaises(CommandError):
-                self.report("--organization", slug)
+        for subdomain in ("missing-org", ""):
+            with self.subTest(subdomain=subdomain), self.assertRaises(CommandError):
+                self.report("--organization", subdomain)
 
     def test_inactive_accounts_and_nonlead_roles_are_excluded(self):
         inactive = self.lead(
@@ -112,7 +112,7 @@ class LeadContactReadinessTests(TestCase):
             "mentor", self.alpha, profile_org=self.alpha, personal="b@example.test"
         )
         UserOrganizationMembership.objects.filter(user=mentor).update(role="Mentor")
-        output = self.report("--organization", self.alpha.slug)
+        output = self.report("--organization", self.alpha.subdomain)
         self.assertIn(f"NO_USABLE_CONTACT organization={self.alpha.pk}", output)
         self.assertNotIn(f"user={inactive.pk}", output)
         self.assertNotIn(f"user={mentor.pk}", output)
@@ -126,7 +126,7 @@ class LeadContactReadinessTests(TestCase):
                 personal=f"lead{n}@example.test",
             )
         with self.assertNumQueries(3):
-            output = self.report("--organization", self.alpha.slug)
+            output = self.report("--organization", self.alpha.subdomain)
         self.assertIn("Findings: 0", output)
 
     def test_report_and_sender_share_contact_assessment(self):
@@ -137,7 +137,7 @@ class LeadContactReadinessTests(TestCase):
             "programs.utils.contact_email.assess_lead_mentor_contact",
             return_value=(None, "NO_CONTACT"),
         ) as assessment:
-            output = self.report("--organization", self.alpha.slug)
+            output = self.report("--organization", self.alpha.subdomain)
             with self.assertLogs("programs.utils.notifications", level="WARNING"):
                 recipients = get_local_lead_mentor_notification_emails(self.alpha)
         self.assertIn(f"NO_CONTACT organization={self.alpha.pk} user={lead.pk}", output)

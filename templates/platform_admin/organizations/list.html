@@ -8,7 +8,7 @@
             <p class="text-muted small mb-0">Manage all registered tenant teams, access control, branding, and active statuses.</p>
         </div>
         <a href="{% url 'platform_admin:organization_create' %}" class="btn btn-danger">
-            <i class="bi bi-plus-circle me-1"></i> Register New Organization
+            <i class="bi bi-plus-circle me-1"></i> Create team
         </a>
     </div>
     <div class="card-body bg-light border-bottom py-3">
@@ -16,7 +16,7 @@
             <div class="col-md-6 col-lg-4">
                 <div class="input-group">
                     <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name, slug, or subdomain..." value="{{ q }}">
+                    <input type="text" name="q" class="form-control bg-white" placeholder="Search by name or team subdomain..." value="{{ q }}">
                 </div>
             </div>
             <div class="col-md-4 col-lg-3">
@@ -58,11 +58,8 @@
                             <a href="{% url 'platform_admin:organization_detail' item.org.pk %}" class="fw-bold text-decoration-none text-dark fs-6">
                                 {{ item.org.name }}
                             </a>
-                            {% if item.org.subdomain %}
-                            <span class="badge bg-light text-secondary border ms-1">{{ item.org.subdomain }}</span>
-                            {% endif %}
                         </div>
-                        <span class="small text-muted">Slug: <code>{{ item.org.slug }}</code></span>
+                        <span class="small text-muted">Team subdomain: <code>{{ item.org.subdomain }}</code></span>
                     </td>
                     <td>
                         {% if item.org.is_active %}

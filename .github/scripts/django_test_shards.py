@@ -133,7 +133,7 @@ def main():
         parser.error("--labels-file is required unless --dry-run is used")
 
     sys.path.insert(0, str(BASE_DIR))
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "GoSAdminPortal.settings")
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "momentum.settings")
     sys.argv.append("test")
     import django
 

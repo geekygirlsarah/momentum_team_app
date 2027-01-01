@@ -21,8 +21,9 @@ from attendance.models import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from badges.models import Badge, StudentBadge
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachEvent, OutreachShift, OutreachSignup
 from programs.models import (
     Adult,
@@ -53,13 +54,10 @@ from programs.tests.merge_confirmation import confirmed_merge
 class StudentMergeTest(TestCase):
     def setUp(self):
         self.group, _ = Group.objects.get_or_create(name="LeadMentor")
-        self.org = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.org.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.org = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.org, dict(org_account_enabled=True, org_email_domain="example.com")
         )
-        self.org.settings = organization_settings
-        self.org.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="admin",
             email="merge-lead@example.com",

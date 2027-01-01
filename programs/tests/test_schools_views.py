@@ -6,8 +6,9 @@ from django.urls import reverse
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program, ProgramFeature, School, SchoolDistrict
 from programs.views.schools import DistrictListView, SchoolListView
 
@@ -16,12 +17,9 @@ def _scoped_login(client, user, organization, host=None):
     if not user.email:
         user.email = f"{user.username}@example.com"
         user.save(update_fields=["email"])
-    organization_settings = dict(organization.settings or {})
-    organization_settings.update(
-        org_account_enabled=True, org_email_domain="example.com"
+    update_organization_settings(
+        organization, dict(org_account_enabled=True, org_email_domain="example.com")
     )
-    organization.settings = organization_settings
-    organization.save(update_fields=["settings"])
     scoped_login(
         client,
         user,
@@ -33,13 +31,11 @@ def _scoped_login(client, user, organization, host=None):
 
 class SchoolViewsTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -148,8 +144,8 @@ class SchoolViewsTest(TestCase):
 
 class SchoolOrganizationIsolationTest(TestCase):
     def setUp(self):
-        self.org = Organization.objects.get(slug="gos")
-        self.other_org = Organization.objects.create(name="Other", slug="other")
+        self.org = Organization.objects.get(subdomain="gos")
+        self.other_org = Organization.objects.create(name="Other", subdomain="other")
         self.user = self._create_school_user(self.org, "school_manager")
         self.other_user = self._create_school_user(
             self.other_org, "other_school_manager"
@@ -504,13 +500,11 @@ class SchoolOrganizationIsolationTest(TestCase):
 
 class ImportDashboardViewTest(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.com"
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.com"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         self.user = User.objects.create_user(
             username="lead_mentor",
             email="lead@example.com",
@@ -548,20 +542,28 @@ class ImportDashboardViewTest(TestCase):
         feat, _ = ProgramFeature.objects.get_or_create(key="attendance")
         self.program.features.add(feat)
 
-    def test_import_dashboard_renders(self):
+    def test_import_dashboard_redirects_to_portal_settings_imports(self):
         response = self.client.get(reverse("import_dashboard"))
+        self.assertRedirects(
+            response,
+            reverse("portal_settings") + "?tab=imports",
+            fetch_redirect_response=False,
+        )
+
+    def test_portal_settings_imports_tab_renders_wizard_entry_points(self):
+        response = self.client.get(reverse("portal_settings") + "?tab=imports")
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "imports/dashboard.html")
-        self.assertContains(response, "Data Imports")
+        self.assertContains(response, "Data Import Center")
         self.assertContains(response, "Students")
         self.assertContains(response, "Parents")
         self.assertContains(response, "Student-Parent Relationships")
         self.assertContains(response, "Mentors")
         self.assertContains(response, "Schools")
         self.assertContains(response, "Attendance")
-        self.assertContains(response, reverse("students_sample_csv"))
-        self.assertContains(response, reverse("parents_sample_csv"))
-        self.assertContains(response, reverse("relationships_sample_csv"))
-        self.assertContains(response, reverse("mentors_sample_csv"))
-        self.assertContains(response, reverse("schools_sample_csv"))
-        self.assertContains(response, reverse("attendance_sample_csv"))
+        # Wizard entry points (sample CSV downloads intentionally removed)
+        self.assertContains(response, reverse("import_wizard", args=["students"]))
+        self.assertContains(response, reverse("import_wizard", args=["parents"]))
+        self.assertContains(response, reverse("import_wizard", args=["relationships"]))
+        self.assertContains(response, reverse("import_wizard", args=["mentors"]))
+        self.assertContains(response, reverse("import_wizard", args=["schools"]))
+        self.assertContains(response, reverse("import_wizard", args=["attendance"]))

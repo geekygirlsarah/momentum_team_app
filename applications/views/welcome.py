@@ -33,7 +33,6 @@ from .utils import (
     _mentor_progress,
     _redirect_to_current_step,
     _require_organization,
-    _require_verified_email,
 )
 
 
@@ -65,7 +64,7 @@ class WelcomeView(View):
             organization=organization, profile_workflow_version=1
         )
         _start_bootstrap(request, application)
-        return redirect("apply_step2", app_id=application.application_id)
+        return redirect("apply_step2", application_id=application.application_id)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -105,8 +104,8 @@ class ResumeView(View):
 class ResumeLinkView(View):
     """Direct link from the welcome email — drop straight into the wizard."""
 
-    def get(self, request, app_id: str, token: str = None):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str, token: str = None):
+        application = _get_application_or_404(application_id, request.organization)
         if token and application.handoff_token and token == application.handoff_token:
             # Store the token in the session to authorize access to handed-off steps.
             request.session[f"handoff_token_{application.application_id}"] = token
@@ -115,8 +114,8 @@ class ResumeLinkView(View):
 
 @method_decorator(never_cache, name="dispatch")
 class ContinueView(View):
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         guard = _require_browser_access(request, application, allow_bootstrap=True)
         if guard is not None:
             return guard
@@ -125,8 +124,10 @@ class ContinueView(View):
         _auto_authorize_handoff(request, application)
         if not application.email_is_verified:
             if _is_mentor(application):
-                return redirect("apply_step3", app_id=application.application_id)
-            return redirect("apply_step4", app_id=application.application_id)
+                return redirect(
+                    "apply_step3", application_id=application.application_id
+                )
+            return redirect("apply_step4", application_id=application.application_id)
         # Land them on the highest step they've reached so far (>= 5).
         application.current_step = max(application.current_step, 5)
         application.save(update_fields=["current_step", "updated_at"])
@@ -145,9 +146,9 @@ class ApplicationWithdrawView(LoginRequiredMixin, View):
 
     template_name = "applications/withdraw.html"
 
-    def _get_application(self, request, app_id: str):
+    def _get_application(self, request, application_id: str):
         organization = _require_organization(request)
-        application = _get_application_or_404(app_id, organization)
+        application = _get_application_or_404(application_id, organization)
         if application.status not in PENDING_STATUSES:
             messages.error(
                 request,
@@ -173,14 +174,14 @@ class ApplicationWithdrawView(LoginRequiredMixin, View):
             return None
         return application
 
-    def get(self, request, app_id: str):
-        application = self._get_application(request, app_id)
+    def get(self, request, application_id: str):
+        application = self._get_application(request, application_id)
         if application is None:
             return redirect("profile_dashboard")
         return render(request, self.template_name, {"application": application})
 
-    def post(self, request, app_id: str):
-        application = self._get_application(request, app_id)
+    def post(self, request, application_id: str):
+        application = self._get_application(request, application_id)
         if application is None:
             return redirect("profile_dashboard")
         app_str = application.application_id
@@ -210,15 +211,15 @@ class ApplicationWithdrawView(LoginRequiredMixin, View):
 class SubmittedView(View):
     template_name = "applications/submitted.html"
 
-    def get(self, request, app_id: str):
-        application = _get_application_or_404(app_id, request.organization)
+    def get(self, request, application_id: str):
+        application = _get_application_or_404(application_id, request.organization)
         # Approved student/parent applicants belong on the documents page.
         # Mentors have no Step 10 documents flow.
         if not _is_mentor(application) and application.status in (
             Application.Status.APPROVED,
             Application.Status.APPROVED_SIGNED,
         ):
-            return redirect("apply_step10", app_id=application.application_id)
+            return redirect("apply_step10", application_id=application.application_id)
         guard = _require_browser_access(request, application)
         if guard is not None:
             return guard
@@ -237,7 +238,7 @@ class SubmittedView(View):
             secondary_draft = _present_guardian_draft(
                 application, ApplicationGuardianDraft.Slot.SECONDARY
             )
-            step5_data = (
+            student_profile_data = (
                 {
                     "legal_first_name": student_draft.legal_first_name,
                     "preferred_first_name": student_draft.preferred_first_name,
@@ -246,7 +247,7 @@ class SubmittedView(View):
                 if student_draft is not None
                 else {}
             )
-            step7_data = (
+            primary_guardian_data = (
                 {
                     "legal_first_name": primary_draft.legal_first_name,
                     "preferred_first_name": primary_draft.preferred_first_name,
@@ -255,7 +256,7 @@ class SubmittedView(View):
                 if primary_draft is not None
                 else {}
             )
-            step8_data = (
+            secondary_guardian_data = (
                 {
                     "legal_first_name": secondary_draft.legal_first_name,
                     "preferred_first_name": secondary_draft.preferred_first_name,
@@ -265,13 +266,15 @@ class SubmittedView(View):
                 else {}
             )
             step8_skipped = secondary_draft is None
-            step6_data = {}
+            experience_answers = {}
         else:
-            step5_data = application.data.get("step5-student") or {}
-            step6_data = application.data.get("step6-experience") or {}
-            step7_data = application.data.get("step7-primaryparent") or {}
-            step8_data = application.data.get("step8-secondaryparent") or {}
-            step8_skipped = bool(step8_data.get("_skipped"))
+            student_profile_data = application.data.get("step5-student") or {}
+            experience_answers = application.data.get("step6-experience") or {}
+            primary_guardian_data = application.data.get("step7-primaryparent") or {}
+            secondary_guardian_data = (
+                application.data.get("step8-secondaryparent") or {}
+            )
+            step8_skipped = bool(secondary_guardian_data.get("_skipped"))
         return render(
             request,
             self.template_name,
@@ -284,10 +287,10 @@ class SubmittedView(View):
                 ),
                 "current_step": current_step,
                 "total_steps": total_steps,
-                "step5_data": step5_data,
-                "step6_data": step6_data,
-                "step7_data": step7_data,
-                "step8_data": step8_data,
+                "step5_data": student_profile_data,
+                "step6_data": experience_answers,
+                "step7_data": primary_guardian_data,
+                "step8_data": secondary_guardian_data,
                 "step8_skipped": step8_skipped,
                 "mentor_info_data": application.data.get("mentor_info") or {},
             },

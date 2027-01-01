@@ -30,7 +30,7 @@ from applications.models import (
 from applications.proposals import ApplicationFinalizationError
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import (
     Adult,
@@ -43,6 +43,7 @@ from programs.models import (
     Student,
     StudentDocument,
 )
+from programs.utils.grades import calculate_graduation_year
 
 _MEDIA_ROOT = tempfile.mkdtemp(prefix="application-proposal-review-")
 _FILE_ENCRYPTION_KEY = Fernet.generate_key().decode()
@@ -53,7 +54,6 @@ class ApplicationProposalReviewTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Proposal Review Organization",
-            slug="proposal-review",
             subdomain="proposal-review",
         )
         self.program = Program.objects.create(
@@ -324,7 +324,6 @@ class ApplicationProposalReviewTests(TestCase):
         )
         other_organization = Organization.objects.create(
             name="Foreign Proposal Review",
-            slug="foreign-proposal-review",
             subdomain="foreign-proposal-review",
         )
         foreign_student = Student.objects.create(
@@ -762,7 +761,6 @@ class ApplicationProposalReviewTests(TestCase):
         )
         foreign_organization = Organization.objects.create(
             name="Foreign Race Organization",
-            slug="foreign-race-review",
             subdomain="foreign-race-review",
         )
         foreign_race = RaceEthnicity.objects.create(
@@ -797,7 +795,6 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Document Organization",
-            slug="foreign-document-review",
             subdomain="foreign-document-review",
         )
         foreign_program = Program.objects.create(
@@ -934,7 +931,6 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Fixed Answer Organization",
-            slug="foreign-fixed-answer",
             subdomain="foreign-fixed-answer",
         )
         fixed = ApplicationFixedAnswer.objects.get(application=self.application)
@@ -969,7 +965,6 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Question Set Organization",
-            slug="foreign-question-set",
             subdomain="foreign-question-set",
         )
         question_set = ApplicationQuestionSet.objects.get(application=self.application)
@@ -1004,7 +999,6 @@ class ApplicationProposalReviewTests(TestCase):
         student, guardian = self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Question Answer Organization",
-            slug="foreign-question-answer",
             subdomain="foreign-question-answer",
         )
         answer = ApplicationQuestionAnswer.objects.get(
@@ -1250,6 +1244,12 @@ class ApplicationProposalReviewTests(TestCase):
         )
         self.assertEqual(custom_answer.question_text, "What will you build?")
         self.assertEqual(custom_answer.answer, "A small rover.")
+
+        response = self.client.get(reverse("student_detail", args=[student.pk]))
+        self.assertContains(response, "I enjoy building robots.")
+        self.assertContains(response, "What will you build?")
+        self.assertContains(response, "A small rover.")
+        self.assertContains(response, self.application.application_id)
 
     def test_existing_confirmed_student_is_not_overwritten_from_draft(self):
         student, guardian = self.add_new_profile_workflow(
@@ -1784,7 +1784,9 @@ class ApplicationProposalReviewTests(TestCase):
         self.assertEqual(student.legal_first_name, "Student")
 
     def test_typed_profile_editor_preserves_existing_graduation_year(self):
-        self.add_new_profile_workflow(student_draft_values={"graduation_year": 2024})
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 8, "graduation_year": 2024}
+        )
         response = self.client.get(self.typed_profile_editor_url())
         data = self.valid_typed_profile_post_data(response)
         data["student-graduation_year"] = "2024"
@@ -1801,6 +1803,54 @@ class ApplicationProposalReviewTests(TestCase):
             application=self.application
         )
         self.assertEqual(student_draft.graduation_year, 2024)
+
+    def test_typed_profile_editor_recalculates_year_when_grade_changes(self):
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 9, "graduation_year": 2024}
+        )
+        response = self.client.get(self.typed_profile_editor_url())
+        data = self.valid_typed_profile_post_data(response)
+        data["student-graduation_year"] = "2024"
+
+        response = self.client.post(self.typed_profile_editor_url(), data)
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "application_review_detail", args=[self.application.application_id]
+            ),
+        )
+        student_draft = ApplicationStudentDraft.objects.get(
+            application=self.application
+        )
+        self.assertEqual(student_draft.grade, 8)
+        self.assertEqual(
+            student_draft.graduation_year,
+            calculate_graduation_year(8, self.program.start_date),
+        )
+
+    def test_typed_profile_editor_ignores_changed_hidden_year(self):
+        self.add_new_profile_workflow(
+            student_draft_values={"grade": 8, "graduation_year": 2024}
+        )
+        response = self.client.get(self.typed_profile_editor_url())
+        data = self.valid_typed_profile_post_data(response)
+        data["student-graduation_year"] = "2038"
+
+        response = self.client.post(self.typed_profile_editor_url(), data)
+
+        self.assertRedirects(
+            response,
+            reverse(
+                "application_review_detail", args=[self.application.application_id]
+            ),
+        )
+        self.assertEqual(
+            ApplicationStudentDraft.objects.get(
+                application=self.application
+            ).graduation_year,
+            2024,
+        )
 
     def test_typed_profile_editor_rejects_new_duplicate_family_email(self):
         self.add_new_profile_workflow()
@@ -1823,7 +1873,6 @@ class ApplicationProposalReviewTests(TestCase):
         self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Race Option Organization",
-            slug="foreign-race-option",
             subdomain="foreign-race-option",
         )
         foreign_race = RaceEthnicity.objects.create(
@@ -1888,7 +1937,6 @@ class ApplicationProposalReviewTests(TestCase):
 
         foreign_organization = Organization.objects.create(
             name="Foreign Typed Draft Organization",
-            slug="foreign-typed-draft-review",
             subdomain="foreign-typed-draft-review",
         )
         scoped_login(
@@ -1907,7 +1955,6 @@ class ApplicationProposalReviewTests(TestCase):
         self.add_new_profile_workflow()
         foreign_organization = Organization.objects.create(
             name="Foreign Draft Owner",
-            slug="foreign-draft-owner",
             subdomain="foreign-draft-owner",
         )
         student_draft = ApplicationStudentDraft.objects.get(
@@ -1930,7 +1977,6 @@ class StructuredAnswerReviewTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Structured Answer Organization",
-            slug="structured-answer-review",
             subdomain="structured-answer-review",
         )
         self.program = Program.objects.create(
@@ -2228,7 +2274,6 @@ class StructuredAnswerReviewTests(TestCase):
     def test_malformed_cross_organization_answer_ownership_fails_closed(self):
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
-            slug="foreign-answer-owner",
             subdomain="foreign-answer-owner",
         )
         fixed = ApplicationFixedAnswer.objects.create(
@@ -2273,7 +2318,6 @@ class StructuredAnswerReviewTests(TestCase):
 
         foreign_organization = Organization.objects.create(
             name="Foreign Organization",
-            slug="foreign-answer-review",
             subdomain="foreign-answer-review",
         )
         response = self.client.get(

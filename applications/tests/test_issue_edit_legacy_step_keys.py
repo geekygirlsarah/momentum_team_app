@@ -28,8 +28,9 @@ from django.utils import timezone
 
 from applications.models import Application
 from applications.services import convert_application_to_student
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
+from organizations.utils import update_organization_settings
 from programs.models import Program
 
 User = get_user_model()
@@ -87,7 +88,7 @@ def _reviewer_user(username="lead"):
     user.groups.add(group)
     UserOrganizationMembership.objects.create(
         user=user,
-        organization=Organization.objects.get(slug="gos"),
+        organization=Organization.objects.get(subdomain="gos"),
         role="LeadMentor",
         is_active=True,
     )
@@ -110,14 +111,11 @@ def _make_application(data, **overrides):
 
 class LegacyStepKeyRegressionTests(TestCase):
     def setUp(self):
-        self.organization = Organization.objects.get(slug="gos")
-        organization_settings = dict(self.organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True,
-            org_email_domain="example.test",
+        self.organization = Organization.objects.get(subdomain="gos")
+        update_organization_settings(
+            self.organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        self.organization.settings = organization_settings
-        self.organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             _reviewer_user(),
@@ -135,7 +133,9 @@ class LegacyStepKeyRegressionTests(TestCase):
                 "step6_handoff": {"parent_email": "pat@example.com"},
             }
         )
-        url = reverse("application_review_edit", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "application_review_edit", kwargs={"application_id": app.application_id}
+        )
 
         # GET prefills from the legacy keys (student legal name + parent name).
         response = self.client.get(url)
@@ -177,7 +177,7 @@ class LegacyStepKeyRegressionTests(TestCase):
             }
         )
         url = reverse(
-            "application_review_detail", kwargs={"app_id": app.application_id}
+            "application_review_detail", kwargs={"application_id": app.application_id}
         )
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -243,7 +243,9 @@ class LegacyStepKeyRegressionTests(TestCase):
         app = _make_application(
             {"step5-student": {"legal_first_name": "Grace", "last_name": "Hopper"}}
         )
-        url = reverse("application_review_edit", kwargs={"app_id": app.application_id})
+        url = reverse(
+            "application_review_edit", kwargs={"application_id": app.application_id}
+        )
         response = self.client.get(url)
         version = response.context["form"].initial["custom_snapshot_version"]
         response = self.client.post(

@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from applications.models import Application, ApplicationDocumentSubmission
 from applications.views.review import ApplicationCleanupView, ApplicationReviewListView
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -20,12 +20,10 @@ class ApplicationReviewTenantIsolationTests(TestCase):
     def setUp(self):
         self.alpha = Organization.objects.create(
             name="Review Alpha",
-            slug="review-alpha",
             subdomain="review-alpha",
         )
         self.beta = Organization.objects.create(
             name="Review Beta",
-            slug="review-beta",
             subdomain="review-beta",
         )
         self.alpha_program = Program.objects.create(
@@ -194,7 +192,9 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         for route in routes:
             with self.subTest(route=route):
                 response = self.tenant_get(
-                    reverse(route, kwargs={"app_id": application.application_id})
+                    reverse(
+                        route, kwargs={"application_id": application.application_id}
+                    )
                 )
                 self.assertNotEqual(response.status_code, 200)
                 self.assertNotIn(
@@ -218,7 +218,9 @@ class ApplicationReviewTenantIsolationTests(TestCase):
                 )
                 original_data = application.data
                 response = self.tenant_post(
-                    reverse(route, kwargs={"app_id": application.application_id}),
+                    reverse(
+                        route, kwargs={"application_id": application.application_id}
+                    ),
                     data,
                 )
                 self.assertNotEqual(response.status_code, 200)
@@ -291,7 +293,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         response = self.tenant_get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
 
@@ -317,7 +319,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         response = self.tenant_get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
         self.assertEqual(response.status_code, 200)
@@ -326,7 +328,7 @@ class ApplicationReviewTenantIsolationTests(TestCase):
         self.tenant_post(
             reverse(
                 "application_review_delete",
-                kwargs={"app_id": application.application_id},
+                kwargs={"application_id": application.application_id},
             )
         )
         self.assertTrue(Application.objects.filter(pk=application.pk).exists())

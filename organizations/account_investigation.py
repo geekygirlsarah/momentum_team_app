@@ -4,7 +4,7 @@ Platform administrators use these helpers to understand why an account and a
 profile are (or are not) linked before making any repair. Nothing here writes
 to the database.
 
-The live code-login prediction mirrors ``GoSAdminPortal.adapter``'s
+The live code-login prediction mirrors ``momentum.adapter``'s
 ``link_unclaimed_profiles`` using the adapter's own email policy helpers, and
 reference discovery reuses ``merge_user_accounts`` so the counts match what a
 merge would touch.
@@ -22,7 +22,7 @@ from django.db.models import Count, Max, Min, Q
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.adapter import _adult_email_allowed, _student_email_allowed
+from momentum.adapter import _adult_email_allowed, _student_email_allowed
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -260,9 +260,9 @@ def _profiles_matching_emails(addresses):
         for profile in model.all_objects.filter(query).select_related("organization"):
             for address in sorted(addresses):
                 fields = [
-                    name
-                    for name in ("personal_email", "org_email")
-                    if _normalize(getattr(profile, name)) == address
+                    field_name
+                    for field_name in ("personal_email", "org_email")
+                    if _normalize(getattr(profile, field_name)) == address
                 ]
                 if fields:
                     matches.append(
@@ -352,17 +352,17 @@ def _legacy_roles(user, memberships):
 
 # ---------------------------------------------------------------- user view
 def investigate_user(user):
-    result = UserInvestigation(user=user)
-    result.addresses = list(
+    user_investigation = UserInvestigation(user=user)
+    user_investigation.addresses = list(
         EmailAddress.objects.filter(user=user).order_by("-primary", "email")
     )
-    result.groups = sorted(user.groups.values_list("name", flat=True))
-    result.memberships = list(
+    user_investigation.groups = sorted(user.groups.values_list("name", flat=True))
+    user_investigation.memberships = list(
         UserOrganizationMembership.objects.filter(user=user)
         .select_related("organization")
         .order_by("organization__name", "role")
     )
-    result.ownership = (
+    user_investigation.ownership = (
         AccountOwnership.objects.filter(user=user)
         .select_related("organization")
         .first()
@@ -371,13 +371,13 @@ def investigate_user(user):
         for profile in model.all_objects.filter(user=user).select_related(
             "organization"
         ):
-            result.linked_profiles.append(ProfileRef(profile_type, profile))
+            user_investigation.linked_profiles.append(ProfileRef(profile_type, profile))
 
-    result.history = _history_for_users([user.pk])
-    result.link_audit = _audit_for_profile_links(
+    user_investigation.history = _history_for_users([user.pk])
+    user_investigation.link_audit = _audit_for_profile_links(
         Q(before__user_id=user.pk) | Q(after__user_id=user.pk)
     )
-    result.account_audit = list(
+    user_investigation.account_audit = list(
         AuditLog.objects.filter(resource_type="User", resource_id=str(user.pk))
         .select_related("actor")
         .order_by("-timestamp")[:AUDIT_TRAIL_LIMIT]
@@ -389,40 +389,44 @@ def investigate_user(user):
             continue
         row = (model._meta.label_lower, fk.name, count)
         if any(f.name == "pgh_obj" for f in model._meta.fields):
-            result.history_references.append(row)
+            user_investigation.history_references.append(row)
         else:
-            result.references.append(row)
+            user_investigation.references.append(row)
 
-    account_addresses = {a.email for a in result.addresses}
+    account_addresses = {a.email for a in user_investigation.addresses}
     if user.email:
         account_addresses.add(user.email)
-    result.email_matches = _profiles_matching_emails(account_addresses)
-    result.code_login = predict_code_login_links(user)
-    result.legacy_roles = _legacy_roles(user, result.memberships)
-    result.findings = _user_findings(result)
-    return result
+    user_investigation.email_matches = _profiles_matching_emails(account_addresses)
+    user_investigation.code_login = predict_code_login_links(user)
+    user_investigation.legacy_roles = _legacy_roles(
+        user, user_investigation.memberships
+    )
+    user_investigation.findings = _user_findings(user_investigation)
+    return user_investigation
 
 
-def _user_findings(result):
-    user = result.user
+def _user_findings(user_investigation):
+    user = user_investigation.user
     findings = []
-    linked_keys = {(ref.type, ref.profile.pk) for ref in result.linked_profiles}
-    history_keys = {(link.type, link.profile_id) for link in result.history}
+    linked_keys = {
+        (ref.type, ref.profile.pk) for ref in user_investigation.linked_profiles
+    }
+    history_keys = {(link.type, link.profile_id) for link in user_investigation.history}
 
-    if result.legacy_roles:
+    if user_investigation.legacy_roles:
         roles = ", ".join(
             f"{role} in {organization.name}"
-            for organization, role in result.legacy_roles
+            for organization, role in user_investigation.legacy_roles
         )
         findings.append(
             Finding(
-                DANGER if not result.linked_profiles else WARNING,
+                DANGER if not user_investigation.linked_profiles else WARNING,
                 "No organization memberships, so the legacy profile/group fallback "
                 f"applies in every organization: {roles}.",
             )
         )
 
-    for outcome in result.code_login:
+    for outcome in user_investigation.code_login:
         if not outcome.would_link:
             findings.append(
                 Finding(
@@ -448,8 +452,10 @@ def _user_findings(result):
         )
         findings.append(Finding(DANGER, message))
 
-    if not result.linked_profiles and not user.is_superuser:
-        lost = [link for link in result.history if not link.currently_linked]
+    if not user_investigation.linked_profiles and not user.is_superuser:
+        lost = [
+            link for link in user_investigation.history if not link.currently_linked
+        ]
         if lost:
             findings.append(
                 Finding(
@@ -459,7 +465,7 @@ def _user_findings(result):
                     + ".",
                 )
             )
-        elif user.is_active and not result.memberships:
+        elif user.is_active and not user_investigation.memberships:
             findings.append(
                 Finding(
                     WARNING,
@@ -468,7 +474,7 @@ def _user_findings(result):
                 )
             )
 
-    for match in result.email_matches:
+    for match in user_investigation.email_matches:
         key = (match.ref.type, match.ref.profile.pk)
         if key in linked_keys:
             continue
@@ -493,7 +499,15 @@ def _user_findings(result):
                 )
             )
 
-    if len({(m.ref.type, m.ref.profile.pk) for m in result.email_matches}) > 1:
+    if (
+        len(
+            {
+                (match.ref.type, match.ref.profile.pk)
+                for match in user_investigation.email_matches
+            }
+        )
+        > 1
+    ):
         findings.append(
             Finding(
                 INFO,
@@ -505,9 +519,9 @@ def _user_findings(result):
 
 # ------------------------------------------------------------- profile view
 def investigate_profile(profile_type, profile):
-    result = ProfileInvestigation(ref=ProfileRef(profile_type, profile))
-    result.history = _history_for_profiles(profile_type, [profile.pk])
-    result.link_audit = _audit_for_profile_links(
+    profile_investigation = ProfileInvestigation(ref=ProfileRef(profile_type, profile))
+    profile_investigation.history = _history_for_profiles(profile_type, [profile.pk])
+    profile_investigation.link_audit = _audit_for_profile_links(
         Q(resource_type=type(profile).__name__, resource_id=str(profile.pk))
     )
 
@@ -519,7 +533,7 @@ def investigate_profile(profile_type, profile):
     allowed = (
         _adult_email_allowed if profile_type == "adult" else _student_email_allowed
     )
-    result.contact_policy = [
+    profile_investigation.contact_policy = [
         (address, allowed(profile, address)) for address in sorted(contacts)
     ]
 
@@ -547,10 +561,10 @@ def investigate_profile(profile_type, profile):
                 and outcome.candidates[0].profile.pk == profile.pk
                 for outcome in predict_code_login_links(entry["user"])
             )
-        result.matching_accounts = sorted(
+        profile_investigation.matching_accounts = sorted(
             accounts.values(), key=lambda entry: entry["user"].pk
         )
-        result.shared_profiles = [
+        profile_investigation.shared_profiles = [
             match
             for match in _profiles_matching_emails(contacts)
             if not (
@@ -558,14 +572,14 @@ def investigate_profile(profile_type, profile):
             )
         ]
 
-    result.findings = _profile_findings(result)
-    return result
+    profile_investigation.findings = _profile_findings(profile_investigation)
+    return profile_investigation
 
 
-def _profile_findings(result):
-    profile = result.ref.profile
+def _profile_findings(investigation):
+    profile = investigation.ref.profile
     findings = []
-    prior = [link for link in result.history if link.user_id != profile.user_id]
+    prior = [link for link in investigation.history if link.user_id != profile.user_id]
 
     if profile.user_id is None and prior:
         findings.append(
@@ -591,19 +605,19 @@ def _profile_findings(result):
             )
         )
 
-    for entry in result.matching_accounts:
+    for entry in investigation.matching_accounts:
         if not entry["would_link"]:
             continue
         message = (
             f"User #{entry['user'].pk} would be linked to this profile on its next "
             "code login, based only on a matching verified address."
         )
-        if result.history and entry["user"].pk not in {
-            link.user_id for link in result.history
+        if investigation.history and entry["user"].pk not in {
+            link.user_id for link in investigation.history
         }:
             message += " Profile history has never linked that account."
         if (
-            result.ref.type == "adult"
+            investigation.ref.type == "adult"
             and not profile.login_enabled
             and not (profile.is_parent or profile.is_alumni)
         ):
@@ -617,9 +631,9 @@ def _profile_findings(result):
         )
         findings.append(Finding(DANGER, message))
 
-    if result.shared_profiles:
+    if investigation.shared_profiles:
         others = sorted(
-            {match.ref.label for match in result.shared_profiles},
+            {match.ref.label for match in investigation.shared_profiles},
         )
         findings.append(
             Finding(

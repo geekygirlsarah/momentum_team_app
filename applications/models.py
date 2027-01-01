@@ -75,16 +75,16 @@ def _is_step_value_empty(value) -> bool:
     return False
 
 
-def _step_data_score(step: dict) -> tuple:
+def _step_completeness_score(step_values: dict) -> tuple:
     """A completeness score for one step's data dict.
 
     Returns ``(filled values, total keys)``. ``filled`` counts values that are
     not empty, ``total`` breaks ties by favouring the dict that knows about
     more fields. Used to pick the richer of two dicts for the same step.
     """
-    step = step or {}
-    filled = sum(1 for v in step.values() if not _is_step_value_empty(v))
-    return filled, len(step)
+    step_values = step_values or {}
+    filled = sum(1 for v in step_values.values() if not _is_step_value_empty(v))
+    return filled, len(step_values)
 
 
 def normalize_step_keys(data) -> dict:
@@ -104,7 +104,9 @@ def normalize_step_keys(data) -> dict:
             legacy_step = {}
         current_step = normalized.get(current_key)
         if isinstance(current_step, dict):
-            if _step_data_score(legacy_step) > _step_data_score(current_step):
+            if _step_completeness_score(legacy_step) > _step_completeness_score(
+                current_step
+            ):
                 normalized[current_key] = legacy_step
         else:
             normalized[current_key] = legacy_step
@@ -316,8 +318,8 @@ class Application(models.Model):
         ]
 
     def __str__(self) -> str:  # pragma: no cover - trivial
-        who = self.email or "(no email)"
-        return f"Application {self.application_id} [{self.applicant_type or '?'}] {who}"
+        email_label = self.email or "(no email)"
+        return f"Application {self.application_id} [{self.applicant_type or '?'}] {email_label}"
 
     # -- Application ID -----------------------------------------------------
 

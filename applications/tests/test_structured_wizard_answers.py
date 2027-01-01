@@ -18,7 +18,6 @@ class StructuredWizardAnswersTests(TestCase):
     def setUp(self):
         self.organization = Organization.objects.create(
             name="Structured Answers",
-            slug="structured-wizard-answers",
             subdomain="structured-wizard-answers",
         )
         self.program = Program.objects.create(
@@ -51,10 +50,10 @@ class StructuredWizardAnswersTests(TestCase):
         self.client = Client(HTTP_HOST=f"{self.organization.subdomain}.localhost")
         verify_application_browser(self.client, self.application)
         self.step6_url = reverse(
-            "apply_step6", kwargs={"app_id": self.application.application_id}
+            "apply_step6", kwargs={"application_id": self.application.application_id}
         )
         self.confirm_url = reverse(
-            "apply_step9", kwargs={"app_id": self.application.application_id}
+            "apply_step9", kwargs={"application_id": self.application.application_id}
         )
 
     def test_step6_freezes_typed_questions_without_writing_legacy_json(self):
@@ -95,7 +94,10 @@ class StructuredWizardAnswersTests(TestCase):
 
         self.assertRedirects(
             response,
-            reverse("apply_step7", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step7",
+                kwargs={"application_id": self.application.application_id},
+            ),
         )
         fixed_answers = {
             item.question_key: item.answer

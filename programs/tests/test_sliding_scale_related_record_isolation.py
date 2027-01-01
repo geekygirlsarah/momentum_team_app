@@ -12,13 +12,14 @@ from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from GoSAdminPortal.test_runner import _assign_default_test_org
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.test_runner import _assign_default_test_org
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     Organization,
     OrganizationSettings,
     UserOrganizationMembership,
 )
+from organizations.utils import update_organization_settings
 from programs.models import (
     Adult,
     AdultStudentRelationship,
@@ -72,17 +73,18 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         self.addCleanup(self._restore_default_organization_hook)
 
         self.alpha = Organization.objects.create(
-            name="Sliding Alpha", slug="sliding-alpha", subdomain="sliding-alpha"
+            name="Sliding Alpha", subdomain="sliding-alpha"
         )
         self.beta = Organization.objects.create(
-            name="Sliding Beta", slug="sliding-beta", subdomain="sliding-beta"
+            name="Sliding Beta", subdomain="sliding-beta"
         )
-        self.alpha.settings = {
-            **(self.alpha.settings or {}),
-            "org_account_enabled": True,
-            "org_email_domain": "example.test",
-        }
-        self.alpha.save(update_fields=["settings"])
+        update_organization_settings(
+            self.alpha,
+            {
+                "org_account_enabled": True,
+                "org_email_domain": "example.test",
+            },
+        )
         self.alpha_host = "sliding-alpha.localhost"
         self.program = Program.objects.create(
             organization=self.alpha, name="Alpha Program", active=True
@@ -150,12 +152,10 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
 
     def _login_as(self, user, organization=None, host=None):
         organization = organization or self.alpha
-        organization_settings = dict(organization.settings or {})
-        organization_settings.update(
-            org_account_enabled=True, org_email_domain="example.test"
+        update_organization_settings(
+            organization,
+            dict(org_account_enabled=True, org_email_domain="example.test"),
         )
-        organization.settings = organization_settings
-        organization.save(update_fields=["settings"])
         scoped_login(
             self.client,
             user,
@@ -479,18 +479,18 @@ class SlidingScaleRelatedRecordIsolationTests(TestCase):
         )
 
     def test_fee_and_payment_emails_use_only_local_payment_guidance(self):
-        OrganizationSettings.objects.create(
-            organization=self.alpha,
-            data={
+        update_organization_settings(
+            self.alpha,
+            {
                 "payment_settings": {
                     "instructions": "Send <script>alert('x')</script> by mail.\nUse bank transfer & include the student name.",
                     "online_payment_url": "https://pay.alpha.example.test/checkout?a=1&b=2",
                 }
             },
         )
-        OrganizationSettings.objects.create(
-            organization=self.beta,
-            data={
+        update_organization_settings(
+            self.beta,
+            {
                 "payment_settings": {
                     "instructions": "Beta confidential payment guidance",
                     "online_payment_url": "https://pay.beta.example.test/",

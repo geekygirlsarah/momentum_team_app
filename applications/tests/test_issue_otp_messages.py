@@ -26,7 +26,7 @@ from applications.models import Application, OtpVerifyResult
 
 def _start_application(client, **fields):
     response = client.post(reverse("apply_start"))
-    application_id = resolve(response.url).kwargs["app_id"]
+    application_id = resolve(response.url).kwargs["application_id"]
     application = Application.objects.get(application_id=application_id)
     for field, value in fields.items():
         setattr(application, field, value)
@@ -70,7 +70,7 @@ class Step3ErrorMessageTests(TestCase):
         )
         app.issue_otp()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": "000000"},
         )
         self.assertEqual(response.status_code, 200)
@@ -88,7 +88,7 @@ class Step3ErrorMessageTests(TestCase):
         app.otp_expires_at = timezone.now() - timedelta(minutes=1)
         app.save(update_fields=["otp_expires_at"])
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": code},
         )
         self.assertEqual(response.status_code, 200)
@@ -102,7 +102,7 @@ class Step3ErrorMessageTests(TestCase):
             current_step=3,
         )
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": "123456"},
         )
         self.assertEqual(response.status_code, 200)
@@ -117,7 +117,7 @@ class Step3ErrorMessageTests(TestCase):
         )
         code = app.issue_otp()
         response = self.client.post(
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             {"code": code},
         )
         self.assertEqual(response.status_code, 302)
@@ -127,12 +127,12 @@ class Step2IssuesOtpTests(TestCase):
     def test_step2_post_issues_and_emails_otp(self):
         app = _start_application(self.client, applicant_type="parent")
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": app.application_id}),
+            reverse("apply_step2", kwargs={"application_id": app.application_id}),
             {"applicant_type": "parent", "email": "parent@example.com"},
         )
         self.assertRedirects(
             response,
-            reverse("apply_step3", kwargs={"app_id": app.application_id}),
+            reverse("apply_step3", kwargs={"application_id": app.application_id}),
             fetch_redirect_response=False,
         )
         app.refresh_from_db()
@@ -150,7 +150,7 @@ class Step2IssuesOtpTests(TestCase):
         original_hash = app.otp_hash
         mail.outbox = []
         response = self.client.get(
-            reverse("apply_step3", kwargs={"app_id": app.application_id})
+            reverse("apply_step3", kwargs={"application_id": app.application_id})
         )
         self.assertEqual(response.status_code, 200)
         app.refresh_from_db()

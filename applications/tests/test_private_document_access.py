@@ -18,7 +18,7 @@ from applications.models import (
     ApplicationDocumentSubmission,
     OtpVerifyResult,
 )
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import Organization, UserOrganizationMembership
 from programs.models import Program, ProgramDocument
 
@@ -35,12 +35,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         tenant_key = secrets.token_hex(4)
         self.organization = Organization.objects.create(
             name="Private Docs Alpha",
-            slug=f"private-docs-alpha-{tenant_key}",
             subdomain=f"private-docs-alpha-{tenant_key}",
         )
         self.foreign_organization = Organization.objects.create(
             name="Private Docs Beta",
-            slug=f"private-docs-beta-{tenant_key}",
             subdomain=f"private-docs-beta-{tenant_key}",
         )
         self.program = Program.objects.create(
@@ -111,7 +109,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -126,7 +124,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
     def test_applicant_can_download_after_fresh_code_verification_in_same_session(self):
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         codes = []
         with patch(
@@ -154,7 +152,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -176,7 +174,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -195,7 +193,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -218,7 +216,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.application.save()
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch("applications.views.documents.send_otp_email") as send:
             response = self.client.post(
@@ -240,7 +238,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -256,7 +254,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -273,7 +271,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.application.save()
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch("applications.views.documents.send_otp_email") as send:
             self.client.post(access_url, {"action": "send"}, HTTP_HOST=self.host)
@@ -296,7 +294,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         )
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         codes = []
         with patch(
@@ -315,7 +313,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.assertEqual(verified.status_code, 302)
 
         upload = self.client.post(
-            reverse("apply_step10", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step10",
+                kwargs={"application_id": self.application.application_id},
+            ),
             {
                 "document_id": self.document.pk,
                 "file": SimpleUploadedFile(
@@ -327,7 +328,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
 
         self.assertRedirects(
             upload,
-            reverse("apply_step10", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step10",
+                kwargs={"application_id": self.application.application_id},
+            ),
             fetch_redirect_response=False,
         )
         self.application.refresh_from_db()
@@ -341,7 +345,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.application.save()
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch("applications.views.documents.send_otp_email") as send:
             self.client.post(access_url, {"action": "send"}, HTTP_HOST=self.host)
@@ -360,7 +364,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
     def test_document_code_expires_after_too_many_incorrect_attempts(self):
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch("applications.views.documents.send_otp_email") as send:
             self.client.post(access_url, {"action": "send"}, HTTP_HOST=self.host)
@@ -389,7 +393,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         response = self.client.post(
             reverse(
                 "apply_step10_document_access",
-                kwargs={"app_id": self.application.application_id},
+                kwargs={"application_id": self.application.application_id},
             ),
             {"action": "send"},
             HTTP_HOST=self.host,
@@ -406,7 +410,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         self.application.save()
         access_url = reverse(
             "apply_step10_document_access",
-            kwargs={"app_id": self.application.application_id},
+            kwargs={"application_id": self.application.application_id},
         )
         with patch("applications.services._send_html_email") as send:
             response = self.client.post(
@@ -436,7 +440,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "apply_step10_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "document_id": self.document.pk,
                 },
             ),
@@ -450,7 +454,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         response = self.client.post(
             reverse(
                 "apply_step10_document_access",
-                kwargs={"app_id": self.application.application_id},
+                kwargs={"application_id": self.application.application_id},
             ),
             {"action": "send"},
             HTTP_HOST=self.host,
@@ -488,7 +492,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
         detail = self.client.get(
             reverse(
                 "application_review_detail",
-                kwargs={"app_id": self.application.application_id},
+                kwargs={"application_id": self.application.application_id},
             ),
             HTTP_HOST=self.host,
         )
@@ -497,7 +501,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "application_review_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "submission_id": self.submission.pk,
                 },
             ),
@@ -508,7 +512,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "application_review_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "submission_id": self.submission.pk,
                 },
             ),
@@ -521,7 +525,7 @@ class PrivateApplicationDocumentAccessTests(TestCase):
             reverse(
                 "application_review_document_download",
                 kwargs={
-                    "app_id": self.application.application_id,
+                    "application_id": self.application.application_id,
                     "submission_id": self.submission.pk,
                 },
             ),
@@ -531,7 +535,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
 
     def test_approved_application_email_cannot_be_changed_from_early_wizard_step(self):
         response = self.client.post(
-            reverse("apply_step2", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step2",
+                kwargs={"application_id": self.application.application_id},
+            ),
             {
                 "applicant_type": Application.Type.PARENT,
                 "email": "attacker@example.test",
@@ -545,7 +552,10 @@ class PrivateApplicationDocumentAccessTests(TestCase):
 
     def test_approved_application_cannot_be_downgraded_from_step_nine(self):
         response = self.client.post(
-            reverse("apply_step9", kwargs={"app_id": self.application.application_id}),
+            reverse(
+                "apply_step9",
+                kwargs={"application_id": self.application.application_id},
+            ),
             {"confirm": "on"},
             HTTP_HOST=self.host,
         )

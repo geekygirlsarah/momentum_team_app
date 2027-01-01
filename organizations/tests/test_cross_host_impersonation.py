@@ -13,8 +13,8 @@ from django.utils import timezone
 
 from audit.events import AuditEvent
 from audit.models import AuditLog
-from GoSAdminPortal.middleware import OrganizationMiddleware
-from GoSAdminPortal.tests.scoped_auth import scoped_login
+from momentum.middleware import OrganizationMiddleware
+from momentum.tests.scoped_auth import scoped_login
 from organizations.models import (
     AccountOwnership,
     Organization,
@@ -43,7 +43,7 @@ class CrossHostImpersonationTests(TestCase):
             username="tenant-user", email="tenant@example.com"
         )
         self.organization = Organization.objects.create(
-            name="Alpha Team", slug="alpha", subdomain="alpha"
+            name="Alpha Team", subdomain="alpha"
         )
         AccountOwnership.objects.create(
             user=self.platform_admin,
@@ -204,9 +204,7 @@ class CrossHostImpersonationTests(TestCase):
         self.assertFalse(SupportImpersonationHandoff.objects.exists())
 
     def test_selected_membership_controls_destination(self):
-        second = Organization.objects.create(
-            name="Beta Team", slug="beta", subdomain="beta"
-        )
+        second = Organization.objects.create(name="Beta Team", subdomain="beta")
         self.target_owner.organization = second
         self.target_owner.save(update_fields=["organization"])
         UserOrganizationMembership.objects.create(
@@ -304,7 +302,7 @@ class CrossHostImpersonationTests(TestCase):
     def test_wrong_host_does_not_consume_handoff_and_replay_is_rejected(self):
         response = self.start_handoff()
         token_data = self.handoff_data(response)
-        beta = Organization.objects.create(name="Beta", slug="beta", subdomain="beta")
+        beta = Organization.objects.create(name="Beta", subdomain="beta")
         UserOrganizationMembership.objects.create(
             user=self.target_user, organization=beta, role="Mentor", is_active=True
         )
