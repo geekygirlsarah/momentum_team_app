@@ -47,6 +47,8 @@ from .widgets import DualListboxWidget
 
 
 class StudentForm(forms.ModelForm):
+    clear_legacy_school_on_selection = True
+
     # Expose reverse M2M to Adults so edits on Student reflect on Adult.students
     parents = forms.ModelMultipleChoiceField(
         queryset=Adult.objects.none(),
@@ -326,8 +328,9 @@ class StudentForm(forms.ModelForm):
                 instance.primary_contact = self.cleaned_data.get("primary_contact")
             if "secondary_contact" in self.fields:
                 instance.secondary_contact = self.cleaned_data.get("secondary_contact")
-            if self.cleaned_data.get("nces_school") or self.cleaned_data.get(
-                "school_name_other"
+            if self.clear_legacy_school_on_selection and (
+                self.cleaned_data.get("nces_school")
+                or self.cleaned_data.get("school_name_other")
             ):
                 instance.school = None
         # Coordinate with other profile-email writers (the application
@@ -355,13 +358,49 @@ class StudentForm(forms.ModelForm):
 
 
 class AdminStudentForm(StudentForm):
-    """StudentForm variant used by Django admin so the linked User account
-    stays editable there (the portal intentionally never exposes it)."""
+    """Admin form with explicit control of account and legacy school links."""
+
+    # These pickers are not rendered in admin and must not clear relationships.
+    parents = None
+    primary_contact = None
+    secondary_contact = None
+    clear_legacy_school_on_selection = False
+
+    class Meta(StudentForm.Meta):
+        exclude = [field for field in StudentForm.Meta.exclude if field != "school"]
+        labels = {**StudentForm.Meta.labels, "school": "Legacy school"}
+        help_texts = {
+            **StudentForm.Meta.help_texts,
+            "school": (
+                "For reconciliation, clear both the NCES school and the "
+                "unlisted school name."
+            ),
+        }
 
     def __init__(self, *args, **kwargs):
         kwargs.pop("user", None)
         kwargs.setdefault("include_user", True)
         super().__init__(*args, **kwargs)
+        if "school" in self.fields:
+            organization = (
+                self.instance.organization
+                if self.instance.pk and self.instance.organization_id
+                else None
+            )
+            self.fields["school"].queryset = (
+                School.objects.for_organization(organization)
+                if organization
+                else School.objects.none()
+            )
+
+    def _clean_fields(self):
+        super()._clean_fields()
+        for name in ("school", "nces_school", "school_name_other"):
+            field = self.fields.get(name)
+            if field and field.widget.value_omitted_from_data(
+                self.data, self.files, self.add_prefix(name)
+            ):
+                self.cleaned_data[name] = getattr(self.instance, name)
 
 
 class AddExistingStudentToProgramForm(forms.Form):

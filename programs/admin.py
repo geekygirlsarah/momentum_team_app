@@ -1,6 +1,8 @@
+from django import forms
 from django.contrib import admin
 
 from momentum.admin import SuperuserOnlyAdminMixin
+from organizations.models import Organization
 
 from .forms import AdminStudentForm, AdultForm
 from .models import (
@@ -15,10 +17,13 @@ from .models import (
     MentorAgreement,
     MentorAgreementAcceptance,
     MentorAgreementSubmission,
+    MentorOnboardingStep,
+    NCESSchool,
     Payment,
     Program,
     ProgramDocument,
     ProgramFeature,
+    RaceEthnicity,
     RolePermission,
     School,
     SchoolDistrict,
@@ -26,7 +31,80 @@ from .models import (
     SlidingScaleSettings,
     Student,
     StudentDocument,
+    Team,
 )
+
+
+class OrganizationFixedOnChangeAdminMixin:
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, "organization") if obj is not None else fields
+
+
+class ConfigurationAdminMixin(OrganizationFixedOnChangeAdminMixin):
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class ProgramAdminForm(forms.ModelForm):
+    class Meta:
+        model = Program
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        organization = None
+        if self.instance.pk and self.instance.organization_id:
+            organization = self.instance.organization
+        elif self.is_bound:
+            value = self.data.get(self.add_prefix("organization"))
+            try:
+                organization_id = int(value)
+            except (TypeError, ValueError):
+                organization_id = None
+            if organization_id and 0 < organization_id <= 9223372036854775807:
+                organization = Organization.objects.filter(pk=organization_id).first()
+        if "features" in self.fields:
+            self.fields["features"].queryset = (
+                ProgramFeature.objects.for_organization(organization)
+                if organization
+                else ProgramFeature.objects.none()
+            )
+            if not organization:
+                self.fields["features"].help_text = (
+                    "Save the program with an organization before selecting features."
+                )
+
+
+@admin.register(Team)
+class TeamAdmin(ConfigurationAdminMixin, SuperuserOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("team_type", "number", "name", "organization")
+    list_filter = ("organization", "team_type")
+    search_fields = ("name", "number", "organization__name")
+
+
+@admin.register(RaceEthnicity)
+class RaceEthnicityAdmin(
+    ConfigurationAdminMixin, SuperuserOnlyAdminMixin, admin.ModelAdmin
+):
+    list_display = ("name", "key", "organization", "display_order")
+    list_filter = ("organization",)
+    search_fields = ("name", "key", "organization__name")
+
+
+@admin.register(MentorOnboardingStep)
+class MentorOnboardingStepAdmin(
+    ConfigurationAdminMixin, SuperuserOnlyAdminMixin, admin.ModelAdmin
+):
+    list_display = (
+        "title",
+        "organization",
+        "is_required",
+        "is_active",
+        "display_order",
+    )
+    list_filter = ("organization", "is_required", "is_active")
+    search_fields = ("title", "organization__name")
 
 
 @admin.register(AddressGeocode)
@@ -112,7 +190,10 @@ class RolePermissionAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(Program)
-class ProgramAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
+class ProgramAdmin(
+    OrganizationFixedOnChangeAdminMixin, SuperuserOnlyAdminMixin, admin.ModelAdmin
+):
+    form = ProgramAdminForm
     list_display = (
         "name",
         "year_display",
@@ -130,6 +211,7 @@ class ProgramAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
             None,
             {
                 "fields": (
+                    "organization",
                     "name",
                     "description",
                     "active",
@@ -235,6 +317,22 @@ class SchoolAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     )
 
 
+@admin.register(NCESSchool)
+class NCESSchoolAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("name", "city", "state", "school_type", "catalog_id")
+    list_filter = ("school_type", "state")
+    search_fields = ("name", "city", "state", "catalog_id", "ncessch", "ppin")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(SchoolDistrict)
 class SchoolDistrictAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("name",)
@@ -244,6 +342,7 @@ class SchoolDistrictAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
 @admin.register(Student)
 class StudentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     form = AdminStudentForm
+    autocomplete_fields = ("nces_school",)
     list_display = (
         "preferred_first_name",
         "legal_first_name",
@@ -316,7 +415,20 @@ class StudentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
             {
                 "fields": (
                     "school",
+                    "nces_school",
+                    "school_name_other",
                     "graduation_year",
+                )
+            },
+        ),
+        (
+            "Experience",
+            {
+                "fields": (
+                    "interest_reason",
+                    "hoped_gains",
+                    "prior_robotics_experience",
+                    "referral_source",
                 )
             },
         ),
@@ -444,6 +556,10 @@ class ParentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
             {
                 "fields": (
                     "personal_email",
+                    "address",
+                    "city",
+                    "state",
+                    "zip_code",
                     "phone_number",
                     "phone_type",
                     "can_receive_texts",
@@ -484,6 +600,17 @@ class ParentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
                     "discord_username",
                     "has_cmu_id_card",
                     "has_cmu_building_access",
+                    "has_google_team_drive_access",
+                    "has_google_mentor_drive_access",
+                    "has_google_admin_drive_access",
+                    "on_first_website",
+                    "signed_first_consent_form",
+                    "on_canvas",
+                    "has_zoom_account",
+                    "in_onshape_classroom",
+                    "on_canva",
+                    "on_google_mentor_group",
+                    "on_google_field_crew_group",
                 ),
             },
         ),

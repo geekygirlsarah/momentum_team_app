@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
+- Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
+
+### Changed
+- Django admin program creation now requires an organization and limits feature choices to that organization. Student, adult, application, and travel admin forms display more current model fields.
+- Student admin can edit organization-scoped legacy school links and NCES matches separately, including clearing a match for reconciliation.
+- Student admin saves preserve guardian relationships that are not shown on the form.
 
 ## 2026-12-31
 

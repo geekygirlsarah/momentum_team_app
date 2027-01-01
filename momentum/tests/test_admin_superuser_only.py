@@ -23,6 +23,12 @@ TARGET_APP_LABELS = {
     "programs",
 }
 PLATFORM_ROOT_ONLY_MODEL_LABELS = {"programs.emaildeliveryevent"}
+READ_ONLY_MODEL_LABELS = {"programs.ncesschool"}
+NON_DELETABLE_MODEL_LABELS = {
+    "programs.mentoronboardingstep",
+    "programs.raceethnicity",
+    "programs.team",
+}
 
 
 def admin_guard_response(request):
@@ -180,9 +186,18 @@ class AdminSuperuserOnlyTests(TestCase):
             with self.subTest(model=model._meta.label):
                 self.assertTrue(model_admin.has_module_permission(self.request))
                 self.assertTrue(model_admin.has_view_permission(self.request))
-                self.assertTrue(model_admin.has_add_permission(self.request))
-                self.assertTrue(model_admin.has_change_permission(self.request))
-                self.assertTrue(model_admin.has_delete_permission(self.request))
+                can_modify = model._meta.label_lower not in READ_ONLY_MODEL_LABELS
+                self.assertEqual(
+                    model_admin.has_add_permission(self.request), can_modify
+                )
+                self.assertEqual(
+                    model_admin.has_change_permission(self.request), can_modify
+                )
+                self.assertEqual(
+                    model_admin.has_delete_permission(self.request),
+                    can_modify
+                    and model._meta.label_lower not in NON_DELETABLE_MODEL_LABELS,
+                )
 
     def test_staff_with_user_management_permissions_cannot_access_builtin_admin(self):
         user_content_type = ContentType.objects.get_for_model(get_user_model())
