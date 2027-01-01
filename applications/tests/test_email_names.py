@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase
 
-from applications.models import Application
+from applications.models import Application, ApplicationStudentDraft
 from applications.services import (
     send_application_approved_email,
     send_application_declined_email,
@@ -105,6 +105,37 @@ class EmailNamesTest(TestCase):
         email = mail.outbox[0]
         self.assertIn("Jane Doe", email.body)
         self.assertIn("John Doe", email.body)
+
+    def test_lead_notification_email_uses_student_draft_name(self):
+        application = Application.objects.create(
+            organization=self.organization,
+            applicant_type=Application.Type.STUDENT,
+            email="new-student@example.com",
+            program=self.program,
+            status=Application.Status.SUBMITTED,
+            profile_workflow_version=1,
+            data={
+                "step5-student": {
+                    "legal_first_name": "Legacy",
+                    "last_name": "Name",
+                }
+            },
+        )
+        ApplicationStudentDraft.objects.create(
+            organization=self.organization,
+            application=application,
+            legal_first_name="Current",
+            preferred_first_name="Riley",
+            last_name="Student",
+        )
+
+        send_lead_notification_email(application)
+
+        self.assertEqual(len(mail.outbox), 1)
+        email = mail.outbox[0]
+        for body in (email.body, email.alternatives[0][0]):
+            self.assertIn("Riley Student", body)
+            self.assertNotIn("Legacy Name", body)
 
     def test_parent_handoff_email_contains_names(self):
         send_parent_handoff_email(self.student_app, "parent@example.com")
