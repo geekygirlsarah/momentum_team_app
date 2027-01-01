@@ -127,6 +127,18 @@ class SchoolReconciliationTests(TestCase):
             302,
         )
 
+    def test_selected_school_replaces_school_list(self):
+        School.objects.create(organization=self.org, name="Another Legacy School")
+        response = self.client.get(self.url)
+        self.assertContains(response, "Another Legacy School")
+        self.assertNotContains(response, "All legacy schools")
+
+        response = self.client.get(self.url, {"school": self.school.pk})
+        self.assertContains(response, f"Review {self.school.name}")
+        self.assertNotContains(response, "Another Legacy School")
+        self.assertContains(response, "All legacy schools")
+        self.assertContains(response, f'href="{self.url}"')
+
     def test_draft_is_not_implicitly_updated(self):
         preview = self.preview()
         self.client.post(

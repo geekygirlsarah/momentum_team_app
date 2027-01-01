@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - Django admin program creation now requires an organization and limits feature choices to that organization. Student, adult, application, and travel admin forms display more current model fields.
 - Student admin can edit organization-scoped legacy school links and NCES matches separately, including clearing a match for reconciliation.
 - Student admin saves preserve guardian relationships that are not shown on the form.
+- Reconcile Schools now shows only the selected school's review, with a link back to the full list, instead of placing the review below every school.
 
 ## 2026-12-31
 
