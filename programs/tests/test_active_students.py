@@ -4,12 +4,14 @@ excluded entirely (dropdowns/selection lists) or separated out (program-scoped
 student list pages), matching the behavior of the program detail page.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.crypto import get_random_string
 
 from momentum.tests.scoped_auth import scoped_login
@@ -462,11 +464,12 @@ class ProgramStudentListSeparationTests(TestCase):
 
 class InactiveStudentTest(TestCase):
     def setUp(self):
+        today = timezone.now().date()
         self.program = Program.objects.create(
             name="Test Program",
             active=True,
-            start_date="2026-01-01",
-            end_date="2026-12-31",
+            start_date=today - timedelta(days=30),
+            end_date=today + timedelta(days=30),
         )
         self.admin_user = User.objects.create_user(
             username="admin",
