@@ -1,6 +1,32 @@
 from django.db import migrations, models
 
 
+def _rename_ncesschool_pattern_index(schema_editor, old_name, new_name):
+    if schema_editor.connection.vendor != "postgresql":
+        return
+
+    schema_editor.execute(
+        f"ALTER INDEX IF EXISTS {schema_editor.quote_name(old_name)} "
+        f"RENAME TO {schema_editor.quote_name(new_name)}"
+    )
+
+
+def rename_catalog_id_pattern_index(apps, schema_editor):
+    _rename_ncesschool_pattern_index(
+        schema_editor,
+        "programs_ncesschool_ncessch_8eb3443a_like",
+        "programs_ncesschool_catalog_id_like",
+    )
+
+
+def restore_catalog_id_pattern_index(apps, schema_editor):
+    _rename_ncesschool_pattern_index(
+        schema_editor,
+        "programs_ncesschool_catalog_id_like",
+        "programs_ncesschool_ncessch_8eb3443a_like",
+    )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -24,6 +50,10 @@ class Migration(migrations.Migration):
                 primary_key=True,
                 serialize=False,
             ),
+        ),
+        migrations.RunPython(
+            rename_catalog_id_pattern_index,
+            restore_catalog_id_pattern_index,
         ),
         migrations.AddField(
             model_name="ncesschool",
