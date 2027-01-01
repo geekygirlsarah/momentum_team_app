@@ -18,7 +18,7 @@ from programs.models import NCESSchool
 
 PUBLIC_REQUIRED_COLUMNS = {"NCESSCH", "LEAID", "NAME"}
 PRIVATE_REQUIRED_COLUMNS = {"PPIN", "NAME"}
-COUNTER_DISPLAY_ROWS = 50
+COUNTER_DISPLAY_ROWS = 400
 
 
 @dataclass
@@ -321,8 +321,8 @@ class Command(BaseCommand):
         else:
             if not ppin:
                 return "missing PPIN"
-            if not ppin.isdigit():
-                return f"PPIN must be digits (got {ppin!r})"
+            if not ppin.isascii() or not ppin.isalnum():
+                return f"PPIN must be alphanumeric (got {ppin!r})"
             if len(ppin) > 8:
                 return f"PPIN too long ({len(ppin)} chars)"
         if not name:

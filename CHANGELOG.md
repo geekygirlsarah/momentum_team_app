@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-31
 
 ### Changed
+- Private-school imports now accept alphanumeric PPIN identifiers instead of incorrectly rejecting schools whose IDs contain letters.
 - The shared NCES school catalog now supports public and private schools, including their separate identifiers, FIPS codes, district fields, and statistical-geography fields. The importer accepts each source CSV separately while keeping existing public catalog links stable.
 - Parents can sign up linked students for trips and manage their travel choices without a student login; approval and signed permission forms remain separate.
 - Approved typed application answers now appear on the linked student's profile for Lead Mentors, alongside answers from legacy conversions.

@@ -28,6 +28,8 @@ the school year of every record; the importer stores each row's `SCHOOLYEAR`.
 ## Catalog fields
 
 Identifiers and geographic codes are stored as text to preserve leading zeroes.
+Private-school PPINs may contain letters as well as digits (for example,
+`A0100026`); they are preserved as supplied, not converted to numbers.
 
 | Source fields | Model fields | Meaning |
 | --- | --- | --- |

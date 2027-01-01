@@ -256,6 +256,43 @@ class ImportNCESSchoolsCommandTests(TestCase):
         self.assertIn("unchanged: 1", out)
         self.assertEqual(NCESSchool.objects.count(), 1)
 
+    def test_imports_alphanumeric_ppin_without_changing_identifier(self):
+        path = self._write_csv(
+            [{"PPIN": "A0100026", "NAME": "Private Academy"}],
+            fieldnames=["PPIN", "NAME"],
+        )
+
+        preview = self._call(path)
+        self.assertIn("created: 1", preview)
+        self.assertFalse(NCESSchool.objects.exists())
+
+        out = self._call(path, "--commit")
+        self.assertIn("created: 1", out)
+        school = NCESSchool.objects.get(pk="PPINA0100026")
+        self.assertEqual(school.ppin, "A0100026")
+        self.assertIsNone(school.ncessch)
+
+        out = self._call(path, "--commit")
+        self.assertIn("unchanged: 1", out)
+        self.assertEqual(NCESSchool.objects.count(), 1)
+
+    def test_reports_invalid_private_identifiers(self):
+        path = self._write_csv(
+            [
+                {"PPIN": "", "NAME": "Missing ID"},
+                {"PPIN": "A01000260", "NAME": "Long ID"},
+                {"PPIN": "A010-026", "NAME": "Invalid characters"},
+            ],
+            fieldnames=["PPIN", "NAME"],
+        )
+
+        out = self._call(path, "--commit")
+        self.assertIn("invalid: 3", out)
+        self.assertIn("missing PPIN", out)
+        self.assertIn("PPIN too long", out)
+        self.assertIn("PPIN must be alphanumeric", out)
+        self.assertFalse(NCESSchool.objects.exists())
+
     def test_reports_invalid_and_duplicate_rows_without_guessing(self):
         path = self._write_csv(
             [
