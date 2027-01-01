@@ -7,6 +7,61 @@ from programs.constants import STATE_CHOICES
 from programs.validators import validate_zip_code
 
 
+class NCESSchool(models.Model):
+    """Shared, read-only NCES public school catalog record.
+
+    This is reference data (not organization-owned). Identifiers are stored as
+    text to preserve leading zeroes from the source CSV.
+    """
+
+    ncessch = models.CharField(
+        max_length=12,
+        primary_key=True,
+        help_text="NCES school ID (NCESSCH). Kept as text to preserve leading zeroes.",
+    )
+    lea_id = models.CharField(
+        max_length=7,
+        db_index=True,
+        verbose_name="LEAID",
+        help_text="NCES district/local education agency ID. Kept as text; not a district name.",
+    )
+    name = models.CharField(max_length=60, db_index=True)
+    street = models.CharField(max_length=60, blank=True, default="")
+    city = models.CharField(max_length=30, blank=True, default="", db_index=True)
+    state = models.CharField(max_length=2, blank=True, default="", db_index=True)
+    zip_code = models.CharField(max_length=5, blank=True, default="")
+    county_name = models.CharField(max_length=100, blank=True, default="")
+    locale_code = models.CharField(max_length=2, blank=True, default="")
+    latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    source_school_year = models.CharField(
+        max_length=9,
+        blank=True,
+        default="",
+        help_text="School year from the NCES source file (for example, 2024-2025).",
+    )
+
+    class Meta:
+        ordering = ["name", "state", "city", "ncessch"]
+        verbose_name = "NCES school"
+        verbose_name_plural = "NCES schools"
+
+    def __str__(self):
+        location = ", ".join(part for part in [self.city, self.state] if part)
+        if location:
+            return f"{self.name} ({location})"
+        return self.name
+
+    @property
+    def display_location(self):
+        parts = [self.city, self.state, self.zip_code]
+        return ", ".join(part for part in parts if part)
+
+
 class SchoolDistrict(models.Model):
     organization = models.ForeignKey(
         "organizations.Organization",

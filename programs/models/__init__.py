@@ -62,7 +62,7 @@ from .programs import (
     ProgramQuerySet,
     _program_document_upload_to,
 )
-from .schools import RaceEthnicity, School, SchoolDistrict
+from .schools import NCESSchool, RaceEthnicity, School, SchoolDistrict
 from .student_photo_retention import StudentPhotoRetentionInventory
 from .students import (
     Student,
@@ -102,6 +102,7 @@ __all__ = [
     "MentorOnboardingApprovalConfirmation",
     "MentorOnboardingStep",
     "MentorOnboardingStepCompletion",
+    "NCESSchool",
     "Notification",
     "OrganizationManager",
     "OrganizationQuerySet",
