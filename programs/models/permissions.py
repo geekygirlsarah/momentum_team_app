@@ -31,6 +31,7 @@ class RolePermission(models.Model):
         ("parents_emergency", "Student - Parents/Emergency Contacts"),
         ("other_details", "Student - Other Details"),
         ("attendance", "Student - Attendance"),
+        ("attendance_export", "Student - Attendance export"),
         ("adult_info", "Adult - Info"),
         ("payments", "Payments - General"),
         ("sliding_scale", "Payments - Sliding Scale"),

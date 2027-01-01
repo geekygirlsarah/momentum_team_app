@@ -1,12 +1,20 @@
+import csv
 import json
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
+from io import StringIO
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.core.exceptions import PermissionDenied
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from attendance.models import AttendanceSession
+from attendance.views.hours_chart import attendance_program_export_view
+from organizations.models import Organization
+from organizations.utils import update_organization_settings
 from outreach.models import OutreachSignup
 from outreach.tests.factories import create_outreach_event
 from programs.models import (
@@ -21,10 +29,283 @@ from programs.models import (
 from .base import (
     make_lead_mentor_user,
     make_mentor_user,
+    make_parent_user,
     make_program,
     make_student,
     scoped_test_login,
 )
+
+
+@override_settings(MOMENTUM_ROOT_DOMAIN="localhost", ALLOWED_HOSTS=["*"])
+class ProgramAttendanceExportTests(TestCase):
+    def setUp(self):
+        clock = patch(
+            "django.utils.timezone.now",
+            return_value=datetime(2026, 3, 8, 12, tzinfo=ZoneInfo("UTC")),
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.program = make_program(
+            name="Export Program",
+            start_date=date(2026, 3, 7),
+            end_date=date(2026, 3, 9),
+        )
+        self.org = self.program.organization
+        update_organization_settings(self.org, {"time_zone": "America/New_York"})
+        self.zone = ZoneInfo("America/New_York")
+        self.student = make_student(
+            legal_first_name="Private Legal",
+            preferred_first_name="Alice",
+            last_name="Smith",
+            personal_email="private@example.test",
+        )
+        self.other_student = make_student(
+            legal_first_name="Bob",
+            preferred_first_name="",
+            last_name="Jones",
+        )
+        for student in (self.student, self.other_student):
+            Enrollment.objects.create(
+                student=student, program=self.program, active=True
+            )
+        self.mentor = make_mentor_user()
+        RolePermission.objects.create(
+            organization=self.org,
+            role="Mentor",
+            section="attendance_export",
+            can_read=True,
+            can_write=False,
+        )
+        scoped_test_login(
+            self.client, self.mentor, host=f"{self.org.subdomain}.localhost"
+        )
+        self.url = reverse("attendance_program_export", args=[self.program.pk])
+
+    def timestamp(self, day, hour, minute=0):
+        return datetime(2026, 3, day, hour, minute, tzinfo=self.zone)
+
+    def session(self, student, check_in, check_out, **kwargs):
+        return AttendanceSession.objects.create(
+            organization=self.org,
+            program=self.program,
+            student=student,
+            check_in=check_in,
+            check_out=check_out,
+            **kwargs,
+        )
+
+    def test_mentor_export_contains_only_names_and_program_window_attendance(self):
+        self.session(self.student, self.timestamp(7, 9), self.timestamp(7, 11))
+        self.session(self.other_student, self.timestamp(6, 23), self.timestamp(7, 1))
+        self.session(self.student, self.timestamp(9, 23), self.timestamp(10, 1))
+        self.session(self.other_student, self.timestamp(8, 10), None)
+        self.session(self.student, self.timestamp(6, 8), self.timestamp(6, 9))
+        self.session(self.student, self.timestamp(10, 1), self.timestamp(10, 2))
+        AttendanceSession.objects.create(
+            organization=self.org,
+            program=self.program,
+            visitor_name="Private Visitor",
+            check_in=self.timestamp(7, 9),
+            check_out=self.timestamp(7, 10),
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv")
+        rows = list(csv.reader(StringIO(response.content.decode())))
+        self.assertEqual(
+            rows[0],
+            ["First name", "Last name", "Check-in", "Check-out", "Duration (minutes)"],
+        )
+        self.assertEqual(
+            rows[1:],
+            [
+                ["Bob", "Jones", "2026-03-07 00:00", "2026-03-07 01:00", "60"],
+                ["Alice", "Smith", "2026-03-07 09:00", "2026-03-07 11:00", "120"],
+                ["Bob", "Jones", "2026-03-08 10:00", "", ""],
+                ["Alice", "Smith", "2026-03-09 23:00", "2026-03-10 00:00", "60"],
+            ],
+        )
+        self.assertNotContains(response, "Private Legal")
+        self.assertNotContains(response, "private@example.test")
+        self.assertNotContains(response, "Private Visitor")
+
+    def test_export_rejects_other_roles_and_revoked_attendance_permission(self):
+        parent = make_parent_user()
+        scoped_test_login(self.client, parent)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+        student_user = User.objects.create_user(username="student")
+        make_student(user=student_user)
+        scoped_test_login(self.client, student_user, organization=self.org)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+        scoped_test_login(self.client, self.mentor)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        updated = RolePermission.objects.filter(
+            organization=self.org, role="Mentor", section="attendance"
+        ).update(can_read=False)
+        self.assertEqual(updated, 1)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_lead_mentor_can_export(self):
+        lead = make_lead_mentor_user()
+        scoped_test_login(self.client, lead)
+        RolePermission.objects.filter(
+            organization=self.org, role="Mentor", section="attendance_export"
+        ).update(can_read=False)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_mentor_export_requires_organization_export_permission(self):
+        permission = RolePermission.objects.get(
+            organization=self.org, role="Mentor", section="attendance_export"
+        )
+        permission.delete()
+        chart_url = reverse("attendance_hours_chart")
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertNotContains(
+            self.client.get(chart_url, {"program_id": self.program.pk}), self.url
+        )
+        permission.pk = None
+        permission.organization = Organization.objects.create(
+            name="Other permissions", subdomain="other-export-permissions"
+        )
+        permission.save()
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_cross_organization_program_and_inconsistent_rows_are_excluded(self):
+        foreign_org = Organization.objects.create(
+            name="Other Attendance Org", subdomain="other-attendance"
+        )
+        foreign_program = Program.objects.create(
+            organization=foreign_org,
+            name="Foreign Program",
+            active=True,
+            start_date=self.program.start_date,
+            end_date=self.program.end_date,
+        )
+        foreign_student = Student.objects.create(
+            organization=foreign_org, legal_first_name="Foreign", last_name="Student"
+        )
+        foreign_program.features.add(*self.program.features.all())
+        Enrollment.objects.create(
+            organization=self.org,
+            student=foreign_student,
+            program=self.program,
+            active=True,
+        )
+        self.session(foreign_student, self.timestamp(7, 9), self.timestamp(7, 10))
+        AttendanceSession.objects.create(
+            organization=foreign_org,
+            program=self.program,
+            student=self.student,
+            check_in=self.timestamp(7, 9),
+            check_out=self.timestamp(7, 10),
+        )
+        local_student = make_student(
+            legal_first_name="Wrong Enrollment", last_name="Person"
+        )
+        enrollment = Enrollment.objects.create(
+            student=local_student, program=self.program, active=True
+        )
+        Enrollment.objects.filter(pk=enrollment.pk).update(organization=foreign_org)
+        self.session(local_student, self.timestamp(7, 9), self.timestamp(7, 10))
+        foreign_url = reverse("attendance_program_export", args=[foreign_program.pk])
+
+        foreign_response = self.client.get(foreign_url)
+        self.assertRedirects(
+            foreign_response, reverse("home"), fetch_redirect_response=False
+        )
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(list(csv.reader(StringIO(response.content.decode())))), 1)
+
+    def test_only_active_enrollments_and_selected_program_are_exported(self):
+        inactive = make_student(legal_first_name="Inactive", preferred_first_name="")
+        graduated = make_student(
+            legal_first_name="Graduated", preferred_first_name="", graduated=True
+        )
+        Enrollment.objects.create(student=inactive, program=self.program, active=False)
+        Enrollment.objects.create(student=graduated, program=self.program, active=True)
+        self.session(inactive, self.timestamp(7, 9), self.timestamp(7, 10))
+        self.session(graduated, self.timestamp(7, 9), self.timestamp(7, 10))
+        other_program = make_program(name="Other program")
+        AttendanceSession.objects.create(
+            organization=self.org,
+            program=other_program,
+            student=self.student,
+            check_in=self.timestamp(7, 9),
+            check_out=self.timestamp(7, 10),
+        )
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(list(csv.reader(StringIO(response.content.decode())))), 1)
+
+    def test_csv_escapes_formula_names_and_uses_elapsed_time_across_dst(self):
+        self.student.preferred_first_name = "=First"
+        self.student.last_name = "+Last"
+        self.student.save(update_fields=["preferred_first_name", "last_name"])
+        self.session(self.student, self.timestamp(8, 1, 30), self.timestamp(8, 3, 30))
+        self.session(self.student, self.timestamp(6, 23), self.timestamp(7, 0))
+        self.session(self.student, self.timestamp(10, 0), self.timestamp(10, 1))
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        rows = list(csv.reader(StringIO(response.content.decode())))
+        self.assertEqual(
+            rows[1:],
+            [["'=First", "'+Last", "2026-03-08 01:30", "2026-03-08 03:30", "60"]],
+        )
+
+    def test_export_requires_attendance_feature(self):
+        self.program.features.clear()
+        response = self.client.get(self.url)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+
+    def test_export_requires_resolved_organization(self):
+        request = RequestFactory().get(self.url)
+        request.user = self.mentor
+        request.organization = None
+        with self.assertRaises(PermissionDenied):
+            attendance_program_export_view(request, self.program.pk)
+
+    def test_export_requires_both_program_dates(self):
+        scoped_test_login(self.client, make_lead_mentor_user())
+        for start, end in (
+            (None, self.program.end_date),
+            (self.program.start_date, None),
+            (self.program.end_date, self.program.start_date),
+            (self.program.start_date, date.max),
+        ):
+            with self.subTest(start=start, end=end):
+                Program.objects.filter(pk=self.program.pk).update(
+                    start_date=start, end_date=end
+                )
+                response = self.client.get(self.url)
+                self.assertEqual(response.status_code, 400)
+                self.assertContains(response, "start and end dates", status_code=400)
+                chart = self.client.get(
+                    reverse("attendance_hours_chart"), {"program_id": self.program.pk}
+                )
+                self.assertNotContains(chart, self.url)
+                self.assertContains(chart, "Set valid program start and end dates")
+
+    def test_export_link_is_available_only_to_mentors_for_selected_program(self):
+        chart_url = reverse("attendance_hours_chart")
+        self.assertNotContains(self.client.get(chart_url), self.url)
+        self.assertContains(
+            self.client.get(chart_url, {"program_id": self.program.pk}), self.url
+        )
+        parent = make_parent_user()
+        scoped_test_login(self.client, parent)
+        self.assertNotContains(
+            self.client.get(chart_url, {"program_id": self.program.pk}), self.url
+        )
 
 
 class AttendanceHoursChartViewTests(TestCase):

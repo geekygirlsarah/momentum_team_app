@@ -129,6 +129,18 @@
   </div>
 
   {% if selected_program %}
+    {% if can_export_program_attendance %}
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+    {% if has_valid_export_dates %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'attendance_program_export' selected_program.id %}">
+      <i class="bi bi-download me-1"></i>Export program attendance (CSV)
+    </a>
+    <small class="text-muted">Attendance for active students during the program's dates; chart filters do not apply. Times use the organization's time zone.</small>
+    {% else %}
+    <small class="text-muted">Set valid program start and end dates to export attendance.</small>
+    {% endif %}
+  </div>
+    {% endif %}
     {% if student_list %}
   {# ── Stats row ── #}
   <div class="row g-3 mb-4">

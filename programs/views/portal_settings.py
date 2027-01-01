@@ -106,6 +106,7 @@ ROLE_PERMISSION_SECTION_GROUPS = (
             "parents_emergency",
             "other_details",
             "attendance",
+            "attendance_export",
         ),
     },
     {"name": "Adult", "sections": ("adult_info",)},
@@ -146,6 +147,7 @@ ROLE_PERMISSION_DESCRIPTIONS = {
     "parents_emergency": "Student parent, guardian, and emergency contacts.",
     "other_details": "Additional student profile details.",
     "attendance": "Student attendance and participation records.",
+    "attendance_export": "Download program attendance for active students; requires attendance read access.",
     "adult_info": "Adult profiles and contact information.",
     "payments": "Payment records and account balances.",
     "sliding_scale": "Sliding-scale eligibility and award details.",
@@ -691,7 +693,11 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
                         "can_read": role_code == "Mentor",
                         "can_write": False,
                     }
-                elif section_code in ("mail_merge", "program_groups"):
+                elif section_code in (
+                    "mail_merge",
+                    "program_groups",
+                    "attendance_export",
+                ):
                     defaults = {"can_read": False, "can_write": False}
                 RolePermission.objects.get_or_create(
                     organization=org,
@@ -719,16 +725,15 @@ class PortalSettingsView(LoginRequiredMixin, LeadMentorRequiredMixin, View):
         }
         for section_code, section_name in sections:
             active_column = ORDERS_SECTIONS.get(section_code)
-            is_mail_merge = section_code == "mail_merge"
+            is_read_only = section_code in ("mail_merge", "attendance_export")
             mentor_only = section_code in (
                 "mail_merge",
+                "attendance_export",
                 "program_groups",
                 "travel_details",
             )
-            uses_read = (
-                is_mail_merge or active_column is None or active_column == "view"
-            )
-            uses_write = not is_mail_merge and (
+            uses_read = is_read_only or active_column is None or active_column == "view"
+            uses_write = not is_read_only and (
                 active_column is None or active_column != "view"
             )
             item = {
@@ -1069,7 +1074,7 @@ class PortalPermissionsUpdateView(LoginRequiredMixin, LeadMentorRequiredMixin, V
                 write_key = f"write_{perm.id}"
                 perm.can_read = read_key in request.POST
                 perm.can_write = write_key in request.POST
-            if perm.section == "mail_merge":
+            if perm.section in ("mail_merge", "attendance_export"):
                 perm.can_write = False
             if org and perm.organization is None:
                 perm.organization = org

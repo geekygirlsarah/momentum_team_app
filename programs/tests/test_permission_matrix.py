@@ -80,6 +80,7 @@ class PermissionMatrixTests(TestCase):
         cls.finance_sections = {"payments", "sliding_scale", "fees"}
         cls.mentor_only_sections = {
             "mail_merge",
+            "attendance_export",
             "team_assignments",
             "program_groups",
             "badge_award",
@@ -88,6 +89,7 @@ class PermissionMatrixTests(TestCase):
         }
         cls.mentor_default_no_read = {
             "attendance",
+            "attendance_export",
             "mail_merge",
             "team_assignments",
             "program_groups",
@@ -97,6 +99,7 @@ class PermissionMatrixTests(TestCase):
         cls.no_write_except_lead = {
             "background_checks",
             "mail_merge",
+            "attendance_export",
             "payments",
             "sliding_scale",
             "fees",

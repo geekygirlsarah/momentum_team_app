@@ -109,6 +109,40 @@ class SettingsUIImprovementsTests(TestCase):
             color="#0d6efd",
         )
 
+    def test_mentor_attendance_export_permission_is_off_and_configurable(self):
+        self._login(self.lead_user)
+        response = self.client.get(
+            reverse("role_permission_settings"), {"tab": "permissions"}
+        )
+        permission = RolePermission.objects.get(
+            organization=self.organization, role="Mentor", section="attendance_export"
+        )
+        self.assertFalse(permission.can_read)
+        self.assertContains(response, f'name="perm_{permission.pk}"')
+        self.assertContains(response, "Attendance export")
+        row = next(
+            item
+            for item in response.context["grouped_permissions"]
+            if item["name"] == "Student - Attendance export"
+        )
+        self.assertIsNone(row["parent"])
+        self.assertIsNone(row["student"])
+        self.assertTrue(row["uses_read"])
+        self.assertFalse(row["uses_write"])
+        self.client.post(
+            reverse("portal_permissions_update"),
+            {f"perm_{permission.pk}": "read"},
+        )
+        permission.refresh_from_db()
+        self.assertTrue(permission.can_read)
+        self.assertFalse(permission.can_write)
+        self.client.post(
+            reverse("portal_permissions_update"),
+            {f"perm_{permission.pk}": "none"},
+        )
+        permission.refresh_from_db()
+        self.assertFalse(permission.can_read)
+
     def _login(self, user, organization=None, host=None):
         organization = organization or self.organization
         update_organization_settings(

@@ -373,6 +373,11 @@ def can_user_read(user, section, obj=None, org=None):
         return perm.can_read if perm else True
     if section == "program_groups" and role != "Mentor":
         return False
+    if section == "attendance_export":
+        if role != "Mentor":
+            return False
+        perm = _get_role_permission(role, section, org=org, user=user)
+        return perm.can_read if perm else False
     if section == "mail_merge" and role != "Mentor":
         return False
 
@@ -624,7 +629,7 @@ def can_user_write(user, section, obj=None, org=None):
         return False
     if section == "program_groups" and role != "Mentor":
         return False
-    if section == "mail_merge":
+    if section in ("mail_merge", "attendance_export"):
         return False
 
     # Travel: students and mentors may sign up (mentors to go along, students

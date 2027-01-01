@@ -206,6 +206,11 @@ write shortcuts.
 - Read and write access to `attendance` (marking presence, operating sign-outs, closing stale sessions).
 - Deletion of records is restricted (`can_user_delete` is Lead Mentor only).
 
+Program attendance CSV downloads require both attendance-read access and the
+separate organization-specific Attendance export permission, which defaults to
+off for mentors. Lead Mentors retain access; students can export their own
+attendance independently of this bulk-export setting.
+
 Program group management has its own **Programs - Groups** permission. Mentors
 default to no access; read permits viewing the program's groups, and read/write
 permits creating and editing them in active or upcoming programs. Deletion is
