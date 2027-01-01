@@ -12,6 +12,9 @@
       <div class="text-muted small">Master directory of educational institutions attended by students</div>
     </div>
     <div class="d-flex align-items-center gap-2">
+      {% if current_org_role == 'LeadMentor' %}
+        <a class="btn btn-outline-primary" href="{% url 'school_reconciliation' %}">Reconcile NCES schools</a>
+      {% endif %}
       {% if perms.programs.add_school or current_org_role == 'LeadMentor' %}
         <a class="btn btn-primary" href="{% url 'school_create' %}">
           <i class="bi bi-plus-lg me-1"></i>Add School

@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from applications.forms import MentorInfoForm, ParentInfoForm, StudentInfoForm
 from programs.forms import StudentForm
-from programs.models import Adult, School, Student
+from programs.models import Adult, NCESSchool, Student
 
 # Applicant/student forms reject dates of birth that imply an age over 18, so
 # DOBs are anchored to today rather than hardcoded to a fixed year (which would
@@ -16,9 +16,6 @@ _STUDENT_DOB = (date.today() - timedelta(days=15 * 365)).strftime("%Y-%m-%d")
 
 
 class PhoneValidationTestCase(TestCase):
-    def setUp(self):
-        School.objects.get_or_create(name="Pittsburgh High")
-
     def test_student_model_phone_validation(self):
         date_of_birth_year = date.today().year - 12
         student = Student(
@@ -143,7 +140,9 @@ class PhoneValidationTestCase(TestCase):
                 "zip_code": "15213",
                 "tshirt_size": "M",
                 "date_of_birth": _STUDENT_DOB,
-                "school_name": "Pittsburgh High",
+                "school_name": NCESSchool.objects.create(
+                    catalog_id="123456789012", name="Pittsburgh High"
+                ).pk,
                 "grade": "9",
             }
         )

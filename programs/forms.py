@@ -47,6 +47,8 @@ from .widgets import DualListboxWidget
 
 
 class StudentForm(forms.ModelForm):
+    clear_legacy_school_on_selection = True
+
     # Expose reverse M2M to Adults so edits on Student reflect on Adult.students
     parents = forms.ModelMultipleChoiceField(
         queryset=Adult.objects.none(),
@@ -91,6 +93,8 @@ class StudentForm(forms.ModelForm):
             "updated_at",
             "primary_contact_relationship",
             "secondary_contact_relationship",
+            # Legacy org-owned school link; kept during NCES transition.
+            "school",
             # Multi-tenant org scoping is system-managed for now (the portal
             # hardcodes the single organization), not a mentor-editable field.
             "organization",
@@ -103,6 +107,14 @@ class StudentForm(forms.ModelForm):
             "directory_consent": forms.CheckboxInput(
                 attrs={"class": "form-check-input"}
             ),
+        }
+        labels = {
+            "nces_school": "School (NCES catalog)",
+            "school_name_other": "School name (if not listed)",
+        }
+        help_texts = {
+            "nces_school": "Search and select a school from the NCES catalog.",
+            "school_name_other": "Use only when the school is not in the catalog.",
         }
 
     def __init__(self, *args, **kwargs):
@@ -220,6 +232,36 @@ class StudentForm(forms.ModelForm):
                 "Auto-calculated from Grade, but you may override if needed."
             )
 
+        # NCES school selector: bounded list (selected value only) + search endpoint.
+        if "nces_school" in self.fields:
+            from .models import NCESSchool
+
+            selected = None
+            if self.is_bound:
+                selected = (self.data.get(self.add_prefix("nces_school")) or "").strip()
+            elif getattr(self.instance, "nces_school_id", None):
+                selected = self.instance.nces_school_id
+            elif self.initial.get("nces_school"):
+                selected = str(self.initial.get("nces_school")).strip()
+            qs = NCESSchool.objects.none()
+            if selected:
+                qs = NCESSchool.objects.filter(pk=selected)
+            self.fields["nces_school"].queryset = qs.order_by("name", "state", "city")
+            self.fields["nces_school"].widget.attrs.setdefault("class", "form-select")
+            self.fields["nces_school"].widget.attrs.setdefault(
+                "data-nces-school-search", "1"
+            )
+            self.fields["nces_school"].required = False
+        if "school_name_other" in self.fields:
+            self.fields["school_name_other"].required = False
+        if "school_name_other" in self.fields:
+            self.fields["school_name_other"].widget.attrs.setdefault(
+                "class", "form-control"
+            )
+            self.fields["school_name_other"].widget.attrs.setdefault(
+                "placeholder", "Type school name if not listed"
+            )
+
     def clean(self):
         cleaned = super().clean()
         p = cleaned.get("primary_contact")
@@ -229,6 +271,17 @@ class StudentForm(forms.ModelForm):
                 "secondary_contact",
                 "Secondary contact must be different from Primary contact.",
             )
+
+        # School fields: NCES catalog selection takes precedence; free text is
+        # only for schools not in the catalog. Never create org-owned School rows.
+        nces_school = cleaned.get("nces_school")
+        other = (cleaned.get("school_name_other") or "").strip()
+        if nces_school and other:
+            self.add_error(
+                "school_name_other",
+                "Clear the unlisted school name when an NCES school is selected.",
+            )
+        cleaned["school_name_other"] = "" if nces_school else (other or None)
         return cleaned
 
     def _clean_fields(self):
@@ -275,6 +328,11 @@ class StudentForm(forms.ModelForm):
                 instance.primary_contact = self.cleaned_data.get("primary_contact")
             if "secondary_contact" in self.fields:
                 instance.secondary_contact = self.cleaned_data.get("secondary_contact")
+            if self.clear_legacy_school_on_selection and (
+                self.cleaned_data.get("nces_school")
+                or self.cleaned_data.get("school_name_other")
+            ):
+                instance.school = None
         # Coordinate with other profile-email writers (the application
         # wizard, imports, alumni conversion, merges) before writing, so a
         # concurrent writer for the same organization/email can't interleave
@@ -300,13 +358,49 @@ class StudentForm(forms.ModelForm):
 
 
 class AdminStudentForm(StudentForm):
-    """StudentForm variant used by Django admin so the linked User account
-    stays editable there (the portal intentionally never exposes it)."""
+    """Admin form with explicit control of account and legacy school links."""
+
+    # These pickers are not rendered in admin and must not clear relationships.
+    parents = None
+    primary_contact = None
+    secondary_contact = None
+    clear_legacy_school_on_selection = False
+
+    class Meta(StudentForm.Meta):
+        exclude = [field for field in StudentForm.Meta.exclude if field != "school"]
+        labels = {**StudentForm.Meta.labels, "school": "Legacy school"}
+        help_texts = {
+            **StudentForm.Meta.help_texts,
+            "school": (
+                "For reconciliation, clear both the NCES school and the "
+                "unlisted school name."
+            ),
+        }
 
     def __init__(self, *args, **kwargs):
         kwargs.pop("user", None)
         kwargs.setdefault("include_user", True)
         super().__init__(*args, **kwargs)
+        if "school" in self.fields:
+            organization = (
+                self.instance.organization
+                if self.instance.pk and self.instance.organization_id
+                else None
+            )
+            self.fields["school"].queryset = (
+                School.objects.for_organization(organization)
+                if organization
+                else School.objects.none()
+            )
+
+    def _clean_fields(self):
+        super()._clean_fields()
+        for name in ("school", "nces_school", "school_name_other"):
+            field = self.fields.get(name)
+            if field and field.widget.value_omitted_from_data(
+                self.data, self.files, self.add_prefix(name)
+            ):
+                self.cleaned_data[name] = getattr(self.instance, name)
 
 
 class AddExistingStudentToProgramForm(forms.Form):

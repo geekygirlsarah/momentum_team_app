@@ -365,13 +365,24 @@ class StudentsBySchoolView(LoginRequiredMixin, ListView):
                 qs = Student.objects.none()
 
         return (
-            qs.select_related("school")
+            qs.select_related("school", "nces_school")
             .annotate(
                 sort_first=Coalesce(
                     NullIf("preferred_first_name", Value("")), "legal_first_name"
                 ),
             )
-            .order_by("school__name", Lower("sort_first"), Lower("last_name"))
+            .order_by(
+                Lower(
+                    Coalesce(
+                        "nces_school__name",
+                        "school_name_other",
+                        "school__name",
+                        Value(""),
+                    )
+                ),
+                Lower("sort_first"),
+                Lower("last_name"),
+            )
         )
 
     def get_context_data(self, **kwargs):
@@ -380,11 +391,18 @@ class StudentsBySchoolView(LoginRequiredMixin, ListView):
         ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
         grouped = {}
         for s in ctx["students"]:
-            label = s.school.name if s.school_id else "No School"
+            if getattr(s, "nces_school_id", None):
+                label = str(s.nces_school)
+            elif (getattr(s, "school_name_other", None) or "").strip():
+                label = f"{s.school_name_other.strip()} (not listed)"
+            elif s.school_id:
+                label = s.school.name
+            else:
+                label = "No School"
             grouped.setdefault(label, []).append(s)
-        # Sort by school label
+        # Sort by school label, keeping "No School" last.
         ctx["grouped"] = sorted(
-            grouped.items(), key=lambda kv: (kv[0] == "No School", kv[0])
+            grouped.items(), key=lambda kv: (kv[0] == "No School", kv[0].lower())
         )
         return ctx
 

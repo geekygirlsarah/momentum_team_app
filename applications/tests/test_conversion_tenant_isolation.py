@@ -185,9 +185,9 @@ class ApplicationConversionTenantIsolationTests(TestCase):
         student = convert_application_to_student(application)
 
         self.assertEqual(student.organization_id, self.alpha.pk)
-        self.assertIsNotNone(student.school_id)
-        self.assertNotEqual(student.school_id, foreign_school.pk)
-        self.assertEqual(student.school.organization_id, self.alpha.pk)
+        self.assertIsNone(student.school_id)
+        self.assertEqual(student.school_name_other, foreign_school.name)
+        self.assertFalse(School.objects.filter(organization=self.alpha).exists())
 
     def test_mentor_conversion_does_not_update_foreign_adult_match(self):
         foreign_mentor = Adult.objects.create(

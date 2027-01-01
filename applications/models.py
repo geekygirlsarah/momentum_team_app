@@ -680,6 +680,14 @@ class ApplicationStudentDraft(models.Model):
     can_receive_texts = models.BooleanField(blank=True, null=True)
     directory_consent = models.BooleanField(blank=True, null=True)
 
+    nces_school = models.ForeignKey(
+        "programs.NCESSchool",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="application_student_drafts",
+        help_text="NCES school catalog match (shared reference data).",
+    )
     school_name = models.CharField(max_length=150, blank=True, null=True)
     school_not_listed = models.BooleanField(blank=True, null=True)
     grade = models.PositiveSmallIntegerField(blank=True, null=True)

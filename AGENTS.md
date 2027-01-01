@@ -82,6 +82,19 @@ For logic and behavior changes:
 5. Refactor only after tests are green.
 6. Run proportionate checks, then review the diff and report results.
 
+## Running the Server and Tests (PyCharm First)
+
+- Prefer PyCharm's saved Run/Debug configurations and test runner for starting
+  the dev server and running Django tests (5,500+ tests).
+- Default to **parallel** tests for routine runs; use the **serial**
+  config only when diagnosing ordering, locking, or isolation failures.
+- Provide raw CLI commands only when they add clear value—such as migration
+  checks (`makemigrations --check`, `migrate --check --plan`), lint/format
+  (`flake8`, `black`, `isort`), security scans (`bandit`), frontend tests, or
+  one-off management commands.
+- If no PyCharm config fits a task, say so briefly and offer the closest
+  command as a fallback.
+- 
 ### Commands
 
 Always use `--parallel auto` for Django tests (5,500+ tests; sequential runs take ~10 minutes).

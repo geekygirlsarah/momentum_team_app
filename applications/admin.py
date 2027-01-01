@@ -13,6 +13,7 @@ from .models import Application
 class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     list_display = (
         "application_id",
+        "organization",
         "applicant_type",
         "email",
         "program",
@@ -26,6 +27,7 @@ class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     search_fields = ("application_id", "email")
     readonly_fields = (
         "application_id",
+        "organization",
         "email_verified_at",
         "otp_hash",
         "otp_expires_at",
@@ -35,6 +37,8 @@ class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
         "submitted_at",
         "reviewed_at",
         "reviewed_by",
+        "applicant_progress_at",
+        "superseded_at",
     )
     fieldsets = (
         (
@@ -42,6 +46,7 @@ class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
             {
                 "fields": (
                     "application_id",
+                    "organization",
                     "applicant_type",
                     "email",
                     "program",
@@ -80,7 +85,13 @@ class ApplicationAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
             "Audit",
             {
                 "classes": ("collapse",),
-                "fields": ("created_at", "updated_at", "submitted_at"),
+                "fields": (
+                    "created_at",
+                    "updated_at",
+                    "submitted_at",
+                    "applicant_progress_at",
+                    "superseded_at",
+                ),
             },
         ),
     )

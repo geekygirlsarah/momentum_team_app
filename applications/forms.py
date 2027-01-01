@@ -17,7 +17,7 @@ from programs.constants import (
     STATE_CHOICES,
     TSHIRT_SIZE_CHOICES,
 )
-from programs.models import Program, ProgramDocument, RaceEthnicity, School, Student
+from programs.models import Program, ProgramDocument, RaceEthnicity, Student
 from programs.utils import calculate_graduation_year, get_academic_year_ending
 from programs.utils.uploads import validate_upload
 from programs.validators import validate_phone_number, validate_zip_code
@@ -309,6 +309,15 @@ class StudentInfoForm(forms.Form):
         label="Student's school",
         required=True,
         widget=forms.Select(attrs=_select_attrs),
+        help_text='Search the NCES school catalog. Choose "My school isn\'t listed" if needed.',
+    )
+    school_name_other = forms.CharField(
+        label="School name (if not listed)",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(
+            attrs={**_text_attrs, "placeholder": "Type your school name"}
+        ),
     )
     grade = forms.ChoiceField(
         label="Grade (K–12)",
@@ -339,8 +348,31 @@ class StudentInfoForm(forms.Form):
             except forms.ValidationError as exc:
                 self.add_error("grade", exc)
 
-        if not cleaned.get("school_name"):
+        school_value = (cleaned.get("school_name") or "").strip()
+        other_name = (cleaned.get("school_name_other") or "").strip()
+        cleaned["school_name_other"] = other_name
+        if not school_value:
             self.add_error("school_name", "Please select a school.")
+        elif school_value == NOT_LISTED_SCHOOL:
+            if not other_name:
+                self.add_error(
+                    "school_name_other",
+                    "Please enter the school name when it is not listed.",
+                )
+            cleaned["school_catalog_id"] = None
+            cleaned["school_not_listed"] = True
+        else:
+            from programs.models import NCESSchool
+
+            nces_school = NCESSchool.objects.filter(pk=school_value).first()
+            if nces_school is None:
+                self.add_error("school_name", "Select a valid school from the list.")
+            else:
+                cleaned["school_catalog_id"] = nces_school.catalog_id
+                cleaned["school_nces_name"] = str(nces_school)
+            cleaned["school_not_listed"] = False
+            # Keep unlisted text empty unless explicitly selected as not listed.
+            cleaned["school_name_other"] = ""
 
         if self.tshirt_enabled and not cleaned.get("tshirt_size"):
             self.add_error("tshirt_size", "Please select a T-shirt size.")
@@ -373,11 +405,31 @@ class StudentInfoForm(forms.Form):
             self.fields["grade"].label = (
                 f"Grade going into the program as of July 1, {july_1.year}"
             )
-        self.fields["school_name"].choices = (
-            [("", "---")]
-            + [(s.name, s.name) for s in School.objects.all().order_by("name")]
-            + [(NOT_LISTED_SCHOOL, "My school isn't listed")]
-        )
+
+        # Bounded NCES selector: keep options small (selected value + not-listed).
+        # The UI loads matches via the NCES search endpoint; server-side clean()
+        # validates the submitted NCESSCH exists.
+        initial_school = ""
+        if self.is_bound:
+            initial_school = (
+                self.data.get(self.add_prefix("school_name")) or ""
+            ).strip()
+        else:
+            initial = self.initial.get("school_name") or ""
+            initial_school = str(initial).strip()
+        choices = [("", "---")]
+        if initial_school and initial_school != NOT_LISTED_SCHOOL:
+            from programs.models import NCESSchool
+
+            school = NCESSchool.objects.filter(pk=initial_school).first()
+            if school is not None:
+                choices.append((school.catalog_id, str(school)))
+            else:
+                # Preserve submitted value so clean() can return a clear error.
+                choices.append((initial_school, initial_school))
+        choices.append((NOT_LISTED_SCHOOL, "My school isn't listed"))
+        self.fields["school_name"].choices = choices
+
         self.fields["race_ethnicities"].queryset = RaceEthnicity.objects.all().order_by(
             "name"
         )

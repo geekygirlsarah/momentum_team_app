@@ -98,6 +98,17 @@ class TravelEventAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmi
     list_select_related = ("program",)
     search_fields = ("name", "location_name", "program__name")
     list_filter = ("program", "start_date")
+    readonly_fields = (
+        "organization",
+        "is_competition",
+        "has_organized_travel",
+        "needs_hotel",
+        "start_time",
+        "end_time",
+        "travel_fee_due_date",
+        "signup_deadline",
+        "requires_departure",
+    )
     inlines = [
         TravelDepartureInline,
         TravelCostOptionInline,
@@ -112,6 +123,13 @@ class TravelEventAdmin(_PlatformSuperuserTravelAdminPermissions, admin.ModelAdmi
             {"fields": ("location_name", "location_address"), "classes": ("wide",)},
         ),
         ("Plans", {"fields": ("description", "permission_form")}),
+        (
+            "Trip settings",
+            {
+                "description": "Change these settings in the program's travel pages.",
+                "fields": readonly_fields,
+            },
+        ),
     )
 
     @admin.display(boolean=True, description="Past")

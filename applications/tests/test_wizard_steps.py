@@ -12,7 +12,11 @@ from django.urls import resolve, reverse
 from django.utils import timezone
 
 from applications.forms import NOT_LISTED_SCHOOL
-from applications.models import Application, ProgramApplicationQuestion
+from applications.models import (
+    Application,
+    ApplicationStudentDraft,
+    ProgramApplicationQuestion,
+)
 from applications.tests.access_helpers import verify_application_browser
 from applications.views import steps_student
 from organizations.models import UserOrganizationMembership
@@ -24,6 +28,23 @@ from programs.models import Adult, AdultStudentRelationship, Program, School, St
 _FIFTEEN_YEAR_OLD_DOB = (
     timezone.localdate() - datetime.timedelta(days=15 * 365)
 ).strftime("%Y-%m-%d")
+
+
+def _nces_school(*, ncessch="420000000001", name="Pittsburgh High"):
+    from programs.models import NCESSchool
+
+    school, _ = NCESSchool.objects.get_or_create(
+        ncessch=ncessch,
+        defaults={
+            "catalog_id": ncessch,
+            "lea_id": "4200001",
+            "name": name,
+            "city": "Pittsburgh",
+            "state": "PA",
+            "zip_code": "15213",
+        },
+    )
+    return school
 
 
 def _verified(**kwargs):
@@ -265,7 +286,7 @@ class Step5StudentInfoTests(TestCase):
             "state": "PA",
             "zip_code": "15213",
             "phone_number": "",
-            "school_name": "Pittsburgh High",
+            "school_name": _nces_school().ncessch,
             "grade": "9",
             "graduation_year": "",
             "tshirt_size": "M",
@@ -314,7 +335,7 @@ class Step5StudentInfoTests(TestCase):
                 "state": "PA",
                 "zip_code": "15213",
                 "phone_number": "",
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
                 "graduation_year": "",
                 "tshirt_size": "M",
@@ -334,6 +355,23 @@ class Step5StudentInfoTests(TestCase):
             app.data.get("step5-student", {}).get("legal_first_name"), "Grace"
         )
         self.assertGreaterEqual(app.current_step, 6)
+
+    def test_legacy_school_name_is_prefilled_as_unlisted(self):
+        app = _verified(data={"step5-student": {"school_name": "Old Local School"}})
+        verify_application_browser(self.client, app)
+
+        response = self.client.get(
+            reverse("apply_step5", kwargs={"application_id": app.application_id})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["form"].initial["school_name"], NOT_LISTED_SCHOOL
+        )
+        self.assertEqual(
+            response.context["form"].initial["school_name_other"],
+            "Old Local School",
+        )
 
     def test_step5_picker_shown_for_parent_with_existing_children(self):
         adult = Adult.objects.create(
@@ -955,7 +993,7 @@ class Step5ValidationTests(TestCase):
                 "state": "PA",
                 "zip_code": "15213",
                 "tshirt_size": "M",
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
             follow=True,
@@ -975,7 +1013,7 @@ class Step5ValidationTests(TestCase):
                 "zip_code": "15213",
                 "tshirt_size": "M",
                 "date_of_birth": future_date.strftime("%Y-%m-%d"),
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
             follow=True,
@@ -995,7 +1033,7 @@ class Step5ValidationTests(TestCase):
                 "zip_code": "15213",
                 "tshirt_size": "M",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
             follow=True,
@@ -1015,7 +1053,7 @@ class Step5ValidationTests(TestCase):
                 "zip_code": "15213",
                 "tshirt_size": "M",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
             follow=True,
@@ -1035,7 +1073,7 @@ class Step5ValidationTests(TestCase):
                 "tshirt_size": "M",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
                 "confirm_age": "on",
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
             follow=True,
@@ -1066,6 +1104,7 @@ class Step5ValidationTests(TestCase):
                 "tshirt_size": "M",
                 "date_of_birth": _FIFTEEN_YEAR_OLD_DOB,
                 "school_name": NOT_LISTED_SCHOOL,
+                "school_name_other": "Homeschool Academy",
                 "grade": "9",
             },
         )
@@ -1075,9 +1114,15 @@ class Step5ValidationTests(TestCase):
             fetch_redirect_response=False,
         )
         self.app.refresh_from_db()
-        step5 = self.app.data.get("step5-student", {})
-        self.assertTrue(step5.get("_school_not_listed"))
-        self.assertEqual(step5.get("school_name"), "")
+        if self.app.profile_workflow_version == 1:
+            draft = ApplicationStudentDraft.objects.get(application=self.app)
+            self.assertTrue(draft.school_not_listed)
+            self.assertIsNone(draft.nces_school_id)
+            self.assertEqual(draft.school_name, "Homeschool Academy")
+        else:
+            step5 = self.app.data.get("step5-student", {})
+            self.assertTrue(step5.get("_school_not_listed"))
+            self.assertEqual(step5.get("school_name"), "")
 
     def test_step5_rejects_school_name_not_on_file(self):
         response = self.client.post(
@@ -1095,12 +1140,25 @@ class Step5ValidationTests(TestCase):
                 "grade": "9",
             },
         )
-        self.assertContains(response, "Select a valid choice", status_code=200)
+        self.assertContains(
+            response, "Select a valid school from the list.", status_code=200
+        )
 
 
 class GradeValidationTests(TestCase):
     def setUp(self):
         self.school, _ = School.objects.get_or_create(name="Pittsburgh High")
+        from programs.models import NCESSchool
+
+        self.nces_school = NCESSchool.objects.create(
+            catalog_id="420000000001",
+            ncessch="420000000001",
+            lea_id="4200001",
+            name="Pittsburgh High",
+            city="Pittsburgh",
+            state="PA",
+            zip_code="15213",
+        )
         self.program = Program.objects.create(
             name="Summer Camp",
             start_date=timezone.now().date() + datetime.timedelta(days=30),
@@ -1131,7 +1189,7 @@ class GradeValidationTests(TestCase):
                 "state": "PA",
                 "zip_code": "15213",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
-                "school_name": self.school.name,
+                "school_name": self.nces_school.ncessch,
                 "grade": "5",
             },
             follow=True,
@@ -1156,7 +1214,7 @@ class GradeValidationTests(TestCase):
                 "state": "PA",
                 "zip_code": "15213",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
-                "school_name": self.school.name,
+                "school_name": self.nces_school.ncessch,
                 "grade": "8",
             },
             follow=True,
@@ -1174,7 +1232,7 @@ class GradeValidationTests(TestCase):
                 "state": "PA",
                 "zip_code": "15213",
                 "date_of_birth": dob.strftime("%Y-%m-%d"),
-                "school_name": self.school.name,
+                "school_name": self.nces_school.ncessch,
                 "grade": "8",
                 "confirm_grade": "on",
             },
@@ -1226,7 +1284,7 @@ class RenumberingTests(TestCase):
                 "zip_code": "15213",
                 "tshirt_size": "M",
                 "date_of_birth": date_of_birth_year_string + "-01-01",
-                "school_name": "Pittsburgh High",
+                "school_name": _nces_school().ncessch,
                 "grade": "9",
             },
         )

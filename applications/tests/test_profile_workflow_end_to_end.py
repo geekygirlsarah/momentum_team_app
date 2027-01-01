@@ -121,6 +121,7 @@ class ProfileWorkflowEndToEndTests(TestCase):
             "phone_number": "412-555-0100",
             "phone_type": "cell",
             "school_name": NOT_LISTED_SCHOOL,
+            "school_name_other": "Home school",
             "grade": "9",
             "tshirt_size": "YS",
         }

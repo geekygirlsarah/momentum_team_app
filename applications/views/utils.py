@@ -325,6 +325,22 @@ def _student_initial_for(application: Application) -> dict:
     data, then existing-record lookup, then bare email-only defaults."""
     saved = normalize_step_keys(application.data).get("step5-student") or {}
     if saved:
+        saved = dict(saved)
+        from ..forms import NOT_LISTED_SCHOOL
+
+        school_name = (saved.get("school_name") or "").strip()
+        if saved.get("_school_not_listed"):
+            saved["school_name"] = NOT_LISTED_SCHOOL
+        elif school_name and school_name != NOT_LISTED_SCHOOL:
+            from programs.models import NCESSchool
+
+            if NCESSchool.objects.filter(pk=school_name).exists():
+                saved["school_name_other"] = ""
+            else:
+                saved["school_name"] = NOT_LISTED_SCHOOL
+                saved["school_name_other"] = (
+                    saved.get("school_name_other") or school_name
+                )
         # If we have graduation_year, calculate grade back
         if "graduation_year" in saved and "grade" not in saved:
             ref_date = (

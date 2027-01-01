@@ -26,7 +26,9 @@ function initialize(grade) {
      <div id="grad-year-display"></div>`,
     { runScripts: "outside-only" },
   );
-  dom.window.TomSelect = class {};
+  dom.window.TomSelect = class {
+    on() {}
+  };
   const select = dom.window.document.getElementById("id_grade");
   select.value = grade;
   dom.window.eval(script);

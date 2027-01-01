@@ -158,7 +158,7 @@ class NewPersonProfileFieldsLiveTests(IdentitySyncTestCase):
     progresses rather than waiting for final lead approval."""
 
     def test_new_student_profile_is_populated_with_draft_fields(self):
-        from programs.models import RaceEthnicity, School
+        from programs.models import NCESSchool, RaceEthnicity
 
         race = RaceEthnicity.objects.create(
             organization=self.organization, name="Prefer not to say"
@@ -193,13 +193,10 @@ class NewPersonProfileFieldsLiveTests(IdentitySyncTestCase):
         self.assertEqual(profile.zip_code, "15213")
         self.assertEqual(profile.phone_number, "412-555-0100")
         self.assertEqual(profile.graduation_year, 2029)
-        self.assertIsNotNone(profile.school)
-        self.assertEqual(profile.school.name, "Steel High School")
-        self.assertTrue(
-            School.objects.filter(
-                organization=self.organization, name="Steel High School"
-            ).exists()
-        )
+        self.assertIsNone(profile.school_id)
+        self.assertEqual(profile.school_name_other, "Steel High School")
+        self.assertFalse(profile.nces_school_id)
+        self.assertFalse(NCESSchool.objects.filter(name="Steel High School").exists())
         self.assertEqual(
             list(profile.race_ethnicities.values_list("pk", flat=True)), [race.pk]
         )

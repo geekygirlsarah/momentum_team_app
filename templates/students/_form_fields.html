@@ -116,7 +116,8 @@
   <div class="card-body">
     <div class="row g-3">
       {% can_write user 'school' form.instance as can_write_school %}
-      <div class="col-md-6">{% if can_write_school %}{% render_field form.school %}{% else %}{% render_field form.school disabled=True %}{% endif %}</div>
+      <div class="col-md-6">{% if can_write_school %}{% render_field form.nces_school %}{% else %}{% render_field form.nces_school disabled=True %}{% endif %}</div>
+      <div class="col-md-6">{% if can_write_school %}{% render_field form.school_name_other %}{% else %}{% render_field form.school_name_other readonly=True %}{% endif %}</div>
       <div class="col-md-3">{% if can_write_school %}{% render_field form.grade_selector %}{% else %}{% render_field form.grade_selector disabled=True %}{% endif %}</div>
       <div class="col-md-3">{% if can_write_school %}{% render_field form.graduation_year %}{% else %}{% render_field form.graduation_year readonly=True %}{% endif %}</div>
       <div class="col-md-3">{% if can_write_school %}{% render_field form.tshirt_size %}{% else %}{% render_field form.tshirt_size readonly=True %}{% endif %}</div>

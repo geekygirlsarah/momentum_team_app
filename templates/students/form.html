@@ -164,12 +164,24 @@
   <script src="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/js/tom-select.complete.min.js" integrity="sha384-DZEVpSJ4pM9MDuXkgydQD2RzczjPKUOeRgRpYNZ5fyMlf14Pn/3dZbgIpdtH2YRb" crossorigin="anonymous" nonce="{{ csp_nonce }}"></script>
   <script nonce="{{ csp_nonce }}">
     document.addEventListener("DOMContentLoaded", function() {
-        const schoolSelect = document.getElementById("id_school");
+        const schoolSelect = document.getElementById("id_nces_school");
         if (schoolSelect) {
             new TomSelect(schoolSelect, {
                 create: false,
                 allowEmptyOption: true,
-                maxOptions: null,
+                maxOptions: 50,
+                valueField: "id",
+                labelField: "text",
+                searchField: ["text"],
+                loadThrottle: 250,
+                shouldLoad: function(query) { return query.length >= 2; },
+                load: function(query, callback) {
+                    const url = "{% url 'nces_school_search' %}?q=" + encodeURIComponent(query);
+                    fetch(url, { credentials: "same-origin" })
+                        .then((response) => response.json())
+                        .then((json) => callback(json.results || []))
+                        .catch(() => callback());
+                },
             });
         }
     });

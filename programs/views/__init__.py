@@ -112,11 +112,13 @@ from .programs import (
     ProgramStudentQuickCreateView,
     ProgramUpdateView,
 )
+from .school_reconciliation import SchoolReconciliationView
 from .schools import (
     DistrictCreateView,
     DistrictDeleteView,
     DistrictListView,
     DistrictUpdateView,
+    NCESSchoolSearchView,
     SchoolCreateView,
     SchoolListView,
     SchoolMergeView,
@@ -220,6 +222,7 @@ __all__ = [
     "DistrictDeleteView",
     "DistrictListView",
     "DistrictUpdateView",
+    "NCESSchoolSearchView",
     "SchoolCreateView",
     "SchoolImportView",
     "SchoolListView",

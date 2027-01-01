@@ -2,9 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2027-01-01
+
+### Added
+- Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
+- Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
+
+### Changed
+- Django admin program creation now requires an organization and limits feature choices to that organization. Student, adult, application, and travel admin forms display more current model fields.
+- Student admin can edit organization-scoped legacy school links and NCES matches separately, including clearing a match for reconciliation.
+- Student admin saves preserve guardian relationships that are not shown on the form.
+- Reconcile Schools now shows only the selected school's review, with a link back to the full list, instead of placing the review below every school.
+
 ## 2026-12-31
 
 ### Changed
+- Private-school imports now accept alphanumeric PPIN identifiers instead of incorrectly rejecting schools whose IDs contain letters.
+- The shared NCES school catalog now supports public and private schools, including their separate identifiers, FIPS codes, district fields, and statistical-geography fields. The importer accepts each source CSV separately while keeping existing public catalog links stable.
 - Parents can sign up linked students for trips and manage their travel choices without a student login; approval and signed permission forms remain separate.
 - Approved typed application answers now appear on the linked student's profile for Lead Mentors, alongside answers from legacy conversions.
 - Mentors with attendance access can download a student-only attendance CSV for an accessible program when a Lead Mentor enables the new Attendance export permission. Students can also export their own attendance, including past programs.

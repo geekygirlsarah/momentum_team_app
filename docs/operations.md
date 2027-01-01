@@ -253,6 +253,7 @@ created or activated automatically.
 ## Scheduled Jobs, Data Repairs & Invariants
 
 - Jobs (`--dry-run` first): `send_weekly_digest`, `send_outreach_reminders`, `send_monthly_balances`, `send_calendar_reminders`, `send_application_reminders --organization <subdomain>`, `send_travel_reminders`, `expire_applications --organization <subdomain>`, `audit_digest`.
+- Reference data (operator-run, local/staging verification first): run `python manage.py import_nces_schools --file <public-csv>` and `python manage.py import_nces_schools --file <private-csv>` separately to preview the respective shared NCES catalog imports (dry run by default). Re-run with `--commit` only after reviewing counts/examples. See [school-catalog.md](school-catalog.md) for field definitions, source links, and update considerations.
 - Repairs: Prefer Platform Admin previews (audited) before CLI `--execute`: `retire_user_account`, `clear_legacy_role_groups`, `merge_user_accounts`, `find_disconnected_accounts`, `find_duplicate_parents`, `find_disassociated_parents`, `backfill_profile_memberships`, `geocode_student_addresses`.
 - Migration invariants: Keep seed commands idempotent, include `reverse_code` (or document why reversal is unsafe), plan batched/low-lock changes for large tables, and keep `EncryptedFileField`/`EncryptedTextField`/`EncryptedCharField` rotation backed by tested snapshots.
 

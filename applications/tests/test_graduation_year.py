@@ -137,6 +137,7 @@ class StudentApplicationGradeTests(TestCase):
                     "state": "PA",
                     "zip_code": "15213",
                     "school_name": NOT_LISTED_SCHOOL,
+                    "school_name_other": "Home school",
                 }
                 for grade, submitted_year in (
                     ("9", str(timezone.localdate().year + 1)),
@@ -213,6 +214,7 @@ class StudentApplicationGradeTests(TestCase):
                             "state": "PA",
                             "zip_code": "15213",
                             "school_name": NOT_LISTED_SCHOOL,
+                            "school_name_other": "Home school",
                             "grade": "9",
                         },
                     )

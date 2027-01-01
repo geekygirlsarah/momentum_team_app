@@ -23,6 +23,7 @@ from .views import (
     MentorOnboardingOverviewView,
     MentorOnboardingStepView,
     MentorUpdateView,
+    NCESSchoolSearchView,
     ParentCreateView,
     ParentImportView,
     ParentListView,
@@ -90,6 +91,7 @@ from .views import (
     SchoolImportView,
     SchoolListView,
     SchoolMergeView,
+    SchoolReconciliationView,
     SchoolUpdateView,
     SlidingScaleApplyView,
     SlidingScaleCreateView,
@@ -519,6 +521,16 @@ urlpatterns = [
         name="mentor_edit",
     ),
     path("schools/", login_required(SchoolListView.as_view()), name="school_list"),
+    path(
+        "schools/reconcile/",
+        SchoolReconciliationView.as_view(),
+        name="school_reconciliation",
+    ),
+    path(
+        "schools/nces-search/",
+        NCESSchoolSearchView.as_view(),
+        name="nces_school_search",
+    ),
     # Program-specific adults
     path(
         "<int:program_id>/adults/",
