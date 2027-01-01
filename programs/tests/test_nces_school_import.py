@@ -4,6 +4,7 @@ import csv
 import tempfile
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -379,7 +380,7 @@ class ImportNCESSchoolsCommandTests(TestCase):
         with self.assertRaisesMessage(CommandError, "--file"):
             call_command("import_nces_schools", stdout=StringIO())
 
-    def test_reports_progress_every_50_rows(self):
+    def test_reports_progress_at_each_interval(self):
         rows = [
             {
                 "NCESSCH": f"{index:012d}",
@@ -391,7 +392,11 @@ class ImportNCESSchoolsCommandTests(TestCase):
         ]
         path = self._write_csv(rows)
 
-        out = self._call(path)
+        with patch(
+            "programs.management.commands.import_nces_schools.COUNTER_DISPLAY_ROWS",
+            50,
+        ):
+            out = self._call(path)
 
         self.assertIn("Progress (dry run): processed 50 rows", out)
         self.assertIn("through CSV line 51", out)

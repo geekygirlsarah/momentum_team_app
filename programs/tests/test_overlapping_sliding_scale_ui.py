@@ -178,19 +178,20 @@ class OverlappingSlidingScaleUITests(TestCase):
 
     def test_review_queue_list_highlights_multiple_active_and_has_active(self):
         # Two active scales for student
+        today = datetime.date.today()
         SlidingScale.objects.create(
             student=self.student,
             percent=Decimal("30.00"),
             status=SlidingScale.STATUS_APPROVED,
-            date=datetime.date(2026, 1, 1),
-            expiration_date=datetime.date(2026, 12, 31),
+            date=today - datetime.timedelta(days=180),
+            expiration_date=today + datetime.timedelta(days=30),
         )
         SlidingScale.objects.create(
             student=self.student,
             percent=Decimal("50.00"),
             status=SlidingScale.STATUS_APPROVED,
-            date=datetime.date(2026, 6, 1),
-            expiration_date=datetime.date(2026, 12, 31),
+            date=today - datetime.timedelta(days=30),
+            expiration_date=today + datetime.timedelta(days=30),
         )
         # Pending application for same student
         SlidingScale.objects.create(

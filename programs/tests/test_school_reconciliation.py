@@ -159,7 +159,7 @@ class SchoolReconciliationTests(TestCase):
         self.assertIsNone(self.draft.nces_school_id)
         self.assertEqual(
             self.client.post(
-                self.url, {"action": "apply", "token": "forged"}
+                self.url, {"action": "apply", "token": "forged"}  # nosec B105
             ).status_code,
             400,
         )

@@ -13,8 +13,8 @@ from programs.models import (
     BackgroundCheck,
     BackgroundCheckType,
     Enrollment,
+    NCESSchool,
     Program,
-    School,
     Student,
 )
 from programs.permission_views import can_user_delete, can_user_read, can_user_write
@@ -576,10 +576,17 @@ class StudentAdultTenantIsolationTests(TestCase):
         )
 
     def test_student_form_keeps_the_shared_school_catalog(self):
-        shared_school = School.objects.create(name="Shared Catalog School")
-        student_form = StudentForm(user=self.user, organization=self.alpha)
+        shared_school = NCESSchool.objects.create(
+            catalog_id="123456789012", name="Shared Catalog School"
+        )
+        student_form = StudentForm(
+            data={"nces_school": shared_school.pk},
+            user=self.user,
+            organization=self.alpha,
+        )
 
-        self.assertIn(shared_school, student_form.fields["school"].queryset)
+        self.assertNotIn("school", student_form.fields)
+        self.assertIn(shared_school, student_form.fields["nces_school"].queryset)
 
     def test_background_check_save_does_not_delete_foreign_owned_child(self):
         check_type = BackgroundCheckType.objects.create(

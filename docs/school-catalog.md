@@ -93,7 +93,7 @@ writing to a shared or production database.
    ```
 
 3. Review the created, updated, unchanged, invalid, and duplicate counts and
-   examples. The command reports progress every 50 rows. `--limit 50` can
+   examples. The command reports progress every 400 rows. `--limit 50` can
    preview a small sample; omit it for the complete file. If rows lack
    `SCHOOLYEAR`, `--source-year 2025-2026` supplies a fallback without replacing
    a year already present in a row.

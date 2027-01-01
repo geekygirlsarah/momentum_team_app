@@ -594,8 +594,8 @@ class ConvertToStudentTests(TestCase):
         self.assertEqual(student.primary_contact.personal_email, "parent@example.com")
         self.assertIsNotNone(student.secondary_contact)
         self.assertEqual(student.secondary_contact.personal_email, "sam@example.com")
-        self.assertIsNotNone(student.school)
-        self.assertEqual(student.school.name, "Allderdice High School")
+        self.assertIsNone(student.school)
+        self.assertEqual(student.school_name_other, "Allderdice High School")
         self.assertTrue(
             Enrollment.objects.filter(student=student, program=self.program).exists()
         )
