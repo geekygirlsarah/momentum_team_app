@@ -112,6 +112,7 @@ from .programs import (
     ProgramStudentQuickCreateView,
     ProgramUpdateView,
 )
+from .school_reconciliation import SchoolReconciliationView
 from .schools import (
     DistrictCreateView,
     DistrictDeleteView,

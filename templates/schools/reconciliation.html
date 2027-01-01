@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}Reconcile schools{% endblock %}
+{% block nav_schools_active %} active{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3">Reconcile legacy schools</h1>
+  <a href="{% url 'school_list' %}" class="btn btn-outline-secondary">Back to Schools</a>
+</div>
+{% if preview_token %}
+  <h2 class="h5">Confirm mapping</h2>
+  <p>Map <strong>{{ preview_school.name }}</strong> to <strong>{{ preview_catalog }}</strong>
+    — {{ preview_catalog.street }}, {{ preview_catalog.display_location }}
+    ({{ preview_catalog.catalog_id }}, {{ preview_catalog.source_school_year|default:"year unknown" }}).</p>
+  <p>{{ eligible|length }} student{{ eligible|length|pluralize }} will receive this NCES selection;
+    {{ preserved_count }} already selected or separately named student{{ preserved_count|pluralize }} will be preserved.
+    {{ selected_drafts|length }} explicitly selected application draft{{ selected_drafts|length|pluralize }} will change.</p>
+  {% if eligible %}
+    <h3 class="h6">Students to update</h3>
+    <ul>{% for student in eligible %}<li>{{ student.display_name }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if selected_drafts %}
+    <ul>{% for draft in selected_drafts %}<li>Application {{ draft.application.application_id }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p>Legacy schools and districts are retained. Nothing changes until you confirm.</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="apply">
+    <input type="hidden" name="token" value="{{ preview_token }}">
+    <button class="btn btn-primary" type="submit">Confirm and apply</button>
+    <a class="btn btn-outline-secondary" href="{% url 'school_reconciliation' %}?school={{ preview_school.pk }}">Cancel</a>
+  </form>
+{% else %}
+  <p>Choose a legacy school, review suggestions or search the catalog, and preview before applying.
+    Suggestions are not automatic matches. Application drafts are changed only when individually selected.</p>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Legacy school</th><th>Location</th><th>Students</th><th>Eligible students</th><th>Matching drafts</th><th></th></tr></thead>
+      <tbody>{% for school in schools %}
+        <tr><td>{{ school.name }}</td><td>{{ school.city|default:"" }} {{ school.state|default:"" }} {{ school.zip_code|default:"" }}</td>
+          <td>{{ school.student_count }}</td><td>{{ school.eligible_count }}</td><td>{{ school.draft_count }}</td>
+          <td><a href="?school={{ school.pk }}">Review</a></td></tr>
+      {% empty %}<tr><td colspan="6">No legacy schools.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% if selected %}
+    <h2 class="h5">Review {{ selected.name }}</h2>
+    <form method="get" class="mb-3">
+      <input type="hidden" name="school" value="{{ selected.pk }}">
+      <label for="catalog-search">Search catalog by name, location or ID</label>
+      <input id="catalog-search" name="q" value="{{ query }}" minlength="2">
+      <button class="btn btn-outline-primary btn-sm">Search</button>
+    </form>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="preview">
+      <input type="hidden" name="school" value="{{ selected.pk }}">
+      <h3 class="h6">Suggestions</h3>
+      {% for candidate in suggestions %}
+        <div><label><input required type="radio" name="catalog" value="{{ candidate.pk }}">
+          {{ candidate }} — {{ candidate.street }}, {{ candidate.zip_code }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
+      {% empty %}<p>No suggestions. Search the catalog instead.</p>{% endfor %}
+      {% if query %}
+        <h3 class="h6 mt-3">Search results</h3>
+        {% for candidate in results %}
+          <div><label><input required type="radio" name="catalog" value="{{ candidate.pk }}">
+            {{ candidate }} — {{ candidate.street }}, {{ candidate.zip_code }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
+        {% empty %}<p>No results.</p>{% endfor %}
+      {% endif %}
+      <h3 class="h6 mt-3">Optional application drafts</h3>
+      <p>These drafts have an exact legacy school name. Select each draft to include; name alone does not confirm a match.</p>
+      {% for draft in drafts %}
+        <div><label><input type="checkbox" name="drafts" value="{{ draft.pk }}">
+          Application {{ draft.application.application_id }} — {{ draft.legal_first_name|default:"" }} {{ draft.last_name|default:"" }}</label></div>
+      {% empty %}<p>No matching active drafts.</p>{% endfor %}
+      <button class="btn btn-primary mt-3" type="submit">Preview mapping</button>
+    </form>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -11,6 +11,32 @@ The transition is not complete: the organization-owned `School` and
 the catalog does not match or migrate those records. Existing assignments need
 separate review and matching.
 
+## Reconcile legacy schools
+
+Lead Mentors can open **Schools → Reconcile NCES schools** in their
+organization. Each legacy school appears once with counts of linked students,
+eligible students, and matching active typed application drafts. Select a school
+to see spelling-tolerant suggestions within its state (or city when state is
+missing), or search the shared catalog manually. Compare the displayed address,
+location, identifier, type, and source year; suggestions are never assignments.
+
+Choose a catalog entry and optionally select individual matching drafts, then
+review the named students and draft applications in the preview and explicitly
+confirm. Only students in the current organization with the legacy school and
+neither an NCES selection nor a separate unlisted-school name are updated.
+Existing NCES and unlisted-school selections, legacy school and district
+records, and other organizations are retained. The draft choices are restricted
+to active, non-superseded typed-profile drafts whose unselected school name
+exactly matches the legacy name; legacy JSON-only applications are not changed.
+An applicant can subsequently change their answer. The operation records an
+organization-scoped audit event and fails if the audit cannot be saved.
+
+Previews expire after 15 minutes and are tied to the user and organization.
+Changes to the selected school, catalog entry, linked student set or revisions,
+or selected drafts invalidate the preview; start again if it is stale. No
+mapping is stored for future records. Reconciliation does not import catalog
+data, alter unrelated drafts, or delete legacy records.
+
 ## Data sources and links
 
 Fill in the sources used to obtain future updates:

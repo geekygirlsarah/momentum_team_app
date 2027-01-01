@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2027-01-01
+
+### Added
+- Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
+
 ## 2026-12-31
 
 ### Changed
