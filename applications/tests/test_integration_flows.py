@@ -21,7 +21,7 @@ from applications.tests.access_helpers import verify_application_browser
 from momentum.tests.scoped_auth import scoped_login
 from organizations.models import UserOrganizationMembership
 from organizations.utils import update_organization_settings
-from programs.models import Enrollment, Program, RaceEthnicity, School, Student
+from programs.models import Enrollment, NCESSchool, Program, RaceEthnicity, Student
 from programs.utils.grades import calculate_graduation_year
 
 
@@ -87,7 +87,14 @@ class ApplicationIntegrationFlowTests(TestCase):
         )
 
         # Create necessary lookups for forms
-        self.school = School.objects.create(name="Steel High School")
+        self.school = NCESSchool.objects.create(
+            ncessch="420000000001",
+            lea_id="4200001",
+            name="Steel High School",
+            city="Pittsburgh",
+            state="PA",
+            zip_code="15213",
+        )
         self.race = RaceEthnicity.objects.create(name="Prefer not to say")
 
     def assertStepSuccess(self, response, app, expected_step):
@@ -207,7 +214,7 @@ class ApplicationIntegrationFlowTests(TestCase):
                 "city": "Pittsburgh",
                 "state": "PA",
                 "zip_code": "15201",
-                "school_name": self.school.name,
+                "school_name": self.school.ncessch,
                 "grade": "10",
                 "graduation_year": _graduation_year(),
                 "tshirt_size": "M",
@@ -383,7 +390,7 @@ class ApplicationIntegrationFlowTests(TestCase):
                 "city": "Pittsburgh",
                 "state": "PA",
                 "zip_code": "15202",
-                "school_name": self.school.name,
+                "school_name": self.school.ncessch,
                 "grade": "8",
                 "graduation_year": _graduation_year(),
                 "confirm_age": True,
@@ -515,7 +522,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             "city": "Pittsburgh",
             "state": "PA",
             "zip_code": "15202",
-            "school_name": self.school.name,
+            "school_name": self.school.ncessch,
             "grade": "8",
             "graduation_year": _graduation_year(),
             "confirm_age": True,
@@ -727,7 +734,7 @@ class ApplicationIntegrationFlowTests(TestCase):
             "city": "Pittsburgh",
             "state": "PA",
             "zip_code": "15201",
-            "school_name": self.school.name,
+            "school_name": self.school.ncessch,
             "grade": "10",
             "graduation_year": _graduation_year(),
             "confirm_age": True,

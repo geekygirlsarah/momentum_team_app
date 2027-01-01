@@ -3,6 +3,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Case, CharField, Count, Prefetch, Q, Value, When
 from django.db.models.functions import Lower
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, FormView, ListView, UpdateView, View
@@ -10,13 +11,55 @@ from django.views.generic import CreateView, FormView, ListView, UpdateView, Vie
 from organizations.mixins import OrganizationScopeMixin
 
 from ..forms import SchoolDistrictForm, SchoolForm, SchoolMergeForm
-from ..models import School, SchoolDistrict
+from ..models import NCESSchool, School, SchoolDistrict
 from ..utils import get_safe_url
 from .mixins import (
     LogFormSaveMixin,
     SharedSchoolCatalogPermissionRequiredMixin,
     SortableListViewMixin,
 )
+
+
+class NCESSchoolSearchView(View):
+    """Read-only JSON search for the shared NCES school catalog.
+
+    Returns only NCES catalog fields. Never exposes student/person records.
+    Public-safe: used by the public application wizard and staff forms.
+    """
+
+    def get(self, request, *args, **kwargs):
+        q = (request.GET.get("q") or "").strip()
+        if len(q) < 2:
+            return JsonResponse({"results": []})
+
+        qs = NCESSchool.objects.all()
+        tokens = [token for token in q.split() if token]
+        for token in tokens:
+            qs = qs.filter(
+                Q(name__icontains=token)
+                | Q(city__icontains=token)
+                | Q(state__iexact=token)
+                | Q(zip_code__startswith=token)
+                | Q(ncessch__startswith=token)
+            )
+
+        results = []
+        for school in qs.order_by("name", "state", "city")[:20]:
+            location = school.display_location
+            label = school.name
+            if location:
+                label = f"{school.name} ({location})"
+            results.append(
+                {
+                    "id": school.ncessch,
+                    "text": label,
+                    "name": school.name,
+                    "city": school.city,
+                    "state": school.state,
+                    "zip_code": school.zip_code,
+                }
+            )
+        return JsonResponse({"results": results})
 
 
 class SchoolListView(LoginRequiredMixin, SortableListViewMixin, ListView):

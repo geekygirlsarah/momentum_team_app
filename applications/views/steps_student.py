@@ -199,8 +199,36 @@ _STUDENT_DRAFT_DISPLAY_FIELDS = (
 
 
 def _student_draft_display_fields(draft):
-    """Return a JSON-legacy-shaped dict of a typed student draft's answered
-    fields, for prefill (Step 5) and read-only display (Step 9)."""
+    """Return a typed student draft's answered fields for read-only display."""
+    fields = {
+        field: value
+        for field in _STUDENT_DRAFT_DISPLAY_FIELDS
+        if (value := getattr(draft, field)) not in (None, "")
+    }
+    if draft.school_not_listed:
+        # Keep the flag for confirm-page messaging, but show the entered name.
+        fields["school_name"] = draft.school_name or "My school isn't listed"
+        fields["school_name_other"] = draft.school_name or ""
+        fields["_school_not_listed"] = True
+    elif draft.nces_school_id:
+        nces = getattr(draft, "nces_school", None)
+        fields["school_name"] = str(nces) if nces is not None else draft.nces_school_id
+    elif draft.school_name:
+        # Legacy name-only draft.
+        fields["school_name"] = draft.school_name
+    if draft.grade is not None:
+        fields["grade"] = str(draft.grade)
+    if draft.pk:
+        fields["race_ethnicities"] = list(
+            ApplicationStudentDraftRaceEthnicity.objects.filter(
+                student_draft=draft
+            ).values_list("race_ethnicity_id", flat=True)
+        )
+    return fields
+
+
+def _student_draft_form_initial(draft):
+    """Return StudentInfoForm initial data for a typed student draft."""
     fields = {
         field: value
         for field in _STUDENT_DRAFT_DISPLAY_FIELDS
@@ -208,11 +236,20 @@ def _student_draft_display_fields(draft):
     }
     if draft.school_not_listed:
         fields["school_name"] = NOT_LISTED_SCHOOL
+        fields["school_name_other"] = draft.school_name or ""
+    elif draft.nces_school_id:
+        fields["school_name"] = draft.nces_school_id
     elif draft.school_name:
-        fields["school_name"] = draft.school_name
+        # Legacy name-only draft: keep editable as unlisted text.
+        fields["school_name"] = NOT_LISTED_SCHOOL
+        fields["school_name_other"] = draft.school_name
+    if draft.grade is not None:
+        fields["grade"] = str(draft.grade)
     if draft.pk:
         fields["race_ethnicities"] = list(
-            draft.race_ethnicities.values_list("pk", flat=True)
+            ApplicationStudentDraftRaceEthnicity.objects.filter(
+                student_draft=draft
+            ).values_list("race_ethnicity_id", flat=True)
         )
     return fields
 
@@ -951,8 +988,9 @@ class Step5StudentInfoView(View):
             application.program.start_date if application.program else None
         )
         chosen_student, picker = self._existing_student_picker(application, request.GET)
+        initial = self._initial(application, chosen_student)
         form = StudentInfoForm(
-            initial=self._initial(application, chosen_student),
+            initial=initial,
             program_start_date=program_start_date,
             derive_graduation_year=True,
             tshirt_enabled=(
@@ -1230,8 +1268,17 @@ class Step5StudentInfoView(View):
                     ),
                 )
 
-            school_name = cleaned.get("school_name") or ""
-            school_not_listed = school_name == NOT_LISTED_SCHOOL
+            school_not_listed = bool(cleaned.get("school_not_listed"))
+            nces_school_id = cleaned.get("school_nces_id")
+            school_name_other = (cleaned.get("school_name_other") or "").strip()
+            # Persist a display name for review/legacy compatibility. For an
+            # NCES selection this is the catalog label; for unlisted it is the
+            # applicant-entered text; for unanswered/cleared it is empty.
+            school_display_name = ""
+            if school_not_listed:
+                school_display_name = school_name_other
+            elif nces_school_id:
+                school_display_name = (cleaned.get("school_nces_name") or "").strip()
             grade = cleaned.get("grade")
             graduation_year = cleaned["graduation_year"]
             draft, _created = ApplicationStudentDraft.objects.using(
@@ -1255,7 +1302,8 @@ class Step5StudentInfoView(View):
                     phone_type=cleaned.get("phone_type") or "",
                     can_receive_texts=bool(cleaned.get("can_receive_texts")),
                     directory_consent=bool(cleaned.get("directory_consent")),
-                    school_name="" if school_not_listed else school_name,
+                    nces_school_id=nces_school_id,
+                    school_name=school_display_name,
                     school_not_listed=school_not_listed,
                     grade=int(grade) if grade else None,
                     confirm_grade=bool(cleaned.get("confirm_grade")),
@@ -1350,7 +1398,7 @@ class Step5StudentInfoView(View):
                 application=application
             ).first()
             if draft is not None:
-                return _student_draft_display_fields(draft)
+                return _student_draft_form_initial(draft)
             if application.applicant_type == Application.Type.STUDENT:
                 return {"personal_email": application.email}
             return {}

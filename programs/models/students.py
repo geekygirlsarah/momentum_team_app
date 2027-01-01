@@ -204,6 +204,20 @@ class Student(models.Model):
         blank=True,
         related_name="students",
     )
+    nces_school = models.ForeignKey(
+        "NCESSchool",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="students",
+        help_text="NCES school catalog match (shared reference data).",
+    )
+    school_name_other = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        help_text="School name when the student's school is not in the NCES catalog.",
+    )
     graduation_year = models.PositiveSmallIntegerField(
         blank=True,
         null=True,

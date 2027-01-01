@@ -132,7 +132,7 @@
                         col-md-4
                     {% else %}
                         col-md-6
-                    {% endif %}">
+                    {% endif %}"{% if field.name == 'school_name_other' %} id="school-name-other-wrap"{% endif %}>
                     {% if field.name == 'directory_consent' or field.name == 'can_receive_texts' %}
                         <div class="form-check mt-2">
                             {{ field }}
@@ -168,12 +168,35 @@
 <script nonce="{{ csp_nonce }}">
     document.addEventListener("DOMContentLoaded", function() {
         const schoolSelect = document.getElementById("id_school_name");
+        const notListedValue = "__not_listed__";
+        const otherWrap = document.getElementById("school-name-other-wrap");
+        function toggleOtherSchool() {
+            if (!otherWrap || !schoolSelect) return;
+            const show = schoolSelect.value === notListedValue;
+            otherWrap.style.display = show ? "" : "none";
+        }
         if (schoolSelect) {
-            new TomSelect(schoolSelect, {
+            const ts = new TomSelect(schoolSelect, {
                 create: false,
                 allowEmptyOption: true,
-                maxOptions: null,
+                maxOptions: 50,
+                valueField: "id",
+                labelField: "text",
+                searchField: ["text"],
+                loadThrottle: 250,
+                shouldLoad: function(query) { return query.length >= 2; },
+                load: function(query, callback) {
+                    const url = "{% url 'nces_school_search' %}?q=" + encodeURIComponent(query);
+                    fetch(url, { credentials: "same-origin" })
+                        .then((response) => response.json())
+                        .then((json) => callback(json.results || []))
+                        .catch(() => callback());
+                },
             });
+            ts.on("change", toggleOtherSchool);
+            toggleOtherSchool();
+        } else {
+            toggleOtherSchool();
         }
 
         const gradeSelect = document.getElementById("id_grade");

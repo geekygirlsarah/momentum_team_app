@@ -5,7 +5,7 @@ from django.test import TestCase
 
 from organizations.models import Organization
 from programs.forms import AdultForm, StudentForm
-from programs.models import Adult
+from programs.models import Adult, NCESSchool, School, Student
 from programs.models.email_claims import ProfileEmailClaim
 
 
@@ -34,6 +34,63 @@ class StudentFormTests(TestCase):
             "Secondary contact must be different from Primary contact.",
             form.errors["secondary_contact"],
         )
+
+    def test_nces_school_selection_replaces_legacy_school_link(self):
+        legacy_school = School.objects.create(name="Old Local School")
+        nces_school = NCESSchool.objects.create(
+            ncessch="420000000001",
+            lea_id="4200001",
+            name="Pittsburgh High",
+            city="Pittsburgh",
+            state="PA",
+            zip_code="15213",
+        )
+        student = Student.objects.create(
+            legal_first_name="Taylor",
+            last_name="Doe",
+            school=legacy_school,
+        )
+
+        form = StudentForm(
+            data={
+                "legal_first_name": "Taylor",
+                "last_name": "Doe",
+                "date_of_birth": "2010-01-01",
+                "nces_school": nces_school.ncessch,
+                "school_name_other": "",
+            },
+            instance=student,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        student = form.save()
+        self.assertEqual(student.nces_school_id, nces_school.ncessch)
+        self.assertIsNone(student.school_id)
+
+    def test_unlisted_school_text_replaces_legacy_school_link(self):
+        legacy_school = School.objects.create(name="Old Local School")
+        student = Student.objects.create(
+            legal_first_name="Taylor",
+            last_name="Doe",
+            school=legacy_school,
+        )
+
+        form = StudentForm(
+            data={
+                "legal_first_name": "Taylor",
+                "last_name": "Doe",
+                "date_of_birth": "2010-01-01",
+                "nces_school": "",
+                "school_name_other": "Homeschool Academy",
+            },
+            instance=student,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        student = form.save()
+        self.assertIsNone(student.nces_school_id)
+        self.assertIsNone(student.school_id)
+        self.assertEqual(student.school_name_other, "Homeschool Academy")
 
     def test_grade_selector_sets_graduation_year(self):
         # Grade 12 should set graduation_year to current end-of-year (June/July boundary logic)

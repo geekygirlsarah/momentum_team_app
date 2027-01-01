@@ -91,6 +91,8 @@ class StudentForm(forms.ModelForm):
             "updated_at",
             "primary_contact_relationship",
             "secondary_contact_relationship",
+            # Legacy org-owned school link; kept during NCES transition.
+            "school",
             # Multi-tenant org scoping is system-managed for now (the portal
             # hardcodes the single organization), not a mentor-editable field.
             "organization",
@@ -103,6 +105,14 @@ class StudentForm(forms.ModelForm):
             "directory_consent": forms.CheckboxInput(
                 attrs={"class": "form-check-input"}
             ),
+        }
+        labels = {
+            "nces_school": "School (NCES catalog)",
+            "school_name_other": "School name (if not listed)",
+        }
+        help_texts = {
+            "nces_school": "Search and select a school from the NCES catalog.",
+            "school_name_other": "Use only when the school is not in the catalog.",
         }
 
     def __init__(self, *args, **kwargs):
@@ -220,6 +230,36 @@ class StudentForm(forms.ModelForm):
                 "Auto-calculated from Grade, but you may override if needed."
             )
 
+        # NCES school selector: bounded list (selected value only) + search endpoint.
+        if "nces_school" in self.fields:
+            from .models import NCESSchool
+
+            selected = None
+            if self.is_bound:
+                selected = (self.data.get(self.add_prefix("nces_school")) or "").strip()
+            elif getattr(self.instance, "nces_school_id", None):
+                selected = self.instance.nces_school_id
+            elif self.initial.get("nces_school"):
+                selected = str(self.initial.get("nces_school")).strip()
+            qs = NCESSchool.objects.none()
+            if selected:
+                qs = NCESSchool.objects.filter(pk=selected)
+            self.fields["nces_school"].queryset = qs.order_by("name", "state", "city")
+            self.fields["nces_school"].widget.attrs.setdefault("class", "form-select")
+            self.fields["nces_school"].widget.attrs.setdefault(
+                "data-nces-school-search", "1"
+            )
+            self.fields["nces_school"].required = False
+        if "school_name_other" in self.fields:
+            self.fields["school_name_other"].required = False
+        if "school_name_other" in self.fields:
+            self.fields["school_name_other"].widget.attrs.setdefault(
+                "class", "form-control"
+            )
+            self.fields["school_name_other"].widget.attrs.setdefault(
+                "placeholder", "Type school name if not listed"
+            )
+
     def clean(self):
         cleaned = super().clean()
         p = cleaned.get("primary_contact")
@@ -229,6 +269,17 @@ class StudentForm(forms.ModelForm):
                 "secondary_contact",
                 "Secondary contact must be different from Primary contact.",
             )
+
+        # School fields: NCES catalog selection takes precedence; free text is
+        # only for schools not in the catalog. Never create org-owned School rows.
+        nces_school = cleaned.get("nces_school")
+        other = (cleaned.get("school_name_other") or "").strip()
+        if nces_school and other:
+            self.add_error(
+                "school_name_other",
+                "Clear the unlisted school name when an NCES school is selected.",
+            )
+        cleaned["school_name_other"] = "" if nces_school else (other or None)
         return cleaned
 
     def _clean_fields(self):
@@ -275,6 +326,10 @@ class StudentForm(forms.ModelForm):
                 instance.primary_contact = self.cleaned_data.get("primary_contact")
             if "secondary_contact" in self.fields:
                 instance.secondary_contact = self.cleaned_data.get("secondary_contact")
+            if self.cleaned_data.get("nces_school") or self.cleaned_data.get(
+                "school_name_other"
+            ):
+                instance.school = None
         # Coordinate with other profile-email writers (the application
         # wizard, imports, alumni conversion, merges) before writing, so a
         # concurrent writer for the same organization/email can't interleave

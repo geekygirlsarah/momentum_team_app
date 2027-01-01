@@ -33,7 +33,7 @@ from django.db.models import Q
 
 from audit.events import AuditEvent
 from audit.service import log_event
-from programs.models import Adult, School, Student
+from programs.models import Adult, Student
 from programs.utils.email_coordination import (
     claim_profile_emails,
     normalize_claim_email,
@@ -137,22 +137,33 @@ def _set_slot_profile(application, *, slot, profile, using) -> None:
 
 
 def _student_school_updates(application, draft, *, using):
-    """Return the ``Student`` field updates for a draft's school choice.
+    """Return ``Student`` field updates for a draft's school choice.
 
-    Mirrors the school handling in ``applications.proposals``'s finalization
-    path: an explicit "not listed" clears any school, a named school is
-    looked up or created immediately (this always runs inside the caller's
-    lock on the ``Application`` row), and an unanswered school leaves the
-    field untouched.
+    NCES catalog selections are stored as a shared FK (``nces_school``).
+    Unlisted schools keep the applicant-entered free text in
+    ``school_name_other`` and do NOT create organization-owned ``School``
+    records. Legacy ``school`` is only cleared when this draft provides an
+    explicit school answer (selected or not listed), so unrelated edits do not
+    wipe legacy data.
     """
     if draft.school_not_listed is True:
-        return {"school": None}
+        return {
+            "nces_school": None,
+            "school": None,
+            "school_name_other": (draft.school_name or "").strip() or None,
+        }
+    if draft.nces_school_id:
+        return {
+            "nces_school_id": draft.nces_school_id,
+            "school": None,
+            "school_name_other": None,
+        }
+    # Legacy compatibility: older drafts stored only a free-text school name.
     if draft.school_name is not None and draft.school_name.strip():
-        school, _ = School._base_manager.using(using).get_or_create(
-            organization_id=application.organization_id,
-            name=draft.school_name.strip(),
-        )
-        return {"school": school}
+        return {
+            "school": None,
+            "school_name_other": draft.school_name.strip(),
+        }
     return {}
 
 

@@ -12,7 +12,6 @@ from programs.models import (
     AdultStudentRelationship,
     Enrollment,
     RaceEthnicity,
-    School,
     Student,
 )
 
@@ -581,8 +580,17 @@ def _prepare_incomplete_profile_updates(
             fields["race_ethnicities"] = race_ids
         if draft.school_not_listed is True:
             fields["school"] = None
+            fields["nces_school"] = None
+            fields["school_name_other"] = (draft.school_name or "").strip() or None
+        elif draft.nces_school_id:
+            fields["school"] = None
+            fields["nces_school_id"] = draft.nces_school_id
+            fields["school_name_other"] = None
         elif draft.school_name is not None and draft.school_name.strip():
-            fields["school_name"] = draft.school_name.strip()
+            # Legacy draft (name-only): keep as unlisted free text; do not create
+            # an org-owned School record.
+            fields["school"] = None
+            fields["school_name_other"] = draft.school_name.strip()
         prepared[(Student, student.pk)] = fields
 
     for slot, guardian in (
@@ -952,20 +960,9 @@ def finalize_profile_workflow_application(application, request, using=None):
         prepared = prepared_profile_updates.get((type(profile), profile.pk), {})
         fields = []
         race_ethnicity_ids = prepared.pop("race_ethnicities", ())
-        school_name = prepared.pop("school_name", None)
         for field, value in prepared.items():
-            if field == "school":
-                profile.school = value
-            else:
-                setattr(profile, field, value)
+            setattr(profile, field, value)
             fields.append(field)
-        if school_name is not None:
-            school, _ = School._base_manager.using(database).get_or_create(
-                organization_id=application.organization_id,
-                name=school_name,
-            )
-            profile.school = school
-            fields.append("school")
         if profile.is_incomplete_application_profile:
             profile.is_incomplete_application_profile = False
             fields.append("is_incomplete_application_profile")

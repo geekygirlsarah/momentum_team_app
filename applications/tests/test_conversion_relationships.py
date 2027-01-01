@@ -3,7 +3,7 @@ from django.test import TestCase
 from applications.forms import NOT_LISTED_SCHOOL
 from applications.models import Application
 from applications.services import convert_application_to_student
-from programs.models import Adult, Program, School, Student
+from programs.models import Adult, NCESSchool, Program, School, Student
 
 
 class ConversionRelationshipTests(TestCase):
@@ -273,6 +273,97 @@ class ConversionRelationshipTests(TestCase):
         self.assertIsNone(student.school_id)
         self.assertFalse(School.objects.filter(name=NOT_LISTED_SCHOOL).exists())
         self.assertFalse(School.objects.filter(name="My school isn't listed").exists())
+
+    def test_conversion_links_selected_nces_school(self):
+        nces_school = NCESSchool.objects.create(
+            ncessch="420000000001",
+            lea_id="4200001",
+            name="Pittsburgh High",
+            city="Pittsburgh",
+            state="PA",
+            zip_code="15213",
+        )
+        app = self._create_app(
+            {
+                "step5-student": {
+                    "legal_first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "personal_email": "ada@example.com",
+                    "date_of_birth": "2010-01-01",
+                    "school_name": nces_school.ncessch,
+                    "school_nces_id": nces_school.ncessch,
+                },
+                "step7-primaryparent": {
+                    "legal_first_name": "Pat",
+                    "last_name": "Parent",
+                    "email": "pat@example.com",
+                },
+            }
+        )
+
+        student = convert_application_to_student(app)
+
+        self.assertEqual(student.nces_school_id, nces_school.ncessch)
+        self.assertIsNone(student.school_id)
+        self.assertIsNone(student.school_name_other)
+
+    def test_conversion_preserves_unlisted_school_text(self):
+        app = self._create_app(
+            {
+                "step5-student": {
+                    "legal_first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "personal_email": "ada@example.com",
+                    "date_of_birth": "2010-01-01",
+                    "school_name": "",
+                    "school_name_other": "Homeschool Academy",
+                    "_school_not_listed": True,
+                },
+                "step7-primaryparent": {
+                    "legal_first_name": "Pat",
+                    "last_name": "Parent",
+                    "email": "pat@example.com",
+                },
+            }
+        )
+
+        student = convert_application_to_student(app)
+
+        self.assertIsNone(student.nces_school_id)
+        self.assertIsNone(student.school_id)
+        self.assertEqual(student.school_name_other, "Homeschool Academy")
+
+    def test_conversion_without_a_school_answer_preserves_existing_legacy_link(self):
+        legacy_school = School.objects.create(name="Old Local School")
+        app = self._create_app(
+            {
+                "step5-student": {
+                    "legal_first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "personal_email": "ada@example.com",
+                    "date_of_birth": "2010-01-01",
+                    "school_name": "",
+                },
+                "step7-primaryparent": {
+                    "legal_first_name": "Pat",
+                    "last_name": "Parent",
+                    "email": "pat@example.com",
+                },
+            }
+        )
+        existing_student = Student.objects.create(
+            organization=app.organization,
+            legal_first_name="Ada",
+            last_name="Lovelace",
+            personal_email="ada@example.com",
+            date_of_birth="2010-01-01",
+            school=legacy_school,
+        )
+
+        student = convert_application_to_student(app)
+
+        self.assertEqual(student.pk, existing_student.pk)
+        self.assertEqual(student.school_id, legacy_school.pk)
 
     def test_two_parents_same_email_different_names(self):
         """

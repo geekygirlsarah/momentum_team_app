@@ -39,7 +39,6 @@ from programs.models import (
     Program,
     ProgramDocument,
     RaceEthnicity,
-    School,
     Student,
     StudentDocument,
 )
@@ -1201,7 +1200,8 @@ class ApplicationProposalReviewTests(TestCase):
         self.assertEqual(student.tshirt_size, "M")
         self.assertEqual(student.allergies, "Peanuts")
         self.assertEqual(student.city, "Retained Student City")
-        self.assertEqual(student.school.name, "Typed High School")
+        self.assertIsNone(student.school_id)
+        self.assertEqual(student.school_name_other, "Typed High School")
         self.assertQuerySetEqual(
             student.race_ethnicities.order_by("pk"), [race_ethnicity]
         )
@@ -1601,6 +1601,7 @@ class ApplicationProposalReviewTests(TestCase):
             "student-can_receive_texts": "false",
             "student-directory_consent": "true",
             "student-school_name": NOT_LISTED_SCHOOL,
+            "student-school_name_other": "Home school",
             "student-grade": "8",
             "student-confirm_grade": "false",
             "student-graduation_year": "2030",
