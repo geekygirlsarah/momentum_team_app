@@ -17,7 +17,6 @@ from django.db import transaction
 from programs.models import NCESSchool
 
 REQUIRED_COLUMNS = {"NCESSCH", "LEAID", "NAME"}
-DEFAULT_SOURCE = Path("school_locations_2025.csv")
 
 
 @dataclass
@@ -77,7 +76,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--file",
-            default=str(DEFAULT_SOURCE),
+            required=True,
             help="Path to the NCES school_locations CSV file.",
         )
         parser.add_argument(
@@ -201,6 +200,7 @@ class Command(BaseCommand):
                 counters.invalid += 1
                 if len(invalid_examples) < 10:
                     invalid_examples.append(f"line {line_number}: {problem}")
+                self._write_progress(counters, line_number, payload, commit=commit)
                 continue
 
             ncessch = payload["ncessch"]
@@ -210,6 +210,7 @@ class Command(BaseCommand):
                     duplicate_examples.append(
                         f"line {line_number}: duplicate NCESSCH {ncessch}"
                     )
+                self._write_progress(counters, line_number, payload, commit=commit)
                 continue
             seen_ids.add(ncessch)
 
@@ -218,6 +219,7 @@ class Command(BaseCommand):
                 counters.created += 1
                 if commit:
                     NCESSchool.objects.create(**payload)
+                self._write_progress(counters, line_number, payload, commit=commit)
                 continue
 
             changed_fields = []
@@ -235,6 +237,24 @@ class Command(BaseCommand):
                     existing.save(update_fields=changed_fields)
             else:
                 counters.unchanged += 1
+            self._write_progress(counters, line_number, payload, commit=commit)
+
+    def _write_progress(
+        self, counters: ImportCounters, line_number: int, payload: dict, *, commit: bool
+    ) -> None:
+        if counters.rows_seen % 50:
+            return
+
+        mode = "commit" if commit else "dry run"
+        school_name = " ".join(payload["name"].split())
+        self.stdout.write(
+            f"Progress ({mode}): processed {counters.rows_seen} rows through CSV "
+            f"line {line_number}; last school: {school_name!r} "
+            f"(NCESSCH {payload['ncessch'] or 'invalid'}). "
+            f"New: {counters.created}; updated: {counters.updated}; "
+            f"unchanged: {counters.unchanged}; invalid: {counters.invalid}; "
+            f"duplicates: {counters.duplicate_in_file}."
+        )
 
     @staticmethod
     def _validate_payload(payload: dict) -> str:

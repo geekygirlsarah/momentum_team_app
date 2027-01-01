@@ -191,6 +191,31 @@ class ImportNCESSchoolsCommandTests(TestCase):
         with self.assertRaisesMessage(CommandError, "missing required columns"):
             self._call(path)
 
+    def test_file_argument_is_required(self):
+        from io import StringIO
+
+        with self.assertRaisesMessage(CommandError, "--file"):
+            call_command("import_nces_schools", stdout=StringIO())
+
+    def test_reports_progress_every_50_rows(self):
+        rows = [
+            {
+                "NCESSCH": f"{index:012d}",
+                "LEAID": "0100005",
+                "NAME": f"School {index}",
+                "STATE": "AL",
+            }
+            for index in range(1, 52)
+        ]
+        path = self._write_csv(rows)
+
+        out = self._call(path)
+
+        self.assertIn("Progress (dry run): processed 50 rows", out)
+        self.assertIn("through CSV line 51", out)
+        self.assertIn("last school: 'School 50' (NCESSCH 000000000050)", out)
+        self.assertIn("created: 51", out)
+
     def test_source_year_override_used_when_row_missing_year(self):
         path = self._write_csv(
             [
