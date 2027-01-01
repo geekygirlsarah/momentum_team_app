@@ -1257,7 +1257,11 @@ class TravelViewTest(TestCase):
                 response = self.client.get(url)
                 self.assertNotContains(response, f'id="{departure_id}"')
                 self.assertNotContains(response, f'id="{cost_id}"')
-                self.assertContains(response, "ask your student or a lead mentor")
+                self.assertContains(response, "Update existing travel choices below")
+                self.assertContains(
+                    response,
+                    f'action="{reverse("travel:signup_edit", args=[self.program.pk, signup.pk])}"',
+                )
 
         signup.status = TravelSignup.WITHDRAWN
         signup.save(update_fields=["status"])
@@ -1368,6 +1372,396 @@ class TravelViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(
             TravelSignup.objects.filter(student=self.student, event=self.event).exists()
+        )
+
+    def test_parent_can_sign_up_child_without_student_account_or_approval(self):
+        self.student.user = None
+        self.student.personal_email = ""
+        self.student.save(update_fields=["user", "personal_email"])
+        self.event.requires_departure = True
+        self.event.save(update_fields=["requires_departure"])
+        self.van.default_selected = True
+        self.van.save(update_fields=["default_selected"])
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{url}"')
+        self.assertContains(page, f'name="student" value="{self.student.pk}"')
+        self.assertContains(page, "Sign up Test Student")
+        self.assertContains(
+            page, "Approval and any signed permission form are separate"
+        )
+        self.assertRegex(
+            page.content.decode(),
+            rf'id="parent_signup_cost_{self.event.pk}_{self.student.pk}_{self.van.pk}" checked',
+        )
+        self.event.permission_form = "test-only-permission-form.pdf"
+        self.event.save(update_fields=["permission_form"])
+        with (
+            patch("travel.views.notify_signup_created", return_value=True) as notice,
+            patch("travel.views.notify_signup_approved") as approval_notice,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            response = self.client.post(
+                url,
+                {
+                    "student": self.student.pk,
+                    "departure": self.departure.pk,
+                    "cost_items": [self.van.pk],
+                },
+            )
+        self.assertEqual(response.status_code, 302)
+        signup = TravelSignup.objects.get(student=self.student, event=self.event)
+        self.assertEqual(signup.organization, self.organization)
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(signup.departure, self.departure)
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel, self.van})
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approved_total)
+        self.assertIsNone(signup.balance_amount)
+        self.assertFalse(signup.permission_acknowledged)
+        self.assertTrue(signup.needs_permission_acknowledgment)
+        self.assertFalse(signup.signed_permission_forms.exists())
+        notice.assert_called_once()
+        approval_notice.assert_not_called()
+
+    def test_parent_cannot_sign_up_unrelated_inactive_or_foreign_student(self):
+        unrelated = Student.objects.create(
+            legal_first_name="Unrelated", last_name="Student"
+        )
+        Enrollment.objects.create(student=unrelated, program=self.program)
+        inactive = Student.objects.create(
+            legal_first_name="Inactive", last_name="Child"
+        )
+        AdultStudentRelationship.objects.create(
+            adult=self.parent_adult, student=inactive
+        )
+        Enrollment.objects.create(student=inactive, program=self.program, active=False)
+        foreign_org = Organization.objects.create(
+            name="Foreign Travel", subdomain="foreign-parent-signup"
+        )
+        foreign = Student.objects.create(
+            organization=foreign_org, legal_first_name="Foreign", last_name="Child"
+        )
+        AdultStudentRelationship.objects.create(
+            organization=foreign_org, adult=self.parent_adult, student=foreign
+        )
+        self.login_as_member(
+            self.parent_user, host=f"{self.organization.subdomain}.localhost"
+        )
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertNotContains(page, "Sign up Unrelated Student")
+        self.assertNotContains(page, "Sign up Inactive Child")
+        self.assertNotContains(page, "Sign up Foreign Child")
+        for student_id in (
+            unrelated.pk,
+            inactive.pk,
+            foreign.pk,
+            "not-a-number",
+            "9" * 100,
+            "",
+        ):
+            with self.subTest(student_id=student_id):
+                self.client.post(
+                    url, {"student": student_id, "cost_items": [self.hotel.pk]}
+                )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_signup_requires_local_relationship_and_enrollment(self):
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        foreign_org = Organization.objects.create(
+            name="Other ownership", subdomain="foreign-travel-ownership"
+        )
+        relationship = AdultStudentRelationship.objects.get(
+            adult=self.parent_adult, student=self.student
+        )
+        AdultStudentRelationship.objects.filter(pk=relationship.pk).update(
+            organization=foreign_org
+        )
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Existing signup",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        signup = TravelSignup.objects.create(event=other_event, student=self.student)
+        self.client.post(
+            reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        AdultStudentRelationship.objects.filter(pk=relationship.pk).update(
+            organization=self.organization
+        )
+        Enrollment.objects.filter(student=self.student, program=self.program).update(
+            organization=foreign_org
+        )
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_cannot_act_for_incomplete_student_profile(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        self.login_as_member(self.parent_user)
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        Student.objects.filter(pk=self.student.pk).update(
+            user=None, is_incomplete_application_profile=True
+        )
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, other_event.pk]),
+            {"student": self.student.pk},
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=other_event).exists())
+        self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+
+    def test_parent_signup_respects_deadline_and_trip_options(self):
+        self.event.requires_departure = True
+        self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
+        self.event.save(update_fields=["requires_departure", "signup_deadline"])
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertNotContains(page, "Sign up Test Student")
+        self.client.post(
+            url, {"student": self.student.pk, "departure": self.departure.pk}
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+        self.event.signup_deadline = None
+        self.event.save(update_fields=["signup_deadline"])
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        other_event = TravelEvent.objects.create(
+            program=self.program,
+            name="Other trip",
+            start_date=self.event.start_date,
+            end_date=self.event.end_date,
+        )
+        foreign_departure = TravelDeparture.objects.create(
+            event=other_event, label="Other bus", leave_date=other_event.start_date
+        )
+        self.client.post(
+            url, {"student": self.student.pk, "departure": foreign_departure.pk}
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        foreign_cost = TravelCostOption.objects.create(
+            event=other_event, name="Other activity", amount="20.00"
+        )
+        self.client.post(
+            url,
+            {
+                "student": self.student.pk,
+                "departure": self.departure.pk,
+                "cost_items": [foreign_cost.pk],
+            },
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_signup_rejects_graduated_child_and_conflicting_foreign_signup(self):
+        self.login_as_member(self.parent_user)
+        url = reverse("travel:signup", args=[self.program.pk, self.event.pk])
+        self.student.graduated = True
+        self.student.save(update_fields=["graduated"])
+        self.client.post(url, {"student": self.student.pk})
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+        self.student.graduated = False
+        self.student.save(update_fields=["graduated"])
+        foreign_org = Organization.objects.create(
+            name="Conflicting signup", subdomain="foreign-travel-signup"
+        )
+        signup = TravelSignup.objects.create(
+            organization=foreign_org, event=self.event, student=self.student
+        )
+        with patch("travel.views.notify_signup_created") as notice:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {"student": self.student.pk})
+        signup.refresh_from_db()
+        self.assertEqual(signup.organization, foreign_org)
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(TravelSignup.objects.filter(event=self.event).count(), 1)
+        notice.assert_not_called()
+
+    def test_nonparent_cannot_sign_up_another_student(self):
+        self.login_as_member(self.mentor_user)
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, self.event.pk]),
+            {"student": self.student.pk},
+        )
+        self.assertFalse(TravelSignup.objects.filter(event=self.event).exists())
+
+    def test_parent_cannot_edit_or_rejoin_after_deadline(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        signup.cost_items.set([self.hotel])
+        self.event.signup_deadline = timezone.now() - timedelta(minutes=1)
+        self.event.save(update_fields=["signup_deadline"])
+        self.login_as_member(self.parent_user)
+        self.client.post(
+            reverse("travel:signup_edit", args=[self.program.pk, signup.pk]),
+            {"cost_items": [self.van.pk]},
+        )
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel})
+        signup.withdraw()
+        signup.save()
+        self.client.post(
+            reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_parent_can_edit_withdraw_and_rejoin_without_approving(self):
+        signup = TravelSignup.objects.create(
+            student=self.student, event=self.event, departure=self.departure
+        )
+        signup.cost_items.set([self.hotel])
+        signup.approve(self.parent_adult)
+        signup.save()
+        self.login_as_member(self.parent_user)
+        edit = reverse("travel:signup_edit", args=[self.program.pk, signup.pk])
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{edit}"')
+        self.assertContains(page, f'action="{withdraw}"')
+        with (
+            patch(
+                "travel.views.notify_signup_choices_updated", return_value=True
+            ) as notice,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            self.client.post(
+                edit, {"departure": self.departure.pk, "cost_items": [self.van.pk]}
+            )
+        notice.assert_called_once()
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_total)
+        self.assertEqual(signup.balance_amount, Decimal("350.00"))
+        self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        self.assertIsNone(signup.balance_amount)
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, f'action="{rejoin}"')
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertIsNone(signup.approved_by)
+        self.assertIsNone(signup.approved_total)
+
+    def test_parent_cannot_manage_unrelated_child_signup(self):
+        other = Student.objects.create(legal_first_name="Other", last_name="Student")
+        Enrollment.objects.create(student=other, program=self.program)
+        signup = TravelSignup.objects.create(event=self.event, student=other)
+        signup.cost_items.set([self.hotel])
+        self.login_as_member(self.parent_user)
+        edit = reverse("travel:signup_edit", args=[self.program.pk, signup.pk])
+        withdraw = reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        response = self.client.post(edit, {"cost_items": [self.van.pk]})
+        self.assertIn(response.status_code, (302, 404))
+        with patch("travel.views.notify_signup_withdrawn") as notice:
+            self.client.post(withdraw)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.INTERESTED)
+        self.assertEqual(set(signup.cost_items.all()), {self.hotel})
+        notice.assert_not_called()
+        signup.withdraw()
+        signup.save()
+        with patch("travel.views.notify_signup_created") as notice:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        notice.assert_not_called()
+
+    def test_parent_withdrawal_remains_available_after_enrollment_ends(self):
+        signup = TravelSignup.objects.create(event=self.event, student=self.student)
+        signup.cost_items.set([self.hotel])
+        signup.approve(self.parent_adult)
+        signup.save()
+        Enrollment.objects.filter(student=self.student, program=self.program).update(
+            active=False
+        )
+        self.login_as_member(self.parent_user)
+        self.client.post(
+            reverse("travel:signup_withdraw", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+        self.assertIsNone(signup.balance_amount)
+        self.client.post(
+            reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        )
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_parent_cannot_rejoin_declined_or_past_signup(self):
+        signup = TravelSignup.objects.create(
+            event=self.event, student=self.student, status=TravelSignup.DECLINED
+        )
+        self.login_as_member(self.parent_user)
+        rejoin = reverse("travel:signup_rejoin", args=[self.program.pk, signup.pk])
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.DECLINED)
+        signup.status = TravelSignup.WITHDRAWN
+        signup.save()
+        self.event.start_date = timezone.localdate() - timedelta(days=3)
+        self.event.end_date = timezone.localdate() - timedelta(days=1)
+        self.event.save(update_fields=["start_date", "end_date"])
+        self.client.post(rejoin)
+        signup.refresh_from_db()
+        self.assertEqual(signup.status, TravelSignup.WITHDRAWN)
+
+    def test_mentor_parent_can_sign_up_each_linked_child(self):
+        self.parent_adult.is_mentor = True
+        self.parent_adult.mentor_active = True
+        self.parent_adult.save(update_fields=["is_mentor", "mentor_active"])
+        UserOrganizationMembership.objects.get_or_create(
+            user=self.parent_user,
+            organization=self.organization,
+            role="Mentor",
+            defaults={"is_active": True},
+        )
+        second = Student.objects.create(legal_first_name="Second", last_name="Child")
+        Enrollment.objects.create(student=second, program=self.program)
+        AdultStudentRelationship.objects.create(adult=self.parent_adult, student=second)
+        self.login_as_member(self.parent_user)
+        page = self.client.get(
+            reverse("travel:event_detail", args=[self.program.pk, self.event.pk])
+        )
+        self.assertContains(page, "Sign up Test Student")
+        self.assertContains(page, "Sign up Second Child")
+        ids = re.findall(r'id="(parent_signup_cost_[^"]+)"', page.content.decode())
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.client.post(
+            reverse("travel:signup", args=[self.program.pk, self.event.pk]),
+            {"student": second.pk, "cost_items": [self.van.pk]},
+        )
+        self.assertTrue(
+            TravelSignup.objects.filter(event=self.event, student=second).exists()
         )
 
     def test_default_selected_optional_activity_is_checked_for_new_signup(self):

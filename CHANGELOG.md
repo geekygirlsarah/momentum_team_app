@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2026-12-31
 
 ### Changed
+- Parents can sign up linked students for trips and manage their travel choices without a student login; approval and signed permission forms remain separate.
 - Approved typed application answers now appear on the linked student's profile for Lead Mentors, alongside answers from legacy conversions.
 - Mentors with attendance access can download a student-only attendance CSV for an accessible program when a Lead Mentor enables the new Attendance export permission. Students can also export their own attendance, including past programs.
 - Application student grades now determine graduation year on the server, including when JavaScript is unavailable. Changing a grade in typed application review also recalculates the year.
