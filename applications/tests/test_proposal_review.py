@@ -1245,6 +1245,12 @@ class ApplicationProposalReviewTests(TestCase):
         self.assertEqual(custom_answer.question_text, "What will you build?")
         self.assertEqual(custom_answer.answer, "A small rover.")
 
+        response = self.client.get(reverse("student_detail", args=[student.pk]))
+        self.assertContains(response, "I enjoy building robots.")
+        self.assertContains(response, "What will you build?")
+        self.assertContains(response, "A small rover.")
+        self.assertContains(response, self.application.application_id)
+
     def test_existing_confirmed_student_is_not_overwritten_from_draft(self):
         student, guardian = self.add_new_profile_workflow(
             existing_student=True,

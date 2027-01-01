@@ -29,7 +29,7 @@ from django.views.generic import (
     View,
 )
 
-from applications.models import StudentApplicationAnswer
+from applications.models import Application, StudentApplicationAnswer
 from applications.rate_limiting import rate_limited_response
 from audit.mixins import SensitiveDataViewMixin
 
@@ -550,7 +550,31 @@ class StudentDetailView(
                     student=student,
                     student__organization=organization,
                     application__organization=organization,
-                    application__converted_student=student,
+                )
+                .filter(
+                    models.Q(
+                        application__profile_workflow_version=0,
+                        application__converted_student=student,
+                    )
+                    | (
+                        models.Q(
+                            application__profile_workflow_version=1,
+                            application__student_profile=student,
+                            application__applicant_type__in=(
+                                Application.Type.STUDENT,
+                                Application.Type.PARENT,
+                            ),
+                            application__status__in=(
+                                Application.Status.APPROVED,
+                                Application.Status.APPROVED_SIGNED,
+                                Application.Status.CONVERTED,
+                            ),
+                        )
+                        & (
+                            models.Q(application__converted_student__isnull=True)
+                            | models.Q(application__converted_student=student)
+                        )
+                    )
                 )
                 .filter(
                     models.Q(application__program__isnull=True)

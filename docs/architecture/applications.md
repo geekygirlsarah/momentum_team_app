@@ -143,6 +143,9 @@ these answers on the student profile under the same tenant restrictions as
 application review. Ordinary student-profile access does not grant application
 review access. Program information and the application ID identify the source;
 different applications never overwrite one another.
+For legacy applications the converted-student link identifies the profile;
+for typed workflows, approved applications use their finalized student-profile
+link. Typed drafts and inconsistent typed links do not expose answers.
 The card is inside the collapsed “View Contact & Personal Details” section and
 shows an empty state when no linked answers are visible to the reviewer.
 It also shows nonblank responses already stored in the four fixed student

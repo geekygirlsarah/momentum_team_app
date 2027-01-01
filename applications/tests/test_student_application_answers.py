@@ -51,6 +51,23 @@ class StudentApplicationAnswerTests(TestCase):
         defaults.update(kwargs)
         return Application.objects.create(**defaults)
 
+    def create_typed_answer(self, value):
+        application = self.application(
+            profile_workflow_version=1,
+            student_profile=self.student,
+            converted_student=None,
+            status=Application.Status.APPROVED,
+        )
+        return StudentApplicationAnswer.objects.create(
+            organization=self.org,
+            student=self.student,
+            application=application,
+            source_step="step6-experience",
+            question_key="referral_source",
+            question_text="How did you hear?",
+            answer=value,
+        )
+
     def run_backfill(self):
         migration = import_module(
             "applications.migrations.0020_backfill_student_answers"
@@ -265,6 +282,27 @@ class StudentApplicationAnswerTests(TestCase):
         self.assertEqual(answer.question_text, "What would you like to build?")
         self.assertEqual(answer.answer, "A robot")
         self.assertEqual(student.application_answers.count(), 2)
+
+        lead = get_user_model().objects.create_user(username="conversion-lead")
+        membership = UserOrganizationMembership.objects.create(
+            user=lead, organization=self.org, role="LeadMentor", is_active=True
+        )
+        scoped_login(
+            self.client, lead, organization=self.org, host="answer-org.localhost"
+        )
+        url = reverse("student_detail", args=[student.pk])
+        response = self.client.get(url, HTTP_HOST="answer-org.localhost")
+        self.assertContains(response, "What would you like to build?")
+        self.assertContains(response, "A robot")
+        self.assertContains(response, "A friend")
+        self.assertContains(response, application.application_id)
+
+        membership.role = "Mentor"
+        membership.save(update_fields=["role"])
+        response = self.client.get(url, HTTP_HOST="answer-org.localhost")
+        self.assertNotContains(response, "What would you like to build?")
+        self.assertNotContains(response, "A robot")
+        self.assertNotContains(response, "A friend")
 
     def test_conversion_rejects_duplicate_custom_questions_without_losing_data(self):
         question_id = str(uuid4())
@@ -505,6 +543,90 @@ class StudentApplicationAnswerTests(TestCase):
         )
         self.assertNotContains(response, "Foreign answer")
 
+    def test_profile_shows_only_accepted_and_consistently_linked_typed_answers(self):
+        other_student = Student.objects.create(
+            organization=self.org, legal_first_name="Other", last_name="Student"
+        )
+        foreign_program = Program.objects.create(
+            organization=self.other, name="Foreign"
+        )
+        cases = [
+            ("Approved answer", {"status": Application.Status.APPROVED}),
+            ("Signed answer", {"status": Application.Status.APPROVED_SIGNED}),
+            ("Draft answer", {"status": Application.Status.SUBMITTED}),
+            (
+                "Mentor application answer",
+                {
+                    "status": Application.Status.APPROVED,
+                    "applicant_type": Application.Type.MENTOR,
+                },
+            ),
+            (
+                "Wrong profile answer",
+                {
+                    "status": Application.Status.APPROVED,
+                    "student_profile": other_student,
+                },
+            ),
+            (
+                "Conflicting conversion answer",
+                {
+                    "status": Application.Status.APPROVED,
+                    "converted_student": other_student,
+                },
+            ),
+            (
+                "Foreign program answer",
+                {"status": Application.Status.APPROVED, "program": foreign_program},
+            ),
+            (
+                "Foreign application answer",
+                {"status": Application.Status.APPROVED, "organization": self.other},
+            ),
+        ]
+        for answer, overrides in cases:
+            defaults = {
+                "profile_workflow_version": 1,
+                "student_profile": self.student,
+                "converted_student": None,
+            }
+            defaults.update(overrides)
+            foreign_application = defaults.pop("organization", None)
+            application = self.application(**defaults)
+            if foreign_application is not None:
+                Application.objects.filter(pk=application.pk).update(
+                    organization=foreign_application
+                )
+            StudentApplicationAnswer.objects.create(
+                organization=self.org,
+                student=self.student,
+                application=application,
+                source_step="step6-experience",
+                question_key="referral_source",
+                question_text="How did you hear?",
+                answer=answer,
+            )
+
+        lead = get_user_model().objects.create_user(username="typed-answer-lead")
+        membership = UserOrganizationMembership.objects.create(
+            user=lead, organization=self.org, role="LeadMentor", is_active=True
+        )
+        scoped_login(
+            self.client, lead, organization=self.org, host="answer-org.localhost"
+        )
+        url = reverse("student_detail", args=[self.student.pk])
+        response = self.client.get(url, HTTP_HOST="answer-org.localhost")
+        self.assertContains(response, "Approved answer")
+        self.assertContains(response, "Signed answer")
+        for answer, _ in cases[2:]:
+            self.assertNotContains(response, answer)
+
+        membership.role = "Mentor"
+        membership.save(update_fields=["role"])
+        response = self.client.get(url, HTTP_HOST="answer-org.localhost")
+        self.assertNotContains(response, "Approved answer")
+        self.assertNotContains(response, "Signed answer")
+
     def test_profile_answer_query_count_does_not_grow_per_application(self):
         user = get_user_model().objects.create_user(
             username="answer-admin", email="answer-admin@example.test", password="test"
@@ -536,6 +658,7 @@ class StudentApplicationAnswerTests(TestCase):
     def test_student_cannot_see_answers_and_foreign_lead_cannot_open_profile(self):
         self.application()
         self.run_backfill()
+        self.create_typed_answer("Private typed answer")
         user = get_user_model().objects.create_user(username="applicant-student")
         self.student.user = user
         self.student.interest_reason = "Private profile response"
@@ -550,6 +673,7 @@ class StudentApplicationAnswerTests(TestCase):
         response = self.client.get(url, HTTP_HOST="answer-org.localhost")
         self.assertNotContains(response, "A friend")
         self.assertNotContains(response, "Private profile response")
+        self.assertNotContains(response, "Private typed answer")
 
         foreign_lead = get_user_model().objects.create_user(username="foreign-lead")
         UserOrganizationMembership.objects.create(
@@ -570,6 +694,7 @@ class StudentApplicationAnswerTests(TestCase):
     def test_parent_can_open_profile_but_cannot_see_answers(self):
         self.application()
         self.run_backfill()
+        self.create_typed_answer("Private typed answer")
         self.student.interest_reason = "Private profile response"
         self.student.save()
         user = get_user_model().objects.create_user(username="applicant-parent")
@@ -598,6 +723,7 @@ class StudentApplicationAnswerTests(TestCase):
         )
         self.assertNotContains(response, "A friend")
         self.assertNotContains(response, "Private profile response")
+        self.assertNotContains(response, "Private typed answer")
 
     def test_student_merge_preserves_answers_and_checks_ownership(self):
         source = Student.objects.create(
