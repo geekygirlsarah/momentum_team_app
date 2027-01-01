@@ -1,7 +1,7 @@
-﻿"""Import the shared NCES school-location catalog from a CSV file.
+"""Import the shared NCES public or private school-location catalog from a CSV file.
 
-This command is idempotent: rows are matched by NCESSCH and updated in place.
-It preserves leading zeroes by treating NCESSCH/LEAID as text.
+This command is idempotent: rows are matched by NCESSCH or PPIN and updated in
+place. It preserves leading zeroes by treating source identifiers as text.
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ from django.db import transaction
 
 from programs.models import NCESSchool
 
-REQUIRED_COLUMNS = {"NCESSCH", "LEAID", "NAME"}
+PUBLIC_REQUIRED_COLUMNS = {"NCESSCH", "LEAID", "NAME"}
+PRIVATE_REQUIRED_COLUMNS = {"PPIN", "NAME"}
+COUNTER_DISPLAY_ROWS = 50
 
 
 @dataclass
@@ -50,10 +52,26 @@ def _parse_decimal(value):
         return None
 
 
-def _row_payload(row: dict[str, str]) -> dict:
+def _row_payload(row: dict[str, str], school_type: str) -> dict:
+    ncessch = _clean_identifier(row.get("NCESSCH")) or None
+    ppin = _clean_identifier(row.get("PPIN")) or None
+    source_identifier = ncessch if school_type == NCESSchool.SchoolType.PUBLIC else ppin
+    catalog_id = ""
+    if source_identifier:
+        catalog_id = (
+            source_identifier
+            if school_type == NCESSchool.SchoolType.PUBLIC
+            else f"PPIN{source_identifier}"
+        )
     return {
-        "ncessch": _clean_identifier(row.get("NCESSCH")),
+        "catalog_id": catalog_id,
+        "ncessch": ncessch,
+        "ppin": ppin,
+        "school_type": school_type,
         "lea_id": _clean_identifier(row.get("LEAID")),
+        "op_state_fips": _clean_identifier(row.get("OPSTFIPS")),
+        "state_fips": _clean_identifier(row.get("STFIP")),
+        "county_fips": _clean_identifier(row.get("CNTY")),
         "name": _clean_text(row.get("NAME")),
         "street": _clean_text(row.get("STREET")),
         "city": _clean_text(row.get("CITY")),
@@ -61,6 +79,14 @@ def _row_payload(row: dict[str, str]) -> dict:
         "zip_code": _clean_text(row.get("ZIP")),
         "county_name": _clean_text(row.get("NMCNTY")),
         "locale_code": _clean_text(row.get("LOCALE")),
+        "cbsa_code": _clean_identifier(row.get("CBSA")),
+        "cbsa_name": _clean_text(row.get("NMCBSA")),
+        "cbsa_type": _clean_identifier(row.get("CBSATYPE")),
+        "csa_code": _clean_identifier(row.get("CSA")),
+        "csa_name": _clean_text(row.get("NMCSA")),
+        "congressional_district": _clean_identifier(row.get("CD")),
+        "state_legislative_district_lower": _clean_identifier(row.get("SLDL")),
+        "state_legislative_district_upper": _clean_identifier(row.get("SLDU")),
         "latitude": _parse_decimal(row.get("LAT")),
         "longitude": _parse_decimal(row.get("LON")),
         "source_school_year": _clean_text(row.get("SCHOOLYEAR")),
@@ -118,7 +144,18 @@ class Command(BaseCommand):
         with path.open("r", encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
             headers = {h for h in (reader.fieldnames or []) if h}
-            missing = sorted(REQUIRED_COLUMNS - headers)
+            if "PPIN" in headers and not ({"NCESSCH", "LEAID"} & headers):
+                school_type = NCESSchool.SchoolType.PRIVATE
+                required_columns = PRIVATE_REQUIRED_COLUMNS
+            elif "PPIN" not in headers:
+                school_type = NCESSchool.SchoolType.PUBLIC
+                required_columns = PUBLIC_REQUIRED_COLUMNS
+            else:
+                raise CommandError(
+                    "CSV cannot mix private PPIN identifiers with public "
+                    "NCESSCH/LEAID identifiers."
+                )
+            missing = sorted(required_columns - headers)
             if missing:
                 raise CommandError(
                     "CSV is missing required columns: " + ", ".join(missing)
@@ -134,6 +171,7 @@ class Command(BaseCommand):
                         invalid_examples,
                         duplicate_examples,
                         source_year_override,
+                        school_type,
                         commit=True,
                     )
             else:
@@ -145,6 +183,7 @@ class Command(BaseCommand):
                     invalid_examples,
                     duplicate_examples,
                     source_year_override,
+                    school_type,
                     commit=False,
                 )
 
@@ -156,7 +195,9 @@ class Command(BaseCommand):
         self.stdout.write(f"  updated: {counters.updated}")
         self.stdout.write(f"  unchanged: {counters.unchanged}")
         self.stdout.write(f"  invalid: {counters.invalid}")
-        self.stdout.write(f"  duplicate NCESSCH in file: {counters.duplicate_in_file}")
+        self.stdout.write(
+            f"  duplicate school identifier in file: {counters.duplicate_in_file}"
+        )
 
         for label, examples in (
             ("Invalid row examples", invalid_examples),
@@ -186,12 +227,13 @@ class Command(BaseCommand):
         invalid_examples: list[str],
         duplicate_examples: list[str],
         source_year_override: str,
+        school_type: str,
         *,
         commit: bool,
     ) -> None:
         for line_number, row in rows:
             counters.rows_seen += 1
-            payload = _row_payload(row)
+            payload = _row_payload(row, school_type)
             if not payload["source_school_year"] and source_year_override:
                 payload["source_school_year"] = source_year_override
 
@@ -203,18 +245,19 @@ class Command(BaseCommand):
                 self._write_progress(counters, line_number, payload, commit=commit)
                 continue
 
-            ncessch = payload["ncessch"]
-            if ncessch in seen_ids:
+            catalog_id = payload["catalog_id"]
+            if catalog_id in seen_ids:
                 counters.duplicate_in_file += 1
                 if len(duplicate_examples) < 10:
                     duplicate_examples.append(
-                        f"line {line_number}: duplicate NCESSCH {ncessch}"
+                        f"line {line_number}: duplicate catalog identifier "
+                        f"{catalog_id}"
                     )
                 self._write_progress(counters, line_number, payload, commit=commit)
                 continue
-            seen_ids.add(ncessch)
+            seen_ids.add(catalog_id)
 
-            existing = NCESSchool.objects.filter(pk=ncessch).first()
+            existing = NCESSchool.objects.filter(pk=catalog_id).first()
             if existing is None:
                 counters.created += 1
                 if commit:
@@ -224,8 +267,6 @@ class Command(BaseCommand):
 
             changed_fields = []
             for field, value in payload.items():
-                if field == "ncessch":
-                    continue
                 if getattr(existing, field) != value:
                     changed_fields.append(field)
                     if commit:
@@ -242,7 +283,7 @@ class Command(BaseCommand):
     def _write_progress(
         self, counters: ImportCounters, line_number: int, payload: dict, *, commit: bool
     ) -> None:
-        if counters.rows_seen % 50:
+        if counters.rows_seen % COUNTER_DISPLAY_ROWS:
             return
 
         mode = "commit" if commit else "dry run"
@@ -250,7 +291,7 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Progress ({mode}): processed {counters.rows_seen} rows through CSV "
             f"line {line_number}; last school: {school_name!r} "
-            f"(NCESSCH {payload['ncessch'] or 'invalid'}). "
+            f"(catalog ID {payload['catalog_id'] or 'invalid'}). "
             f"New: {counters.created}; updated: {counters.updated}; "
             f"unchanged: {counters.unchanged}; invalid: {counters.invalid}; "
             f"duplicates: {counters.duplicate_in_file}."
@@ -260,24 +301,42 @@ class Command(BaseCommand):
     def _validate_payload(payload: dict) -> str:
         ncessch = payload["ncessch"]
         lea_id = payload["lea_id"]
+        ppin = payload["ppin"]
         name = payload["name"]
         state = payload["state"]
 
-        if not ncessch:
-            return "missing NCESSCH"
-        if not ncessch.isdigit():
-            return f"NCESSCH must be digits (got {ncessch!r})"
-        if len(ncessch) > 12:
-            return f"NCESSCH too long ({len(ncessch)} chars)"
-        if not lea_id:
-            return "missing LEAID"
-        if not lea_id.isdigit():
-            return f"LEAID must be digits (got {lea_id!r})"
-        if len(lea_id) > 7:
-            return f"LEAID too long ({len(lea_id)} chars)"
+        if payload["school_type"] == NCESSchool.SchoolType.PUBLIC:
+            if not ncessch:
+                return "missing NCESSCH"
+            if not ncessch.isdigit():
+                return f"NCESSCH must be digits (got {ncessch!r})"
+            if len(ncessch) > 12:
+                return f"NCESSCH too long ({len(ncessch)} chars)"
+            if not lea_id:
+                return "missing LEAID"
+            if not lea_id.isdigit():
+                return f"LEAID must be digits (got {lea_id!r})"
+            if len(lea_id) > 7:
+                return f"LEAID too long ({len(lea_id)} chars)"
+        else:
+            if not ppin:
+                return "missing PPIN"
+            if not ppin.isdigit():
+                return f"PPIN must be digits (got {ppin!r})"
+            if len(ppin) > 8:
+                return f"PPIN too long ({len(ppin)} chars)"
         if not name:
             return "missing NAME"
-        if state and len(state) != 2:
+        state_max_length = (
+            2 if payload["school_type"] == NCESSchool.SchoolType.PUBLIC else 8
+        )
+        if state and len(state) > state_max_length:
+            return f"STATE too long ({len(state)} chars; max {state_max_length})"
+        if (
+            state
+            and payload["school_type"] == NCESSchool.SchoolType.PUBLIC
+            and len(state) != state_max_length
+        ):
             return f"STATE must be 2 letters (got {state!r})"
         lat = payload["latitude"]
         lon = payload["longitude"]

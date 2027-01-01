@@ -38,6 +38,7 @@ class StudentFormTests(TestCase):
     def test_nces_school_selection_replaces_legacy_school_link(self):
         legacy_school = School.objects.create(name="Old Local School")
         nces_school = NCESSchool.objects.create(
+            catalog_id="420000000001",
             ncessch="420000000001",
             lea_id="4200001",
             name="Pittsburgh High",

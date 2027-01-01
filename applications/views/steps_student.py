@@ -1269,7 +1269,7 @@ class Step5StudentInfoView(View):
                 )
 
             school_not_listed = bool(cleaned.get("school_not_listed"))
-            nces_school_id = cleaned.get("school_nces_id")
+            nces_school_id = cleaned.get("school_catalog_id")
             school_name_other = (cleaned.get("school_name_other") or "").strip()
             # Persist a display name for review/legacy compatibility. For an
             # NCES selection this is the catalog label; for unlisted it is the

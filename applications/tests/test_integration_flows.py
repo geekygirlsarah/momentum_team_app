@@ -88,6 +88,7 @@ class ApplicationIntegrationFlowTests(TestCase):
 
         # Create necessary lookups for forms
         self.school = NCESSchool.objects.create(
+            catalog_id="420000000001",
             ncessch="420000000001",
             lea_id="4200001",
             name="Steel High School",

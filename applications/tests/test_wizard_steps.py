@@ -36,6 +36,7 @@ def _nces_school(*, ncessch="420000000001", name="Pittsburgh High"):
     school, _ = NCESSchool.objects.get_or_create(
         ncessch=ncessch,
         defaults={
+            "catalog_id": ncessch,
             "lea_id": "4200001",
             "name": name,
             "city": "Pittsburgh",
@@ -1150,6 +1151,7 @@ class GradeValidationTests(TestCase):
         from programs.models import NCESSchool
 
         self.nces_school = NCESSchool.objects.create(
+            catalog_id="420000000001",
             ncessch="420000000001",
             lea_id="4200001",
             name="Pittsburgh High",

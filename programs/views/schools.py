@@ -41,22 +41,21 @@ class NCESSchoolSearchView(View):
                 | Q(state__iexact=token)
                 | Q(zip_code__startswith=token)
                 | Q(ncessch__startswith=token)
+                | Q(ppin__startswith=token)
             )
 
         results = []
         for school in qs.order_by("name", "state", "city")[:20]:
-            location = school.display_location
-            label = school.name
-            if location:
-                label = f"{school.name} ({location})"
+            label = str(school)
             results.append(
                 {
-                    "id": school.ncessch,
+                    "id": school.catalog_id,
                     "text": label,
                     "name": school.name,
                     "city": school.city,
                     "state": school.state,
                     "zip_code": school.zip_code,
+                    "school_type": school.school_type,
                 }
             )
         return JsonResponse({"results": results})

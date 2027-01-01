@@ -1441,7 +1441,9 @@ def _student_from_application(application: Application):
         or step5.get("_school_not_listed")
         or school_name
     )
-    school_value = str(step5.get("school_nces_id") or school_name).strip()
+    school_value = str(
+        step5.get("school_catalog_id") or step5.get("school_nces_id") or school_name
+    ).strip()
     if school_answered:
         if step5.get("_school_not_listed") or school_name == NOT_LISTED_SCHOOL:
             student.nces_school = None

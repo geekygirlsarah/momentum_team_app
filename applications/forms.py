@@ -359,7 +359,7 @@ class StudentInfoForm(forms.Form):
                     "school_name_other",
                     "Please enter the school name when it is not listed.",
                 )
-            cleaned["school_nces_id"] = None
+            cleaned["school_catalog_id"] = None
             cleaned["school_not_listed"] = True
         else:
             from programs.models import NCESSchool
@@ -368,7 +368,7 @@ class StudentInfoForm(forms.Form):
             if nces_school is None:
                 self.add_error("school_name", "Select a valid school from the list.")
             else:
-                cleaned["school_nces_id"] = nces_school.ncessch
+                cleaned["school_catalog_id"] = nces_school.catalog_id
                 cleaned["school_nces_name"] = str(nces_school)
             cleaned["school_not_listed"] = False
             # Keep unlisted text empty unless explicitly selected as not listed.
@@ -423,7 +423,7 @@ class StudentInfoForm(forms.Form):
 
             school = NCESSchool.objects.filter(pk=initial_school).first()
             if school is not None:
-                choices.append((school.ncessch, str(school)))
+                choices.append((school.catalog_id, str(school)))
             else:
                 # Preserve submitted value so clean() can return a clear error.
                 choices.append((initial_school, initial_school))

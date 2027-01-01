@@ -276,6 +276,7 @@ class ConversionRelationshipTests(TestCase):
 
     def test_conversion_links_selected_nces_school(self):
         nces_school = NCESSchool.objects.create(
+            catalog_id="420000000001",
             ncessch="420000000001",
             lea_id="4200001",
             name="Pittsburgh High",
