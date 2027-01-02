@@ -126,6 +126,8 @@ class Organization(models.Model):
         default=True,
         help_text="Inactive organizations are hidden from routing once scoping is enabled.",
     )
+    # Kept in sync by billing.signals, so the banner needs no extra query.
+    billing_acceptance_pending = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -187,6 +187,46 @@ urlpatterns = [
         billing_views.PlanUnassignView.as_view(),
         name="billing_plan_unassign",
     ),
+    path(
+        "organizations/<int:pk>/billing-discount/",
+        billing_views.DiscountAddView.as_view(),
+        name="billing_discount_add",
+    ),
+    path(
+        "organizations/<int:pk>/billing-discount/<int:discount_pk>/remove/",
+        billing_views.DiscountRemoveView.as_view(),
+        name="billing_discount_remove",
+    ),
+    path(
+        "billing/agreements/",
+        billing_views.AgreementListView.as_view(),
+        name="billing_agreements",
+    ),
+    path(
+        "billing/agreements/new/",
+        billing_views.AgreementEditView.as_view(),
+        name="billing_agreement_create",
+    ),
+    path(
+        "billing/agreements/<int:pk>/edit/",
+        billing_views.AgreementEditView.as_view(),
+        name="billing_agreement_edit",
+    ),
+    path(
+        "billing/agreements/<int:pk>/<str:action>/",
+        billing_views.AgreementActionView.as_view(),
+        name="billing_agreement_action",
+    ),
+    path(
+        "billing/statements/",
+        billing_views.StatementListView.as_view(),
+        name="billing_statements",
+    ),
+    path(
+        "billing/statements/<int:pk>/release/",
+        billing_views.StatementReleaseView.as_view(),
+        name="billing_statement_release",
+    ),
     # Metrics & Health
     path("metrics/", views.PlatformMetricsView.as_view(), name="metrics"),
     path("health/", views.PlatformHealthCheckView.as_view(), name="health"),

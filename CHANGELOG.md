@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - Students and applicants can indicate homeschooling without entering a school name; existing school names are unchanged.
 - The portal now records each team's monthly active student count, visible to platform admins. No charges are made.
 - Platform admins can create tiered billing plans and assign them to teams. Lead Mentors have an Admin > Billing page; once a team has a plan it shows estimates, counted students and past months. No charges are made.
+- Platform admins can attach a billing agreement and time-limited discounts to a team, and release monthly statements. Lead Mentors see a banner until they accept, and can view and print statements. No payment is collected.
 - Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
 - Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
 

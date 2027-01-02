@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Billing statement {{ statement.month|date:"F Y" }} | Momentum{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="d-flex gap-2 mb-3 d-print-none">
+        <button type="button" class="btn btn-primary" id="print-btn">Print</button>
+        <a class="btn btn-outline-secondary" href="{% url 'billing:overview' %}">Back</a>
+    </div>
+    <h1 class="h3">Statement: no payment is required</h1>
+    <p class="mb-1">{{ statement.organization_name }}</p>
+    <p class="text-muted">This is not an invoice or receipt. Issued {{ statement.released_at|date:"F j, Y" }}.</p>
+    <dl class="row">
+        <dt class="col-sm-4">Billing period</dt>
+        <dd class="col-sm-8">{{ statement.month|date:"F Y" }} ({{ statement.time_zone }})</dd>
+        <dt class="col-sm-4">Plan</dt>
+        <dd class="col-sm-8">{{ statement.plan_name }}</dd>
+        <dt class="col-sm-4">Tier</dt>
+        <dd class="col-sm-8">{{ statement.tier_name|default:"Custom pricing" }}</dd>
+        <dt class="col-sm-4">Students counted</dt>
+        <dd class="col-sm-8">{{ statement.student_count }}</dd>
+        <dt class="col-sm-4">Amount</dt>
+        <dd class="col-sm-8">${{ statement.base_amount }}</dd>
+        {% if statement.discount_amount %}
+        <dt class="col-sm-4">Discount ({{ statement.discount_label }})</dt>
+        <dd class="col-sm-8">&minus;${{ statement.discount_amount }}</dd>
+        {% endif %}
+        <dt class="col-sm-4">Total</dt>
+        <dd class="col-sm-8 fw-bold">${{ statement.total_amount }}</dd>
+    </dl>
+</div>
+<script nonce="{{ csp_nonce }}">
+  (function () {
+    const button = document.getElementById("print-btn");
+    if (button) {
+      button.addEventListener("click", function () { window.print(); });
+    }
+  })();
+</script>
+{% endblock %}

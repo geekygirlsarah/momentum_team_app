@@ -40,7 +40,8 @@ from django.views.generic import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.service import log_event
-from billing.forms import PlanAssignmentForm
+from billing.forms import DiscountForm, PlanAssignmentForm
+from billing.models import AgreementAcceptance, OrganizationDiscount
 from billing.pricing import assignments_for
 from billing.services import current_month, monthly_count_summary
 from organizations import domain_recovery
@@ -785,6 +786,13 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                 "billing_assignment_form": PlanAssignmentForm(
                     current_month=current_month(org)
                 ),
+                "billing_discounts": OrganizationDiscount.objects.for_organization(org),
+                "billing_discount_form": DiscountForm(
+                    organization=org, current_month=current_month(org)
+                ),
+                "billing_acceptances": AgreementAcceptance.objects.for_organization(
+                    org
+                ).select_related("plan_version", "agreement"),
                 "memberships": memberships,
                 "programs": programs,
                 "invitations": invitations,

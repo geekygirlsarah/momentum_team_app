@@ -1,6 +1,10 @@
 """Turn a student count into a tier and an estimated monthly charge."""
 
-from .models import BillingPlanVersion, OrganizationPlanAssignment
+from .models import (
+    BillingPlanVersion,
+    OrganizationDiscount,
+    OrganizationPlanAssignment,
+)
 
 
 def tier_maximum(limit, grace_percent):
@@ -35,6 +39,22 @@ def estimate(version, count):
     return {"count": count, "tier": None, "amount": None}
 
 
+def discount_for(organization, month, discounts=None):
+    if discounts is None:
+        discounts = OrganizationDiscount.objects.for_organization(organization)
+    return next((d for d in discounts if d.applies_to(month)), None)
+
+
+def with_discount(result, discount):
+    """Add ``discount``, ``discount_amount`` and ``total`` to an estimate."""
+    base = result["amount"]
+    off = discount.amount_off(base) if discount and base is not None else None
+    result["discount"] = discount if off else None
+    result["discount_amount"] = off
+    result["total"] = base - off if off else base
+    return result
+
+
 def billable_count(row, version):
     """Pick the count a plan bills on from a ``monthly_count_summary`` row."""
     if version.counting_rule == BillingPlanVersion.CountingRule.ANY_ENROLLMENT:
@@ -45,7 +65,7 @@ def billable_count(row, version):
 def assignments_for(organization):
     return list(
         OrganizationPlanAssignment.objects.for_organization(organization)
-        .select_related("version")
+        .select_related("version", "agreement", "organization")
         .prefetch_related("version__tiers")
         .order_by("start_month")
     )

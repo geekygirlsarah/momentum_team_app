@@ -1,0 +1,58 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<h3 class="h4 fw-bold mb-1">Statements</h3>
+<p class="text-muted">Close a finished month to draft statements, then release each one. Closing again recalculates drafts. Released statements cannot be changed or withdrawn, and nothing is payable.</p>
+
+<form method="post" class="row g-2 align-items-end mb-4">
+    {% csrf_token %}
+    <div class="col-auto">
+        <label class="form-label" for="{{ form.month.id_for_label }}">Month</label>
+        {{ form.month }}
+        {{ form.month.errors }}
+    </div>
+    <div class="col-auto"><button class="btn btn-primary" type="submit">Close month</button></div>
+</form>
+
+<div class="table-responsive card border-0 shadow-sm">
+    <table class="table align-middle mb-0">
+        <thead>
+            <tr><th scope="col">Month</th><th scope="col">Team</th><th scope="col">Students</th><th scope="col">Plan and tier</th><th scope="col">Discount</th><th scope="col">Total</th><th scope="col">Accepted</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+            {% for statement in page_obj %}
+            <tr>
+                <td>{{ statement.month|date:"F Y" }}</td>
+                <td>{{ statement.organization_name }}</td>
+                <td>{{ statement.student_count }}</td>
+                <td>{{ statement.plan_name }}{% if statement.tier_name %} / {{ statement.tier_name }}{% endif %}</td>
+                <td>{% if statement.discount_label %}{{ statement.discount_label }} (&minus;${{ statement.discount_amount }}){% else %}&ndash;{% endif %}</td>
+                <td>{% if statement.base_amount is None %}Custom{% else %}${{ statement.total_amount }}{% endif %}</td>
+                <td>{% if statement.service_start %}Service from {{ statement.service_start|date:"M Y" }}{% else %}No{% endif %}</td>
+                <td>
+                    {% if statement.is_released %}
+                    Released {{ statement.released_at|date:"M j, Y" }}
+                    {% else %}
+                    <form method="post" action="{% url 'platform_admin:billing_statement_release' statement.pk %}" class="d-flex gap-2">
+                        {% csrf_token %}
+                        {% if statement.base_amount is None %}
+                        <input type="number" step="0.01" min="0" name="custom_amount" class="form-control form-control-sm" aria-label="Custom price" placeholder="Custom price" required>
+                        {% endif %}
+                        <button class="btn btn-sm btn-success" type="submit">Release</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="8" class="text-muted">No statements yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% if page_obj.has_other_pages %}
+<div class="mt-2">
+    {% if page_obj.has_previous %}<a class="me-3" href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -2,22 +2,44 @@
 
 from datetime import datetime
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404
-from django.views.generic import TemplateView
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.generic import TemplateView, View
 
+from audit.events import AuditEvent
 from organizations.utils import get_organization_localdate, get_organization_timezone
 from programs.models import Enrollment, Student
+from programs.permission_views import user_is_lead_mentor
 from programs.views.notifications import OrganizationLeadMentorRequiredMixin
 
-from .models import BillingPlanVersion, StudentMonthCount
+from .audit import record
+from .models import (
+    AgreementAcceptance,
+    BillingPlanVersion,
+    BillingStatement,
+    OrganizationDiscount,
+    StudentMonthCount,
+)
+from .offers import (
+    accept,
+    fingerprint,
+    offer_terms,
+    offered_discount,
+    pending_assignment,
+    refresh_pending_flag,
+    service_start,
+)
 from .pricing import (
     assignment_in,
     assignments_for,
     billable_count,
+    discount_for,
     estimate,
     tier_ranges,
+    with_discount,
 )
 from .services import current_month, is_running, monthly_count_summary
 
@@ -31,10 +53,14 @@ class BillingPageMixin(LoginRequiredMixin, OrganizationLeadMentorRequiredMixin):
         context = super().get_context_data(**kwargs)
         organization = self.request.organization
         assignments = assignments_for(organization)
+        context["statements"] = BillingStatement.objects.for_organization(
+            organization
+        ).filter(status=BillingStatement.Status.RELEASED)
         if not assignments:
             context["assignment"] = None
             return context
         this_month = current_month(organization)
+        discounts = list(OrganizationDiscount.objects.for_organization(organization))
 
         history = []
         for row in monthly_count_summary(organization, limit=HISTORY_MONTHS):
@@ -42,7 +68,10 @@ class BillingPageMixin(LoginRequiredMixin, OrganizationLeadMentorRequiredMixin):
             entry = {"month": row["month"], "assignment": assignment, **row}
             if assignment:
                 version = assignment.version
-                entry["estimate"] = estimate(version, billable_count(row, version))
+                entry["estimate"] = with_discount(
+                    estimate(version, billable_count(row, version)),
+                    discount_for(organization, row["month"], discounts),
+                )
             history.append(entry)
 
         month = self._selected_month(this_month, history)
@@ -57,7 +86,10 @@ class BillingPageMixin(LoginRequiredMixin, OrganizationLeadMentorRequiredMixin):
                 "assignment": assignment,
                 "not_started": selected["assignment"] is None,
                 "version": version,
-                "estimate": estimate(version, billable_count(selected, version)),
+                "estimate": with_discount(
+                    estimate(version, billable_count(selected, version)),
+                    discount_for(organization, month, discounts),
+                ),
                 "ranges": tier_ranges(version),
                 "history": history,
                 "time_zone": get_organization_timezone(organization),
@@ -86,9 +118,18 @@ class BillingOverviewView(BillingPageMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        organization = self.request.organization
+        # Also clears a banner left behind by an assignment that has lapsed.
+        refresh_pending_flag(organization.pk)
+        context["pending"] = pending_assignment(organization)
+        context["can_accept"] = can_accept(self.request)
+        context["accepted"] = (
+            AgreementAcceptance.objects.for_organization(organization)
+            .select_related("agreement", "plan_version")
+            .all()
+        )
         if context["assignment"] is None:
             return context
-        organization = self.request.organization
         rows = (
             StudentMonthCount.objects.for_organization(organization)
             .filter(month=context["month"])
@@ -146,6 +187,82 @@ class BillingOverviewView(BillingPageMixin, TemplateView):
             }
             for row in rows
         ]
+
+
+def can_accept(request):
+    """Only the team's own Lead Mentors, never platform staff acting for them."""
+    return bool(
+        not request.user.is_superuser
+        and not request.session.get("impersonator_id")
+        and user_is_lead_mentor(request.user, org=request.organization)
+    )
+
+
+class AcceptView(LoginRequiredMixin, OrganizationLeadMentorRequiredMixin, View):
+    """Review and accept the plan and agreement. Only a POST records anything."""
+
+    def get(self, request):
+        organization = request.organization
+        assignment = pending_assignment(organization)
+        if assignment is None:
+            refresh_pending_flag(organization.pk)
+            messages.info(request, "There is nothing to accept.")
+            return redirect("billing:overview")
+        start = service_start(assignment, get_organization_localdate(organization))
+        return render(
+            request,
+            "billing/accept.html",
+            {
+                "assignment": assignment,
+                "agreement": assignment.agreement,
+                "terms": offer_terms(assignment, offered_discount(organization, start)),
+                "service_start": start,
+                "fingerprint": fingerprint(assignment),
+                "can_accept": can_accept(request),
+            },
+        )
+
+    def post(self, request):
+        if not can_accept(request):
+            messages.error(request, "Only your team's Lead Mentors can accept this.")
+            return redirect("billing:overview")
+        assignment = pending_assignment(request.organization)
+        if assignment is None:
+            return redirect("billing:overview")
+        shown = request.POST.get("assignment"), request.POST.get("digest")
+        current = str(assignment.pk), assignment.agreement.digest
+        if shown != current or request.POST.get("terms") != fingerprint(assignment):
+            messages.error(request, "The offer changed. Please review it again.")
+            return redirect("billing:accept")
+        if not request.POST.get("authorized"):
+            messages.error(request, "Tick the box to confirm you can accept.")
+            return redirect("billing:accept")
+        acceptance, created = accept(assignment, request.user)
+        if created:
+            record(
+                request,
+                acceptance,
+                AuditEvent.RECORD_CREATED,
+                organization=request.organization,
+                notes="Billing agreement accepted",
+            )
+        messages.success(request, "Thank you. Your acceptance is recorded.")
+        return redirect("billing:overview")
+
+
+class StatementView(
+    LoginRequiredMixin, OrganizationLeadMentorRequiredMixin, TemplateView
+):
+    template_name = "billing/statement.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["statement"] = get_object_or_404(
+            BillingStatement.objects.for_organization(self.request.organization),
+            pk=self.kwargs["pk"],
+            status=BillingStatement.Status.RELEASED,
+        )
+        return context
 
 
 class BillingPrintView(BillingPageMixin, TemplateView):
