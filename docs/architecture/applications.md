@@ -112,6 +112,13 @@ locked. In the typed staff editor, changing the grade recalculates the year;
 otherwise the existing year is preserved, including historical values. These
 rules do not retroactively update existing applications or profiles.
 
+The student-information step records one school choice: an NCES catalog entry,
+homeschooling, or an unlisted school with a name. Homeschooling has a separate
+indicator and requires no name. Existing name-only drafts remain unlisted; names
+containing "homeschool" are not automatically reclassified. Both typed drafts
+and legacy JSON applications preserve the explicit choice when resumed or
+converted.
+
 Application JSON writers outside these coordinated paths may not all use the
 same locking protocol, so this is not a complete concurrency guarantee; SQLite
 does not provide row-level `select_for_update` locking. Step 6 freezes the

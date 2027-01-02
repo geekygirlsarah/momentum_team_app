@@ -39,7 +39,6 @@ from programs.models import (
     Program,
     ProgramDocument,
     RaceEthnicity,
-    School,
     Student,
 )
 from programs.permission_views import user_is_lead_mentor
@@ -51,6 +50,7 @@ from programs.utils.notifications import SenderUnavailableError, get_sender_conn
 
 from ..answers import EXPERIENCE_QUESTIONS, extract_experience_answers
 from ..forms import (
+    HOMESCHOOLED,
     NOT_LISTED_SCHOOL,
     ParentInfoForm,
     StaffDocumentUploadForm,
@@ -560,6 +560,13 @@ class ApplicationDataEditForm(forms.Form):
                     )
                     if value not in (None, "", [], False) and not reproduced_default:
                         touched = True
+            if (
+                data_key == "step5-student"
+                and isinstance(existing, dict)
+                and existing.get("is_homeschooled")
+                and step.get("school_name") != existing.get("school_name")
+            ):
+                step["is_homeschooled"] = step.get("school_name") == HOMESCHOOLED
             if existing or touched:
                 data[data_key] = step
         return data
@@ -2049,9 +2056,21 @@ def _typed_profile_editor_forms(
         "phone_number": student_draft.phone_number,
         "phone_type": student_draft.phone_type,
         "school_name": (
-            NOT_LISTED_SCHOOL
-            if student_draft.school_not_listed
-            else student_draft.school_name
+            HOMESCHOOLED
+            if student_draft.is_homeschooled
+            else (
+                student_draft.nces_school_id
+                or (
+                    NOT_LISTED_SCHOOL
+                    if student_draft.school_not_listed or student_draft.school_name
+                    else ""
+                )
+            )
+        ),
+        "school_name_other": (
+            student_draft.school_name
+            if not student_draft.nces_school_id and not student_draft.is_homeschooled
+            else ""
         ),
         "grade": student_draft.grade,
         "graduation_year": student_draft.graduation_year,
@@ -2098,28 +2117,6 @@ def _typed_profile_editor_forms(
         for validator in student_form.fields["graduation_year"].validators:
             if getattr(validator, "code", None) == "min_value":
                 validator.limit_value = graduation_year_min
-    student_form.fields["school_name"].choices = [
-        ("", "---"),
-        *[
-            (school.name, school.name)
-            for school in School._base_manager.using(using)
-            .filter(organization_id=application.organization_id)
-            .order_by("name")
-        ],
-        (NOT_LISTED_SCHOOL, "My school isn't listed"),
-    ]
-    current_school = student_initial["school_name"]
-    if (
-        current_school
-        and current_school != NOT_LISTED_SCHOOL
-        and not any(
-            value == current_school
-            for value, _label in student_form.fields["school_name"].choices
-        )
-    ):
-        student_form.fields["school_name"].choices.insert(
-            1, (current_school, current_school)
-        )
     student_form.fields["race_ethnicities"].queryset = (
         RaceEthnicity._base_manager.using(using)
         .filter(organization_id=application.organization_id)
@@ -2293,6 +2290,7 @@ def _save_typed_profile_form(draft, cleaned_data, using):
     if isinstance(draft, ApplicationStudentDraft):
         school_name = cleaned_data["school_name"]
         not_listed = school_name == NOT_LISTED_SCHOOL
+        homeschooled = school_name == HOMESCHOOLED
         grade = int(cleaned_data["grade"])
         program_start = (
             draft.application.program.start_date
@@ -2305,8 +2303,14 @@ def _save_typed_profile_form(draft, cleaned_data, using):
                 "confirm_age": cleaned_data.get("confirm_age"),
                 "personal_email": cleaned_data.get("personal_email", ""),
                 "directory_consent": cleaned_data.get("directory_consent"),
-                "school_name": "" if not_listed else school_name,
+                "school_name": (
+                    cleaned_data.get("school_name_other", "")
+                    if not_listed
+                    else cleaned_data.get("school_nces_name", "")
+                ),
                 "school_not_listed": not_listed,
+                "is_homeschooled": homeschooled,
+                "nces_school_id": cleaned_data.get("school_catalog_id"),
                 "grade": grade,
                 "confirm_grade": cleaned_data.get("confirm_grade"),
                 "graduation_year": cleaned_data.get("graduation_year")

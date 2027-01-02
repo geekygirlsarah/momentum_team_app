@@ -417,6 +417,7 @@ class StudentAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
                     "school",
                     "nces_school",
                     "school_name_other",
+                    "is_homeschooled",
                     "graduation_year",
                 )
             },

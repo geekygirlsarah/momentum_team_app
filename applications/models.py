@@ -482,7 +482,18 @@ class Application(models.Model):
 
     @property
     def student_name(self) -> str:
-        """Friendly name of the student from step 5 data."""
+        """Friendly name from the student draft, falling back to step 5 data."""
+        student_draft = getattr(self, "student_draft", None)
+        if student_draft:
+            first = (
+                student_draft.preferred_first_name
+                or student_draft.legal_first_name
+                or ""
+            ).strip()
+            last = (student_draft.last_name or "").strip()
+            if first or last:
+                return f"{first} {last}".strip()
+
         data = normalize_step_keys(self.data)
         step5 = data.get("step5-student") or {}
         # Support legacy "first_name" key (was the preferred name) and new keys
@@ -690,6 +701,7 @@ class ApplicationStudentDraft(models.Model):
     )
     school_name = models.CharField(max_length=150, blank=True, null=True)
     school_not_listed = models.BooleanField(blank=True, null=True)
+    is_homeschooled = models.BooleanField(default=False)
     grade = models.PositiveSmallIntegerField(blank=True, null=True)
     confirm_grade = models.BooleanField(blank=True, null=True)
     graduation_year = models.PositiveSmallIntegerField(blank=True, null=True)

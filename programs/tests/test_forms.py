@@ -1,6 +1,8 @@
 import datetime
+from unittest.mock import patch
 
 from django import forms
+from django.contrib.auth.models import User
 from django.test import TestCase
 
 from organizations.models import Organization
@@ -17,6 +19,61 @@ class StudentFormTests(TestCase):
         self.parent2 = Adult.objects.create(
             legal_first_name="Sage", last_name="Guardian", is_parent=True
         )
+
+    def test_homeschool_replaces_legacy_school_and_rejects_conflicting_name(self):
+        school = School.objects.create(name="Legacy")
+        student = Student.objects.create(
+            legal_first_name="Taylor", last_name="Doe", school=school
+        )
+        data = {
+            "legal_first_name": "Taylor",
+            "last_name": "Doe",
+            "date_of_birth": "2010-01-01",
+            "is_homeschooled": "on",
+        }
+        conflicting = StudentForm(data={**data, "school_name_other": "Other"})
+        self.assertIn("school_name_other", conflicting.errors)
+        form = StudentForm(data=data, instance=student)
+        self.assertTrue(form.is_valid(), form.errors)
+        student = form.save()
+        self.assertTrue(student.is_homeschooled)
+        self.assertIsNone(student.school_id)
+
+    def test_homeschool_cannot_be_combined_with_catalog_school(self):
+        catalog = NCESSchool.objects.create(catalog_id="420000000099", name="School")
+        form = StudentForm(
+            data={
+                "legal_first_name": "Taylor",
+                "last_name": "Doe",
+                "date_of_birth": "2010-01-01",
+                "nces_school": catalog.pk,
+                "is_homeschooled": "on",
+            }
+        )
+        self.assertIn("school_name_other", form.errors)
+
+    def test_homeschool_cannot_be_changed_without_school_permission(self):
+        student = Student.objects.create(
+            legal_first_name="Taylor", last_name="Doe", is_homeschooled=True
+        )
+        user = User.objects.create_user(username="school-reader")
+        with (
+            patch("programs.permission_views.can_user_read", return_value=True),
+            patch("programs.permission_views.can_user_write", return_value=False),
+            patch("programs.permission_views.user_is_lead_mentor", return_value=False),
+        ):
+            form = StudentForm(
+                data={
+                    "legal_first_name": "Taylor",
+                    "last_name": "Doe",
+                    "date_of_birth": "2010-01-01",
+                },
+                instance=student,
+                user=user,
+                organization=student.organization,
+            )
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertTrue(form.save().is_homeschooled)
 
     def test_primary_and_secondary_must_differ(self):
         form = StudentForm(

@@ -74,7 +74,7 @@
                         {{ s.display_name }}
                       </a>
                     </td>
-                    <td>{{ s.school|default:"—" }}</td>
+                    <td>{% if s.is_homeschooled %}Homeschooled{% else %}{{ s.school|default:"—" }}{% endif %}</td>
                     <td>{{ s.graduation_year|default:"—" }}</td>
                     <td class="text-end pe-3">
                       <a class="btn btn-sm btn-outline-primary" href="{% url 'student_detail' s.pk %}?next={{ request.path }}">

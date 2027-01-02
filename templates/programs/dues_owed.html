@@ -48,7 +48,7 @@
                 {% endif %}
                 <a class="text-decoration-none" href="{% url 'program_student_balance' program.id r.student.pk %}">{{ r.student.display_name }}</a>
               </td>
-              <td>{{ r.student.school|default:'' }}</td>
+              <td>{% if r.student.is_homeschooled %}Homeschooled{% else %}{{ r.student.school|default:'' }}{% endif %}</td>
               {% if r.balance_unavailable %}
                 <td colspan="3" class="text-end text-muted">Unavailable</td>
               {% else %}
@@ -87,7 +87,7 @@
                   {% endif %}
                   <a class="text-muted text-decoration-none" href="{% url 'program_student_balance' program.id r.student.pk %}">{{ r.student.display_name }}</a>
                 </td>
-                <td>{{ r.student.school|default:'' }}</td>
+                <td>{% if r.student.is_homeschooled %}Homeschooled{% else %}{{ r.student.school|default:'' }}{% endif %}</td>
                 {% if r.balance_unavailable %}
                   <td colspan="3" class="text-end text-muted">Unavailable</td>
                 {% else %}

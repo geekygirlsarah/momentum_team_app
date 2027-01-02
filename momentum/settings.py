@@ -179,6 +179,7 @@ INSTALLED_APPS = [
     "travel",
     "badges",
     "calendar_feeds",
+    "billing",
     "pghistory",
     "pgtrigger",
     "audit",

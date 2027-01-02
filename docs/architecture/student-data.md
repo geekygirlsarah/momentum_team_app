@@ -72,11 +72,13 @@ inconsistent link.
 
 Legacy `School` records belong to an organization; `NCESSchool` is the shared
 reference catalog. The portal student form clears the legacy school link when
-saving an NCES match or an unlisted school name. Django admin instead permits
+saving an NCES match, homeschool choice, or an unlisted school name. Homeschool
+is a separate indicator, not an inferred school name; old names remain unchanged.
+Django admin instead permits
 platform admins to edit these fields independently, with legacy school choices
 limited to the student's organization. For reconciliation, select a legacy
 school and clear both the NCES match and unlisted school name; students with
-either value populated are preserved rather than matched.
+either value populated or marked homeschooled are preserved rather than matched.
 
 The `find_disassociated_parents` maintenance command scopes Adult matching to
 the converted application's organization and validates the application's

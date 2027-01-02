@@ -32,6 +32,7 @@ from ..answers import (
     validate_structured_application_answers,
 )
 from ..forms import (
+    HOMESCHOOLED,
     NOT_LISTED_SCHOOL,
     ApplicantTypeForm,
     ChooseExistingStudentForm,
@@ -205,7 +206,9 @@ def _student_draft_display_fields(draft):
         for field in _STUDENT_DRAFT_DISPLAY_FIELDS
         if (value := getattr(draft, field)) not in (None, "")
     }
-    if draft.school_not_listed:
+    if draft.is_homeschooled:
+        fields["school_name"] = "Homeschooled"
+    elif draft.school_not_listed:
         # Keep the flag for confirm-page messaging, but show the entered name.
         fields["school_name"] = draft.school_name or "My school isn't listed"
         fields["school_name_other"] = draft.school_name or ""
@@ -234,7 +237,9 @@ def _student_draft_form_initial(draft):
         for field in _STUDENT_DRAFT_DISPLAY_FIELDS
         if (value := getattr(draft, field)) not in (None, "")
     }
-    if draft.school_not_listed:
+    if draft.is_homeschooled:
+        fields["school_name"] = HOMESCHOOLED
+    elif draft.school_not_listed:
         fields["school_name"] = NOT_LISTED_SCHOOL
         fields["school_name_other"] = draft.school_name or ""
     elif draft.nces_school_id:
@@ -1305,6 +1310,7 @@ class Step5StudentInfoView(View):
                     nces_school_id=nces_school_id,
                     school_name=school_display_name,
                     school_not_listed=school_not_listed,
+                    is_homeschooled=bool(cleaned.get("is_homeschooled")),
                     grade=int(grade) if grade else None,
                     confirm_grade=bool(cleaned.get("confirm_grade")),
                     graduation_year=graduation_year,

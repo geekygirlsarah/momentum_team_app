@@ -109,11 +109,11 @@ class StudentForm(forms.ModelForm):
             ),
         }
         labels = {
-            "nces_school": "School (NCES catalog)",
+            "nces_school": "School (national database)",
             "school_name_other": "School name (if not listed)",
         }
         help_texts = {
-            "nces_school": "Search and select a school from the NCES catalog.",
+            "nces_school": "Search the national school database and select your school.",
             "school_name_other": "Use only when the school is not in the catalog.",
         }
 
@@ -127,13 +127,21 @@ class StudentForm(forms.ModelForm):
         # by non-Lead Mentors/Admins (e.g., Students editing own profile).
         # Only apply protection if user is explicitly provided (e.g. from portal views).
         if user is not None:
-            from .permission_views import user_is_lead_mentor
+            from .permission_views import (
+                can_user_read,
+                can_user_write,
+                user_is_lead_mentor,
+            )
 
             is_privileged = user_is_lead_mentor(user, org=organization)
             if not is_privileged:
                 for field in ["parents", "primary_contact", "secondary_contact"]:
                     if field in self.fields:
                         del self.fields[field]
+            if not can_user_read(
+                user, "school", org=organization
+            ) or not can_user_write(user, "school", self.instance, org=organization):
+                self.fields["is_homeschooled"].disabled = True
 
         # The 'user' field is a system-managed account link. The portal never
         # renders it, so leaving the field on the form makes a privileged
@@ -276,10 +284,16 @@ class StudentForm(forms.ModelForm):
         # only for schools not in the catalog. Never create org-owned School rows.
         nces_school = cleaned.get("nces_school")
         other = (cleaned.get("school_name_other") or "").strip()
+        homeschooled = cleaned.get("is_homeschooled")
         if nces_school and other:
             self.add_error(
                 "school_name_other",
-                "Clear the unlisted school name when an NCES school is selected.",
+                "Clear the unlisted school name when a school from the national database is selected.",
+            )
+        if homeschooled and (nces_school or other):
+            self.add_error(
+                "school_name_other",
+                "Clear the school selection and name when homeschooled is selected.",
             )
         cleaned["school_name_other"] = "" if nces_school else (other or None)
         return cleaned
@@ -331,6 +345,7 @@ class StudentForm(forms.ModelForm):
             if self.clear_legacy_school_on_selection and (
                 self.cleaned_data.get("nces_school")
                 or self.cleaned_data.get("school_name_other")
+                or self.cleaned_data.get("is_homeschooled")
             ):
                 instance.school = None
         # Coordinate with other profile-email writers (the application
@@ -372,7 +387,7 @@ class AdminStudentForm(StudentForm):
         help_texts = {
             **StudentForm.Meta.help_texts,
             "school": (
-                "For reconciliation, clear both the NCES school and the "
+                "For reconciliation, clear both the national database school selection and the "
                 "unlisted school name."
             ),
         }

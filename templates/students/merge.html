@@ -63,7 +63,7 @@
                            id="source-{{ s.pk }}" {% if form.source.value|stringformat:'s' == s.pk|stringformat:'s' %}checked{% endif %}>
                   </td>
                   <td><label class="form-check-label" for="keep-{{ s.pk }}">{{ s.display_name }} ({{ s.pk }})</label></td>
-                  <td>{{ s.school|default:'—' }}</td>
+                  <td>{% if s.is_homeschooled %}Homeschooled{% else %}{{ s.school|default:'—' }}{% endif %}</td>
                   <td>{{ s.graduation_year|default:'—' }}</td>
                   <td>{{ s.personal_email|default:'—' }}</td>
                   <td>

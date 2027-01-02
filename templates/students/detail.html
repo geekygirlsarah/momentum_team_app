@@ -71,7 +71,13 @@
             {% endif %}
           </div>
           <div class="text-muted small d-flex flex-wrap align-items-center gap-3">
-            {% if student.school %}
+            {% if student.is_homeschooled %}
+              <span><i class="bi bi-building me-1"></i>Homeschooled</span>
+            {% elif student.nces_school %}
+              <span><i class="bi bi-building me-1"></i>{{ student.nces_school }}</span>
+            {% elif student.school_name_other %}
+              <span><i class="bi bi-building me-1"></i>{{ student.school_name_other }}</span>
+            {% elif student.school %}
               <span><i class="bi bi-building me-1"></i>{{ student.school }}</span>
             {% endif %}
             {% if student.graduation_year %}

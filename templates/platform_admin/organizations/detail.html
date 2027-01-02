@@ -337,6 +337,33 @@
     </div>
 </div>
 
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="student-counts">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-1">Monthly student counts</h5>
+        <p class="small text-muted mb-0">Each student counts once per month, even if later deactivated or removed. Nothing is being billed.</p>
+    </div>
+    <div class="table-responsive">
+        <table class="table mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Month</th>
+                    <th scope="col">Any active enrollment</th>
+                    <th scope="col">In a running program, not graduated</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in student_counts %}
+                <tr>
+                    <th scope="row">{{ row.month|date:"F Y" }}</th>
+                    <td>{{ row.total }}</td>
+                    <td>{{ row.running }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <!-- Tabs: Members & Programs -->
 <div class="card border-0 shadow-sm rounded-3 bg-white mb-4">
     <div class="card-header bg-white border-bottom p-0">

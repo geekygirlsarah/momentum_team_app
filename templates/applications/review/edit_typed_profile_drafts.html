@@ -56,3 +56,29 @@
     <a class="btn btn-outline-secondary" href="{% url 'application_review_detail' application.application_id %}">Cancel</a>
   </form>
 {% endblock %}
+{% block extra_scripts %}
+  {{ block.super }}
+  <script src="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/js/tom-select.complete.min.js" integrity="sha384-DZEVpSJ4pM9MDuXkgydQD2RzczjPKUOeRgRpYNZ5fyMlf14Pn/3dZbgIpdtH2YRb" crossorigin="anonymous" nonce="{{ csp_nonce }}"></script>
+  <script nonce="{{ csp_nonce }}">
+    document.addEventListener("DOMContentLoaded", function () {
+      const school = document.getElementById("id_student-school_name");
+      if (!school) return;
+      new TomSelect(school, {
+        create: false,
+        allowEmptyOption: true,
+        maxOptions: 50,
+        valueField: "id",
+        labelField: "text",
+        searchField: ["text"],
+        loadThrottle: 250,
+        shouldLoad: function (query) { return query.length >= 2; },
+        load: function (query, callback) {
+          fetch("{% url 'nces_school_search' %}?q=" + encodeURIComponent(query), { credentials: "same-origin" })
+            .then((response) => response.json())
+            .then((json) => callback(json.results || []))
+            .catch(() => callback());
+        }
+      });
+    });
+  </script>
+{% endblock %}

@@ -184,7 +184,7 @@
                     </div>
                   </div>
                 </td>
-                <td>{{ s.school|default:"—" }}</td>
+                <td>{% if s.is_homeschooled %}Homeschooled{% else %}{{ s.school|default:"—" }}{% endif %}</td>
                 <td>{{ s.graduation_year|default:"—" }}</td>
                 <td>
                   <span class="badge {% if s.graduated %}bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25{% else %}bg-success bg-opacity-10 text-success border border-success border-opacity-25{% endif %} rounded-pill px-2 py-1">

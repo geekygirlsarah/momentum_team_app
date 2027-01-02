@@ -333,6 +333,31 @@ class ConversionRelationshipTests(TestCase):
         self.assertIsNone(student.nces_school_id)
         self.assertIsNone(student.school_id)
         self.assertEqual(student.school_name_other, "Homeschool Academy")
+        self.assertFalse(student.is_homeschooled)
+
+    def test_conversion_preserves_explicit_homeschool(self):
+        app = self._create_app(
+            {
+                "step5-student": {
+                    "legal_first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "personal_email": "ada@example.com",
+                    "date_of_birth": "2010-01-01",
+                    "school_name": "__homeschool__",
+                    "is_homeschooled": True,
+                },
+                "step7-primaryparent": {
+                    "legal_first_name": "Pat",
+                    "last_name": "Parent",
+                    "email": "pat@example.com",
+                },
+            }
+        )
+        student = convert_application_to_student(app)
+        self.assertTrue(student.is_homeschooled)
+        self.assertIsNone(student.school_id)
+        self.assertIsNone(student.nces_school_id)
+        self.assertIsNone(student.school_name_other)
 
     def test_conversion_without_a_school_answer_preserves_existing_legacy_link(self):
         legacy_school = School.objects.create(name="Old Local School")

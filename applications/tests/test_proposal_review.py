@@ -1084,6 +1084,25 @@ class ApplicationProposalReviewTests(TestCase):
             ).exists()
         )
 
+    def test_approval_applies_homeschool_choice(self):
+        student, _guardian = self.add_new_profile_workflow(
+            student_draft_values={"is_homeschooled": True}
+        )
+        with patch("applications.views.review.send_application_approved_email"):
+            response = self.client.post(
+                reverse(
+                    "application_review_approve", args=[self.application.application_id]
+                ),
+                follow=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.application.refresh_from_db()
+        student.refresh_from_db()
+        self.assertEqual(self.application.status, Application.Status.APPROVED_SIGNED)
+        self.assertTrue(student.is_homeschooled)
+        self.assertIsNone(student.nces_school_id)
+        self.assertIsNone(student.school_name_other)
+
     def test_approval_accepts_blank_optional_question(self):
         student, guardian = self.add_new_profile_workflow()
         ApplicationQuestionAnswer.objects.filter(
@@ -1628,6 +1647,22 @@ class ApplicationProposalReviewTests(TestCase):
             "guardian_primary-email_updates": "false",
         }
         return data
+
+    def test_typed_profile_editor_saves_homeschool_choice(self):
+        student, _guardian = self.add_new_profile_workflow()
+        response = self.client.get(self.typed_profile_editor_url())
+        data = self.valid_typed_profile_post_data(response)
+        data["student-school_name"] = "__homeschool__"
+        data["student-school_name_other"] = ""
+        response = self.client.post(self.typed_profile_editor_url(), data)
+        self.assertEqual(response.status_code, 302)
+        draft = ApplicationStudentDraft.objects.get(application=self.application)
+        self.assertTrue(draft.is_homeschooled)
+        self.assertFalse(draft.school_not_listed)
+        self.assertIsNone(draft.nces_school_id)
+        self.assertFalse(draft.school_name)
+        student.refresh_from_db()
+        self.assertFalse(student.is_homeschooled)
 
     def test_typed_profile_editor_updates_only_application_drafts_and_resets_reviews(
         self,

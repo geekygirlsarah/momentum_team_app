@@ -5,10 +5,13 @@ All notable changes to this project will be documented in this file.
 ## 2027-01-01
 
 ### Added
+- Students and applicants can indicate homeschooling without entering a school name; existing school names are unchanged.
+- The portal now records each team's monthly active student count, visible to platform admins. No charges are made.
 - Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
 - Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
 
 ### Changed
+- School reconciliation hides unused schools by default with an option to show them, displays both addresses for confirmation, and explains how to handle outdated NCES addresses.
 - Django admin program creation now requires an organization and limits feature choices to that organization. Student, adult, application, and travel admin forms display more current model fields.
 - Student admin can edit organization-scoped legacy school links and NCES matches separately, including clearing a match for reconciliation.
 - Student admin saves preserve guardian relationships that are not shown on the form.

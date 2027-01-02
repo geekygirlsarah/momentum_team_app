@@ -26,7 +26,7 @@
                 {% endif %}
                 <a class="text-decoration-none" href="{% url 'student_detail' r.student.pk %}">{{ r.student.display_name }}</a>
               </td>
-              <td>{{ r.student.school|default:'' }}</td>
+              <td>{% if r.student.is_homeschooled %}Homeschooled{% else %}{{ r.student.school|default:'' }}{% endif %}</td>
               <td class="text-end">${{ r.amount_owed|floatformat:2 }}</td>
             </tr>
           {% endfor %}
