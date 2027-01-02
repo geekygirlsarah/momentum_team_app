@@ -2,9 +2,11 @@
 
 Momentum's `NCESSchool` model is a shared reference catalog for public and
 private schools. It is not owned by an organization. Student records and
-application drafts may link to a catalog entry or retain an unlisted school
-name; student information remains subject to existing organization and role
-access rules.
+application drafts may link to a catalog entry, indicate that the student is
+homeschooled, or retain an unlisted school name. Homeschooling needs no school
+name; unlisted schools do. Existing names containing "homeschool" are not
+reclassified. Student information remains subject to existing organization and
+role access rules.
 
 The transition is not complete: the organization-owned `School` and
 `SchoolDistrict` models and legacy student school links still exist. Importing
@@ -23,8 +25,9 @@ location, identifier, type, and source year; suggestions are never assignments.
 Choose a catalog entry and optionally select individual matching drafts, then
 review the named students and draft applications in the preview and explicitly
 confirm. Only students in the current organization with the legacy school and
-neither an NCES selection nor a separate unlisted-school name are updated.
-Existing NCES and unlisted-school selections, legacy school and district
+neither an NCES selection, homeschool indicator, nor a separate unlisted-school
+name are updated. Homeschooled drafts are also excluded. Existing NCES,
+homeschool and unlisted-school selections, legacy school and district
 records, and other organizations are retained. The draft choices are restricted
 to active, non-superseded typed-profile drafts whose unselected school name
 exactly matches the legacy name; legacy JSON-only applications are not changed.

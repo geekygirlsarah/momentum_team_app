@@ -139,6 +139,16 @@ class StudentProfileOverviewTests(TestCase):
             login_email=f"scoped-test-{self.lead_user.pk}@andrew.cmu.edu",
         )
 
+    def test_homeschool_choice_is_visible_on_profile_and_list(self):
+        self.student.is_homeschooled = True
+        self.student.save(update_fields=["is_homeschooled"])
+        self._login_lead()
+        self.assertContains(
+            self.client.get(reverse("student_detail", args=[self.student.pk])),
+            "Homeschooled",
+        )
+        self.assertContains(self.client.get(reverse("student_list")), "Homeschooled")
+
     def test_student_profile_displays_preferred_name_and_participation_overview(self):
         self._login_lead()
         url = reverse("student_detail", args=[self.student.pk])

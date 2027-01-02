@@ -701,6 +701,7 @@ class ApplicationStudentDraft(models.Model):
     )
     school_name = models.CharField(max_length=150, blank=True, null=True)
     school_not_listed = models.BooleanField(blank=True, null=True)
+    is_homeschooled = models.BooleanField(default=False)
     grade = models.PositiveSmallIntegerField(blank=True, null=True)
     confirm_grade = models.BooleanField(blank=True, null=True)
     graduation_year = models.PositiveSmallIntegerField(blank=True, null=True)

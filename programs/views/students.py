@@ -391,7 +391,9 @@ class StudentsBySchoolView(LoginRequiredMixin, ListView):
         ctx["role"] = get_user_role(self.request.user, org=self.request.organization)
         grouped = {}
         for s in ctx["students"]:
-            if getattr(s, "nces_school_id", None):
+            if s.is_homeschooled:
+                label = "Homeschooled"
+            elif getattr(s, "nces_school_id", None):
                 label = str(s.nces_school)
             elif (getattr(s, "school_name_other", None) or "").strip():
                 label = f"{s.school_name_other.strip()} (not listed)"
@@ -484,6 +486,7 @@ class StudentDetailView(
             _tenant_student_queryset(organization)
             .select_related(
                 "school",
+                "nces_school",
                 "primary_contact_relationship__adult",
                 "secondary_contact_relationship__adult",
             )

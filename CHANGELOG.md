@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## 2027-01-01
 
 ### Added
+- Students and applicants can indicate homeschooling without entering a school name; existing school names are unchanged.
 - Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
 - Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
 

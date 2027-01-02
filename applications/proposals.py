@@ -578,19 +578,28 @@ def _prepare_incomplete_profile_updates(
         race_ids = student_draft_race_ethnicity_ids(application, draft, using)
         if race_ids:
             fields["race_ethnicities"] = race_ids
-        if draft.school_not_listed is True:
+        if draft.is_homeschooled:
+            fields["school"] = None
+            fields["nces_school"] = None
+            fields["school_name_other"] = None
+            fields["is_homeschooled"] = True
+        elif draft.school_not_listed is True:
             fields["school"] = None
             fields["nces_school"] = None
             fields["school_name_other"] = (draft.school_name or "").strip() or None
+            fields["is_homeschooled"] = False
         elif draft.nces_school_id:
             fields["school"] = None
             fields["nces_school_id"] = draft.nces_school_id
             fields["school_name_other"] = None
+            fields["is_homeschooled"] = False
         elif draft.school_name is not None and draft.school_name.strip():
             # Legacy draft (name-only): keep as unlisted free text; do not create
             # an org-owned School record.
             fields["school"] = None
+            fields["nces_school"] = None
             fields["school_name_other"] = draft.school_name.strip()
+            fields["is_homeschooled"] = False
         prepared[(Student, student.pk)] = fields
 
     for slot, guardian in (

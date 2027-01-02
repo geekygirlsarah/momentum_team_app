@@ -143,6 +143,8 @@ def format_application_value(value, key):
     """Format a saved form value for display on the review page.
     Resolves FK/M2M IDs to names where appropriate.
     """
+    if key == "school_name" and value == "__homeschool__":
+        return "Homeschooled"
     if isinstance(value, bool):
         return "Yes" if value else "No"
 

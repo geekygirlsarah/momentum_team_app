@@ -263,6 +263,13 @@
             {% else %}
               <div class="alert alert-warning py-2">No linked student profile or typed student draft is available.</div>
             {% endif %}
+            {% if workflow_student_draft %}
+              <div class="small mb-3"><strong>School:</strong>
+                {% if workflow_student_draft.is_homeschooled %}Homeschooled
+                {% elif workflow_student_draft.nces_school %}{{ workflow_student_draft.nces_school }}
+                {% else %}{{ workflow_student_draft.school_name|default:"Not provided" }}{% endif %}
+              </div>
+            {% endif %}
 
             {% for guardian_draft in workflow_guardian_drafts %}
               <div class="mb-2">

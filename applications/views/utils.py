@@ -326,10 +326,12 @@ def _student_initial_for(application: Application) -> dict:
     saved = normalize_step_keys(application.data).get("step5-student") or {}
     if saved:
         saved = dict(saved)
-        from ..forms import NOT_LISTED_SCHOOL
+        from ..forms import HOMESCHOOLED, NOT_LISTED_SCHOOL
 
         school_name = (saved.get("school_name") or "").strip()
-        if saved.get("_school_not_listed"):
+        if saved.get("is_homeschooled") or school_name == HOMESCHOOLED:
+            saved["school_name"] = HOMESCHOOLED
+        elif saved.get("_school_not_listed"):
             saved["school_name"] = NOT_LISTED_SCHOOL
         elif school_name and school_name != NOT_LISTED_SCHOOL:
             from programs.models import NCESSchool

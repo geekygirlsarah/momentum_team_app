@@ -146,14 +146,23 @@ def _student_school_updates(application, draft, *, using):
     explicit school answer (selected or not listed), so unrelated edits do not
     wipe legacy data.
     """
+    if draft.is_homeschooled:
+        return {
+            "is_homeschooled": True,
+            "nces_school": None,
+            "school": None,
+            "school_name_other": None,
+        }
     if draft.school_not_listed is True:
         return {
+            "is_homeschooled": False,
             "nces_school": None,
             "school": None,
             "school_name_other": (draft.school_name or "").strip() or None,
         }
     if draft.nces_school_id:
         return {
+            "is_homeschooled": False,
             "nces_school_id": draft.nces_school_id,
             "school": None,
             "school_name_other": None,
@@ -161,6 +170,8 @@ def _student_school_updates(application, draft, *, using):
     # Legacy compatibility: older drafts stored only a free-text school name.
     if draft.school_name is not None and draft.school_name.strip():
         return {
+            "is_homeschooled": False,
+            "nces_school": None,
             "school": None,
             "school_name_other": draft.school_name.strip(),
         }
@@ -295,6 +306,13 @@ def _apply_direct_edit(application, profile, draft, field_map, *, request, using
             continue
         setattr(locked, profile_field, value)
         changed_fields.append(profile_field)
+    if model is Student:
+        for field, value in _student_school_updates(
+            application, draft, using=using
+        ).items():
+            if getattr(locked, field) != value:
+                setattr(locked, field, value)
+                changed_fields.append(field)
     if changed_fields:
         locked.save(using=using, update_fields=[*changed_fields, "updated_at"])
         log_event(

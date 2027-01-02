@@ -157,6 +157,17 @@ class NewPersonProfileFieldsLiveTests(IdentitySyncTestCase):
     fields), so the data flows to the profile live as the applicant
     progresses rather than waiting for final lead approval."""
 
+    def test_homeschool_sync_populates_new_student(self):
+        application, request = self._verified_application(
+            Application.Type.STUDENT, "homeschooled@example.test"
+        )
+        draft = self._student_draft(application, is_homeschooled=True)
+        profile = sync_student_identity(application, draft, request=request).profile
+        self.assertTrue(profile.is_homeschooled)
+        self.assertIsNone(profile.school_id)
+        self.assertIsNone(profile.nces_school_id)
+        self.assertIsNone(profile.school_name_other)
+
     def test_new_student_profile_is_populated_with_draft_fields(self):
         from programs.models import NCESSchool, RaceEthnicity
 
@@ -240,6 +251,23 @@ class NewPersonProfileFieldsLiveTests(IdentitySyncTestCase):
 
 
 class AuthorizedDirectEditTests(IdentitySyncTestCase):
+    def test_existing_student_homeschool_choice_replaces_prior_school(self):
+        existing = Student.objects.create(
+            organization=self.organization,
+            legal_first_name="Alex",
+            last_name="Student",
+            personal_email="alex.school@example.test",
+            school_name_other="Previously unlisted",
+        )
+        application, request = self._verified_application(
+            Application.Type.STUDENT, "alex.school@example.test"
+        )
+        draft = self._student_draft(application, is_homeschooled=True)
+        sync_student_identity(application, draft, request=request)
+        existing.refresh_from_db()
+        self.assertTrue(existing.is_homeschooled)
+        self.assertIsNone(existing.school_name_other)
+
     def test_student_applicant_editing_their_own_existing_profile_is_applied_directly(
         self,
     ):

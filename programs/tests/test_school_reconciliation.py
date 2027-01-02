@@ -147,6 +147,46 @@ class SchoolReconciliationTests(TestCase):
         self.draft.refresh_from_db()
         self.assertIsNone(self.draft.nces_school_id)
 
+    def test_homeschool_records_are_preserved(self):
+        student = Student.objects.create(
+            organization=self.org,
+            legal_first_name="Home",
+            last_name="Student",
+            school=self.school,
+            is_homeschooled=True,
+        )
+        app = Application.objects.create(
+            organization=self.org, profile_workflow_version=1
+        )
+        draft = ApplicationStudentDraft.objects.create(
+            organization=self.org,
+            application=app,
+            school_name=self.school.name,
+            is_homeschooled=True,
+        )
+        self.assertEqual(self.preview(drafts=[draft.pk]).status_code, 400)
+        preview = self.preview()
+        self.client.post(
+            self.url, {"action": "apply", "token": preview.context["preview_token"]}
+        )
+        student.refresh_from_db()
+        draft.refresh_from_db()
+        self.assertTrue(student.is_homeschooled)
+        self.assertIsNone(student.nces_school_id)
+        self.assertTrue(draft.is_homeschooled)
+        self.assertIsNone(draft.nces_school_id)
+
+    def test_preview_is_stale_if_homeschool_choice_changes(self):
+        preview = self.preview()
+        Student.objects.filter(pk=self.student.pk).update(is_homeschooled=True)
+        response = self.client.post(
+            self.url, {"action": "apply", "token": preview.context["preview_token"]}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.student.refresh_from_db()
+        self.assertTrue(self.student.is_homeschooled)
+        self.assertIsNone(self.student.nces_school_id)
+
     def test_stale_preview_and_forged_token_rejected(self):
         preview = self.preview(drafts=[self.draft.pk])
         self.student.school_name_other = "Changed"

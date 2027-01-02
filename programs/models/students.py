@@ -218,6 +218,7 @@ class Student(models.Model):
         null=True,
         help_text="School name when the student's school is not in the NCES catalog.",
     )
+    is_homeschooled = models.BooleanField(default=False, verbose_name="Homeschooled")
     graduation_year = models.PositiveSmallIntegerField(
         blank=True,
         null=True,

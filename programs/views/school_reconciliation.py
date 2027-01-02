@@ -59,6 +59,7 @@ def _drafts(organization, school):
         application__status__in=ACTIVE_STATUSES,
         application__superseded_at__isnull=True,
         nces_school__isnull=True,
+        is_homeschooled=False,
         school_name__iexact=school.name,
     )
 
@@ -86,6 +87,7 @@ def _student_snapshot(students):
             student.profile_revision,
             student.nces_school_id,
             student.school_name_other,
+            student.is_homeschooled,
         ]
         for student in students
     ]
@@ -100,6 +102,7 @@ def _draft_snapshot(drafts):
             draft.application.status,
             draft.school_name,
             draft.school_not_listed,
+            draft.is_homeschooled,
         ]
         for draft in drafts
     ]
@@ -129,6 +132,7 @@ class SchoolReconciliationView(LoginRequiredMixin, UserPassesTestMixin, View):
                         students__organization=org,
                         students__is_incomplete_application_profile=False,
                         students__nces_school__isnull=True,
+                        students__is_homeschooled=False,
                     )
                     & (
                         Q(students__school_name_other__isnull=True)
@@ -145,6 +149,7 @@ class SchoolReconciliationView(LoginRequiredMixin, UserPassesTestMixin, View):
                 application__status__in=ACTIVE_STATUSES,
                 application__superseded_at__isnull=True,
                 nces_school__isnull=True,
+                is_homeschooled=False,
             )
             .annotate(school_key=Lower("school_name"))
             .values_list("school_key")
@@ -216,7 +221,11 @@ class SchoolReconciliationView(LoginRequiredMixin, UserPassesTestMixin, View):
         if len(drafts) != len(draft_ids):
             return HttpResponseBadRequest("Invalid selection.")
         eligible = [
-            s for s in students if not s.nces_school_id and not s.school_name_other
+            s
+            for s in students
+            if not s.is_homeschooled
+            and not s.nces_school_id
+            and not s.school_name_other
         ]
         if any(
             not can_user_write(request.user, "student_info", s, org=org)
@@ -302,7 +311,11 @@ class SchoolReconciliationView(LoginRequiredMixin, UserPassesTestMixin, View):
             ):
                 return HttpResponseBadRequest("Preview changed. Please start again.")
             eligible = [
-                s for s in students if not s.nces_school_id and not s.school_name_other
+                s
+                for s in students
+                if not s.is_homeschooled
+                and not s.nces_school_id
+                and not s.school_name_other
             ]
             if any(
                 not can_user_write(request.user, "student_info", s, org=org)

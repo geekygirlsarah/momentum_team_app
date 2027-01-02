@@ -584,7 +584,11 @@ def student_to_prefill(student) -> dict:
 
     school_name = ""
     school_name_other = ""
-    if getattr(student, "nces_school_id", None):
+    if student.is_homeschooled:
+        from applications.forms import HOMESCHOOLED
+
+        school_name = HOMESCHOOLED
+    elif getattr(student, "nces_school_id", None):
         school_name = student.nces_school_id
     elif getattr(student, "school_name_other", None):
         # Unlisted school previously saved as free text.
@@ -1431,7 +1435,7 @@ def _student_from_application(application: Application):
     # Legacy JSON-payload conversion path. Older wizard data stored school
     # names, while current submissions store the selected NCES ID plus any
     # explicit unlisted text.
-    from .forms import NOT_LISTED_SCHOOL
+    from .forms import HOMESCHOOLED, NOT_LISTED_SCHOOL
 
     school_name = (step5.get("school_name") or "").strip()
     school_name_other = (step5.get("school_name_other") or "").strip()
@@ -1439,23 +1443,32 @@ def _student_from_application(application: Application):
         step5.get("school_nces_id")
         or step5.get("school_name_other")
         or step5.get("_school_not_listed")
+        or step5.get("is_homeschooled")
         or school_name
     )
     school_value = str(
         step5.get("school_catalog_id") or step5.get("school_nces_id") or school_name
     ).strip()
     if school_answered:
-        if step5.get("_school_not_listed") or school_name == NOT_LISTED_SCHOOL:
+        if step5.get("is_homeschooled") or school_name == HOMESCHOOLED:
+            student.is_homeschooled = True
+            student.nces_school = None
+            student.school = None
+            student.school_name_other = None
+        elif step5.get("_school_not_listed") or school_name == NOT_LISTED_SCHOOL:
+            student.is_homeschooled = False
             student.nces_school = None
             student.school = None
             student.school_name_other = school_name_other or None
         else:
             nces_school = NCESSchool.objects.filter(pk=school_value).first()
             if nces_school is not None:
+                student.is_homeschooled = False
                 student.nces_school = nces_school
                 student.school = None
                 student.school_name_other = None
             elif school_value:
+                student.is_homeschooled = False
                 # Preserve old wizard selections by linking a legacy school
                 # that already exists; otherwise keep the name as free text.
                 school = School.objects.filter(

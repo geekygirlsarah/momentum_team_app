@@ -26,6 +26,7 @@ from .models import Application
 
 # Sentinel value used when an applicant can't find their school in the list.
 NOT_LISTED_SCHOOL = "__not_listed__"
+HOMESCHOOLED = "__homeschool__"
 
 
 class ResumeApplicationForm(forms.Form):
@@ -309,7 +310,7 @@ class StudentInfoForm(forms.Form):
         label="Student's school",
         required=True,
         widget=forms.Select(attrs=_select_attrs),
-        help_text='Search the NCES school catalog. Choose "My school isn\'t listed" if needed.',
+        help_text="Search the NCES catalog, or choose homeschooled or unlisted.",
     )
     school_name_other = forms.CharField(
         label="School name (if not listed)",
@@ -353,6 +354,11 @@ class StudentInfoForm(forms.Form):
         cleaned["school_name_other"] = other_name
         if not school_value:
             self.add_error("school_name", "Please select a school.")
+        elif school_value == HOMESCHOOLED:
+            cleaned["school_catalog_id"] = None
+            cleaned["school_not_listed"] = False
+            cleaned["is_homeschooled"] = True
+            cleaned["school_name_other"] = ""
         elif school_value == NOT_LISTED_SCHOOL:
             if not other_name:
                 self.add_error(
@@ -361,6 +367,7 @@ class StudentInfoForm(forms.Form):
                 )
             cleaned["school_catalog_id"] = None
             cleaned["school_not_listed"] = True
+            cleaned["is_homeschooled"] = False
         else:
             from programs.models import NCESSchool
 
@@ -371,6 +378,7 @@ class StudentInfoForm(forms.Form):
                 cleaned["school_catalog_id"] = nces_school.catalog_id
                 cleaned["school_nces_name"] = str(nces_school)
             cleaned["school_not_listed"] = False
+            cleaned["is_homeschooled"] = False
             # Keep unlisted text empty unless explicitly selected as not listed.
             cleaned["school_name_other"] = ""
 
@@ -418,7 +426,7 @@ class StudentInfoForm(forms.Form):
             initial = self.initial.get("school_name") or ""
             initial_school = str(initial).strip()
         choices = [("", "---")]
-        if initial_school and initial_school != NOT_LISTED_SCHOOL:
+        if initial_school and initial_school not in (NOT_LISTED_SCHOOL, HOMESCHOOLED):
             from programs.models import NCESSchool
 
             school = NCESSchool.objects.filter(pk=initial_school).first()
@@ -427,6 +435,7 @@ class StudentInfoForm(forms.Form):
             else:
                 # Preserve submitted value so clean() can return a clear error.
                 choices.append((initial_school, initial_school))
+        choices.append((HOMESCHOOLED, "Homeschooled"))
         choices.append((NOT_LISTED_SCHOOL, "My school isn't listed"))
         self.fields["school_name"].choices = choices
 

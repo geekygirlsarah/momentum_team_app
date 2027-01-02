@@ -56,9 +56,11 @@
             {% if step5_data %}
                 <dl class="row mb-0">
                     {% for k, v in step5_data.items %}
-                        {% if not k == "grade" and not k == "graduation_year" and not k|slice:":1" == "_" and v is not None %}
+                        {% if not k == "grade" and not k == "graduation_year" and not k == "is_homeschooled" and not k|slice:":1" == "_" and v is not None %}
                             <dt class="col-sm-4">{{ k|humanize_field }}</dt>
-                            {% if k == "school_name" and step5_school_not_listed %}
+                            {% if k == "school_name" and v == "__homeschool__" %}
+                                <dd class="col-sm-8">Homeschooled</dd>
+                            {% elif k == "school_name" and step5_school_not_listed %}
                                 <dd class="col-sm-8">My school isn't listed — we'll confirm the details with you.</dd>
                             {% else %}
                                 <dd class="col-sm-8">{{ v|format_application_value:k }}</dd>

@@ -74,7 +74,7 @@
                         {{ s.display_name }}
                       </a>
                     </td>
-                    <td>{{ s.school|default:"—" }}</td>
+                    <td>{% if s.is_homeschooled %}Homeschooled{% else %}{{ s.school|default:"—" }}{% endif %}</td>
                     <td>
                       {% if s.phone_number %}
                         <div>
@@ -175,7 +175,7 @@
                     <h5 class="h6 mb-0 fw-bold">
                       <a class="text-decoration-none text-dark" href="{% url 'student_detail' s.pk %}?next={{ request.path }}">{{ s.display_name }}</a>
                     </h5>
-                    {% if s.school %}<span class="badge bg-light text-dark border">{{ s.school }}</span>{% endif %}
+                    {% if s.is_homeschooled %}<span class="badge bg-light text-dark border">Homeschooled</span>{% elif s.school %}<span class="badge bg-light text-dark border">{{ s.school }}</span>{% endif %}
                   </div>
 
                   <div class="small mb-2">

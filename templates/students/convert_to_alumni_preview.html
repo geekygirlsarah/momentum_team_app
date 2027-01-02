@@ -38,7 +38,7 @@
               {% endif %}
               {{ s.display_name }}
             </td>
-            <td>{{ s.school|default:"" }}</td>
+            <td>{% if s.is_homeschooled %}Homeschooled{% else %}{{ s.school|default:"" }}{% endif %}</td>
             <td>{{ s.graduation_year|default:"" }}</td>
             <td>
               {% if s in already_alumni %}
