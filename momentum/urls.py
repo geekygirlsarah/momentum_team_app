@@ -86,6 +86,7 @@ urlpatterns = [
     path("programs/<int:program_id>/orders/", include("orders.urls")),
     path("programs/<int:program_id>/travel/", include("travel.urls")),
     path("calendar/", include("calendar_feeds.urls")),
+    path("billing/", include("billing.urls")),
     # Public guest permission forms (no login required)
     path("guest/", include("guest_forms.urls")),
     path(

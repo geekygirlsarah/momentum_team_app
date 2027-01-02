@@ -1,6 +1,7 @@
 # Billing
 
-Only usage tracking exists so far: there are no plans, prices, charges or payments.
+Usage tracking and read-only estimates exist. There are no charges, invoices or
+payments.
 
 ## Monthly student counts
 
@@ -9,7 +10,7 @@ organization's time zone) and student.
 
 - A student is counted when they have an active enrollment. `in_running_program`
   additionally records that they were not graduated and the program was running.
-  Which of the two is billable is not yet decided.
+  Each plan chooses which of the two it counts.
 - Rows are written when an enrollment is saved or deleted. The daily
   `record_student_counts` command picks up students continuing into a new month,
   changes that don't touch an enrollment (such as a program starting), and any
@@ -23,3 +24,27 @@ organization's time zone) and student.
   the immediate recording and relies on the daily command.
 
 Superusers see recent counts on the Platform Admin organization page.
+
+## Plans and assignments
+
+- `BillingPlanVersion` moves from draft to published to archived. Only drafts and
+  their `BillingTier` rows can be edited; change prices by copying a plan. The
+  lock is enforced in `BillingTier.save()`/`delete()`, so bulk queryset writes
+  must not be used on tiers.
+- A count may exceed a tier's limit by less than the plan's grace percentage
+  (with 10%, a limit of 30 covers 32). Zero students falls in the smallest tier.
+  Counts above the largest tier have no estimate and need a custom price.
+- `OrganizationPlanAssignment` applies a published plan from a given month until a
+  later assignment. Assignments can't be added or removed for past months.
+  Archiving a plan does not affect existing assignments.
+- Estimates are computed on each view, not stored.
+
+Superusers manage plans under Platform Admin > Billing Plans and assign them on
+the organization page. Plan and assignment changes are not audit logged.
+
+## Team billing page
+
+Admin > Billing is limited to that organization's Lead Mentors (which includes
+superusers). Without a plan it says there is none. With one it shows the current
+estimate, the counted students, past months and a printable estimate without
+student names.

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block title %}Billing | Momentum{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">Billing</h1>
+        {% if assignment %}
+        <a class="btn btn-outline-primary" href="{% url 'billing:print' %}?month={{ month|date:'Y-m' }}">Printable estimate</a>
+        {% endif %}
+    </div>
+
+    {% if not assignment %}
+    <div class="alert alert-info">No billing plan at the moment. You are not being charged.</div>
+    {% else %}
+    <div class="alert alert-info">Preview: you are not being charged. These are estimates, not invoices.</div>
+    {% if not_started %}
+    <div class="alert alert-secondary">No plan applied in {{ month|date:"F Y" }}. This shows what the plan starting {{ assignment.start_month|date:"F Y" }} would estimate.</div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">{% if is_current_month %}This month so far{% else %}{{ month|date:"F Y" }}{% endif %}</h2></div>
+        <div class="card-body">
+            {% include "billing/_estimate.html" %}
+            {% if estimate.next_tier %}
+            <p class="mt-3 mb-0">{{ estimate.students_until_next }} more student{{ estimate.students_until_next|pluralize }} would move you to {{ estimate.next_tier.name }} (${{ estimate.next_tier.monthly_price }}/month).</p>
+            {% endif %}
+            <p class="small text-muted mt-2 mb-0">A student counts once per month. Deactivating or removing them later does not lower that month's count.</p>
+            {% if next_assignment and not not_started %}
+            <p class="small mt-2 mb-0">Your plan changes to {{ next_assignment.version.name }} in {{ next_assignment.start_month|date:"F Y" }}.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">Plan tiers</h2></div>
+        <ul class="list-group list-group-flush">
+            {% for band in ranges %}
+            <li class="list-group-item{% if band.tier == estimate.tier %} list-group-item-primary{% endif %}">{{ band.tier.name }}: {{ band.minimum }}&ndash;{{ band.maximum }} students, ${{ band.tier.monthly_price }}/month</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="card shadow-sm mb-4" id="students">
+        <div class="card-header"><h2 class="h5 mb-0">Students counted in {{ month|date:"F Y" }}</h2></div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Student</th>
+                        <th scope="col">First counted</th>
+                        <th scope="col">Current programs</th>
+                        {% if is_current_month %}<th scope="col">Status now</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in roster %}
+                    <tr>
+                        <td>{% if row.student %}<a href="{% url 'student_detail' row.student.pk %}">{{ row.student }}</a>{% else %}Removed student{% endif %}</td>
+                        <td>{{ row.first_counted_at|date:"M j, Y" }}</td>
+                        <td>{{ row.programs|join:", "|default:"None" }}</td>
+                        {% if is_current_month %}
+                        <td>{% if row.still_qualifies %}Active{% else %}No longer active (still counts this month){% endif %}</td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="text-muted">No students counted.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_obj.has_other_pages %}
+        <div class="card-footer d-flex justify-content-between">
+            <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            <span>
+                {% if page_obj.has_previous %}<a class="me-3" href="?month={{ month|date:'Y-m' }}&amp;page={{ page_obj.previous_page_number }}#students">Previous</a>{% endif %}
+                {% if page_obj.has_next %}<a href="?month={{ month|date:'Y-m' }}&amp;page={{ page_obj.next_page_number }}#students">Next</a>{% endif %}
+            </span>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">History</h2></div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead>
+                    <tr><th scope="col">Month</th><th scope="col">Students counted</th><th scope="col">Plan and tier</th><th scope="col">Estimate</th></tr>
+                </thead>
+                <tbody>
+                    {% for entry in history %}
+                    <tr>
+                        <th scope="row"><a href="?month={{ entry.month|date:'Y-m' }}">{{ entry.month|date:"F Y" }}</a></th>
+                        {% if entry.assignment %}
+                        <td>{{ entry.estimate.count }}</td>
+                        <td>{{ entry.assignment.version.name }}{% if entry.estimate.tier %} / {{ entry.estimate.tier.name }}{% endif %}</td>
+                        <td>{% if entry.estimate.tier %}${{ entry.estimate.amount }}{% else %}Custom{% endif %}</td>
+                        {% else %}
+                        <td>{{ entry.total }}</td>
+                        <td class="text-muted">No plan</td>
+                        <td>&ndash;</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

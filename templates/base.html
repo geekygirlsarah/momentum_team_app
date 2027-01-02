@@ -95,6 +95,7 @@
                         <a class="nav-link dropdown-toggle{% if request.resolver_match.view_name == 'platform_admin:metrics' or request.resolver_match.view_name == 'platform_admin:health' or request.resolver_match.view_name == 'platform_admin:user_support' or request.resolver_match.view_name == 'platform_admin:audit_logs' or request.resolver_match.view_name == 'platform_admin:notification_create' %} active{% endif %}" href="#" id="platformOperationsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Operations</a>
                         <ul class="dropdown-menu" aria-labelledby="platformOperationsDropdown">
                             <li><a class="dropdown-item{% if request.resolver_match.view_name == 'platform_admin:metrics' %} active{% endif %}" href="{% url 'platform_admin:metrics' %}"><i class="bi bi-graph-up-arrow me-2"></i>Usage Metrics</a></li>
+                            <li><a class="dropdown-item{% if 'billing' in request.resolver_match.view_name %} active{% endif %}" href="{% url 'platform_admin:billing_plans' %}"><i class="bi bi-receipt me-2"></i>Billing Plans</a></li>
                             <li><a class="dropdown-item{% if request.resolver_match.view_name == 'platform_admin:health' %} active{% endif %}" href="{% url 'platform_admin:health' %}"><i class="bi bi-heart-pulse me-2"></i>System Health</a></li>
                             <li><a class="dropdown-item{% if request.resolver_match.view_name == 'platform_admin:user_support' %} active{% endif %}" href="{% url 'platform_admin:user_support' %}"><i class="bi bi-people me-2"></i>User Support</a></li>
                             <li><a class="dropdown-item{% if request.resolver_match.view_name == 'platform_admin:audit_logs' %} active{% endif %}" href="{% url 'platform_admin:audit_logs' %}"><i class="bi bi-journal-text me-2"></i>Audit Logs</a></li>
@@ -305,6 +306,9 @@
                                 <li><a class="dropdown-item" href="{% url 'program_messaging' %}">Message Programs</a></li>
                                 <li><a class="dropdown-item" href="{% url 'email_history_list' %}">Email History</a></li>
                                 <li><a class="dropdown-item" href="{% url 'portal_settings' %}">Settings</a></li>
+                                {% if current_navbar_user_role == 'LeadMentor' and request.organization %}
+                                <li><a class="dropdown-item" href="{% url 'billing:overview' %}">Billing</a></li>
+                                {% endif %}
                                 <li><a class="dropdown-item" href="{% url 'calendar_feeds:feed_list' %}">Calendar Feeds</a></li>
                                 {% if current_navbar_user_role == 'LeadMentor' %}
                                 <li><a class="dropdown-item" href="{% url 'notification_create' %}">Send organization announcement</a></li>

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Billing estimate {{ month|date:"F Y" }} | Momentum{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="d-flex gap-2 mb-3 d-print-none">
+        <button type="button" class="btn btn-primary" id="print-btn">Print</button>
+        <a class="btn btn-outline-secondary" href="{% url 'billing:overview' %}?month={{ month|date:'Y-m' }}">Back</a>
+    </div>
+    <h1 class="h3">Estimate: this is not an invoice or receipt</h1>
+    <p class="mb-1">{{ request.organization.name }}</p>
+    <p class="text-muted">No payment is due. Prepared {% now "F j, Y" %}.</p>
+    {% include "billing/_estimate.html" %}
+</div>
+<script nonce="{{ csp_nonce }}">
+  (function () {
+    const button = document.getElementById("print-btn");
+    if (button) {
+      button.addEventListener("click", function () { window.print(); });
+    }
+  })();
+</script>
+{% endblock %}

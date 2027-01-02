@@ -13,6 +13,16 @@ def current_month(organization):
     return get_organization_localdate(organization).replace(day=1)
 
 
+def is_running(today, graduated, program_active, start, end):
+    """Whether an active enrollment meets the running-program counting rule."""
+    return bool(
+        not graduated
+        and program_active
+        and (start is None or start <= today)
+        and (end is None or end >= today)
+    )
+
+
 def record_student_counts(
     organization, *, enrollment_pk=None, dry_run=False, using=DEFAULT_DB_ALIAS
 ):
@@ -43,12 +53,7 @@ def record_student_counts(
         "program__start_date",
         "program__end_date",
     ):
-        running = bool(
-            not graduated
-            and program_active
-            and (start is None or start <= today)
-            and (end is None or end >= today)
-        )
+        running = is_running(today, graduated, program_active, start, end)
         students[student_id] = students.get(student_id, False) or running
     if not students:
         return 0, 0

@@ -1,0 +1,48 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h3 class="h4 fw-bold mb-1">Billing plans</h3>
+        <p class="text-muted mb-0">Published prices are locked. To change them, copy the plan, edit the draft and publish it. Nothing is charged.</p>
+    </div>
+    <a class="btn btn-primary" href="{% url 'platform_admin:billing_plan_create' %}">New plan</a>
+</div>
+
+{% for plan in plans %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <span class="fw-bold">{{ plan.name }}</span>
+            <span class="badge text-bg-secondary">{{ plan.get_status_display }}</span>
+            <div class="small text-muted">Counts: {{ plan.get_counting_rule_display }}. Grace: {{ plan.grace_percent }}%.</div>
+        </div>
+        <div class="d-flex gap-2">
+            {% if plan.is_draft %}
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'platform_admin:billing_plan_edit' plan.pk %}">Edit</a>
+            <form method="post" action="{% url 'platform_admin:billing_plan_action' plan.pk 'publish' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-success" type="submit">Publish</button>
+            </form>
+            {% elif plan.status == "published" %}
+            <form method="post" action="{% url 'platform_admin:billing_plan_action' plan.pk 'archive' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Archive</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{% url 'platform_admin:billing_plan_action' plan.pk 'copy' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Copy</button>
+            </form>
+        </div>
+    </div>
+    <ul class="list-group list-group-flush">
+        {% for band in plan.ranges %}
+        <li class="list-group-item">{{ band.tier.name }}: {{ band.minimum }}&ndash;{{ band.maximum }} students, ${{ band.tier.monthly_price }}/month</li>
+        {% endfor %}
+    </ul>
+</div>
+{% empty %}
+<p class="text-muted">No plans yet.</p>
+{% endfor %}
+{% endblock %}
