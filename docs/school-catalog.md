@@ -54,6 +54,20 @@ The reference files used for this implementation were
 `school_locations_2025-2026_private.csv`. The filename alone does not establish
 the school year of every record; the importer stores each row's `SCHOOLYEAR`.
 
+## Reconciliation display and address discrepancies
+
+The reconciliation list hides legacy schools with no students or matching
+active drafts by default. Use **Show unused schools** to include them.
+Schools used only by matching drafts remain visible for separate review.
+
+Review and confirmation show both the legacy and NCES addresses. Match the
+school's identity and region; a catalog address may describe an earlier location.
+Verify discrepancies independently rather than relying on a similar name alone.
+The shared catalog retains the source address and is not edited through
+reconciliation. A future import may correct it; local address overrides would
+require a separate design so they are not overwritten by imports or applied to
+other organizations.
+
 ## Catalog fields
 
 Identifiers and geographic codes are stored as text to preserve leading zeroes.

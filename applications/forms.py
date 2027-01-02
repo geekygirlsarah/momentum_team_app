@@ -310,7 +310,7 @@ class StudentInfoForm(forms.Form):
         label="Student's school",
         required=True,
         widget=forms.Select(attrs=_select_attrs),
-        help_text="Search the NCES catalog, or choose homeschooled or unlisted.",
+        help_text="Search the national school database, or choose homeschooled or unlisted.",
     )
     school_name_other = forms.CharField(
         label="School name (if not listed)",

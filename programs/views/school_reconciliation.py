@@ -165,7 +165,14 @@ class SchoolReconciliationView(LoginRequiredMixin, UserPassesTestMixin, View):
             ),
             None,
         )
-        context = {"schools": schools, "selected": selected}
+        show_empty = request.GET.get("show_empty") == "1"
+        if not show_empty:
+            schools = [
+                school
+                for school in schools
+                if school.student_count or school.draft_count
+            ]
+        context = {"schools": schools, "selected": selected, "show_empty": show_empty}
         if selected:
             query = request.GET.get("q", "").strip()[:100]
             results = NCESSchool.objects.none()

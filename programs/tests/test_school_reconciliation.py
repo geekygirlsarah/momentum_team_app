@@ -129,7 +129,7 @@ class SchoolReconciliationTests(TestCase):
 
     def test_selected_school_replaces_school_list(self):
         School.objects.create(organization=self.org, name="Another Legacy School")
-        response = self.client.get(self.url)
+        response = self.client.get(self.url, {"show_empty": "1"})
         self.assertContains(response, "Another Legacy School")
         self.assertNotContains(response, "All legacy schools")
 
@@ -138,6 +138,55 @@ class SchoolReconciliationTests(TestCase):
         self.assertNotContains(response, "Another Legacy School")
         self.assertContains(response, "All legacy schools")
         self.assertContains(response, f'href="{self.url}"')
+
+    def test_unused_schools_hidden_by_default_and_can_be_shown(self):
+        empty = School.objects.create(organization=self.org, name="Unused school")
+        draft_only = School.objects.create(
+            organization=self.org, name="Draft-only school"
+        )
+        application = Application.objects.create(
+            organization=self.org, profile_workflow_version=1
+        )
+        ApplicationStudentDraft.objects.create(
+            organization=self.org, application=application, school_name=draft_only.name
+        )
+        Student.objects.create(
+            organization=self.other,
+            legal_first_name="Foreign",
+            last_name="Student",
+            school=empty,
+        )
+        response = self.client.get(self.url)
+        self.assertNotContains(response, empty.name)
+        self.assertContains(response, draft_only.name)
+        self.assertContains(response, self.school.name)
+        response = self.client.get(self.url, {"show_empty": "1"})
+        self.assertContains(response, empty.name)
+        self.assertContains(response, f"school={empty.pk}&amp;show_empty=1")
+        response = self.client.get(self.url, {"school": empty.pk, "show_empty": "1"})
+        self.assertContains(response, f'href="{self.url}?show_empty=1"')
+
+    def test_review_and_preview_show_both_addresses_and_matching_guidance(self):
+        self.school.street_address = "123 Legacy Road"
+        self.school.zip_code = "15201"
+        self.school.save(update_fields=["street_address", "zip_code"])
+        self.catalog.street = "456 Catalog Avenue"
+        self.catalog.zip_code = "15202"
+        self.catalog.save(update_fields=["street", "zip_code"])
+        response = self.client.get(self.url, {"school": self.school.pk})
+        self.assertContains(response, "123 Legacy Road")
+        self.assertContains(response, "456 Catalog Avenue")
+        self.assertContains(response, "15201")
+        self.assertContains(response, "15202")
+        self.assertContains(response, "National database addresses may be outdated")
+        response = self.preview()
+        self.assertContains(response, "123 Legacy Road")
+        self.assertContains(response, "456 Catalog Avenue")
+        self.assertContains(response, "15201")
+        self.assertContains(response, "15202")
+        self.assertContains(response, "Legacy school")
+        self.assertContains(response, "Selected national database school")
+        self.assertContains(response, "National database addresses may be outdated")
 
     def test_draft_is_not_implicitly_updated(self):
         preview = self.preview()

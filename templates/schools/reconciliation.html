@@ -8,10 +8,24 @@
 </div>
 {% if preview_token %}
   <h2 class="h5">Confirm mapping</h2>
-  <p>Map <strong>{{ preview_school.name }}</strong> to <strong>{{ preview_catalog }}</strong>
-    — {{ preview_catalog.street }}, {{ preview_catalog.display_location }}
-    ({{ preview_catalog.catalog_id }}, {{ preview_catalog.source_school_year|default:"year unknown" }}).</p>
-  <p>{{ eligible|length }} student{{ eligible|length|pluralize }} will receive this NCES selection;
+  <div class="row mb-3">
+    <div class="col-md-6">
+      <h3 class="h6">Legacy school</h3>
+      <p><strong>{{ preview_school.name }}</strong><br>
+        {{ preview_school.street_address|default:"Street address not recorded" }}<br>
+        {{ preview_school.city|default:"City not recorded" }}, {{ preview_school.state|default:"State not recorded" }} {{ preview_school.zip_code|default:"" }}</p>
+    </div>
+    <div class="col-md-6">
+      <h3 class="h6">Selected national database school</h3>
+      <p><strong>{{ preview_catalog }}</strong><br>
+        {{ preview_catalog.street|default:"Street address not recorded" }}<br>
+        {{ preview_catalog.display_location }}<br>
+        {{ preview_catalog.catalog_id }} &middot; {{ preview_catalog.source_school_year|default:"year unknown" }}</p>
+    </div>
+  </div>
+  <p>Confirm the school's identity and region, not just its street address. National database addresses may be outdated.
+    If the address differs, verify that this is the same school before applying; a similar name alone is not enough.</p>
+  <p>{{ eligible|length }} student{{ eligible|length|pluralize }} will receive this national database selection;
     {{ preserved_count }} already selected or separately named student{{ preserved_count|pluralize }} will be preserved.
     {{ selected_drafts|length }} explicitly selected application draft{{ selected_drafts|length|pluralize }} will change.</p>
   {% if eligible %}
@@ -30,17 +44,21 @@
     <a class="btn btn-outline-secondary" href="{% url 'school_reconciliation' %}?school={{ preview_school.pk }}">Cancel</a>
   </form>
 {% elif selected %}
-  <p><a href="{% url 'school_reconciliation' %}">&larr; All legacy schools</a></p>
+  <p><a href="{% url 'school_reconciliation' %}{% if show_empty %}?show_empty=1{% endif %}">&larr; All legacy schools</a></p>
   <h2 class="h5">Review {{ selected.name }}</h2>
-  <p>{{ selected.city|default:"" }} {{ selected.state|default:"" }} {{ selected.zip_code|default:"" }}
+  <p><strong>Legacy address:</strong> {{ selected.street_address|default:"Street address not recorded" }}<br>
+    {{ selected.city|default:"City not recorded" }}, {{ selected.state|default:"State not recorded" }} {{ selected.zip_code|default:"" }}
     &middot; {{ selected.student_count }} student{{ selected.student_count|pluralize }}
     ({{ selected.eligible_count }} eligible)
     &middot; {{ selected.draft_count }} matching draft{{ selected.draft_count|pluralize }}</p>
-  <p>Review suggestions or search the catalog, and preview before applying.
+  <p>Review suggestions or search the national school database, and preview before applying.
     Suggestions are not automatic matches. Application drafts are changed only when individually selected.</p>
+  <p>Choose the same school in the correct region. National database addresses may be outdated or reflect a previous location.
+    Verify any address discrepancy before confirming; do not select a school solely because its name is similar.</p>
   <form method="get" class="mb-3">
     <input type="hidden" name="school" value="{{ selected.pk }}">
-    <label for="catalog-search">Search catalog by name, location or ID</label>
+    {% if show_empty %}<input type="hidden" name="show_empty" value="1">{% endif %}
+    <label for="catalog-search">Search national database by name, location or ID</label>
     <input id="catalog-search" name="q" value="{{ query }}" minlength="2">
     <button class="btn btn-outline-primary btn-sm">Search</button>
   </form>
@@ -51,13 +69,13 @@
     <h3 class="h6">Suggestions</h3>
     {% for candidate in suggestions %}
       <div><label><input required type="radio" name="catalog" value="{{ candidate.pk }}">
-        {{ candidate }} — {{ candidate.street }}, {{ candidate.zip_code }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
-    {% empty %}<p>No suggestions. Search the catalog instead.</p>{% endfor %}
+        {{ candidate }} — {{ candidate.street|default:"Street address not recorded" }}, {{ candidate.display_location }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
+    {% empty %}<p>No suggestions. Search the national database instead.</p>{% endfor %}
     {% if query %}
       <h3 class="h6 mt-3">Search results</h3>
       {% for candidate in results %}
         <div><label><input required type="radio" name="catalog" value="{{ candidate.pk }}">
-          {{ candidate }} — {{ candidate.street }}, {{ candidate.zip_code }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
+          {{ candidate }} — {{ candidate.street|default:"Street address not recorded" }}, {{ candidate.display_location }} ({{ candidate.catalog_id }}, {{ candidate.source_school_year|default:"year unknown" }})</label></div>
       {% empty %}<p>No results.</p>{% endfor %}
     {% endif %}
     <h3 class="h6 mt-3">Optional application drafts</h3>
@@ -70,14 +88,18 @@
   </form>
 {% else %}
   <p>Choose a legacy school to review. Nothing changes until you preview and confirm.</p>
+  <form method="get" class="mb-3">
+    <label><input type="checkbox" name="show_empty" value="1"{% if show_empty %} checked{% endif %}> Show unused schools (no students or matching drafts)</label>
+    <button class="btn btn-outline-secondary btn-sm" type="submit">Apply filter</button>
+  </form>
   <div class="table-responsive">
     <table class="table">
       <thead><tr><th>Legacy school</th><th>Location</th><th>Students</th><th>Eligible students</th><th>Matching drafts</th><th></th></tr></thead>
       <tbody>{% for school in schools %}
         <tr><td>{{ school.name }}</td><td>{{ school.city|default:"" }} {{ school.state|default:"" }} {{ school.zip_code|default:"" }}</td>
           <td>{{ school.student_count }}</td><td>{{ school.eligible_count }}</td><td>{{ school.draft_count }}</td>
-          <td><a href="?school={{ school.pk }}">Review</a></td></tr>
-      {% empty %}<tr><td colspan="6">No legacy schools.</td></tr>{% endfor %}</tbody>
+          <td><a href="?school={{ school.pk }}{% if show_empty %}&amp;show_empty=1{% endif %}">Review</a></td></tr>
+      {% empty %}<tr><td colspan="6">No legacy schools match this filter.</td></tr>{% endfor %}</tbody>
     </table>
   </div>
 {% endif %}

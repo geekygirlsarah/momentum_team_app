@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
 
 ### Changed
+- School reconciliation hides unused schools by default with an option to show them, displays both addresses for confirmation, and explains how to handle outdated NCES addresses.
 - Django admin program creation now requires an organization and limits feature choices to that organization. Student, adult, application, and travel admin forms display more current model fields.
 - Student admin can edit organization-scoped legacy school links and NCES matches separately, including clearing a match for reconciliation.
 - Student admin saves preserve guardian relationships that are not shown on the form.

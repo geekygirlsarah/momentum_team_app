@@ -109,11 +109,11 @@ class StudentForm(forms.ModelForm):
             ),
         }
         labels = {
-            "nces_school": "School (NCES catalog)",
+            "nces_school": "School (national database)",
             "school_name_other": "School name (if not listed)",
         }
         help_texts = {
-            "nces_school": "Search and select a school from the NCES catalog.",
+            "nces_school": "Search the national school database and select your school.",
             "school_name_other": "Use only when the school is not in the catalog.",
         }
 
@@ -288,7 +288,7 @@ class StudentForm(forms.ModelForm):
         if nces_school and other:
             self.add_error(
                 "school_name_other",
-                "Clear the unlisted school name when an NCES school is selected.",
+                "Clear the unlisted school name when a school from the national database is selected.",
             )
         if homeschooled and (nces_school or other):
             self.add_error(
@@ -387,7 +387,7 @@ class AdminStudentForm(StudentForm):
         help_texts = {
             **StudentForm.Meta.help_texts,
             "school": (
-                "For reconciliation, clear both the NCES school and the "
+                "For reconciliation, clear both the national database school selection and the "
                 "unlisted school name."
             ),
         }
