@@ -7,11 +7,13 @@ earlier in a new month still counts if it is removed before the daily job runs.
 import logging
 
 from django.db import transaction
-from django.db.models.signals import post_save, pre_delete, pre_save
+from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 from programs.models import Enrollment
 
+from .models import AgreementAcceptance, OrganizationPlanAssignment
+from .offers import refresh_pending_flag
 from .services import record_student_counts
 
 logger = logging.getLogger(__name__)
@@ -46,3 +48,11 @@ def _record(enrollment_pk, using):
 def count_enrolled_student(sender, instance, using, raw=False, **kwargs):
     if not raw and instance.pk is not None:
         _record(instance.pk, using)
+
+
+@receiver(post_save, sender=OrganizationPlanAssignment)
+@receiver(post_delete, sender=OrganizationPlanAssignment)
+@receiver(post_save, sender=AgreementAcceptance)
+def update_pending_acceptance(sender, instance, raw=False, **kwargs):
+    if not raw:
+        refresh_pending_flag(instance.organization_id)

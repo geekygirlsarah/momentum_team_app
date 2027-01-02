@@ -450,6 +450,13 @@
 {% endif %}
 
 <main class="container py-4">
+    {% if request.organization.billing_acceptance_pending and user.is_authenticated and not user.is_superuser and not is_impersonating %}
+    {% user_role user as billing_role %}
+    {% if billing_role == 'LeadMentor' %}
+    <div class="alert alert-warning d-print-none">Your team has a billing plan waiting to be accepted. <a class="alert-link" href="{% url 'billing:accept' %}">Review it</a>.</div>
+    {% endif %}
+    {% endif %}
+
     {% block messages %}
     {% if messages %}
         <div class="mb-3">

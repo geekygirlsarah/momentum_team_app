@@ -1,0 +1,43 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h3 class="h4 fw-bold mb-1">Agreements</h3>
+        <p class="text-muted mb-0">Published wording is locked. To change it, copy the agreement, edit the draft, publish it and assign it to teams.</p>
+    </div>
+    <a class="btn btn-primary" href="{% url 'platform_admin:billing_agreement_create' %}">New agreement</a>
+</div>
+
+{% for agreement in agreements %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <span class="fw-bold">{{ agreement.title }}</span>
+            <span class="badge text-bg-secondary">{{ agreement.get_status_display }}</span>
+        </div>
+        <div class="d-flex gap-2">
+            {% if agreement.is_draft %}
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'platform_admin:billing_agreement_edit' agreement.pk %}">Edit</a>
+            <form method="post" action="{% url 'platform_admin:billing_agreement_action' agreement.pk 'publish' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-success" type="submit">Publish</button>
+            </form>
+            {% elif agreement.status == "published" %}
+            <form method="post" action="{% url 'platform_admin:billing_agreement_action' agreement.pk 'archive' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Archive</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{% url 'platform_admin:billing_agreement_action' agreement.pk 'copy' %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Copy</button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body">{{ agreement.body|linebreaks }}</div>
+</div>
+{% empty %}
+<p class="text-muted">No agreements yet.</p>
+{% endfor %}
+{% endblock %}

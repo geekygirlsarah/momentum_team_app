@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Accept billing terms | Momentum{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1 class="h3">Review your billing plan</h1>
+    <div class="alert alert-info">Nothing is charged now. The portal does not collect payments yet.</div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">{{ terms.plan }}</h2></div>
+        <div class="card-body">
+            <p class="mb-1">Service under these terms starts {{ service_start|date:"F j, Y" }}.</p>
+            <p class="mb-1">Who is counted: {{ terms.counting_rule }}.</p>
+            {% if terms.grace_percent %}<p class="mb-1">A tier still applies while the count is less than {{ terms.grace_percent }}% over its student limit.</p>{% endif %}
+            {% if terms.discount %}<p class="mb-1">Discount: {{ terms.discount }}.</p>{% endif %}
+        </div>
+        <ul class="list-group list-group-flush">
+            {% for tier in terms.tiers %}
+            <li class="list-group-item">{{ tier.name }}: {{ tier.minimum }}&ndash;{{ tier.maximum }} students, ${{ tier.monthly_price }}/month</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">{{ agreement.title }}</h2></div>
+        <div class="card-body">{{ agreement.body|linebreaks }}</div>
+    </div>
+
+    {% if can_accept %}
+    <form method="post" action="{% url 'billing:accept' %}">
+        {% csrf_token %}
+        <input type="hidden" name="assignment" value="{{ assignment.pk }}">
+        <input type="hidden" name="digest" value="{{ agreement.digest }}">
+        <input type="hidden" name="terms" value="{{ fingerprint }}">
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="authorized" value="1" id="authorized" required>
+            <label class="form-check-label" for="authorized">I am authorized to accept these terms for {{ request.organization.name }}.</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Accept</button>
+        <a class="btn btn-outline-secondary" href="{% url 'billing:overview' %}">Not now</a>
+    </form>
+    {% else %}
+    <p class="text-muted">Only your team's Lead Mentors can accept this.</p>
+    <a class="btn btn-outline-secondary" href="{% url 'billing:overview' %}">Back</a>
+    {% endif %}
+</div>
+{% endblock %}

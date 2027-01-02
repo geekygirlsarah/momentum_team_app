@@ -11,6 +11,46 @@
         {% endif %}
     </div>
 
+    {% if pending %}
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>The {{ pending.version.name }} plan and its agreement are waiting to be accepted.</span>
+        <a class="btn btn-primary btn-sm" href="{% url 'billing:accept' %}">Review{% if can_accept %} and accept{% endif %}</a>
+    </div>
+    {% endif %}
+
+    {% if statements %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">Statements</h2></div>
+        <ul class="list-group list-group-flush">
+            {% for statement in statements %}
+            <li class="list-group-item"><a href="{% url 'billing:statement' statement.pk %}">{{ statement.month|date:"F Y" }}</a>: ${{ statement.total_amount }} (no payment required)</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if accepted %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h2 class="h5 mb-0">Accepted agreements</h2></div>
+        <ul class="list-group list-group-flush">
+            {% for item in accepted %}
+            <li class="list-group-item">
+                <details>
+                    <summary>{{ item.agreement.title }} with {{ item.plan_version.name }}, accepted by {{ item.accepted_by_name }} on {{ item.accepted_at|date:"M j, Y" }}</summary>
+                    <p class="mt-2">Service starts {{ item.service_start|date:"F j, Y" }}.{% if item.terms.discount %} Discount: {{ item.terms.discount }}.{% endif %}</p>
+                    <ul>
+                        {% for tier in item.terms.tiers %}
+                        <li>{{ tier.name }}: {{ tier.minimum }}&ndash;{{ tier.maximum }} students, ${{ tier.monthly_price }}/month</li>
+                        {% endfor %}
+                    </ul>
+                    {{ item.agreement.body|linebreaks }}
+                </details>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
     {% if not assignment %}
     <div class="alert alert-info">No billing plan at the moment. You are not being charged.</div>
     {% else %}
@@ -95,7 +135,7 @@
                         {% if entry.assignment %}
                         <td>{{ entry.estimate.count }}</td>
                         <td>{{ entry.assignment.version.name }}{% if entry.estimate.tier %} / {{ entry.estimate.tier.name }}{% endif %}</td>
-                        <td>{% if entry.estimate.tier %}${{ entry.estimate.amount }}{% else %}Custom{% endif %}</td>
+                        <td>{% if entry.estimate.tier %}${{ entry.estimate.total }}{% if entry.estimate.discount %} ({{ entry.estimate.discount.label }}){% endif %}{% else %}Custom{% endif %}</td>
                         {% else %}
                         <td>{{ entry.total }}</td>
                         <td class="text-muted">No plan</td>

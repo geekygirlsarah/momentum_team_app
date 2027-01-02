@@ -10,8 +10,14 @@
     {% if estimate.tier %}
     <dt class="col-sm-4">Tier</dt>
     <dd class="col-sm-8">{{ estimate.tier.name }} (up to {{ estimate.maximum }} students)</dd>
+    {% if estimate.discount %}
+    <dt class="col-sm-4">Plan price</dt>
+    <dd class="col-sm-8">${{ estimate.amount }}</dd>
+    <dt class="col-sm-4">Discount ({{ estimate.discount.label }})</dt>
+    <dd class="col-sm-8">&minus;${{ estimate.discount_amount }}</dd>
+    {% endif %}
     <dt class="col-sm-4">Estimated amount</dt>
-    <dd class="col-sm-8 fw-bold">${{ estimate.amount }}</dd>
+    <dd class="col-sm-8 fw-bold">${{ estimate.total }}</dd>
     {% else %}
     <dt class="col-sm-4">Estimated amount</dt>
     <dd class="col-sm-8 fw-bold">Custom pricing: this count is above the largest tier.</dd>
