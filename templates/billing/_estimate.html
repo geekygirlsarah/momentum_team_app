@@ -1,0 +1,19 @@
+<dl class="row mb-0">
+    <dt class="col-sm-4">Plan</dt>
+    <dd class="col-sm-8">{{ version.name }} (from {{ assignment.start_month|date:"F Y" }})</dd>
+    <dt class="col-sm-4">Billing period</dt>
+    <dd class="col-sm-8">{{ month|date:"F Y" }} ({{ time_zone }})</dd>
+    <dt class="col-sm-4">Who is counted</dt>
+    <dd class="col-sm-8">{{ version.get_counting_rule_display }}</dd>
+    <dt class="col-sm-4">Students counted</dt>
+    <dd class="col-sm-8">{{ estimate.count }}</dd>
+    {% if estimate.tier %}
+    <dt class="col-sm-4">Tier</dt>
+    <dd class="col-sm-8">{{ estimate.tier.name }} (up to {{ estimate.maximum }} students)</dd>
+    <dt class="col-sm-4">Estimated amount</dt>
+    <dd class="col-sm-8 fw-bold">${{ estimate.amount }}</dd>
+    {% else %}
+    <dt class="col-sm-4">Estimated amount</dt>
+    <dd class="col-sm-8 fw-bold">Custom pricing: this count is above the largest tier.</dd>
+    {% endif %}
+</dl>

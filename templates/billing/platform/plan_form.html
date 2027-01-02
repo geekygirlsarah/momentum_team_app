@@ -1,0 +1,45 @@
+{% extends "platform_admin/_base.html" %}
+
+{% block admin_content %}
+<h3 class="h4 fw-bold mb-1">Draft plan</h3>
+<p class="text-muted">Enter each tier's student limit and monthly price in dollars. Counts above the largest tier are flagged as needing a custom price. Leave unused rows blank.</p>
+
+<form method="post" class="card border-0 shadow-sm p-3 mb-4" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="row g-3 mb-3">
+        {% for field in form %}
+        <div class="col-md-4">
+            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            {{ field.errors }}
+        </div>
+        {% endfor %}
+    </div>
+
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<div class="alert alert-danger">{{ formset.non_form_errors }}</div>{% endif %}
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr><th scope="col">Tier name</th><th scope="col">Student limit</th><th scope="col">Monthly price ($)</th><th scope="col">Remove</th></tr>
+            </thead>
+            <tbody>
+                {% for tier_form in formset %}
+                <tr>
+                    <td>{% for hidden in tier_form.hidden_fields %}{{ hidden }}{% endfor %}{{ tier_form.name }}{{ tier_form.name.errors }}{{ tier_form.non_field_errors }}</td>
+                    <td>{{ tier_form.student_limit }}{{ tier_form.student_limit.errors }}</td>
+                    <td>{{ tier_form.monthly_price }}{{ tier_form.monthly_price.errors }}</td>
+                    <td>{% if tier_form.instance.pk %}{{ tier_form.DELETE }}{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary" type="submit">Save draft</button>
+        <a class="btn btn-outline-secondary" href="{% url 'platform_admin:billing_plans' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

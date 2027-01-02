@@ -2,6 +2,7 @@
 
 from django.urls import path
 
+from billing import platform_views as billing_views
 from programs.views.notifications import (
     PlatformNotificationCreateView,
     PlatformNotificationDismissView,
@@ -154,6 +155,37 @@ urlpatterns = [
         "organizations/<int:pk>/switch-context/",
         views.PlatformSwitchContextView.as_view(),
         name="organization_switch_context",
+    ),
+    # Billing plans (estimates only; nothing is charged)
+    path(
+        "billing/plans/",
+        billing_views.PlanListView.as_view(),
+        name="billing_plans",
+    ),
+    path(
+        "billing/plans/new/",
+        billing_views.PlanEditView.as_view(),
+        name="billing_plan_create",
+    ),
+    path(
+        "billing/plans/<int:pk>/edit/",
+        billing_views.PlanEditView.as_view(),
+        name="billing_plan_edit",
+    ),
+    path(
+        "billing/plans/<int:pk>/<str:action>/",
+        billing_views.PlanActionView.as_view(),
+        name="billing_plan_action",
+    ),
+    path(
+        "organizations/<int:pk>/billing-plan/",
+        billing_views.PlanAssignView.as_view(),
+        name="billing_plan_assign",
+    ),
+    path(
+        "organizations/<int:pk>/billing-plan/<int:assignment_pk>/remove/",
+        billing_views.PlanUnassignView.as_view(),
+        name="billing_plan_unassign",
     ),
     # Metrics & Health
     path("metrics/", views.PlatformMetricsView.as_view(), name="metrics"),

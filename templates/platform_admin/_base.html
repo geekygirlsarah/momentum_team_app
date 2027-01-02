@@ -50,6 +50,11 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a class="nav-link text-white-50 px-3 py-2 rounded-2 {% if 'billing' in request.resolver_match.view_name %}active bg-danger text-white fw-bold{% endif %}" href="{% url 'platform_admin:billing_plans' %}">
+                        <i class="bi bi-receipt me-1"></i> Billing Plans
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a class="nav-link text-white-50 px-3 py-2 rounded-2 {% if request.resolver_match.view_name == 'platform_admin:metrics' %}active bg-danger text-white fw-bold{% endif %}" href="{% url 'platform_admin:metrics' %}">
                         <i class="bi bi-graph-up-arrow me-1"></i> Usage Metrics
                     </a>

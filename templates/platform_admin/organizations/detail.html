@@ -337,6 +337,47 @@
     </div>
 </div>
 
+<div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="billing-plan">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-1">Billing plan</h5>
+        <p class="small text-muted mb-0">Assigning a plan shows this team's Lead Mentors a Billing page with estimates. Nothing is charged.</p>
+    </div>
+    <div class="card-body">
+        {% if billing_assignments %}
+        <ul class="list-group mb-3">
+            {% for assignment in billing_assignments %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                <span>{{ assignment.version.name }} &ndash; from {{ assignment.start_month|date:"F Y" }}</span>
+                {% if assignment.start_month >= billing_current_month %}
+                <form method="post" action="{% url 'platform_admin:billing_plan_unassign' organization.pk assignment.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                </form>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted">No plan assigned.</p>
+        {% endif %}
+        <form method="post" action="{% url 'platform_admin:billing_plan_assign' organization.pk %}" class="row g-2 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-5">
+                <label class="form-label" for="{{ billing_assignment_form.version.id_for_label }}">Published plan</label>
+                {{ billing_assignment_form.version }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="{{ billing_assignment_form.start_month.id_for_label }}">Starting month</label>
+                {{ billing_assignment_form.start_month }}
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-primary w-100">Assign plan</button>
+            </div>
+        </form>
+        <p class="small mt-2 mb-0"><a href="{% url 'platform_admin:billing_plans' %}">Manage plans and prices</a></p>
+    </div>
+</div>
+
 <div class="card border-0 shadow-sm rounded-3 bg-white mb-4" id="student-counts">
     <div class="card-header bg-white py-3 border-bottom">
         <h5 class="fw-bold mb-1">Monthly student counts</h5>
