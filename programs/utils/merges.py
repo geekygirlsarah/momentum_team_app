@@ -12,6 +12,8 @@ from typing import Any, Iterable, Sequence, cast
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
+from billing.services import merge_student_counts
+
 from .accounts import transfer_user_account
 from .email_coordination import claim_profile_emails
 
@@ -1190,6 +1192,8 @@ def perform_student_merge(
         keep_name = getattr(keep, "display_name", str(keep))
         changed = _transfer_student_relationships(keep, source)
         _transfer_student_related_records(keep, source)
+        # After the enrollment transfer, which itself records counts.
+        merge_student_counts(keep, source)
         changed = _carry_over_missing_student_fields(keep, source) or changed
         login_moved = bool(source.user_id) and not keep.user_id
         changed = transfer_user_account(keep, source) or changed

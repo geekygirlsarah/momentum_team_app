@@ -40,6 +40,7 @@ from django.views.generic import (
 from audit.events import AuditEvent
 from audit.models import AuditLog
 from audit.service import log_event
+from billing.services import monthly_count_summary
 from organizations import domain_recovery
 from organizations.account_investigation import (
     PROFILE_MODELS,
@@ -776,6 +777,7 @@ class PlatformOrganizationDetailView(SuperuserRequiredMixin, DetailView):
                 ),
                 "email_config": email_config,
                 "health": health,
+                "student_counts": monthly_count_summary(org),
                 "memberships": memberships,
                 "programs": programs,
                 "invitations": invitations,

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Students and applicants can indicate homeschooling without entering a school name; existing school names are unchanged.
+- The portal now records each team's monthly active student count, visible to platform admins. No charges are made.
 - Lead Mentors can review and confirm organization-scoped legacy school matches to the NCES catalog, with optional individually selected application drafts.
 - Platform admins can manage teams, race/ethnicity options, and mentor onboarding steps in Django admin, and search the read-only NCES school catalog.
 
